@@ -55,6 +55,17 @@ class ServiceView(APIView):
             raise exceptions.Throttled()
 
 
+class SignalingAccountView(APIView):
+    permission_classes = [permissions.IsAuthenticated, Verified]
+
+    def get(self, request):
+        if request.query_params:
+            raise exceptions.ValidationError()
+        if not take_rate("signaling_account", str(request.user.pk), 600):
+            raise exceptions.Throttled()
+        return Response({"id": str(request.user.pk)})
+
+
 class AccountView(ServiceView):
     def get(self, request):
         return Response(

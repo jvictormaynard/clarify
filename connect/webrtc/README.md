@@ -207,7 +207,28 @@ capture processes and is not a desktop product memory estimate.
 `compose.yaml` supplies an inactive TURN deployment profile. It requires an
 operator-controlled public interface, realm, secret and TLS certificate files.
 Production denies loopback and private peers; only the isolated harness permits
-loopback. No Railway deployment or tunnel per user is used.
+loopback. The self-hosted coturn profile runs independently of Railway.
+
+## Railway with Cloudflare TURN
+
+Add a `clarify-signaling` service in the existing Clarify Railway project.
+Use the repository root, `connect/webrtc/Dockerfile`, one replica, target
+port 8080 and healthcheck path `/health`. Attach a persistent volume at
+`/data`. Deploy the updated account API first so `/v1/account/signaling` can validate
+sessions using its own limits. Signaling runs
+on loopback behind nginx, and Railway terminates public TLS.
+
+Set these variables on the signaling service:
+
+- `CLARIFY_WEBRTC_ACCOUNT_ORIGIN` with the existing account API HTTPS origin.
+- `CLARIFY_WEBRTC_ACCOUNT_IDS` with the allowed Clarify account UUIDs, separated
+  by commas without spaces.
+- `CLARIFY_CLOUDFLARE_TURN_KEY_ID` with the Realtime TURN key ID.
+- `CLARIFY_CLOUDFLARE_TURN_TOKEN` as a secret variable.
+
+Verify that the public healthcheck returns HTTP 200. Use the public HTTPS
+`/signal` URL in both clients and pair again on the same network. Use a
+cellular test and a forced TURN test before adding more accounts.
 
 ## Open native acceptance
 

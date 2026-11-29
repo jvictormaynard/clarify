@@ -213,6 +213,13 @@ class InjectedAdapterTests(unittest.TestCase):
             self.assertEqual(request.get_header("X-session-token"), "test-session")
             with self.assertRaises(Rejected):
                 validator("Bearer invalid\nheader")
+            allowed = AccountValidator("https://account.example", [identity])
+            self.assertEqual(
+                allowed("Bearer test-session"), "https://account.example/" + identity
+            )
+            other = AccountValidator("https://account.example", [str(uuid4())])
+            with self.assertRaisesRegex(Rejected, "unauthorized"):
+                other("Bearer test-session")
             response.status = 401
             with self.assertRaises(Rejected):
                 validator("Bearer expired")

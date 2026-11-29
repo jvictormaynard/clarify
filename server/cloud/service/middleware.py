@@ -75,8 +75,16 @@ class RequestLimits:
                     return reject("rate_limited", 429)
             elif auth and not take_rate("auth_global", "all", 200):
                 return reject("rate_limited", 429)
-            if not social_poll and not take_rate(
-                "auth" if auth else "api", ip, 20 if auth else 120
+            signaling = request.path == "/v1/account/signaling"
+            if signaling and (
+                not take_rate("signaling_global", "all", 2400)
+                or not take_rate("signaling_ip", ip, 1200)
+            ):
+                return reject("rate_limited", 429)
+            if (
+                not social_poll
+                and not signaling
+                and not take_rate("auth" if auth else "api", ip, 20 if auth else 120)
             ):
                 return reject("rate_limited", 429)
             if request.path.endswith("/auth/signup") and request.method == "POST":

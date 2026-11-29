@@ -12,6 +12,7 @@ from .server import signaling_server
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--account-origin", required=True)
+    parser.add_argument("--signaling-account-quota", action="store_true")
     turn = parser.add_mutually_exclusive_group(required=True)
     turn.add_argument("--turn-secret-file")
     turn.add_argument("--cloudflare-turn-key-id")
@@ -35,8 +36,13 @@ def main():
             "turn_secret": Path(args.turn_secret_file).read_bytes().strip(),
             "turn_urls": args.turn_url,
         }
+    allowed_ids = os.environ.get("CLARIFY_WEBRTC_ACCOUNT_IDS")
     control = Control(
-        AccountValidator(args.account_origin),
+        AccountValidator(
+            args.account_origin,
+            allowed_ids.split(",") if allowed_ids is not None else None,
+            signaling_quota=args.signaling_account_quota,
+        ),
         database=args.database,
         **turn_options,
     )
