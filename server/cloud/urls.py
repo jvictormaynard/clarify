@@ -4,6 +4,7 @@ from .service.accounts import ContinueWithEmailView
 from .service import admin_views, social, transparency
 from .service.api import (
     AccountView,
+    SignalingAccountView,
     DictionaryView,
     DictationView,
     HistorySyncView,
@@ -61,6 +62,7 @@ urlpatterns = [
     ],
     path("_allauth/", include("allauth.headless.urls")),
     path("v1/account", AccountView.as_view()),
+    path("v1/account/signaling", SignalingAccountView.as_view()),
     path("v1/usage", UsageView.as_view()),
     path("v1/dictionary", DictionaryView.as_view()),
     path("v1/snippets", SnippetView.as_view()),
