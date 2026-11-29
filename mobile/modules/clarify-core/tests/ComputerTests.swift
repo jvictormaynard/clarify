@@ -44,8 +44,10 @@ final class ComputerTests: XCTestCase {
     peer.onClose = { closed.fulfill() }
     try f.connection.configureWebRTC(peer)
     try await f.connection.refresh()
+    XCTAssertEqual(f.connection.snapshot()["remoteStatus"] as? String, "connected")
     f.connection.disconnect()
     XCTAssertFalse(f.connection.configured)
+    XCTAssertEqual(f.connection.snapshot()["remoteStatus"] as? String, "unavailable")
     await fulfillment(of: [closed], timeout: 2)
     XCTAssertEqual(peer.requests.map { $0.url!.path }, ["/v1/computer/status", "/v1/computer/session"])
     XCTAssertEqual(peer.requests.last?.httpMethod, "DELETE")
@@ -458,6 +460,23 @@ final class ComputerTests: XCTestCase {
     let other = Fixture(paired: false); other.replyComputer = UUID()
     do { try await other.connection.pair(Self.qr(Self.invitation), deviceName: "Fixture", now: Self.now); XCTFail("Wrong computer accepted") }
     catch { XCTAssertNil(other.saved) }
+  }
+  @MainActor func testLANOnlyHostWithoutWebRTCConfigurationKeepsPairingAndReportsRemoteBlocker() async throws {
+    let f = Fixture(paired: false)
+    // The build can include Cloudflare settings even when the host offers only LAN.
+    f.cloudflare = Self.cloudflare
+    try await f.connection.pair(Self.qr(Self.invitation), deviceName: "Fixture", now: Self.now)
+    try await f.connection.refresh()
+    XCTAssertTrue(f.connection.ready)
+    XCTAssertEqual(f.saved, Self.credential)
+    XCTAssertEqual(f.connection.snapshot()["remoteStatus"] as? String, "webrtc_unconfigured")
+    XCTAssertEqual(f.connection.snapshot()["remoteAvailable"] as? Bool, false)
+    XCTAssertEqual(f.grantsRequested, 0)
+
+    // A legacy host can still advertise registration over the paired LAN route.
+    f.statusRemoteRegistration = Self.registration
+    try await f.connection.refresh()
+    XCTAssertEqual(f.connection.snapshot()["remoteStatus"] as? String, "authorization_required")
   }
   @MainActor func testPairDiscoversDNSWithoutBootstrapAndNeverRepeatsAnUncertainPairPOST() async throws {
     var invitation = Self.invitation

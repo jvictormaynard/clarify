@@ -21,10 +21,15 @@ export function ComputerConnectionCard() {
   const { account, accountBusy, computerCommand, accountCommand } = useClarify();
   const c = usePalette();
   const [managing, setManaging] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const computer = account?.computer;
   const busy = accountBusy || !!computer?.busy;
   const paired = computer?.paired === true;
-  const refresh = () => void computerCommand('refresh').catch(report);
+  const refresh = () => {
+    setRefreshing(true);
+    return computerCommand('refresh').catch(report).finally(() => setRefreshing(false));
+  };
+  const scan = () => void computerCommand('scan').catch(report);
   const disconnect = () => Alert.alert(t('Desconectar computador?'),
     t('Para conectar novamente, será preciso ler outro QR.'), [
       { text: t('Cancelar'), style: 'cancel' },
@@ -39,30 +44,40 @@ export function ComputerConnectionCard() {
         <Button testID="computer.refresh" primary={computer.status === 'offline'} loading={!!computer.busy && computer.remoteStatus !== 'registering'} disabled={busy} onPress={refresh}>{t('Verificar conexão')}</Button>
         <TextButton testID="computer.manage" disabled={busy} expanded={managing} onPress={() => setManaging(!managing)}>{t(managing ? 'Ocultar opções' : 'Gerenciar conexão')}</TextButton>
         {managing && <>
-          <Button testID="computer.scan" disabled={busy} onPress={() => void computerCommand('scan').catch(report)}>{t('Conectar outro computador')}</Button>
+          <Button testID="computer.scan" disabled={busy} onPress={scan}>{t('Conectar outro computador')}</Button>
           <TextButton testID="computer.disconnect" disabled={busy} onPress={disconnect}>{t('Desconectar computador')}</TextButton>
         </>}
       </> : <>
         <Text style={[ui.body, { color: c.text }]}>{t('No PC, abra Conectar celular e gere um QR.')}</Text>
         <Text style={[ui.small, { color: c.muted }]}>{t('Na primeira conexão, use a mesma rede Wi-Fi.')}</Text>
-        <Button primary testID="computer.scan" disabled={busy} onPress={() => void computerCommand('scan').catch(report)}>{t('Ler QR do computador')}</Button>
+        <Button primary testID="computer.scan" disabled={busy} onPress={scan}>{t('Ler QR do computador')}</Button>
       </>}
     </Card>
-    {paired && account && <RemoteAccess account={account} busy={busy} accountCommand={accountCommand} refresh={refresh} />}
+    {paired && account && <RemoteAccess account={account} busy={busy} accountCommand={accountCommand}
+      refresh={refresh} refreshing={refreshing} scan={scan} />}
   </View>;
 }
 
-function RemoteAccess({ account, busy, accountCommand, refresh }: {
-  account: AccountSnapshot; busy: boolean;
-  accountCommand: (action: string, value?: string) => Promise<void>; refresh: () => void;
+function RemoteAccess({ account, busy, accountCommand, refresh, refreshing, scan }: {
+  account: AccountSnapshot; busy: boolean; refreshing: boolean;
+  accountCommand: (action: string, value?: string) => Promise<void>; refresh: () => void; scan: () => void;
 }) {
   const c = usePalette();
   const computer = account.computer!;
   const remote = computer.remoteStatus ?? 'unavailable';
+  const canCheckWebRTC = ['webrtc_ready', 'webrtc_failed', 'webrtc_checking'].includes(remote);
+  const checking = remote === 'webrtc_checking' || (refreshing && (canCheckWebRTC || remote === 'connected'));
   const reachable = ['ready', 'not_ready'].includes(computer.status);
   const authorization = ['account_required', 'authorization_required'].includes(remote);
   const renew = remote === 'account_required' && account.signedIn;
-  const message = remote === 'registered' ? 'Acesso pela internet configurado.'
+  const message = checking ? 'Verificando a conexão pela internet…'
+    : remote === 'connected' ? 'Conectado pela internet.'
+    : remote === 'webrtc_unconfigured' ? 'Esta versão do Clarify não tem acesso fora do Wi-Fi configurado.'
+    : remote === 'webrtc_pairing_required' ? 'Configure o acesso pela internet no computador. Depois, use a mesma rede Wi-Fi e leia um novo QR.'
+    : remote === 'webrtc_account_required' ? 'Entre com uma conta gratuita para autorizar a conexão.'
+    : remote === 'webrtc_failed' ? 'Não foi possível conectar pela internet. Abra o Clarify no computador e tente novamente.'
+    : remote === 'webrtc_ready' ? 'Verifique se o computador está disponível pela internet.'
+    : remote === 'registered' ? 'Acesso pela internet configurado.'
     : remote === 'registering' ? 'Ativando acesso pela internet…'
     : ['failed', 'cancelled'].includes(remote) ? 'Não foi possível confirmar a ativação. A conexão local foi mantida.'
     : ['unsupported', 'disabled'].includes(remote) ? 'Atualize o Clarify para usar fora do Wi-Fi.'
@@ -73,12 +88,15 @@ function RemoteAccess({ account, busy, accountCommand, refresh }: {
   return <Card>
     <Text accessibilityRole="header" style={[ui.section, { color: c.text }]}>{t('Fora do Wi-Fi')}</Text>
     <Text testID="computer.remote-status" accessibilityLiveRegion="polite" style={[ui.body, { color: c.text }]}>{t(message)}</Text>
-    {remote === 'registered' && <Text style={[ui.small, { color: c.muted }]}>{t('O computador precisa continuar ligado, com o Clarify aberto.')}</Text>}
-    {remote === 'registering' && <ActivityIndicator accessibilityLabel={t('Ativando acesso pela internet…')} color={c.text} />}
+    {!checking && ['registered', 'connected'].includes(remote) && <Text style={[ui.small, { color: c.muted }]}>{t('O computador precisa continuar ligado, com o Clarify aberto.')}</Text>}
+    {((checking && !canCheckWebRTC) || remote === 'registering') && <ActivityIndicator accessibilityLabel={t(message)} color={c.text} />}
+    {remote === 'webrtc_pairing_required' && <Button testID="computer.remote-scan" disabled={busy} onPress={scan}>{t('Ler QR do computador')}</Button>}
+    {remote === 'webrtc_account_required' && <AccountSignIn account={account} busy={busy} command={accountCommand} />}
     {authorization && reachable && (renew
       ? <Button primary testID="computer.reauthenticate" disabled={busy} loading={busy} onPress={() => void accountCommand('logout').catch(report)}>{t('Entrar novamente')}</Button>
       : !account.signedIn ? <AccountSignIn account={account} busy={busy} command={accountCommand} />
       : <Button primary testID="computer.authorize-remote" disabled={busy || !reachable} onPress={() => void accountCommand('connect').catch(report)}>{t('Ativar acesso pela internet')}</Button>)}
+    {canCheckWebRTC && <Button testID="computer.remote-recover" disabled={busy && !checking} loading={checking} onPress={refresh}>{t('Verificar conexão pela internet')}</Button>}
     {['failed', 'cancelled', 'unavailable'].includes(remote) && <Button primary={reachable} testID="computer.remote-recover" disabled={busy} onPress={refresh}>{t('Verificar ativação')}</Button>}
   </Card>;
 }

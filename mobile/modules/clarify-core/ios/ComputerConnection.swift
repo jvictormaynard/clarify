@@ -6,6 +6,11 @@ final class ComputerConnection {
   typealias GrantRequest = @MainActor (ComputerRemoteRegistration, UUID) async throws -> ComputerConnectGrant
   private var webRTC: ComputerWebRTCTransport?
   private var webRTCIdentity = UUID()
+  private var webRTCStatus: WebRTCStatus?
+  private enum WebRTCStatus: String {
+    case checking = "webrtc_checking"
+    case failed = "webrtc_failed"
+  }
   private let transport: Transport
   private let requestGrant: GrantRequest
   private let cloudflareConfiguration: () throws -> ComputerCloudflareConfiguration?
@@ -52,16 +57,28 @@ final class ComputerConnection {
     }
     webRTCIdentity = UUID()
     webRTC?.close(); webRTC = connection
-    remoteStatus = connection == nil ? "unavailable" : "connected"
+    webRTCStatus = nil
   }
   var configured: Bool { credential != nil }
   var scope: String? { credential?.scope }
   func setInvalidationHandler(_ handler: @escaping () -> Void) { invalidated = handler }
-  func snapshot() -> [String: Any] {
+  private func remoteAccessStatus(accountConfigured: Bool) -> String {
+    guard let credential else { return "unavailable" }
+    if webRTC != nil && (credential.webrtc == nil || accountConfigured) { return "connected" }
+    // Keep the legacy UI for a saved remote route or a host that advertised
+    // registration. Cloudflare build settings alone do not imply host support.
+    if remoteStatus != "unavailable" || credential.routes.contains(where: { !$0.isLAN }) { return remoteStatus }
+    guard ComputerWebRTCBinding.configuredURL != nil else { return "webrtc_unconfigured" }
+    guard credential.webrtc != nil else { return "webrtc_pairing_required" }
+    guard accountConfigured else { return "webrtc_account_required" }
+    return webRTCStatus?.rawValue ?? "webrtc_ready"
+  }
+  func snapshot(accountConfigured: Bool = false) -> [String: Any] {
+    let remoteAccess = remoteAccessStatus(accountConfigured: accountConfigured)
     var result: [String: Any] = ["paired": configured, "computerID": credential?.computerID.uuidString ?? "",
       "computerName": credential?.computerName ?? "", "status": status, "ready": ready, "busy": busy,
-      "actionReadiness": actionReadiness.snapshot, "remoteStatus": remoteStatus,
-      "remoteAvailable": webRTC != nil || credential?.routes.contains(where: { $0.hpkePublicKey != nil }) == true,
+      "actionReadiness": actionReadiness.snapshot, "remoteStatus": remoteAccess,
+      "remoteAvailable": remoteAccess == "connected" || credential?.routes.contains(where: { $0.hpkePublicKey != nil }) == true,
       "outputPreferencesSupported": outputPreferencesSupported, "processingContract": processingCapabilities.value]
     result.merge(textActions.snapshot) { _, new in new }; return result
   }
@@ -141,6 +158,7 @@ final class ComputerConnection {
     actionReadiness = .unavailable
     textActions = .unavailable; outputPreferencesSupported = false; processingCapabilities = .unavailable
     remoteStatus = credential.routes.contains(where: { $0.hpkePublicKey != nil }) ? "registered" : "unavailable"
+    webRTCStatus = nil
     if let previous, let previousRoute = previous.routes.first {
       Task { @MainActor in _ = try? await self.send("DELETE", path: "/v1/computer/session", route: previousRoute, token: previous.sessionToken, timeout: 2) }
     }
@@ -213,8 +231,13 @@ final class ComputerConnection {
     try save(updated); credential = updated; remoteStatus = "registered"
   }
   @MainActor func resumeRemoteRegistration() async throws {
-    guard ["account_required", "authorization_required"].contains(remoteStatus) else { return }
-    try await refresh(registerRemote: true)
+    if ["account_required", "authorization_required"].contains(remoteStatus) {
+      try await refresh(registerRemote: true)
+    } else if credential?.webrtc != nil {
+      // A completed sign-in can authorize WebRTC without contacting the LAN.
+      do { try await refresh() }
+      catch ComputerFailure.offline { /* The computer card shows the remote check result. */ }
+    }
   }
   @MainActor func refresh(registerRemote: Bool = false) async throws {
     guard let credential else { throw ComputerFailure.authentication }
@@ -233,14 +256,30 @@ final class ComputerConnection {
     #if canImport(WebKit)
     if webRTC == nil, let binding = credential.webrtc, CloudAccount.shared.configured {
       let connectionID = UUID(); webRTCIdentity = connectionID
-      let engine = try ComputerWebRTCEngine(computerID: credential.computerID, binding: binding) { [weak self] in
-        guard let self, self.generation == owner, self.webRTCIdentity == connectionID else { return }
-        for operation in self.operations.values { operation.live?.cancel() }
-        self.webRTC = nil; self.remoteStatus = "unavailable"; self.ready = false
-        self.actionReadiness = .unavailable
+      webRTCStatus = .checking
+      do {
+        let engine = try ComputerWebRTCEngine(computerID: credential.computerID, binding: binding) { [weak self] in
+          guard let self, self.generation == owner, self.webRTCIdentity == connectionID else { return }
+          self.webRTCStatus = .failed
+          guard self.webRTC != nil else { return }
+          for operation in self.operations.values { operation.live?.cancel() }
+          self.webRTC = nil; self.ready = false; self.actionReadiness = .unavailable
+        }
+        do {
+          try await engine.connect()
+          try Task.checkCancellation()
+          guard accepts(owner) else { throw CancellationError() }
+          webRTC = engine
+          webRTCStatus = nil
+        } catch {
+          engine.close()
+          throw error
+        }
+      } catch {
+        guard accepts(owner) else { throw CancellationError() }
+        webRTCStatus = Task.isCancelled ? nil : .failed
+        try Task.checkCancellation()
       }
-      do { try await engine.connect(); guard accepts(owner) else { engine.close(); throw CancellationError() }; webRTC = engine; remoteStatus = "connected" }
-      catch { engine.close(); remoteStatus = "failed" }
     }
     #endif
     for route in credential.routes {
@@ -292,7 +331,7 @@ final class ComputerConnection {
     // computer, so expiry never enables hosted processing.
     for operation in operations.values { operation.live?.cancel() }
     webRTC?.close(); webRTC = nil
-    if credential?.webrtc != nil { remoteStatus = "unavailable" }
+    webRTCStatus = nil
     credential = nil; activeRoute = nil; ready = false; status = "revoked"; generation &+= 1
     remoteStatus = "unavailable"
     actionReadiness = .unavailable
@@ -311,7 +350,7 @@ final class ComputerConnection {
     for operation in pending { operation.live?.cancel() }
     retiredOperations.formUnion(operations.keys); operations.removeAll()
     generation &+= 1; ready = false; activeRoute = nil
-    if credential?.webrtc != nil { remoteStatus = "unavailable" }
+    webRTCStatus = nil
     if remoteStatus == "registering" { remoteStatus = "cancelled" }
     actionReadiness = .unavailable
     textActions = .unavailable; outputPreferencesSupported = false; processingCapabilities = .unavailable
