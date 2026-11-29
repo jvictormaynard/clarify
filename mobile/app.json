@@ -40,6 +40,7 @@
         "NSSupportsLiveActivities": true,
         "ClarifyAppGroup": "group.com.jvictormaynard.clarify",
         "ClarifyCloudURL": "https://clarify-api.victormaynard.com",
+        "ClarifyWebRTCSignalURL": "https://clarify-signaling-production.up.railway.app/signal",
         "UIBackgroundModes": [
           "audio"
         ],
