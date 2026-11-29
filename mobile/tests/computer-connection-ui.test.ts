@@ -9,7 +9,7 @@ const code = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
 } }).outputText;
 
-function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, managing = false } = {}) {
+function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, managing = false, refreshing = false } = {}) {
   const commands = [];
   const alerts = [];
   const account = { signedIn, busy: false, mode: 'computer', computer: {
@@ -18,10 +18,12 @@ function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready
   const signIn = function AccountSignIn() {};
   const jsx = (type, props) => ({ type, props: props ?? {} });
   const exports = {};
+  const state = [managing, refreshing];
   const sandbox = { exports, module: { exports }, require(name) {
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
-    if (name === 'react') return { useState: () => [managing, () => {}] };
-    if (name === 'react-native') return { Text: 'Text', View: 'View', Alert: { alert: (...args) => alerts.push(args) } };
+    if (name === 'react') return { useState: initial => [state.shift() ?? initial, () => {}] };
+    if (name === 'react-native') return { Text: 'Text', View: 'View', ActivityIndicator: 'ActivityIndicator',
+      Alert: { alert: (...args) => alerts.push(args) } };
     if (name === './ui') return { Button: 'Button', TextButton: 'TextButton', Card: 'Card',
       ui: { section: {}, body: {}, small: {} }, usePalette: () => ({ text: '#fff', muted: '#aaa' }) };
     if (name === '../i18n') return { t: text => text };
@@ -89,6 +91,34 @@ test('an uncertain activation offers a read-only status check without a second c
   await f.find('computer.remote-recover').props.onPress();
   assert.deepEqual(f.commands, [['computer', 'refresh']]);
   assert.equal(f.find('computer.authorize-remote'), undefined);
+});
+
+test('missing WebRTC setup offers only the recovery action that applies', async () => {
+  const unconfigured = fixture('webrtc_unconfigured', { signedIn: false });
+  assert.equal(unconfigured.find('computer.remote-recover'), undefined);
+  assert.equal(unconfigured.find('computer.remote-scan'), undefined);
+  assert.equal(unconfigured.nodes.some(n => n.type === unconfigured.signIn), false);
+  assert.match(unconfigured.find('computer.remote-status').props.children, /versão do Clarify/);
+  assert.ok(unconfigured.find('computer.refresh'));
+
+  const noBinding = fixture('webrtc_pairing_required', { signedIn: false });
+  assert.equal(noBinding.find('computer.remote-recover'), undefined);
+  await noBinding.find('computer.remote-scan').props.onPress();
+  assert.deepEqual(noBinding.commands, [['computer', 'scan']]);
+
+  const signedOut = fixture('webrtc_account_required', { status: 'offline', signedIn: false });
+  assert.equal(signedOut.nodes.some(n => n.type === signedOut.signIn), true);
+  assert.equal(signedOut.find('computer.remote-recover'), undefined);
+});
+
+test('WebRTC check offers a retry after failure and stops offering it on connection', async () => {
+  const failed = fixture('webrtc_failed', { status: 'offline' });
+  await failed.find('computer.remote-recover').props.onPress();
+  assert.deepEqual(failed.commands, [['computer', 'refresh']]);
+  for (const checking of [fixture('webrtc_checking', { busy: true }), fixture('webrtc_ready', { refreshing: true })]) {
+    assert.equal(checking.find('computer.remote-recover').props.loading, true);
+  }
+  assert.equal(fixture('connected').find('computer.remote-recover'), undefined);
 });
 
 test('account entry is confined to remote authorization and in-flight activation cannot be repeated', () => {

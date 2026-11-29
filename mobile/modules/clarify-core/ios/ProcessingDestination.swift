@@ -73,7 +73,7 @@ final class ProcessingDestination {
     var result = account.snapshot()
     result["mode"] = "computer"
     result["processingConfigured"] = configured
-    result["computer"] = computer.snapshot()
+    result["computer"] = computer.snapshot(accountConfigured: result["signedIn"] as? Bool == true)
     result["historyContext"] = historyContext
     result["historyAccount"] = false
     result.merge(textActions.snapshot) { _, new in new }

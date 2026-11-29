@@ -7729,6 +7729,41 @@
     "en": "Check activation",
     "es": "Comprobar activación"
   },
+  "Esta versão do Clarify não tem acesso fora do Wi-Fi configurado.": {
+    "pt": "Esta versão do Clarify não tem acesso fora do Wi-Fi configurado.",
+    "en": "Access away from Wi-Fi is not configured in this version of Clarify for iPhone.",
+    "es": "El acceso fuera de Wi-Fi no está configurado en esta versión de Clarify para iPhone."
+  },
+  "Configure o acesso pela internet no computador. Depois, use a mesma rede Wi-Fi e leia um novo QR.": {
+    "pt": "Configure o acesso pela internet no computador. Depois, use a mesma rede Wi-Fi e leia um novo QR.",
+    "en": "Set up internet access in Clarify on your computer. Then join the same Wi-Fi network and scan a new QR code.",
+    "es": "Configura el acceso por internet en Clarify en tu ordenador. Luego conéctate a la misma red Wi-Fi y escanea un nuevo código QR."
+  },
+  "Verificando a conexão pela internet…": {
+    "pt": "Verificando a conexão pela internet…",
+    "en": "Checking internet connection…",
+    "es": "Comprobando la conexión por internet…"
+  },
+  "Conectado pela internet.": {
+    "pt": "Conectado pela internet.",
+    "en": "Connected to your computer over the internet.",
+    "es": "Conectado a tu ordenador por internet."
+  },
+  "Não foi possível conectar pela internet. Abra o Clarify no computador e tente novamente.": {
+    "pt": "Não foi possível conectar pela internet. Abra o Clarify no computador e tente novamente.",
+    "en": "Could not connect to your computer over the internet. Open Clarify on your computer and try again.",
+    "es": "No se pudo conectar a tu ordenador por internet. Abre Clarify en tu ordenador y vuelve a intentarlo."
+  },
+  "Verifique se o computador está disponível pela internet.": {
+    "pt": "Verifique se o computador está disponível pela internet.",
+    "en": "Check whether your computer is reachable over the internet.",
+    "es": "Comprueba si puedes acceder a tu ordenador por internet."
+  },
+  "Verificar conexão pela internet": {
+    "pt": "Verificar conexão pela internet",
+    "en": "Check computer over internet",
+    "es": "Comprobar el ordenador por internet"
+  },
   "Prepare sua conta para esta versão de teste.": {
     "pt": "Prepare sua conta para esta versão de teste.",
     "en": "Set up your account for this test version.",
