@@ -313,6 +313,10 @@ final class AppFlowUITests: XCTestCase {
     press("computer.scan")
     // The generated scanner supplies a synthetic invitation. Pairing, Keychain,
     // readiness and the protected route all use the actual native contract.
+    let home = app.descendants(matching: .any)["app.home"].firstMatch
+    guard home.waitForExistence(timeout: 45) else {
+      diagnose("pairing-home-missing"); XCTFail("Pairing did not open Home"); return
+    }
     tab("Início")
     XCTAssertEqual(app.tabBars.buttons.count, 5)
     verifyLibraryIsolation()
