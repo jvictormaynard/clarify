@@ -33,12 +33,13 @@ class Control:
         self,
         account,
         *,
-        turn_secret: bytes,
-        turn_urls: list[str],
+        turn_secret: bytes | None = None,
+        turn_urls: list[str] | None = None,
+        turn_issuer=None,
         clock=time.time,
         database=None,
     ):
-        if len(turn_secret) < 32:
+        if turn_issuer is None and (not turn_secret or len(turn_secret) < 32):
             raise ValueError("TURN secret must contain at least 32 bytes")
         self.account, self.secret, self.urls, self.clock = (
             account,
@@ -46,6 +47,7 @@ class Control:
             turn_urls,
             clock,
         )
+        self.turn_issuer = turn_issuer
         self.hosts, self.sessions = {}, {}
         self.lock = threading.RLock()
         self.database = database
@@ -178,21 +180,6 @@ class Control:
             if action == "close":
                 del self.sessions[ticket]
                 return {"closed": True}
-            if action == "turn":
-                username = f"{int(now + TURN_TTL)}:{hashlib.sha256(ticket.encode()).hexdigest()[:24]}"
-                credential = base64.b64encode(
-                    hmac.new(self.secret, username.encode(), hashlib.sha1).digest()
-                ).decode()
-                return {
-                    "iceServers": [
-                        {
-                            "urls": self.urls,
-                            "username": username,
-                            "credential": credential,
-                        }
-                    ],
-                    "expires": now + TURN_TTL,
-                }
             if action == "poll":
                 if session["answer"] is not None:
                     # Only an authenticated call can renew an established peer.
@@ -210,4 +197,48 @@ class Control:
                 if action == "answer":
                     session["expires"] = now + SESSION_IDLE_TTL
                 return {"accepted": True}
-            raise Rejected("invalid_action")
+            if action != "turn":
+                raise Rejected("invalid_action")
+            if self.turn_issuer is None:
+                return self._local_turn(ticket, now)
+            cached = session.get("turn_grant")
+            if cached and cached["expires"] > now:
+                return cached
+            if session.get("issuing_turn"):
+                raise Rejected("turn_unavailable")
+            session["issuing_turn"] = True
+
+        # Keep the provider request outside the signaling lock. Recheck the
+        # ticket before publishing credentials after a close or revocation.
+        try:
+            grant = self.turn_issuer(TURN_TTL)
+            grant = {"iceServers": grant, "expires": now + TURN_TTL}
+            with self.lock:
+                if (
+                    self.sessions.get(ticket) is not session
+                    or session["expires"] <= self.clock()
+                ):
+                    raise Rejected("invalid_ticket")
+                session["turn_grant"] = grant
+            return grant
+        finally:
+            with self.lock:
+                session.pop("issuing_turn", None)
+
+    def _local_turn(self, ticket, now):
+        username = (
+            f"{int(now + TURN_TTL)}:{hashlib.sha256(ticket.encode()).hexdigest()[:24]}"
+        )
+        credential = base64.b64encode(
+            hmac.new(self.secret, username.encode(), hashlib.sha1).digest()
+        ).decode()
+        return {
+            "iceServers": [
+                {
+                    "urls": self.urls,
+                    "username": username,
+                    "credential": credential,
+                }
+            ],
+            "expires": now + TURN_TTL,
+        }

@@ -26,6 +26,18 @@ There is no provider API, recorder, or inference implementation here.
      --turn-secret-file /PRIVATE/turn-secret --turn-url turns:TURN_HOST:5349 \
      --database /PRIVATE/webrtc.sqlite3 --port 48763
    ```
+   For managed Cloudflare Realtime TURN, set `CLARIFY_CLOUDFLARE_TURN_TOKEN`
+   in the signaling service's secret environment and pass
+   `--cloudflare-turn-key-id KEY_ID` in place of the two coturn options.
+   Create that key in the [Cloudflare TURN dashboard](https://developers.cloudflare.com/realtime/turn/generate-credentials/).
+   Store the long-term token only on the signaling server. The server requests
+   a 15-minute ICE grant for each authenticated ticket and shares it with both
+   peers. Neither app needs Cloudflare API credentials. Run the signaling
+   service behind a rate-limited HTTPS proxy and keep its database on disk.
+   For a pilot, use an account origin restricted to test accounts and monitor
+   relay usage. An account with signaling access can enroll a host and obtain
+   TURN credentials.
+
 2. After explicit device approval, enroll a P-256 public JWK under an account
    and host ID. Save that key on the phone during trusted pairing. The computer
    keeps the private JWK in its secret store. The client must pass the **saved**
