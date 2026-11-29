@@ -13,7 +13,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class AccountValidator:
-    def __init__(self, origin):
+    def __init__(self, origin, allowed_ids=None, *, signaling_quota=False):
         parsed = urlsplit(origin)
         if (
             parsed.scheme != "https"
@@ -26,6 +26,12 @@ class AccountValidator:
         ):
             raise ValueError("Account origin must be a fixed HTTPS origin")
         self.origin = origin.rstrip("/")
+        self.path = "/v1/account/signaling" if signaling_quota else "/v1/account"
+        self.allowed_ids = (
+            None
+            if allowed_ids is None
+            else frozenset(str(UUID(value)) for value in allowed_ids)
+        )
 
     def __call__(self, authorization):
         if not isinstance(authorization, str) or not authorization.startswith(
@@ -38,7 +44,7 @@ class AccountValidator:
         ):
             raise Rejected("unauthorized")
         request = Request(
-            self.origin + "/v1/account",
+            self.origin + self.path,
             headers={"X-Session-Token": token, "Accept": "application/json"},
         )
         try:
@@ -52,4 +58,6 @@ class AccountValidator:
                 identity = str(UUID(json.loads(body)["id"]))
         except Exception:
             raise Rejected("unauthorized") from None
+        if self.allowed_ids is not None and identity not in self.allowed_ids:
+            raise Rejected("unauthorized")
         return self.origin + "/" + identity

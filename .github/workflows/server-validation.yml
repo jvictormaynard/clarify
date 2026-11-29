@@ -63,6 +63,23 @@ jobs:
         run: |
           docker build --file connect/Dockerfile --tag clarify-connect:ci .
           docker run --rm clarify-connect:ci --help
+      - name: Build and smoke-test the signaling container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --file connect/webrtc/Dockerfile --tag clarify-signaling:ci .
+          trap 'docker rm -f clarify-signaling-smoke >/dev/null 2>&1 || true' EXIT
+          docker run -d --name clarify-signaling-smoke -p 127.0.0.1:18081:8080 \
+            --tmpfs /data -e RAILWAY_VOLUME_MOUNT_PATH=/data \
+            -e CLARIFY_WEBRTC_ACCOUNT_ORIGIN=https://account.example \
+            -e CLARIFY_WEBRTC_ACCOUNT_IDS=00000000-0000-0000-0000-000000000001 \
+            -e CLARIFY_CLOUDFLARE_TURN_KEY_ID=fixture \
+            -e CLARIFY_CLOUDFLARE_TURN_TOKEN=fixture clarify-signaling:ci
+          curl --fail --silent --show-error --retry 5 --retry-connrefused \
+            --max-time 2 http://127.0.0.1:18081/health | grep -F '"status": "ok"'
+          status=$(curl --silent --show-error --max-time 2 --output /dev/null \
+            --write-out '%{http_code}' --data '{}' http://127.0.0.1:18081/signal)
+          test "$status" = 403
       - name: Build the checked-out server
         run: docker build -f server/Dockerfile -t clarify-account-test --label "org.opencontainers.image.revision=$GITHUB_SHA" .
       - name: Check container startup, migrations, and database health

@@ -81,6 +81,33 @@ class AccountIsolationTests(TestCase):
                 self.ca.put("/v1/dictionary", payload, format="json").status_code, 400
             )
 
+    def test_signaling_checks_session_without_using_account_quota(self):
+        from unittest.mock import patch
+
+        endpoint = "/v1/account/signaling"
+        with (
+            patch(
+                "cloud.service.middleware.take_rate",
+                side_effect=lambda namespace, *_: namespace != "api",
+            ),
+            patch(
+                "cloud.service.api.take_rate",
+                side_effect=lambda namespace, *_: namespace != "account",
+            ),
+        ):
+            self.assertEqual(self.ca.get("/v1/account").status_code, 429)
+            response = self.ca.get(endpoint)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"id": str(self.a.pk)})
+        with patch(
+            "cloud.service.api.take_rate",
+            side_effect=lambda namespace, *_: namespace != "signaling_account",
+        ):
+            self.assertEqual(self.ca.get(endpoint).status_code, 429)
+            self.assertEqual(self.ca.get("/v1/account").status_code, 200)
+        self.ca.delete("/_allauth/app/v1/auth/session")
+        self.assertIn(self.ca.get(endpoint).status_code, (401, 403))
+
     def test_logout_revokes_session(self):
         self.assertEqual(self.ca.get("/v1/account").status_code, 200)
         self.ca.delete("/_allauth/app/v1/auth/session")
