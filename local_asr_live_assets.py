@@ -30,6 +30,9 @@ class NativeInstaller(LocalASRInstaller):
                 return self.install_dir / "runtime" / library
         raise LocalASRIntegrityError("Unknown native streaming runtime")
 
+    def installation_paths(self):
+        return tuple(path for path, _, _ in self._expected_installed_files())
+
     def platform_supported(self):
         target = NATIVE_TARGETS.get(platform.system().lower())
         if target is None:

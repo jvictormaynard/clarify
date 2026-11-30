@@ -244,7 +244,7 @@ async function startHost(
       if (action === 'meetings-show') {
         meetingOpenPending = true;
         if (!loaded.has(windows.settings)) return;
-        if (separateMeeting && (meetingState?.active?.id || meetingState?.interruptedId)) {
+        if (separateMeeting && (meetingState?.active?.id || (meetingState?.setupReady && meetingState.interruptedId))) {
           meetingOpenPending = false;
           showMeeting(meetingState.active?.id || meetingState.interruptedId);
           return;
@@ -256,7 +256,7 @@ async function startHost(
         meetingOpenPending = false;
         const target = meetingState?.active?.id || meetingState?.interruptedId;
         emit(windows.settings, 'clarify:window-event', 'meetings', target);
-        acknowledgeMeetingInterruption(target);
+        if (!separateMeeting) acknowledgeMeetingInterruption(target);
       }
     } else if (action === 'settings-hide') {
       // Workflow transitions hide presentation and retain local form drafts.
@@ -494,7 +494,10 @@ async function startHost(
         || (args[0] === 'setDictationWritingStyle' && ['', 'natural', 'formal', 'casual', 'very_casual', 'informal', 'organized'].includes(args[1][0])));
     if (!pillPreference && (surface === 'pill') !== (channel === 'workflow')) throw new Error('Invalid renderer channel');
     if (surface === 'meeting' && channel !== 'meetings') throw new Error('Invalid renderer channel');
-    if (separateMeeting && surface === 'settings' && channel === 'meetings' && !['state', 'list', 'create'].includes(method)) {
+    if (channel === 'meetings' && (
+      (surface === 'meeting' && ['install', 'cancelInstall'].includes(method))
+      || (separateMeeting && surface === 'settings' && !['state', 'list', 'create', 'install', 'cancelInstall'].includes(method))
+    )) {
       throw new Error('Invalid renderer channel');
     }
     validateRequest(channel, method, args);
@@ -574,13 +577,22 @@ async function startHost(
     if (surface === 'pill') {
       if (separateMeeting && method === 'newMeeting' && value === undefined) {
         if (meetingCreation) return meetingCreation;
-        const existing = meetingState?.active?.id || meetingAdmission || meetingState?.interruptedId;
+        const existing = meetingState?.active?.id || meetingAdmission
+          || (meetingState?.setupReady && meetingState.interruptedId);
         if (existing) {
           showMeeting(existing, win);
           return;
         }
+        if (!meetingState?.setupReady) {
+          bridge.send({event: 'meetings-open'});
+          return;
+        }
         meetingCreation = bridge.call('meetings', 'create', []).then(meeting => {
           if (typeof meeting?.id !== 'string' || !meeting.id) throw new Error('meeting_missing');
+          if (!meetingState?.setupReady && !meetingState?.active) {
+            bridge.send({event: 'meetings-open'});
+            return;
+          }
           showMeeting(meetingState?.interruptedId || meeting.id, win);
         }).finally(() => { meetingCreation = undefined; });
         return meetingCreation;
@@ -606,6 +618,9 @@ async function startHost(
         win.close();
       }
       return;
+    }
+    if (surface === 'meeting' && method === 'meetingSetup') {
+      return bridge.call('workflow', 'openSettings', []).then(() => applyWindow('meetings-show'));
     }
     if (surface === 'meeting' && method === 'meetingModels') {
       return bridge.call('workflow', 'openSettings', []).then(() => {

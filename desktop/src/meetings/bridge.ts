@@ -34,14 +34,11 @@ export type Meeting = MeetingEntry & {
 };
 export type MeetingState = {
   supported: boolean;
-  installed: boolean;
-  installing: boolean;
-  speakersInstalled?: boolean;
-  installingSpeakers?: boolean;
-  overlapSupported?: boolean;
+  setupReady: boolean;
+  installStage: "speech" | "speakers" | "overlap" | "verify" | null;
   overlapInstalled?: boolean;
-  installingOverlap?: boolean;
   installProgress: number;
+  installError?: string;
   active: MeetingEntry | null;
   partial: string;
   partialTurns?: TranscriptTurn[];
@@ -123,8 +120,6 @@ export const meetingCreate = () => call<Meeting>("create");
 export const meetingSave = (id: string, patch: MeetingPatch) => call<Meeting>("save", id, patch);
 export const meetingDelete = (id: string) => call<void>("delete", id);
 export const meetingInstall = () => call<void>("install");
-export const meetingInstallSpeakers = () => call<void>("installSpeakers");
-export const meetingInstallOverlap = () => call<void>("installOverlap");
 export const meetingNameSpeaker = (id: string, speaker: number, name: string) => call<Meeting>("nameSpeaker", id, speaker, name);
 export const meetingCancelInstall = () => call<void>("cancelInstall");
 export const meetingSummarize = (id: string, template: Template) => call<void>("summarize", id, template);

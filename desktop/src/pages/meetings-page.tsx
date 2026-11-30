@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
   ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Circle, Copy, Download, MoreHorizontal,
   Pause, Pencil, Play, Plus, Search, Square, Trash2, X,
@@ -11,7 +11,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../compon
 import { uiLanguage } from "../i18n";
 import { electron, isMacDesktop } from "../platform";
 import {
-  meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingInstallOverlap, meetingInstallSpeakers, meetingNameSpeaker,
+  meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingNameSpeaker,
   meetingList, meetingPause, meetingResume, meetingSave, meetingStart, meetingStop, meetingSummarize,
   LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState, type TranscriptTurn,
 } from "../meetings/bridge";
@@ -207,6 +207,70 @@ function MeetingStatus({ status }: { status: MeetingEntry["status"] }) {
   return <span className="meeting-status" data-status={status}><span aria-hidden="true" />{m(status)}</span>;
 }
 
+const installLabel = {
+  speech: "installingSpeech", speakers: "installingSpeakers", overlap: "installingOverlap", verify: "verifyingModels",
+} as const;
+
+function MeetingSetup({ state, panel, nextAction }: {
+  state: MeetingState;
+  panel: RefObject<HTMLElement | null>;
+  nextAction: RefObject<HTMLButtonElement | null>;
+}) {
+  const heading = useId();
+  const pending = useRef(false);
+  const usedSetup = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const stage = state.installStage;
+  const label = stage ? m(installLabel[stage]) : m("installHint");
+  const failure = error ?? state.installError;
+  const action = failure === "model_check_failed" ? "repair" : error !== undefined || failure ? "retry" : "install";
+
+  useLayoutEffect(() => {
+    if (state.setupReady && usedSetup.current) {
+      usedSetup.current = false;
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) nextAction.current?.focus();
+      });
+    }
+  }, [state.setupReady, nextAction]);
+
+  if (state.setupReady) return null;
+
+  const run = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    usedSetup.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await (stage ? meetingCancelInstall() : meetingInstall());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "");
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+
+  return <section className="meeting-install meeting-capture" aria-labelledby={heading} tabIndex={-1} ref={panel}>
+    <h2 id={heading}>{m("setup")}</h2>
+    <div className="meeting-install-status">
+      <p className="meeting-hint" role="status">{label}</p>
+      {stage && state.installProgress > 0 && <span className="meeting-hint" aria-hidden="true">{state.installProgress}%</span>}
+    </div>
+    {stage && <progress aria-label={label} max={100} value={state.installProgress || undefined} />}
+    {(error !== undefined || failure) &&
+      <p className="error" role="alert">{meetingError(failure ?? "", "installError")}</p>}
+    {stage !== "verify" && <div className="meeting-actions">
+      <Button variant={stage ? "default" : "primary"} disabled={!!state.active || state.releasing}
+        loading={busy} onClick={() => void run()}>
+        {m(stage ? "cancelInstall" : action)}
+      </Button>
+    </div>}
+  </section>;
+}
+
 type IndexPage = { query: string; rows: MeetingEntry[]; offset: number; more: boolean };
 const emptyIndex: IndexPage = { query: "", rows: [], offset: 0, more: false };
 
@@ -219,6 +283,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   const separateEditor = electron()?.separateMeetingWindow === true;
   const state = useMeetings();
   const ready = state !== null;
+  const needsSetup = !!state?.supported && !state.setupReady;
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState<IndexPage>(emptyIndex);
@@ -237,6 +302,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   const selectedId = useRef(selected?.id);
   selectedId.current = selected?.id;
   const createButton = useRef<HTMLButtonElement>(null);
+  const setupPanel = useRef<HTMLElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<string | null>(null);
   const listRows = useRef(new Map<string, HTMLButtonElement>());
@@ -297,8 +363,9 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
       selectedId.current = target;
       setSelected({ id: target });
     }
+    if (needsSetup) setupPanel.current?.focus();
     acknowledgeMeetingOpen(meetingOpen);
-  }, [acknowledgeMeetingOpen, meetingOpen, meetingTarget, ready, separateEditor]);
+  }, [acknowledgeMeetingOpen, meetingOpen, meetingTarget, needsSetup, ready, separateEditor]);
   useEffect(() => {
     if (ready) void load(query);
     return () => { request.current++; };
@@ -330,7 +397,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   };
 
   const create = async () => {
-    if (createPending.current) return;
+    if (createPending.current || needsSetup) return;
     createPending.current = true;
     setCreating(true);
     setCreateError(false);
@@ -383,11 +450,12 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   ) : null;
 
   return <div className="meetings-page" data-hub={separateEditor}>
+    {state?.supported && <MeetingSetup state={state} panel={setupPanel} nextAction={createButton} />}
     <div className="meetings-layout" data-selected={selected !== null}>
       <section className="meetings-index" aria-label={m("meetings")}>
-        <Button ref={createButton} className="meeting-new" variant="primary" loading={creating} disabled={!ready || (separateEditor && !!active)} onClick={() => void create()}>
+        {!needsSetup && <Button ref={createButton} className="meeting-new" variant="primary" loading={creating} disabled={!ready || (separateEditor && !!active)} onClick={() => void create()}>
           {!creating && <Plus aria-hidden="true" />}{m("create")}
-        </Button>
+        </Button>}
         <div className="meeting-search">
           <Search size={15} aria-hidden="true" />
           <Input ref={searchField} type="search" aria-label={m("search")} placeholder={m("search")}
@@ -433,8 +501,8 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
           if (id === selectedId.current) back();
           setIndex(previous => ({ ...previous, rows: previous.rows.filter(row => row.id !== id) }));
           void load(queryRef.current);
-        }} activeLink={activeLink} openModels={() => void controller.navigate("models")} />
-        : !separateEditor && <div className="meeting-placeholder">
+        }} activeLink={activeLink} openSetup={() => setupPanel.current?.focus()} openModels={() => void controller.navigate("models")} />
+        : !separateEditor && !needsSetup && <div className="meeting-placeholder">
           <CalendarDays size={22} aria-hidden="true" />
           <strong>{m(visible.length ? "select" : "empty")}</strong>
           <p className="meeting-hint">{m(visible.length ? "selectHint" : "emptyHint")}</p>
@@ -448,18 +516,19 @@ type Source = MeetingEntry["source"];
 const documentViews = ["notes", "transcript", "summary"] as const;
 type DocumentView = (typeof documentViews)[number];
 const errors = {
-  capture: "captureError", install: "installError", cancelInstall: "installError",
+  capture: "captureError",
   generate: "generateError", stopGenerate: "generateError", copy: "copyError", delete: "deleteError",
 } as const;
 type Action = keyof typeof errors;
 
-export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLink, openModels }: {
+export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLink, openSetup, openModels }: {
   id: string;
   initial?: Meeting;
   state: MeetingState;
   onBack?: () => void;
   onDeleted: (id: string) => void;
   activeLink?: ReactNode;
+  openSetup: () => void;
   openModels: () => void;
 }) {
   const compact = !onBack;
@@ -607,9 +676,8 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
   const date = current ? current.startedAt ?? current.createdAt : 0;
   const selectedSource = source === "system" && !state.loopback ? null : source;
   const startable = status === "draft" || status === "interrupted";
-  const needsModel = startable && state.supported && !state.installed;
-  const canSetUpSpeakers = startable && state.installed && !state.active;
-  const canStart = canSetUpSpeakers && state.supported && !generating;
+  const needsSetup = startable && state.supported && !state.setupReady;
+  const canStart = startable && state.setupReady && !state.active && !generating;
   const canGenerate = current && !active && status && !isCapturing(status) &&
     (current.segments.length > 0 || !!current.notes.trim());
   const hasSummary = current && (current.hasSummary || !!current.summary || editSummary);
@@ -719,18 +787,12 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
         {active?.recoveringOverlap && <p className="meeting-hint" role="status">{m("overlapWorking")}</p>}
         {(active?.error || current.error) && <p className="error" role="alert">{meetingError(active?.error || current.error)}</p>}
         {startable && !state.supported && <p className="meeting-hint">{m("unavailable")}</p>}
-        {(needsModel || canSetUpSpeakers) && <div className="meeting-capture-setup">
-          {needsModel && <div className="meeting-install">
-            <p className="meeting-hint" role="status">{m(state.installing ? "installing" : "installHint")}</p>
-            {state.installing && <progress aria-label={m("installing")} max={100} value={state.installProgress > 0 ? state.installProgress : undefined} />}
-            <div className="meeting-actions">
-              {state.installing
-                ? <Button loading={busy === "cancelInstall"} onClick={() => void run("cancelInstall", meetingCancelInstall)}>{m("cancelInstall")}</Button>
-                : <Button variant="primary" loading={busy === "install"} onClick={() => void run("install", meetingInstall)}>{m("install")}</Button>}
-              <Button variant="ghost" onClick={openModels}>{m("models")}</Button>
-            </div>
-          </div>}
-          {canStart && <div className="meeting-start">
+        {needsSetup && <div className="meeting-capture-setup">
+          <p className="meeting-hint">{m("setupRequired")}</p>
+          <div className="meeting-actions"><Button onClick={openSetup}>{m("openSetup")}</Button></div>
+        </div>}
+        {canStart && <div className="meeting-capture-setup">
+          <div className="meeting-start">
             <fieldset aria-describedby={consentId} disabled={actionLocked}>
               <legend className="sr-only">{m("source")}</legend>
               {(state.loopback ? ["mic", "system"] as const : ["mic"] as const).map(option =>
@@ -739,46 +801,26 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
                   <span><strong>{m(option)}</strong><span className="meeting-hint">{m(option === "mic" ? "micHint" : "systemHint")}</span></span>
                 </label>)}
             </fieldset>
-            {selectedSource === "system" && state.overlapSupported && state.speakersInstalled &&
-              <div className="meeting-speaker-setup">
-                <p className="meeting-hint" id={`${consentId}-overlap`}>{m("overlapHint")}</p>
-                {state.overlapInstalled ? <label className="meeting-source-option">
-                  <input type="checkbox" checked={recoverOverlap} disabled={actionLocked || state.installing}
-                    aria-describedby={`${consentId}-overlap`} onChange={event => setRecoverOverlap(event.target.checked)} />
-                  <strong>{m("overlapOption")}</strong>
-                </label> : state.installingOverlap ? <>
-                  <progress max={100} value={state.installProgress} aria-label={m("overlapDownload")} />
-                  <Button variant="ghost" onClick={() => void run("cancelInstall", meetingCancelInstall)}>{m("cancelInstall")}</Button>
-                </> : <Button variant="ghost" disabled={actionLocked || state.installing}
-                  onClick={() => void run("install", meetingInstallOverlap)}>{m("overlapDownload")}</Button>}
-              </div>}
+            {selectedSource === "system" && state.overlapInstalled && <label className="meeting-source-option">
+              <input type="checkbox" checked={recoverOverlap} disabled={actionLocked}
+                onChange={event => setRecoverOverlap(event.target.checked)} />
+              <strong>{m("overlapOption")}</strong>
+            </label>}
             <div className="meeting-start-footer">
               <p id={consentId} className="meeting-hint">{m("consent")}</p>
-              <Button variant="primary" disabled={!selectedSource || actionLocked || state.releasing || state.installing} loading={busy === "capture"}
+              <Button variant="primary" disabled={!selectedSource || actionLocked || state.releasing} loading={busy === "capture"}
                 onClick={() => { if (selectedSource) void run("capture", () =>
                   meetingStart(id, selectedSource, selectedSource === "system" && !!state.overlapInstalled && recoverOverlap)); }}>
                 {busy !== "capture" && <Circle fill="currentColor" aria-hidden="true" />}{m("start")}
               </Button>
             </div>
-          </div>}
-          {canSetUpSpeakers && (!compact || !state.speakersInstalled) && <div className="meeting-speaker-setup">
-            {state.speakersInstalled ? <span className="meeting-hint"><Check size={14} aria-hidden="true" />{m("speakerReady")}</span> :
-              <>
-                <p className="meeting-hint">{m("speakerDownloadHint")}</p>
-                {state.installingSpeakers && <progress max={100} value={state.installProgress}
-                  aria-label={m("speakerDownload")} />}
-                {state.installingSpeakers
-                  ? <Button variant="ghost" onClick={() => void run("cancelInstall", meetingCancelInstall)}>{m("cancelInstall")}</Button>
-                  : <Button variant="ghost" disabled={actionLocked || state.installing}
-                    onClick={() => void run("install", meetingInstallSpeakers)}>{m("speakerDownload")}</Button>}
-              </>}
-          </div>}
+          </div>
         </div>}
       </section>}
       {state.error && state.error !== current.error && state.error !== active?.error && <div className="meeting-actions">
         <p className="error" role="alert">{meetingError(state.error)}</p>
       </div>}
-      {(actionError === "captureError" || actionError === "installError") && !current.error &&
+      {actionError === "captureError" && !current.error &&
         <p className="error" role="alert">{meetingError(reason, actionError)}</p>}
 
       <div className="meeting-workspace">

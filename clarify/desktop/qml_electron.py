@@ -608,7 +608,11 @@ class ElectronDesktopProcess(QObject):
             meeting_state = self._last_meetings or {}
             self._allow_electron_activation()
             if sys.platform not in {"darwin", "win32"} or not (
-                meeting_state.get("active") or meeting_state.get("interruptedId")
+                meeting_state.get("active")
+                or (
+                    meeting_state.get("setupReady")
+                    and meeting_state.get("interruptedId")
+                )
             ):
                 self.bridge.openSettings()
             self._send({"window": "meetings-show"})
