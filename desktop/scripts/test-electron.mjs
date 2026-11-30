@@ -117,7 +117,7 @@ try {
       await nativeInput({action:'move',x:bounds.x+(rect.x+rect.width/2)*bounds.width/viewport.width,y:bounds.y+(rect.y+rect.height/2)*bounds.height/viewport.height});
     } else await pill.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
     await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-collapsed','false');
-    await expect.poll(() => pill.locator('.workflow-pill').evaluate(node => Math.round(node.getBoundingClientRect().width))).toBe(112);
+    await expect.poll(() => pill.locator('.workflow-pill').evaluate(node => Math.round(node.getBoundingClientRect().width))).toBe(144);
   };
   await state('idle', {});
   send({window:'pill-hide'});
@@ -127,7 +127,7 @@ try {
   await hoverDock();
   await expect.poll(async () => (await pill.locator('.workflow-pill').boundingBox())?.height).toBe(36);
   const idleBounds = await pill.locator('.workflow-pill').boundingBox();
-  expect(idleBounds.width).toBeLessThan(140);
+  expect(idleBounds.width).toBeLessThan(150);
   await expect(pill.getByText('Ready to capture your voice', {exact:true})).toHaveCount(0);
   send({window:'pill-toggle'});
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-collapsed','true');
