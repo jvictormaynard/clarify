@@ -355,6 +355,7 @@ class MeetingsTests(unittest.TestCase):
                 [call.args[1] for call in feed.call_args_list], [microphone, system]
             )
             self.assertTrue(self.controller.state()["active"]["systemAudio"])
+            self.assertEqual(self.controller.state()["level"], 0x6655 / 32768)
 
             self.controller.release_media(admission["captureId"])
             first.close.assert_called_once_with()
@@ -362,10 +363,12 @@ class MeetingsTests(unittest.TestCase):
             self.wait_for(
                 lambda: self.controller.state()["active"]["status"] == "paused"
             )
+            self.assertEqual(self.controller.state()["level"], 0)
 
             resumed = self.controller.resume(meeting)
             self.assertEqual(factory.call_count, 1)
             self.begin_audio(meeting)
+            self.assertEqual(self.controller.state()["level"], 0x2211 / 32768)
             self.controller.release_media(admission["captureId"])
             second.close.assert_not_called()
             self.controller.stop(meeting)

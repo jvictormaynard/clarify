@@ -62,14 +62,17 @@ export interface WorkflowState {
   dictationWritingStyle: WritingStyle | ''; writingStyleRefinementAllowed: boolean;
 }
 type Method = 'startRecordingFromButton' | 'stopRecording' | 'cancelRecording' | 'chooseTranslation' | 'cancelTranslation' | 'openSettings' | 'openFiles' | 'showResult' | 'copyResult' | 'finish' | 'reset' | 'undoCancellation' | 'dismissFeedback' | 'retryTranscription' | 'pasteLastTranscription' | 'toggleWindow' | 'quit' | 'runTextAction' | 'selectQuickMicrophone' | 'refreshMicrophones' | 'installUpdate';
+type MeetingIndicator = { status?: MeetingActivity; id?: string; level?: number };
 function languageName(code: string, locale: string) {
   const name = new Intl.DisplayNames([locale], {type:'language'}).of(code) || code;
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 }
 export function Pill() {
   const [state, setState] = useState<Partial<WorkflowState>>({surface: 'idle'});
-  const [meetingActivity, setMeetingActivity] = useState<MeetingActivity>();
-  const [meetingId, setMeetingId] = useState<string>();
+  const [{ status: meetingActivity, id: meetingId, level: meetingLevel }, setMeeting] = useState<MeetingIndicator>({});
+  const meetingActive = !!meetingActivity && meetingActivity !== "interrupted";
+  const result = !meetingActive && ['result', 'voice_result', 'voice_error'].includes(state.surface || '');
+  const translation = !meetingActive && state.surface === 'translation_picker';
   const [openingMeeting, setOpeningMeeting] = useState(false);
   const [error, setError] = useState('');
   const moreOptions = useRef<HTMLButtonElement>(null);
@@ -127,14 +130,14 @@ export function Pill() {
   if (state.feedbackVisible) retainedFeedback.current = state;
   const [feedbackWidth, setFeedbackWidth] = useState(242);
   useLayoutEffect(() => {
-    if (!state.feedbackVisible) return;
+    if (!state.feedbackVisible || meetingActive) return;
     const layout = feedbackLayer.current && getComputedStyle(feedbackLayer.current);
     const inset = layout ? parseFloat(layout.paddingLeft) + parseFloat(layout.paddingRight) + parseFloat(layout.columnGap) : 60;
     setFeedbackWidth(Math.min(620, Math.max(120, Math.ceil((feedbackLabel.current?.scrollWidth || 0) + (feedbackActions.current?.offsetWidth || 0) + inset + 2))));
-  }, [state.feedbackVisible, state.feedbackTitle, state.canUndoCancellation, state.canRetryTranscription, state.canShowResult, state.recoveryResultVisible, state.refinementFailed, state.surface, state.uiLanguage, state.targetIcon]);
+  }, [meetingActive, state.feedbackVisible, state.feedbackTitle, state.canUndoCancellation, state.canRetryTranscription, state.canShowResult, state.recoveryResultVisible, state.refinementFailed, state.surface, state.uiLanguage, state.targetIcon]);
   useLayoutEffect(() => {
     if (completion && doneContent.current) setDoneWidth(Math.max(72, Math.ceil(doneContent.current.getBoundingClientRect().width) + 24));
-  }, [completion, state.uiLanguage]);
+  }, [completion, meetingActive, state.uiLanguage]);
   const run = (method: Method, ...args: unknown[]) => {
     setMenu(false); setLanguageMenu(false); setSubmenu(null); setError('');
     void electron()?.call('workflow', method, args).catch(error => setError(String(error)));
@@ -152,21 +155,21 @@ export function Pill() {
   };
   useEffect(() => {
     dock.workflowChanged();
-  }, [state.surface]);
+  }, [state.surface, meetingActivity]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (submenu) { clearSubmenuTimer(); setSubmenu(null); (submenu === 'microphone' ? microphoneTrigger : actionsTrigger).current?.focus(); return; }
       if (menu || languageMenu) { if (menu) moreOptions.current?.focus(); setMenu(false); setLanguageMenu(false); return; }
-      if (state.surface === 'translation_picker') run('cancelTranslation');
-      else if (['result', 'voice_result', 'voice_error'].includes(state.surface || '')) run('reset');
+      if (translation) run('cancelTranslation');
+      else if (result) run('reset');
       else dock.collapse();
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [state.surface, menu, languageMenu, submenu]);
+  }, [translation, result, menu, languageMenu, submenu]);
   useEffect(() => {
-    if (state.surface !== 'translation_picker') return;
+    if (!translation) return;
     const focusLanguage = () => {
       const list = document.querySelector('.pill-languages');
       if (!list?.contains(document.activeElement)) list?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true});
@@ -174,16 +177,13 @@ export function Pill() {
     focusLanguage();
     window.addEventListener('focus', focusLanguage);
     return () => window.removeEventListener('focus', focusLanguage);
-  }, [state.surface]);
+  }, [translation]);
   useEffect(() => {
     document.documentElement.classList.add('pill-surface');
     document.title = 'Clarify';
     const off = electron()?.subscribe(message => {
       if (message.event === 'workflow') { const next = message.state as unknown as WorkflowState; setUiLanguage(next.uiLanguage); setState(next); }
-      if (message.event === 'meeting-status') {
-        setMeetingActivity(message.state.status as MeetingActivity | undefined);
-        setMeetingId(message.state.id as string | undefined);
-      }
+      if (message.event === 'meeting-status') setMeeting(message.state as MeetingIndicator);
     });
     void electron()?.ready();
     return () => {
@@ -233,19 +233,19 @@ export function Pill() {
   }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, state.feedbackVisible, meetingActivity, meetingId]);
   const button = (label: string, icon: React.ReactNode, method: Method, disabled = false) => <button type="button" aria-label={t(label)} disabled={disabled} onClick={() => run(method)}>{icon}<span className="pill-tooltip">{method === 'startRecordingFromButton' ? <>{t('Ditar')}{state.recordingShortcut && <kbd>{state.recordingShortcut}</kbd>}</> : t(label)}</span></button>;
   const processing = state.busy || state.transitionPending || state.surface === 'processing' || state.surface === 'voice_processing';
-  const result = ['result', 'voice_result', 'voice_error'].includes(state.surface || '');
-  const translation = state.surface === 'translation_picker';
   const feedback = retainedFeedback.current;
   const done = !!completion && !processing && !state.recording && !state.feedbackVisible;
-  const capture = !!(state.recording || processing || state.feedbackVisible || done);
-  const starting = (state.transitionPending && !state.canRetryTranscription && !state.cancellationVisible) || (state.recording && !state.recordingReady);
+  const capture = !meetingActive && !!(state.recording || processing || state.feedbackVisible || done);
+  const starting = capture && ((state.transitionPending && !state.canRetryTranscription && !state.cancellationVisible) || (state.recording && !state.recordingReady));
   const problem = !!state.feedbackVisible && (state.surface === 'error' || state.surface === 'voice_error' || !!state.refinementFailed);
   const width = state.feedbackVisible ? feedbackWidth : done ? doneWidth : state.recording ? (state.showRecordingStop ? (starting ? 112 : 128) : starting ? (state.targetIcon ? 96 : 72) : state.targetIcon ? 104 : 72) : state.targetIcon ? 96 : 72;
-  const collapsed = !dock.expanded && !capture && !result && !translation && !menu && !languageMenu && !error;
+  const meeting = !capture && !result && !translation ? meetingActivity : undefined;
+  const meetingRecording = meeting === "recording";
+  const collapsed = !dock.expanded && !capture && !result && !translation && !meeting && !menu && !languageMenu && !error;
   return <main className="pill-stage" onPointerDownCapture={dock.press} onPointerUpCapture={dock.release} onPointerCancelCapture={dock.release}>
-    <section data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined} data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible} data-feedback-problem={problem} data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording} className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${collapsed ? ' pill-collapsed' : ''}`} aria-label={t(state.status || 'Clarify')} aria-busy={!!starting}
+    <section data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined} data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible} data-feedback-problem={problem} data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording} data-meeting={meeting} className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${meeting ? ' pill-meeting' : ''}${collapsed ? ' pill-collapsed' : ''}`} aria-label={meeting ? meetingsLabel(meeting) : t(state.status || 'Clarify')} aria-busy={!!starting}
       style={{ width: capture && !result && !translation ? width : undefined }}
-      tabIndex={!capture && !result && !translation ? 0 : undefined}
+      tabIndex={!meeting && !capture && !result && !translation ? 0 : undefined}
       onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave}
       onFocusCapture={dock.expand}
       onKeyDown={event => {
@@ -292,7 +292,19 @@ export function Pill() {
           </div>
         </div>
       </> : <>
-          {button('Iniciar gravação', <Mic />, 'startRecordingFromButton', !!meetingActivity && meetingActivity !== "interrupted")}
+        {meeting && <>
+          <button type="button" className="pill-meeting-open" aria-label={meetingRecording ? meetingsLabel("workspace") : undefined}
+            onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
+            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active /> : <span>{meetingsLabel(meeting)}</span>}
+          </button>
+          {meetingId && (meetingRecording || meeting === "paused") &&
+            <button type="button" className="pill-meeting-stop" aria-label={meetingsLabel("stop")}
+              onClick={() => void electron()?.window("stopMeeting", meetingId).catch(error => setError(String(error)))}>
+              <Square aria-hidden="true" />
+            </button>}
+        </>}
+        {(!meeting || meeting === "interrupted") && <>
+          {button('Iniciar gravação', <Mic />, 'startRecordingFromButton')}
           {electron()?.separateMeetingWindow && !meetingActivity && <button type="button" className="pill-new-meeting"
             aria-label={meetingText('create')} disabled={openingMeeting} onClick={event => {
               if (event.detail <= 1) void newMeeting();
@@ -304,22 +316,11 @@ export function Pill() {
             setMenu(!menu); setLanguageMenu(false); setSubmenu(null);
             if (!menu) void electron()?.call('workflow', 'refreshMicrophones', []).catch(error => setError(String(error)));
           }}><Settings /><span className="pill-tooltip">{t("Mais opções")}</span>{state.updateAvailable && <i className="pill-update-dot" />}</button>
+        </>}
       </>}
       </div>
     </section>
-    {meetingActivity && !result && !translation && <div className="pill-meeting" data-active={meetingActivity === "recording"}>
-      <button type="button" data-pill-interactive
-        onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
-        <span aria-hidden="true" />{meetingsLabel(meetingActivity)}
-      </button>
-      {meetingId && (meetingActivity === "recording" || meetingActivity === "paused") &&
-        <button type="button" data-pill-interactive className="pill-meeting-stop"
-          aria-label={meetingsLabel("stop")} title={meetingsLabel("stop")}
-          onClick={() => void electron()?.window("stopMeeting", meetingId).catch(error => setError(String(error)))}>
-          <Square aria-hidden="true" />
-        </button>}
-    </div>}
-    {state.recording && state.liveTranscript && <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}>{state.liveTranscript}</div>}
+    {capture && state.recording && state.liveTranscript && <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}>{state.liveTranscript}</div>}
     {languageMenu && <nav data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
       {['auto', 'en', 'pt', 'es', 'de', 'ru'].map(code => <button key={code} aria-pressed={state.language === code} onClick={() => {
         setLanguageMenu(false);

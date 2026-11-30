@@ -21,29 +21,30 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-stage button:disabled { opacity: .4; cursor: default; }
 .pill-stage button:focus-visible { outline: 2px solid var(--ring); }
 .pill-stage svg { width: 18px; height: 18px; flex-shrink: 0; }
-.pill-stage .pill-meeting {
-  position: absolute;
-  display: flex;
-  bottom: 48px;
-  left: 50%;
-  translate: -50% 0;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--foreground);
-  font-size: 12px;
-  white-space: nowrap;
+.workflow-pill.pill-meeting {
+  width: max-content;
+  width: calc-size(max-content, size);
+  max-width: calc(100% - 16px);
 }
-.pill-stage .pill-meeting button { padding: 0 11px; }
-.pill-stage .pill-meeting-stop {
-  padding: 0;
-  border-inline-start: 1px solid var(--border);
-  border-radius: 0 13px 13px 0;
-  color: var(--destructive);
+.pill-meeting:not([data-meeting="interrupted"]) { overflow: hidden; }
+.pill-meeting[data-meeting="recording"] {
+  width: 86px;
+  height: 24px;
+  background: color-mix(in srgb, var(--pill-background) 78%, transparent);
+  border-color: color-mix(in srgb, var(--pill-recording-border) 65%, transparent);
 }
-.pill-meeting-stop svg { width: 12px; height: 12px; }
-.pill-meeting span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); }
-.pill-meeting[data-active="true"] span { background: var(--destructive); }
+.pill-meeting .pill-content { padding: 0 4px; }
+.pill-stage .pill-meeting-open { flex: 1; min-width: 0; font-size: 12px; }
+.pill-meeting:not([data-meeting="recording"]) .pill-meeting-open { padding-inline: 8px; }
+.pill-meeting-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill-meeting button:focus-visible { outline-offset: -2px; }
+.pill-stage .pill-meeting-stop svg { width: 10px; height: 10px; fill: currentColor; }
+.pill-meeting[data-meeting="recording"] button { min-height: 24px; }
+.pill-meeting:is([data-meeting="starting"], [data-meeting="recording"]) .pill-meeting-open:hover { background: transparent; }
+.pill-meeting[data-meeting="recording"] .pill-meter { width: 38px; transform: scaleY(.58); opacity: .72; }
+.pill-meeting[data-meeting="recording"] .pill-meter i { width: 2px; }
+.pill-meeting[data-meeting="recording"] .pill-meeting-stop svg { width: 7px; height: 7px; opacity: .8; }
+.pill-meeting[data-meeting="recording"] button:is(:hover, :focus-visible) :is(.pill-meter, svg) { opacity: 1; }
 .pill-live-layer, .pill-feedback-layer, .pill-motion-layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 180ms cubic-bezier(.215,.61,.355,1), translate 180ms cubic-bezier(.215,.61,.355,1); }
 .pill-live-layer[data-visible="true"], .pill-feedback-layer[data-visible="true"], .pill-motion-layer[data-visible="true"] { opacity: 1; pointer-events: auto; }
 .pill-feedback-layer { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 40px; translate: 6px 0; }
