@@ -38,6 +38,8 @@ class CloudflareTurn:
             headers={
                 "Authorization": "Bearer " + self.token,
                 "Content-Type": "application/json",
+                # Cloudflare rejects the default Python urllib user agent.
+                "User-Agent": "Clarify-Signaling/1.0",
             },
         )
         try:
