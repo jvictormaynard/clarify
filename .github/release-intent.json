@@ -1,14 +1,15 @@
 {
   "schema": 2,
   "component": "mobile",
-  "version": "0.17.3",
-  "base_sha": "f102c15484496e9e9946654600089d0b14e37c45",
-  "notes": "Prepare build 95 for internal TestFlight. It includes paired-computer processing, account provider discovery, and the Xcode extension project fix. Use the exact-source CI checks. Verify the keyboard on an iPhone before an App Store submission.",
+  "version": "0.17.4",
+  "base_sha": "00c5f09ff55d954d8f587a010c97490f6a28d676",
+  "notes": "Internal TestFlight pilot for paired-computer dictation away from Wi-Fi. Includes the production WebRTC signaling endpoint and improved remote connection status. Verify dictation on a physical iPhone over cellular.",
   "evidence": {
-    "build": "95",
-    "highest_build": "94",
+    "build": "96",
+    "highest_build": "95",
     "pending_builds_checked": true,
-    "checked_at": "2026-11-26T03:04:11Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/45746501320"
+    "checked_at": "2026-11-30T00:51:56Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46324010489",
+    "internal_testing": true
   }
 }
