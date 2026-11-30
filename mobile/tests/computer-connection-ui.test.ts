@@ -111,14 +111,16 @@ test('missing WebRTC setup offers only the recovery action that applies', async 
   assert.equal(signedOut.find('computer.remote-recover'), undefined);
 });
 
-test('WebRTC check offers a retry after failure and stops offering it on connection', async () => {
+test('WebRTC check verifies internet after failure and can check again after connecting', async () => {
   const failed = fixture('webrtc_failed', { status: 'offline' });
   await failed.find('computer.remote-recover').props.onPress();
-  assert.deepEqual(failed.commands, [['computer', 'refresh']]);
+  assert.deepEqual(failed.commands, [['computer', 'refresh-internet']]);
   for (const checking of [fixture('webrtc_checking', { busy: true }), fixture('webrtc_ready', { refreshing: true })]) {
     assert.equal(checking.find('computer.remote-recover').props.loading, true);
   }
-  assert.equal(fixture('connected').find('computer.remote-recover'), undefined);
+  const connected = fixture('connected');
+  await connected.find('computer.remote-recover').props.onPress();
+  assert.deepEqual(connected.commands, [['computer', 'refresh-internet']]);
 });
 
 test('account entry is confined to remote authorization and in-flight activation cannot be repeated', () => {

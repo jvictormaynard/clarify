@@ -67,6 +67,7 @@ public class ClarifyCoreModule: Module {
             ComputerConnection.shared.disconnect()
             ClarifyAudioSession.shared.destinationChanged()
           case "refresh": try await ComputerConnection.shared.refresh()
+          case "refresh-internet": try await ComputerConnection.shared.refresh(preferInternet: true)
           default: throw ComputerFailure.invalidResponse
           }
           ClarifyAudioSession.shared.libraryChanged()

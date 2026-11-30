@@ -25,9 +25,10 @@ export function ComputerConnectionCard() {
   const computer = account?.computer;
   const busy = accountBusy || !!computer?.busy;
   const paired = computer?.paired === true;
-  const refresh = () => {
+  const refresh = () => computerCommand('refresh').catch(report);
+  const refreshInternet = () => {
     setRefreshing(true);
-    return computerCommand('refresh').catch(report).finally(() => setRefreshing(false));
+    return computerCommand('refresh-internet').catch(report).finally(() => setRefreshing(false));
   };
   const scan = () => void computerCommand('scan').catch(report);
   const disconnect = () => Alert.alert(t('Desconectar computador?'),
@@ -54,19 +55,19 @@ export function ComputerConnectionCard() {
       </>}
     </Card>
     {paired && account && <RemoteAccess account={account} busy={busy} accountCommand={accountCommand}
-      refresh={refresh} refreshing={refreshing} scan={scan} />}
+      refresh={refresh} refreshInternet={refreshInternet} refreshing={refreshing} scan={scan} />}
   </View>;
 }
 
-function RemoteAccess({ account, busy, accountCommand, refresh, refreshing, scan }: {
+function RemoteAccess({ account, busy, accountCommand, refresh, refreshInternet, refreshing, scan }: {
   account: AccountSnapshot; busy: boolean; refreshing: boolean;
-  accountCommand: (action: string, value?: string) => Promise<void>; refresh: () => void; scan: () => void;
+  accountCommand: (action: string, value?: string) => Promise<void>; refresh: () => void; refreshInternet: () => void; scan: () => void;
 }) {
   const c = usePalette();
   const computer = account.computer!;
   const remote = computer.remoteStatus ?? 'unavailable';
-  const canCheckWebRTC = ['webrtc_ready', 'webrtc_failed', 'webrtc_checking'].includes(remote);
-  const checking = remote === 'webrtc_checking' || (refreshing && (canCheckWebRTC || remote === 'connected'));
+  const canCheckWebRTC = ['webrtc_ready', 'webrtc_failed', 'webrtc_checking', 'connected'].includes(remote);
+  const checking = remote === 'webrtc_checking' || (refreshing && canCheckWebRTC);
   const reachable = ['ready', 'not_ready'].includes(computer.status);
   const authorization = ['account_required', 'authorization_required'].includes(remote);
   const renew = remote === 'account_required' && account.signedIn;
@@ -96,7 +97,7 @@ function RemoteAccess({ account, busy, accountCommand, refresh, refreshing, scan
       ? <Button primary testID="computer.reauthenticate" disabled={busy} loading={busy} onPress={() => void accountCommand('logout').catch(report)}>{t('Entrar novamente')}</Button>
       : !account.signedIn ? <AccountSignIn account={account} busy={busy} command={accountCommand} />
       : <Button primary testID="computer.authorize-remote" disabled={busy || !reachable} onPress={() => void accountCommand('connect').catch(report)}>{t('Ativar acesso pela internet')}</Button>)}
-    {canCheckWebRTC && <Button testID="computer.remote-recover" disabled={busy && !checking} loading={checking} onPress={refresh}>{t('Verificar conexão pela internet')}</Button>}
+    {canCheckWebRTC && <Button testID="computer.remote-recover" disabled={busy} loading={checking} onPress={refreshInternet}>{t('Verificar conexão pela internet')}</Button>}
     {['failed', 'cancelled', 'unavailable'].includes(remote) && <Button primary={reachable} testID="computer.remote-recover" disabled={busy} onPress={refresh}>{t('Verificar ativação')}</Button>}
   </Card>;
 }
