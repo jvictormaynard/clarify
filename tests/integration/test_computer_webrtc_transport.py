@@ -89,6 +89,7 @@ class ControlTests(unittest.TestCase):
             opener.open.assert_called_once()
             request = opener.open.call_args.args[0]
             self.assertEqual(request.get_header("Authorization"), "Bearer token")
+            self.assertEqual(request.get_header("User-agent"), "Clarify-Signaling/1.0")
             self.assertEqual(json.loads(request.data), {"ttl": 900})
             second_ticket = call("create")["ticket"]
 
