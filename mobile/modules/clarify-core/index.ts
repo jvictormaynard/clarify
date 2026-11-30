@@ -95,7 +95,7 @@ export default requireNativeModule<{
   saveAccountTextActions(actions: AccountTextActionDefinition[], revision: string, lease: string, context: string): Promise<AccountTextActionLibrary>;
   getAccount(): Promise<AccountSnapshot>;
   accountCommand(action: string, value: string): Promise<AccountSnapshot>;
-  computerCommand(action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'disconnect'): Promise<AccountSnapshot>;
+  computerCommand(action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'refresh-internet' | 'disconnect'): Promise<AccountSnapshot>;
   processText(action: 'rewrite' | 'translate', text: string, language: string, context: string): Promise<string>;
   processTextAction(actionID: string, actionRevision: string, text: string, language: string, context: string): Promise<string>;
   getKeyboardAutocorrectEnabled(): Promise<boolean>;

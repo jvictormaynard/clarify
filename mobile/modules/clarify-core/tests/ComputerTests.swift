@@ -9,6 +9,7 @@ final class ComputerTests: XCTestCase {
     let computerID = ComputerTests.computer
     var canStartOperation = true
     var closed = false
+    var statusOffline = false
     var live = false
     var recognitionCalls: [(String, UUID, String, [String: Any])] = []
     var requests: [URLRequest] = []
@@ -16,6 +17,7 @@ final class ComputerTests: XCTestCase {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
       guard !closed else { throw ComputerFailure.offline }
       requests.append(request)
+      if statusOffline && request.url?.path == "/v1/computer/status" { throw ComputerFailure.offline }
       let object: [String: Any] = request.url?.path.hasSuffix("/status") == true
         ? ["schema_version": 1, "computer_id": computerID.uuidString, "computer_name": "Fixture PC", "ready": true, "live_recognition": live] : [:]
       return (try JSONSerialization.data(withJSONObject: object),
@@ -62,6 +64,19 @@ final class ComputerTests: XCTestCase {
     XCTAssertTrue(peer.closed)
     XCTAssertEqual(f.requests.map { $0.url!.path }, ["/v1/computer/status"])
     XCTAssertEqual(peer.requests.map { $0.httpMethod }, ["GET"])
+  }
+  @MainActor func testFailedPeerStatusTriesTheOnlyPinnedLANRoute() async throws {
+    let f = Fixture(paired: true), peer = RTCPeer()
+    try f.connection.configureWebRTC(peer)
+    peer.statusOffline = true
+
+    try await f.connection.refresh()
+
+    XCTAssertTrue(peer.closed)
+    XCTAssertTrue(f.connection.ready)
+    XCTAssertEqual(peer.requests.map { $0.httpMethod }, ["GET"])
+    XCTAssertEqual(f.requests.map { $0.httpMethod }, ["GET"])
+    XCTAssertEqual(f.requests.first?.url?.absoluteString, Self.route.url + "/v1/computer/status")
   }
   @MainActor func testLiveUsesOneClaimAndFinalWithoutWAVUpload() async throws {
     let f = Fixture(paired: true), peer = RTCPeer()

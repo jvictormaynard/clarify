@@ -239,9 +239,9 @@ final class ComputerConnection {
       catch ComputerFailure.offline { /* The computer card shows the remote check result. */ }
     }
   }
-  @MainActor func refresh(registerRemote: Bool = false) async throws {
+  @MainActor func refresh(registerRemote: Bool = false, preferInternet: Bool = false) async throws {
     guard let credential else { throw ComputerFailure.authentication }
-    guard !busy else { throw ComputerFailure.busy }
+    guard !busy, !preferInternet || operations.isEmpty else { throw ComputerFailure.busy }
     let owner = generation; busy = true; ready = false; activeRoute = nil; status = "offline"
     actionReadiness = .unavailable
     textActions = .loading; outputPreferencesSupported = false; processingCapabilities = .unavailable
@@ -253,6 +253,21 @@ final class ComputerConnection {
     if let current = webRTC, !current.canStartOperation {
       webRTCIdentity = UUID(); webRTC = nil; current.close()
     }
+    if preferInternet {
+      webRTCIdentity = UUID(); webRTC?.close(); webRTC = nil
+      try await connectWebRTC(credential, owner: owner, forceRelay: true)
+    }
+    refreshed = try await refreshRoutes(credential, owner: owner, registerRemote: registerRemote)
+    if !refreshed, !preferInternet, webRTC == nil {
+      try await connectWebRTC(credential, owner: owner, forceRelay: false)
+      if webRTC != nil {
+        refreshed = try await refreshRoutes(credential, owner: owner, registerRemote: false)
+      }
+    }
+    guard accepts(owner) else { throw CancellationError() }
+    if !refreshed { throw ComputerFailure.offline }
+  }
+  @MainActor private func connectWebRTC(_ credential: ComputerCredential, owner: UInt64, forceRelay: Bool) async throws {
     #if canImport(WebKit)
     if webRTC == nil, let binding = credential.webrtc, CloudAccount.shared.configured {
       let connectionID = UUID(); webRTCIdentity = connectionID
@@ -266,7 +281,7 @@ final class ComputerConnection {
           self.webRTC = nil; self.ready = false; self.actionReadiness = .unavailable
         }
         do {
-          try await engine.connect()
+          try await engine.connect(forceRelay: forceRelay)
           try Task.checkCancellation()
           guard accepts(owner) else { throw CancellationError() }
           webRTC = engine
@@ -282,11 +297,24 @@ final class ComputerConnection {
       }
     }
     #endif
+  }
+  @MainActor private func statusResponse(route: ComputerRoute, token: String, owner: UInt64) async throws -> (Data, Int) {
+    let hadPeer = webRTC != nil
+    do {
+      return try await send("GET", path: "/v1/computer/status", route: route, token: token, timeout: route.statusTimeout, owner: owner)
+    } catch ComputerFailure.offline where hadPeer {
+      // Only status is safe to repeat on the paired route after losing a peer.
+      webRTC?.close(); webRTC = nil; webRTCIdentity = UUID()
+      webRTCStatus = .failed
+      return try await send("GET", path: "/v1/computer/status", route: route, token: token, timeout: route.statusTimeout, owner: owner)
+    }
+  }
+  @MainActor private func refreshRoutes(_ credential: ComputerCredential, owner: UInt64, registerRemote: Bool) async throws -> Bool {
     for route in credential.routes {
       try Task.checkCancellation()
       guard accepts(owner) else { throw CancellationError() }
       do {
-        let (data, code) = try await send("GET", path: "/v1/computer/status", route: route, token: credential.sessionToken, timeout: route.statusTimeout, owner: owner)
+        let (data, code) = try await statusResponse(route: route, token: credential.sessionToken, owner: owner)
         guard accepts(owner) else { throw CancellationError() }
         if [401, 403].contains(code) { try invalidate(); throw ComputerFailure.authentication }
         guard code == 200 else { throw ComputerFailure.invalidResponse }
@@ -317,14 +345,14 @@ final class ComputerConnection {
             remoteStatus = "authorization_required"
           }
         }
-        refreshed = true; return
+        return true
       } catch ComputerFailure.offline {
         try Task.checkCancellation()
         guard accepts(owner) else { throw CancellationError() }
       }
     }
     guard accepts(owner) else { throw CancellationError() }
-    ready = false; status = "offline"; throw ComputerFailure.offline
+    return false
   }
   @MainActor private func invalidate() throws {
     // Clear in-memory authority even if Keychain deletion fails. The mode stays

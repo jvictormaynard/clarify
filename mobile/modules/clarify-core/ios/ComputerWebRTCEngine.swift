@@ -9,7 +9,9 @@ import WebKit
   private let identity: TextAccountIdentity
   private var view: WKWebView?
   private var loaded: CheckedContinuation<Void, Error>?
+  private var evaluations: [UUID: CheckedContinuation<Any?, Error>] = [:]
   private var closed = false
+  private var ticket: String?
   private var connectedAt: Date?
   // TURN credentials last 15 minutes. Renew before a new operation once this
   // connection is five minutes old, leaving room for capture and finalization.
@@ -42,21 +44,52 @@ import WebKit
     network.httpCookieStorage = nil; network.urlCache = nil; network.timeoutIntervalForRequest = 10
     session = URLSession(configuration: network, delegate: self, delegateQueue: .main)
   }
-  func connect() async throws {
-    guard let view, let url = Self.resources.url(forResource: "computer-webrtc", withExtension: "html", subdirectory: "ComputerWebRTC") ?? Self.resources.url(forResource: "computer-webrtc", withExtension: "html") else { throw ComputerFailure.offline }
+  func connect(forceRelay: Bool) async throws {
+    let deadline = Task { @MainActor [weak self] in
+      do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { return }
+      self?.close()
+    }
+    defer { deadline.cancel() }
+    try await withTaskCancellationHandler {
+      try Task.checkCancellation()
+      try await loadAndConnect(forceRelay: forceRelay)
+      try Task.checkCancellation()
+    } onCancel: {
+      Task { @MainActor in self.close() }
+    }
+  }
+  private func loadAndConnect(forceRelay: Bool) async throws {
+    guard !closed, let view, let url = Self.resources.url(forResource: "computer-webrtc", withExtension: "html", subdirectory: "ComputerWebRTC") ?? Self.resources.url(forResource: "computer-webrtc", withExtension: "html") else { throw ComputerFailure.offline }
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       loaded = continuation; view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
-    let args: [String: Any] = ["host": computerID.uuidString.lowercased(), "key": binding.public_key]
-    _ = try await view.callAsyncJavaScript("await window.clarifyRTC.connect(host, key)", arguments: args, in: nil, contentWorld: .page)
+    guard !closed else { throw ComputerFailure.offline }
+    let args: [String: Any] = ["host": computerID.uuidString.lowercased(), "key": binding.public_key, "relay": forceRelay]
+    _ = try await evaluate("await window.clarifyRTC.connect(host, key, relay)", arguments: args)
     guard !closed, CloudAccount.shared.acceptsTextIdentity(identity) else { close(); throw ComputerFailure.authentication }
     connectedAt = Date()
   }
-  private func invoke(_ value: [String: Any], timeout: Int) async throws -> Any? {
+  private func evaluate(_ script: String, arguments: [String: Any]) async throws -> Any? {
     guard !closed, let view else { throw ComputerFailure.offline }
+    let id = UUID()
+    return try await withCheckedThrowingContinuation { continuation in
+      evaluations[id] = continuation
+      view.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { [weak self] result in
+        self?.evaluations.removeValue(forKey: id)?.resume(with: result.map { Optional($0) })
+      }
+    }
+  }
+  private func invoke(_ value: [String: Any], timeout: Int) async throws -> Any? {
+    // JavaScript timers can pause while WebKit is suspended during a network
+    // change. The native deadline retires the peer and settles pending calls.
+    let deadline = Task { @MainActor [weak self] in
+      do { try await Task.sleep(nanoseconds: UInt64(timeout + 2_000) * 1_000_000) } catch { return }
+      self?.close()
+    }
+    defer { deadline.cancel() }
     do {
-      return try await view.callAsyncJavaScript("return await window.clarifyRTC.send(value, timeout)",
-        arguments: ["value": value, "timeout": timeout], in: nil, contentWorld: .page)
+      return try await evaluate("return await window.clarifyRTC.send(value, timeout)",
+        arguments: ["value": value, "timeout": timeout])
     } catch {
       // End this uncertain connection. A later explicit preparation may connect
       // again, but this request is never replayed.
@@ -97,11 +130,34 @@ import WebKit
     guard !closed else { return }; closed = true
     onClose()
     loaded?.resume(throwing: ComputerFailure.offline); loaded = nil
+    for evaluation in evaluations.values { evaluation.resume(throwing: ComputerFailure.offline) }
+    evaluations.removeAll()
     for task in tasks.values { task.cancel() }; tasks.removeAll()
-    session?.invalidateAndCancel()
+    closeTicket()
     view?.evaluateJavaScript("window.clarifyRTC?.close()", completionHandler: nil)
     view?.configuration.userContentController.removeScriptMessageHandler(forName: "signal")
     view?.stopLoading(); view?.navigationDelegate = nil; view = nil
+  }
+  private func signalRequest(_ fields: [String: Any], token: String) throws -> URLRequest {
+    var body = fields; body["host"] = computerID.uuidString.lowercased()
+    let data = try JSONSerialization.data(withJSONObject: body)
+    guard data.count <= 131072 else { throw ComputerFailure.invalidResponse }
+    var request = URLRequest(url: URL(string: binding.signal_url)!)
+    request.httpMethod = "POST"; request.httpBody = data
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    return request
+  }
+  private func closeTicket() {
+    guard let ticket, CloudAccount.shared.acceptsTextIdentity(identity), let token = identity.credential,
+      var request = try? signalRequest(["action": "close", "ticket": ticket], token: token) else {
+      session?.invalidateAndCancel()
+      return
+    }
+    self.ticket = nil
+    request.timeoutInterval = 3
+    session.dataTask(with: request) { _, _, _ in }.resume()
+    session.finishTasksAndInvalidate()
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded?.resume(); loaded = nil }
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { close() }
@@ -124,13 +180,7 @@ import WebKit
     let task = Task<Any, Error> {
       defer { tasks.removeValue(forKey: id) }
       do {
-        var body = value; body["host"] = computerID.uuidString.lowercased()
-        let data = try JSONSerialization.data(withJSONObject: body)
-        guard data.count <= 131072 else { throw ComputerFailure.invalidResponse }
-        var request = URLRequest(url: URL(string: binding.signal_url)!)
-        request.httpMethod = "POST"; request.httpBody = data
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let request = try signalRequest(value, token: token)
         let (stream, response) = try await session.bytes(for: request)
         var bytes = Data()
         for try await byte in stream {
@@ -139,6 +189,12 @@ import WebKit
         }
         guard !closed, CloudAccount.shared.acceptsTextIdentity(identity), (response as? HTTPURLResponse)?.statusCode == 200 else { throw ComputerFailure.authentication }
         let object = try ComputerJSON.object(bytes, maximum: 131072)
+        if action == "create" {
+          guard let ticket = object["ticket"] as? String, ComputerInvitation.base64URL(ticket, bytes: 32) != nil else {
+            throw ComputerFailure.invalidResponse
+          }
+          self.ticket = ticket
+        }
         replyHandler(object, nil); return object
       } catch { replyHandler(nil, "signaling_unavailable"); throw error }
     }

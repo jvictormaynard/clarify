@@ -6,7 +6,7 @@ from pathlib import Path
 WRAPPER = """
 let nativePeer;
 window.clarifyRTC = Object.freeze({
- async connect(host, key) {
+ async connect(host, key, relay) {
    if (nativePeer) throw Error('already_connected');
    let retired = false;
    const signal = (action, fields = {}) => window.webkit.messageHandlers.signal.postMessage({action, ...fields});
@@ -15,7 +15,7 @@ window.clarifyRTC = Object.freeze({
      retired = true; nativePeer = null;
      void window.webkit.messageHandlers.signal.postMessage({event:'closed'}).catch(() => {});
    };
-   const peer = await connectComputer({signal, host, pinnedPublicKey:key, onClose});
+   const peer = await connectComputer({signal, host, pinnedPublicKey:key, relay:relay === true, onClose});
    if (retired) { peer.pc.close(); throw Error('response_uncertain'); }
    nativePeer = peer;
  },
