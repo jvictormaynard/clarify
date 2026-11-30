@@ -2,7 +2,7 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.17.4",
-  "base_sha": "2f951d1f7a745224316503f6dc70a76514ddc2f7",
+  "base_sha": "00c5f09ff55d954d8f587a010c97490f6a28d676",
   "notes": "Internal TestFlight pilot for paired-computer dictation away from Wi-Fi. Includes the production WebRTC signaling endpoint and improved remote connection status. Verify dictation on a physical iPhone over cellular.",
   "evidence": {
     "build": "96",
