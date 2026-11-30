@@ -564,6 +564,7 @@ class Capture:
     outcome: str = "completed"
     error: str = ""
     last_input: float = field(default_factory=time.monotonic)
+    level: float = 0.0
     worker: threading.Thread | None = None
     speaker_abort: threading.Event = field(default_factory=threading.Event)
     speaker_context: tuple | SourceContext = ()
@@ -725,6 +726,9 @@ class Meetings:
                 "libraryRevision": self.library_revision,
                 "error": self.error,
                 "captureId": self.capture.lease_id if self.capture else None,
+                "level": self.capture.level
+                if self.capture and not self.capture.end.is_set()
+                else 0,
                 "interruptedId": self.interrupted_id,
                 "releasing": bool(self.media_lease and not self.capture),
             }
@@ -1197,6 +1201,13 @@ class Meetings:
                     (pcm, microphone, valid_system_frames, received)
                 )
                 capture.last_input = received
+                peak = max(
+                    abs(sample)
+                    for channel in (pcm, microphone)
+                    if channel is not None
+                    for (sample,) in struct.iter_unpack("<h", channel)
+                )
+                capture.level = peak / 32768
                 if (
                     self.active["source"] == "system"
                     and system_audio

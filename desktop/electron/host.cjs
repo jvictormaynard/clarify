@@ -42,7 +42,9 @@ async function startHost(
   const captureSurface = separateMeeting ? 'meeting' : 'settings';
   const captureWindow = () => windows[captureSurface];
   const meetingStatus = () => meetingState?.active?.status || (meetingState?.interruptedId ? 'interrupted' : undefined);
-  const meetingIndicator = () => ({status: meetingStatus(), id: meetingState?.active?.id});
+  const meetingIndicator = () => ({
+    status: meetingStatus(), id: meetingState?.active?.id, level: meetingState?.level ?? 0,
+  });
   let placementTimer;
   const index = path.resolve(__dirname, '../dist/index.html');
   const icon = path.resolve(__dirname, '../icon.png');
@@ -163,6 +165,17 @@ async function startHost(
     clearInterval(hitTimer);
     hitTimer = setInterval(hitTest, 25); hitTimer.unref();
   };
+  const syncPillFocus = () => {
+    const panel = !meetingState?.active && ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState?.surface);
+    if (panel !== pillFocusable) {
+      // Hide the active panel before removing its ability to take focus.
+      if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
+      if (panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), false);
+      pillFocusable = panel; windows.pill.setFocusable(panel);
+      if (!panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), true);
+    }
+    syncPill();
+  };
   const clampPill = (display) => {
     const win = windows.pill, bounds = win.getBounds();
     display ??= screen.getDisplayNearestPoint({
@@ -273,6 +286,7 @@ async function startHost(
     if (message.window) { applyWindow(message.window); return; }
     if (message.event === 'meetings' && message.state && typeof message.state === 'object') {
       const previous = meetingIndicator();
+      const wasActive = !!meetingState?.active;
       meetingState = message.state;
       if (meetingMedia && (meetingState.captureId !== meetingMedia.captureId || meetingState.active?.status !== 'starting')) {
         meetingMedia.expires = 0;
@@ -285,25 +299,18 @@ async function startHost(
         meetingReleaseTimer.unref();
       }
       const indicator = meetingIndicator();
-      if (previous.status !== indicator.status || previous.id !== indicator.id) {
+      if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level) {
         emit(windows.pill, 'clarify:state', {event: 'meeting-status', state: indicator});
       }
+      if (wasActive !== !!meetingState.active) syncPillFocus();
       return;
     }
     if (message.event === 'settings' && message.state && typeof message.state === 'object') settingsPatch = {...settingsPatch, ...message.state};
     else if (message.event === 'workflow' && message.state && typeof message.state === 'object') {
       const previous = workflowState?.surface;
       workflowState = message.state;
-      const panel = ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState.surface);
-      if (panel !== pillFocusable) {
-        // Hide the active panel before removing its ability to take focus.
-        if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
-        if (panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), false);
-        pillFocusable = panel; windows.pill.setFocusable(panel);
-        if (!panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), true);
-      }
-      syncPill();
-      if (loaded.has(windows.pill) && workflowState.surface === 'translation_picker' && previous !== workflowState.surface) {
+      syncPillFocus();
+      if (pillFocusable && loaded.has(windows.pill) && workflowState.surface === 'translation_picker' && previous !== workflowState.surface) {
         windows.pill.show(); windows.pill.focus();
       }
     }

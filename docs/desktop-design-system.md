@@ -614,6 +614,10 @@ pointer can cross the gap. Presses retain the current presentation until release
 The dock cannot be dragged. Alt+R and the tray command expand or collapse its
 controls; recording, processing, feedback and result panels remain available.
 
+During a meeting recording, the same dock becomes a 24 px translucent pill
+with a quiet waveform and a stop button. Select the waveform to open the
+meeting. Stop ends the recording and saves the meeting.
+
 React owns this presentation state. Python owns workflow admission and results.
 Electron owns the fixed monitor position, painted hit regions and passive focus.
 Transparent surroundings remain click-through during transitions. The native

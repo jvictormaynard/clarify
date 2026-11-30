@@ -160,7 +160,12 @@ test('meeting capture permission is scoped to an admitted recording and the work
     let display;
     e.handlers.display({frame:settings.webContents.mainFrame, audioRequested:true, videoRequested:true, userGesture:true}, value => display = value);
     assert.equal(display, null);
-    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first"}}\n');
+    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.2}}\n');
+    e.handlers['clarify:renderer-ready'](sender(pill));
+    const lastDockStatus = () => pill.messages.findLast(message => message.value?.event === 'meeting-status').value.state;
+    assert.deepEqual(lastDockStatus(), {id: 'one', status: 'recording', level: 0.2});
+    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.4}}\n');
+    assert.equal(lastDockStatus().level, 0.4);
     assert.equal(permit(settings), false);
     e.handlers['clarify:window'](sender(settings), 'meetingAudioReleased', 'first');
     const stale = e.handlers['clarify:call'](sender(settings), 'meetings', 'start', ['one', 'mic']);
@@ -618,6 +623,11 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   assert.equal(pill.focusable, false); assert.equal(pill.focused, undefined);
   input.write('{"event":"workflow","state":{"surface":"translation_picker"}}\n');
   assert.equal(pill.focusable, true); assert.equal(pill.focused, true);
+  input.write('{"event":"workflow","state":{"surface":"voice_result"}}\n');
+  input.write('{"event":"meetings","state":{"active":{"status":"recording","id":"note"}}}\n');
+  assert.equal(pill.focusable, false); assert.equal(pill.focused, false);
+  input.write('{"event":"meetings","state":{"active":null}}\n');
+  assert.equal(pill.focusable, true); assert.equal(pill.focused, false);
   input.write('{"event":"workflow","state":{"surface":"idle"}}\n');
   assert.equal(pill.focusable, false);
   input.write('{"window":"pill-hide"}\n'); assert.equal(pill.visible, true);
