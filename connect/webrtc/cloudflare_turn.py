@@ -11,7 +11,8 @@ _STUN = "stun:stun.cloudflare.com:3478"
 _TURN = {
     f"{scheme}:turn.cloudflare.com:{port}?transport={transport}"
     for scheme, transport, ports in (
-        ("turn", "udp", (3478, 443)),
+        # The alternate UDP port 443 can keep ICE gathering past the app deadline.
+        ("turn", "udp", (3478,)),
         ("turn", "tcp", (3478, 80)),
         ("turns", "tcp", (5349, 443)),
     )

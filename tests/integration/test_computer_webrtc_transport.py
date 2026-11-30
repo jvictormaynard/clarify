@@ -71,7 +71,10 @@ class ControlTests(unittest.TestCase):
         ticket = call("create")["ticket"]
         stun = {"urls": ["stun:stun.cloudflare.com:3478"]}
         turn = {
-            "urls": ["turns:turn.cloudflare.com:443?transport=tcp"],
+            "urls": [
+                "turn:turn.cloudflare.com:3478?transport=udp",
+                "turns:turn.cloudflare.com:443?transport=tcp",
+            ],
             "username": "username",
             "credential": "credential",
         }
@@ -79,7 +82,13 @@ class ControlTests(unittest.TestCase):
             opener = build.return_value
             reply = opener.open.return_value.__enter__.return_value
             reply.status = 201
-            reply.read.return_value = json.dumps({"iceServers": [stun, turn]}).encode()
+            provider_turn = {
+                **turn,
+                "urls": [*turn["urls"], "turn:turn.cloudflare.com:443?transport=udp"],
+            }
+            reply.read.return_value = json.dumps(
+                {"iceServers": [stun, provider_turn]}
+            ).encode()
             with self.assertRaises(Rejected):
                 call("turn", token="b", ticket=ticket)
             opener.open.assert_not_called()
