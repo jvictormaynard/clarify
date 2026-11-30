@@ -5,6 +5,57 @@ import { navigate, openSettings, closeSettings, openReviewSettings, openTranscri
 import type { Meeting, MeetingState } from "../src/meetings/bridge";
 
 settingsScenario({ locale: "en" }, () => {
+  test("one setup action tracks the models before enabling a new meeting", async ({ page }, testInfo) => {
+    await page.evaluate(() => {
+      const desktop = window.clarifyDesktop!;
+      desktop.separateMeetingWindow = true;
+      const rpc = desktop.call.bind(desktop);
+      const state: MeetingState = {
+        supported: true, setupReady: false, installStage: null, installProgress: 0,
+        active: null, partial: "", generating: null, summaryAvailable: false,
+        summaryPending: null, summaryError: null, summaryRevision: 0, libraryRevision: 0,
+        error: "", loopback: true,
+      };
+      const publish = (patch: Partial<MeetingState>) => {
+        Object.assign(state, patch);
+        (window as any).__testDesktop.state({ event: "meetings", state: { ...state } });
+      };
+      (window as any).__meetingSetup = publish;
+      desktop.call = async (channel, method, args) => {
+        if (channel !== "meetings") return rpc(channel, method, args);
+        if (method === "list") return [] as any;
+        if (method === "state") return { ...state } as any;
+        if (method === "install") {
+          publish({ installStage: "speech", installProgress: 25 });
+          return undefined as any;
+        }
+        throw new Error(`Unexpected meeting method: ${method}`);
+      };
+    });
+    await navigate(page, "Meetings");
+    const setup = page.getByRole("region", { name: "Set up meetings" });
+    const create = page.getByRole("button", { name: "New meeting" });
+    await expect(create).toBeHidden();
+    const download = setup.getByRole("button", { name: "Download models" });
+    await download.focus();
+    await page.keyboard.press("Enter");
+    await expect(setup.getByRole("progressbar", { name: "Downloading the transcription model…" })).toHaveAttribute("value", "25");
+
+    await page.evaluate(() => (window as any).__meetingSetup({ installStage: "speakers", installProgress: 45 }));
+    await expect(setup.getByRole("progressbar", { name: "Downloading the speaker model…" })).toHaveAttribute("value", "45");
+    await page.setViewportSize({ width: 640, height: 640 });
+    await expect(page.evaluate(() => document.documentElement.scrollWidth)).resolves.toBe(640);
+    await page.screenshot({ path: testInfo.outputPath("meetings-setup-compact.png") });
+
+    await page.evaluate(() => (window as any).__meetingSetup({ installStage: "overlap", installProgress: 70 }));
+    await expect(setup.getByRole("progressbar", { name: "Preparing models for overlapping speech…" })).toBeVisible();
+    await expect(create).toBeHidden();
+    await page.evaluate(() => (window as any).__meetingSetup({ installStage: null, setupReady: true, overlapInstalled: true }));
+    await expect(setup).toBeHidden();
+    await expect(create).toBeEnabled();
+    await expect(create).toBeFocused();
+  });
+
   test("meeting shortcut reopens the exact note from Home and summary requires an explicit stop choice", async ({ page }, testInfo) => {
     await page.evaluate(() => {
       const testWindow = window as any;
@@ -19,7 +70,7 @@ settingsScenario({ locale: "en" }, () => {
       };
       const other = { ...note, id: "other-note", title: "Other meeting", status: "completed" };
       let state: MeetingState = {
-        supported: true, installed: true, installing: false, installProgress: 0,
+        supported: true, setupReady: true, installStage: null, installProgress: 0,
         active: null, partial: "", generating: null, summaryAvailable: false,
         summaryPending: null, summaryError: null, summaryRevision: 0, libraryRevision: 0, error: "", loopback: false,
       };

@@ -208,7 +208,10 @@ host lock; changed file identities invalidate it. Full integrity verification
 still precedes native loading.
 
 Meetings use the same pinned Nemotron model and recognition language. The
-Electron workspace acquires audio only after the Qt engine accepts a user start
+Meetings page installs the missing transcription and speaker models in one
+operation. It also installs the overlap models on supported Mac computers.
+The controller verifies existing assets before it starts a new recording.
+Windows Light mode requires only the transcription model. The Electron workspace acquires audio only after the Qt engine accepts a user start
 or resume. It matches the configured microphone by its device name. The audio
 worklet sends bounded mono PCM packets over the local child pipe. On Windows,
 combined capture sends synchronized microphone and loopback packets. At Start
@@ -237,7 +240,7 @@ generation is explicit and uses an enabled OpenAI-compatible loopback text
 route. It uses no credentials or environment proxies. It saves the result
 only if the source note and summary still match the generation input.
 
-Meetings can download a pinned Sortformer model to label up to four voices
+Meetings use a pinned Sortformer model to label up to four voices
 per audio window. A separate worker adds labels from Nemotron token times.
 On macOS with both sources selected, it runs Sortformer on system audio alone
 every six seconds, with up to eight seconds of overlap. The pinned C API

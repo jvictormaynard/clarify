@@ -215,6 +215,14 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     assert.equal(settings.options.skipTaskbar, false);
     assert.throws(() => command(settings, 'newMeeting'), /Invalid window control/);
     assert.throws(() => command(pill, 'newMeeting', 'other-note'), /Invalid pill control/);
+    input.write('{"event":"meetings","state":{"setupReady":false,"active":null}}\n');
+    command(pill, 'newMeeting');
+    assert.deepEqual(JSON.parse(sent.trim().split('\n').at(-1)), {event: 'meetings-open'});
+    input.write('{"window":"meetings-show"}\n');
+    assert.equal(settings.isVisible(), true);
+    assert.equal(windows.meeting, undefined);
+    input.write('{"window":"settings-hide"}\n');
+    input.write('{"event":"meetings","state":{"setupReady":true,"active":null}}\n');
     const create = command(pill, 'newMeeting');
     assert.equal(command(pill, 'newMeeting'), create);
     assert.equal(windows.meeting, undefined);
@@ -237,6 +245,7 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     for (const method of ['start', 'startWithOverlap', 'feed', 'stop', 'resume']) {
       assert.throws(() => call(settings, method, ['note-a', 'mic']), /Invalid renderer channel/);
     }
+    assert.throws(() => call(editor, 'install', []), /Invalid renderer channel/);
     assert.throws(() => call(editor, 'start', ['another-note', 'mic']), /capture_unavailable/);
     const opening = call(editor, 'startWithOverlap', ['note-a', 'system']);
     input.write('{"event":"meetings","state":{"active":{"id":"note-a","status":"starting"},"captureId":"lease"}}\n{"id":2,"result":{"captureId":"lease"}}\n');
@@ -356,7 +365,13 @@ test('Windows puts a resizable meeting editor on the current monitor and restore
     assert.equal(editor.messages.at(-1).target, 'active-note');
     editor.close();
     const interruption = {event: 'meetings-interruption-opened', meetingId: 'active-note'};
-    send({event: 'meetings', state: {active: null, interruptedId: 'active-note'}});
+    const interrupted = {active: null, interruptedId: 'active-note'};
+    send({event: 'meetings', state: {...interrupted, setupReady: false}});
+    send({window: 'settings-hide'});
+    send({window: 'meetings-show'});
+    assert.equal(settings.isVisible(), true);
+    assert.equal(editor.isVisible(), false);
+    send({event: 'meetings', state: {...interrupted, setupReady: true}});
     assert.equal(editor.isVisible(), false);
     assert.equal(commands.some(({event}) => event === interruption.event), false);
     send({window: 'settings-hide'});

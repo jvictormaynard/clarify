@@ -129,6 +129,14 @@ def windows_cpu_count():
     return os.cpu_count() or 1
 
 
+def light_cpu_threads():
+    if sys.platform == "win32":
+        available = windows_cpu_count()
+        if available <= WINDOWS_LIGHT_CPU_LIMIT:
+            return available
+    return None
+
+
 def mix_pcm16(microphone, system):
     frames = len(system) // 2
     return struct.pack(
@@ -613,8 +621,6 @@ class Meetings:
             path.parent / "meeting-models", self.installer
         )
         self.speaker_invalid = False
-        self.speaker_install = False
-        self.overlap_install = False
         self.overlap_assets = SpeakerAssets(
             path.parent / "meeting-models",
             self.installer,
@@ -645,7 +651,11 @@ class Meetings:
         self.partial = ""
         self.partial_turns = []
         self.install_job = None
+        self.install_stage = None
         self.install_progress = 0
+        self.install_error = ""
+        self.verified_models = {}
+        self.check_existing_models = False
         self.invalid_install = False
         self.summary_job = None
         self.summary_error = None
@@ -687,16 +697,14 @@ class Meetings:
 
     def state(self):
         with self.lock:
+            self._check_installed_models()
             return {
                 "supported": self.supported,
-                "installed": self.installed(),
-                "speakersInstalled": self.speakers_ready(),
-                "installingSpeakers": self.speaker_install,
-                "overlapSupported": self.overlap_supported(),
                 "overlapInstalled": self.overlap_ready(),
-                "installingOverlap": self.overlap_install,
-                "installing": self.install_job is not None,
+                "setupReady": self.setup_ready(),
+                "installStage": self.install_stage,
                 "installProgress": self.install_progress,
+                "installError": self.install_error,
                 "active": self.active,
                 "partial": self.partial,
                 "partialTurns": self.partial_turns,
@@ -816,16 +824,6 @@ class Meetings:
             if self.interrupted_id == meeting_id:
                 self.interrupted_id = None
 
-    def install(self):
-        with self.lock:
-            if not self.supported:
-                raise MeetingError("model_unsupported")
-            if self.busy or not self.allowed():
-                raise MeetingError("capture_busy")
-            self.error, self.install_progress = "", 0
-            cancel = self.install_job = threading.Event()
-            threading.Thread(target=self._install, args=(cancel,), daemon=True).start()
-
     def speakers_ready(self):
         return (
             self.supported
@@ -844,67 +842,178 @@ class Meetings:
             and self.overlap_embedding_assets.available()
         )
 
-    def install_speakers(self):
-        self._install_meeting_model(overlap=False)
+    def model_stages(self):
+        yield "speech"
+        if light_cpu_threads() is None:
+            yield "speakers"
+        if self.overlap_supported():
+            yield "overlap"
 
-    def install_overlap(self):
-        self._install_meeting_model(overlap=True)
+    @staticmethod
+    def _model_signature(paths):
+        signature = []
+        for path in paths:
+            info = path.stat()
+            signature.append(
+                (
+                    info.st_dev,
+                    info.st_ino,
+                    info.st_size,
+                    info.st_mtime_ns,
+                    info.st_ctime_ns,
+                )
+            )
+        return tuple(signature)
 
-    def _install_meeting_model(self, *, overlap):
+    def missing_models(self):
+        for stage in self.model_stages():
+            if (stage == "speech" and self.invalid_install) or (
+                stage == "speakers" and self.speaker_invalid
+            ):
+                yield stage
+                continue
+            verified = self.verified_models.get(stage)
+            if verified:
+                paths, signature = verified
+                try:
+                    if signature == self._model_signature(paths):
+                        continue
+                except OSError:
+                    pass
+            yield stage
+
+    def setup_ready(self):
+        return (
+            self.supported
+            and self.install_job is None
+            and not any(self.missing_models())
+        )
+
+    def _initial_state(self):
         with self.lock:
-            if overlap and (not self.overlap_supported() or not self.speakers_ready()):
-                raise MeetingError("overlap_unavailable")
-            if not self.installed():
-                raise MeetingError("model_required")
+            if not self.verified_models and not self.install_error:
+                self.check_existing_models = True
+            return self.state()
+
+    def _check_installed_models(self):
+        # Defer the automatic check until the app is idle. Only the worker hashes files.
+        if not self.check_existing_models or self.busy or not self.allowed():
+            return
+        self.check_existing_models = False
+        if not self.installed():
+            return
+        stages = tuple(self.missing_models())
+        if (
+            stages
+            and ("speakers" not in stages or self.speakers_ready())
+            and ("overlap" not in stages or self.overlap_ready())
+        ):
+            self._begin_setup(stages, repair=False)
+
+    def install(self):
+        with self.lock:
+            if not self.supported:
+                raise MeetingError("model_unsupported")
             if self.busy or not self.allowed():
                 raise MeetingError("capture_busy")
-            self.error, self.install_progress = "", 0
-            cancel = self.install_job = threading.Event()
-            self.speaker_install = not overlap
-            self.overlap_install = overlap
-            threading.Thread(
-                target=self._download_meeting_model, args=(cancel, overlap), daemon=True
-            ).start()
+            stages = tuple(self.missing_models())
+            if stages:
+                self._begin_setup(stages, repair=True)
 
-    def _download_meeting_model(self, cancel, overlap):
+    def _begin_setup(self, stages, *, repair):
+        self.check_existing_models = False
+        self.error = self.install_error = ""
+        self.install_progress = 0
+        self.install_stage = stages[0] if repair else "verify"
+        cancel = self.install_job = threading.Event()
+        threading.Thread(
+            target=self._install,
+            args=(cancel, stages, repair),
+            name="MeetingModelSetup",
+            daemon=True,
+        ).start()
+
+    def _install(self, cancel, stages, repair):
+        errors = {
+            "speech": "model_install_failed",
+            "speakers": "speakers_install_failed",
+            "overlap": "overlap_install_failed",
+        }
+
         def progress(_stage, current, total):
             with self.lock:
                 self.install_progress = int(100 * current / total)
 
         try:
-            if overlap:
-                assets_to_install = (self.overlap_assets, self.overlap_embedding_assets)
-                total = sum(assets.model.size for assets in assets_to_install)
-                installed = 0
-                for assets in assets_to_install:
-                    try:
-                        assets.verify(cancel)
-                    except ValueError:
-                        assets.install(
-                            lambda stage, current, _size: progress(
-                                stage, installed + current, total
-                            ),
-                            cancel,
-                        )
-                    installed += assets.model.size
-                    progress("", installed, total)
-            else:
-                self.speaker_assets.install(progress, cancel)
+            for stage in stages:
+                if cancel.is_set():
+                    break
+                if repair:
+                    with self.lock:
+                        self.install_stage, self.install_progress = stage, 0
+                if stage == "speech":
+                    paths = self.installer.installation_paths()
+                    if repair:
+                        self._install_speech(cancel, progress)
+                        signature = self._model_signature(paths)
+                    else:
+                        signature = self._model_signature(paths)
+                        self.installer.verify(cancel_check=cancel.is_set)
+                else:
+                    assets = (
+                        (self.speaker_assets,)
+                        if stage == "speakers"
+                        else (self.overlap_assets, self.overlap_embedding_assets)
+                    )
+                    paths = tuple(asset.path for asset in assets)
+                    signature = self._prepare_assets(
+                        assets, cancel, progress if repair else None
+                    )
+                if cancel.is_set():
+                    break
+                if signature != self._model_signature(paths):
+                    raise OSError("Model files changed during verification")
+                with self.lock:
+                    self.verified_models[stage] = paths, signature
+                    if stage == "speech":
+                        self.invalid_install = False
+                    elif stage == "speakers":
+                        self.speaker_invalid = False
         except LocalASRCancelledError:
             pass
         except Exception:
             with self.lock:
-                self.error = (
-                    "overlap_install_failed" if overlap else "speakers_install_failed"
-                )
-        else:
-            if not overlap:
-                with self.lock:
-                    self.speaker_invalid = False
+                self.install_error = errors[stage] if repair else "model_check_failed"
         finally:
             with self.lock:
-                self.install_job = None
-                self.speaker_install = self.overlap_install = False
+                self.install_job = self.install_stage = None
+
+    def _prepare_assets(self, required, cancel, progress):
+        total = sum(assets.model.size for assets in required)
+        installed = 0
+        signatures = []
+        for assets in required:
+            if cancel.is_set():
+                raise LocalASRCancelledError("Meeting setup cancelled")
+            path = (assets.path,)
+            try:
+                signature = self._model_signature(path)[0]
+                assets.verify(cancel)
+            except (OSError, ValueError):
+                if progress is None:
+                    raise
+                assets.install(
+                    lambda stage, current, _size: progress(
+                        stage, installed + current, total
+                    ),
+                    cancel,
+                )
+                signature = self._model_signature(path)[0]
+            signatures.append(signature)
+            installed += assets.model.size
+            if progress is not None:
+                progress("", installed, total)
+        return tuple(signatures)
 
     def name_speaker(self, meeting_id, speaker, name):
         name = name.strip()
@@ -922,32 +1031,18 @@ class Meetings:
             self.store.name_speaker(meeting_id, speaker, name)
             return self.get(meeting_id)
 
-    def _install(self, cancel):
-        def progress(stage, current, total):
-            if stage.startswith("download:"):
-                name = stage.removeprefix("download:")
-                before = weights["runtime"] if name == "model" else 0
-                with self.lock:
-                    self.install_progress = int(
-                        99 * (before + current) / sum(weights.values())
-                    )
+    def _install_speech(self, cancel, progress):
+        weights = {
+            name: self.installer.asset(name).size for name in ("runtime", "model")
+        }
+        total = sum(weights.values())
 
-        try:
-            weights = {
-                name: self.installer.asset(name).size for name in ("runtime", "model")
-            }
-            self.installer.install(callback=progress, cancel_event=cancel)
-            with self.lock:
-                self.invalid_install = False
-                self.install_progress = 100
-        except LocalASRCancelledError:
-            pass
-        except Exception:
-            with self.lock:
-                self.error = "model_install_failed"
-        finally:
-            with self.lock:
-                self.install_job = None
+        def report(stage, current, _total):
+            if stage.startswith("download:"):
+                before = weights["runtime"] if stage == "download:model" else 0
+                progress(stage, 99 * (before + current), 100 * total)
+
+        self.installer.install(callback=report, cancel_event=cancel)
 
     def cancel_install(self):
         with self.lock:
@@ -960,7 +1055,7 @@ class Meetings:
                 raise MeetingError("capture_busy")
             if self.summary_job and self.summary_job[0] == meeting_id:
                 raise MeetingError("summary_busy")
-            if not self.installed():
+            if not self.setup_ready():
                 raise MeetingError("model_required")
             if source != "mic" and not (source == "system" and self.loopback):
                 raise MeetingError("source_unsupported")
@@ -1000,13 +1095,11 @@ class Meetings:
         capture.windows_channels = (
             sys.platform == "win32" and source == "system" and self.system_audio is None
         )
-        if capture.windows_channels or (sys.platform == "win32" and source == "mic"):
-            available = windows_cpu_count()
-            if available <= WINDOWS_LIGHT_CPU_LIMIT:
-                capture.light_threads = available
-                capture.packets = queue.Queue(WINDOWS_LIGHT_PENDING_PACKETS)
-                if capture.mix_windows_channels:
-                    self.active["lightMode"] = True
+        capture.light_threads = light_cpu_threads()
+        if capture.light_threads is not None:
+            capture.packets = queue.Queue(WINDOWS_LIGHT_PENDING_PACKETS)
+            if capture.mix_windows_channels:
+                self.active["lightMode"] = True
         if meeting["status"] == "paused" and capture.light_threads is None:
             capture.speaker_context = self.speaker_context
         capture.overlap = overlap
@@ -2229,15 +2322,13 @@ class Meetings:
     def dispatch(self, request):
         reply = {"id": request["id"]}
         methods = {
-            "state": (self.state, ()),
+            "state": (self._initial_state, ()),
             "list": (self.list, (str, int)),
             "get": (self.get, (str,)),
             "create": (self.create, ()),
             "save": (self.save, (str, dict)),
             "delete": (self.delete, (str,)),
             "install": (self.install, ()),
-            "installSpeakers": (self.install_speakers, ()),
-            "installOverlap": (self.install_overlap, ()),
             "nameSpeaker": (self.name_speaker, (str, int, str)),
             "cancelInstall": (self.cancel_install, ()),
             "start": (self.start, (str, str)),
