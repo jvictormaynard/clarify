@@ -376,9 +376,10 @@ stays in its own scope on the iPhone; it does not enter account synchronization.
 Computer dictation uses the computer's dictionary and snippets.
 
 `clarify/desktop/computer_webrtc.py` owns the opt-in WebRTC lifecycle and bounded
-per-peer workers. Electron main owns the hidden data-channel renderer. The exact
-operator HTTPS signaling URL must be configured; there is no enabled deployment
-by default. A Clarify account authorizes signaling and TURN credentials. The
+per-peer workers. Electron main owns the hidden data-channel renderer. Desktop
+[signaling configuration](computer-connection.md#internet-access-through-webrtc)
+defaults to production for production accounts. A Clarify account authorizes
+signaling and TURN credentials. The
 phone pins the host public key from trusted pairing. Device tokens still
 authorize processing. Direct traffic goes between peers; TURN forwards encrypted
 traffic when direct connectivity fails. New hosts do not create Cloudflare tunnels.

@@ -3,22 +3,22 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from queue import Empty, SimpleQueue
 import threading
 import time
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
+from cloud_defaults import DEFAULT_CLOUD_URL, DEFAULT_WEBRTC_SIGNAL_URL
 from connect.webrtc.account import NoRedirect
 from connect.webrtc.bridge import ComputerBridge
 
 
-def configuration():
-    # Source and packaged builds are disabled until the operator supplies this
-    # exact HTTPS endpoint. Invitations cannot override this trust boundary.
-    import os
-
-    url = os.environ.get("CLARIFY_WEBRTC_SIGNAL_URL", "")
+def configuration(account_endpoint):
+    # Never send a development account token to the production signal service by default.
+    default = DEFAULT_WEBRTC_SIGNAL_URL if account_endpoint == DEFAULT_CLOUD_URL else ""
+    url = os.environ.get("CLARIFY_WEBRTC_SIGNAL_URL", default)
     if not url:
         return None
     parsed = urlsplit(url)
@@ -54,8 +54,14 @@ class ComputerWebRTC:
         self.recognition_factory = None
 
     def start(self, host):
-        url = configuration()
-        if not url or self.account is None or not self.account.signed_in:
+        if self.account is None:
+            return
+        stamp = self.account.context_stamp()
+        account = self.account.snapshot()
+        if not account["signedIn"]:
+            return
+        url = configuration(account["endpoint"])
+        if not url:
             return
         with self.lock:
             identity = json.loads(host.secret_store.get("clarify_computer"))
@@ -88,7 +94,7 @@ class ComputerWebRTC:
             self.host = host
             self.config = dict(host=identity["computer_id"], privateJwk=jwk)
             self.url = url
-            self.stamp = self.account.context_stamp()
+            self.stamp = stamp
             self.signal(
                 "enroll", {"public_key": {k: jwk[k] for k in ("kty", "crv", "x", "y")}}
             )
