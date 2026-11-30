@@ -37,7 +37,7 @@ async function startHost(
   const windows = {}, loaded = new Set(), wantsVisible = {settings: false, meeting: false};
   let tray, trayLocale, pillShown = false, pillFocusable = false, hitTimer, interactive = false, regions = [];
   let meetingState, meetingAdmission, meetingMedia, meetingReleaseTimer;
-  let meetingDraft = false, quitPending = false, meetingOpenPending = false, meetingTarget;
+  let meetingDraft = false, quitPending = false, meetingOpenPending = false, meetingTarget, meetingCreation;
   let activationPolicy, lastUserSurface = 'settings';
   const captureSurface = separateMeeting ? 'meeting' : 'settings';
   const captureWindow = () => windows[captureSurface];
@@ -565,6 +565,19 @@ async function startHost(
       return;
     }
     if (surface === 'pill') {
+      if (separateMeeting && method === 'newMeeting' && value === undefined) {
+        if (meetingCreation) return meetingCreation;
+        const existing = meetingState?.active?.id || meetingAdmission || meetingState?.interruptedId;
+        if (existing) {
+          showMeeting(existing, win);
+          return;
+        }
+        meetingCreation = bridge.call('meetings', 'create', []).then(meeting => {
+          if (typeof meeting?.id !== 'string' || !meeting.id) throw new Error('meeting_missing');
+          showMeeting(meetingState?.interruptedId || meeting.id, win);
+        }).finally(() => { meetingCreation = undefined; });
+        return meetingCreation;
+      }
       if (method === 'stopMeeting' && typeof value === 'string' && value === meetingState?.active?.id
           && ['recording', 'paused'].includes(meetingState.active.status) && loaded.has(captureWindow())) {
         emit(captureWindow(), 'clarify:window-event', 'meeting-stop', value);

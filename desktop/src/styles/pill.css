@@ -10,6 +10,7 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-panel .pill-content { width: 100%; height: auto; transform: none; display: block; padding: 0; }
 .workflow-pill button { -webkit-app-region: no-drag; }
 .pill-idle { width: 112px; transition-duration: 140ms, 140ms, 180ms; }
+.pill-idle:has(.pill-new-meeting) { width: 144px; }
 .pill-capture { padding: 0; display: block; overflow: hidden; }
 .pill-capture[data-surface="recording"]:not([data-starting="true"]) { border-color: var(--pill-recording-border); }
 .workflow-pill[data-starting="true"] { cursor: progress; }

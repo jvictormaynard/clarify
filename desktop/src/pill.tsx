@@ -1,11 +1,12 @@
 import { useDockPresentation } from './use-dock-presentation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { TriangleAlert, Check, Copy, FileAudio, LoaderCircle, Mic, RotateCcw, Settings, Square, X, ClipboardPaste, Sparkles, ChevronRight } from 'lucide-react';
+import { TriangleAlert, AudioLines, Check, Copy, FileAudio, LoaderCircle, Mic, RotateCcw, Settings, Square, X, ClipboardPaste, Sparkles, ChevronRight } from 'lucide-react';
 import { LanguageMark } from './components/language-mark';
 import { electron } from './platform';
 import { setUiLanguage } from './i18n';
 import { pillText as t } from './pill-labels';
 import { meetingsLabel, type MeetingActivity } from './meetings/labels';
+import { meetingText } from './pages/meetings-copy';
 import './styles/pill.css';
 import type { WritingStyle } from './settings/bridge';
 
@@ -69,6 +70,7 @@ export function Pill() {
   const [state, setState] = useState<Partial<WorkflowState>>({surface: 'idle'});
   const [meetingActivity, setMeetingActivity] = useState<MeetingActivity>();
   const [meetingId, setMeetingId] = useState<string>();
+  const [openingMeeting, setOpeningMeeting] = useState(false);
   const [error, setError] = useState('');
   const moreOptions = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
@@ -136,6 +138,17 @@ export function Pill() {
   const run = (method: Method, ...args: unknown[]) => {
     setMenu(false); setLanguageMenu(false); setSubmenu(null); setError('');
     void electron()?.call('workflow', method, args).catch(error => setError(String(error)));
+  };
+  const newMeeting = async () => {
+    setMenu(false); setLanguageMenu(false); setSubmenu(null); setError('');
+    setOpeningMeeting(true);
+    try {
+      await electron()?.window('newMeeting');
+    } catch {
+      setError(meetingText('createError'));
+    } finally {
+      setOpeningMeeting(false);
+    }
   };
   useEffect(() => {
     dock.workflowChanged();
@@ -280,6 +293,12 @@ export function Pill() {
         </div>
       </> : <>
           {button('Iniciar gravação', <Mic />, 'startRecordingFromButton', !!meetingActivity && meetingActivity !== "interrupted")}
+          {electron()?.separateMeetingWindow && !meetingActivity && <button type="button" className="pill-new-meeting"
+            aria-label={meetingText('create')} disabled={openingMeeting} onClick={event => {
+              if (event.detail <= 1) void newMeeting();
+            }}>
+            <AudioLines aria-hidden="true" /><span className="pill-tooltip">{meetingText('create')}</span>
+          </button>}
           <button className="pill-language" aria-label={t('Idioma de saída')} aria-expanded={languageMenu} onClick={() => {clearSubmenuTimer(); setSubmenu(null); setLanguageMenu(!languageMenu); setMenu(false);}}><LanguageMark code={state.language} /><span className="pill-tooltip">{t("Idioma de saída")}</span></button>
           <button ref={moreOptions} aria-label={t('Mais opções')} aria-expanded={menu} onClick={() => {
             setMenu(!menu); setLanguageMenu(false); setSubmenu(null);

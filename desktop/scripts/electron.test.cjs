@@ -192,7 +192,7 @@ test('early meeting open reaches the workspace with the latest note and dock sto
 });
 test('macOS retains one right-aligned meeting window as the only capture owner', async () => {
   const e = fakeElectron(), input = new PassThrough(), output = new PassThrough();
-  const {windows, bridge} = await startHost(e, input, output, e.passiveWindow, 'darwin', null);
+  const {windows, bridge} = await startHost(e, input, output, e.passiveWindow, 'darwin', null, null);
   const {settings, pill} = windows;
   const sender = win => ({sender: win.webContents, senderFrame: win.webContents.mainFrame});
   const ready = win => e.handlers['clarify:renderer-ready'](sender(win));
@@ -211,11 +211,16 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     assert.equal(e.app.activationPolicy, 'accessory');
     ready(settings);
     ready(pill);
-    input.write('{"window":"settings-show"}\n');
-    assert.equal(e.app.activationPolicy, 'regular');
     assert.equal(settings.options.title, 'Clarify Settings');
     assert.equal(settings.options.skipTaskbar, false);
-    command(settings, 'openMeeting', 'note-a');
+    assert.throws(() => command(settings, 'newMeeting'), /Invalid window control/);
+    assert.throws(() => command(pill, 'newMeeting', 'other-note'), /Invalid pill control/);
+    const create = command(pill, 'newMeeting');
+    assert.equal(command(pill, 'newMeeting'), create);
+    assert.equal(windows.meeting, undefined);
+    assert.deepEqual(JSON.parse(sent.trim().split('\n').at(-1)), {id: 1, channel: 'meetings', method: 'create', args: []});
+    input.write('{"id":1,"result":{"id":"note-a"}}\n');
+    await create;
     const editor = windows.meeting;
     assert.deepEqual(editor.getBounds(), {x: 1380, y: 0, width: 540, height: 820});
     assert.equal(editor.options.alwaysOnTop, false);
@@ -225,13 +230,16 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     assert.equal(editor.isVisible(), false);
     ready(editor);
     assert.equal(editor.isVisible(), true);
+    assert.equal(e.app.activationPolicy, 'regular');
+    assert.equal(settings.isVisible(), false);
+    assert.equal(permit(editor), false);
     assert.deepEqual(editor.messages.at(-1), {topic: 'clarify:window-event', value: 'meeting-editor', target: 'note-a'});
     for (const method of ['start', 'startWithOverlap', 'feed', 'stop', 'resume']) {
       assert.throws(() => call(settings, method, ['note-a', 'mic']), /Invalid renderer channel/);
     }
     assert.throws(() => call(editor, 'start', ['another-note', 'mic']), /capture_unavailable/);
     const opening = call(editor, 'startWithOverlap', ['note-a', 'system']);
-    input.write('{"event":"meetings","state":{"active":{"id":"note-a","status":"starting"},"captureId":"lease"}}\n{"id":1,"result":{"captureId":"lease"}}\n');
+    input.write('{"event":"meetings","state":{"active":{"id":"note-a","status":"starting"},"captureId":"lease"}}\n{"id":2,"result":{"captureId":"lease"}}\n');
     await opening;
     assert.match(sent, /"method":"startWithOverlap"/);
     assert.equal(permit(settings), false);
@@ -247,6 +255,12 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     assert.equal(prevented, true);
     assert.equal(editor.isVisible(), false);
     assert.equal(e.app.activationPolicy, 'accessory');
+    const beforeReopen = sent;
+    command(pill, 'newMeeting');
+    assert.equal(editor.isVisible(), true);
+    assert.equal(editor.messages.at(-1).target, 'note-a');
+    assert.equal(sent, beforeReopen);
+    editor.close();
     call(pill, 'open', []);
     assert.match(sent, /"event":"meetings-open"/);
     input.write('{"window":"meetings-show"}\n');
@@ -549,7 +563,7 @@ test('macOS pill follows the usable area when entering and leaving fullscreen', 
   const {windows: {pill}, bridge} = await startHost(e, input, output, null, 'darwin', id => {
     assert.equal(id, 42);
     return workArea;
-  });
+  }, null);
   try {
     assert.deepEqual(pill.workspaces, {
       visible: true,
