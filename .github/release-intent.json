@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.17.4",
-  "base_sha": "00c5f09ff55d954d8f587a010c97490f6a28d676",
-  "notes": "Internal TestFlight pilot for paired-computer dictation away from Wi-Fi. Includes the production WebRTC signaling endpoint and improved remote connection status. Verify dictation on a physical iPhone over cellular.",
+  "base_sha": "458571ea7867010aa49fb2ab7f4c72d98ff668f9",
+  "notes": "Internal TestFlight build to validate recovery after switching networks. Test the explicit TURN check, LAN fallback and dictation on a physical iPhone over cellular.",
   "evidence": {
-    "build": "96",
-    "highest_build": "95",
+    "build": "97",
+    "highest_build": "96",
     "pending_builds_checked": true,
-    "checked_at": "2026-11-30T00:51:56Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46324010489",
+    "checked_at": "2026-11-30T06:01:13Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46363422609",
     "internal_testing": true
   }
 }
