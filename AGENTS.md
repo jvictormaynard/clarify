@@ -16,6 +16,9 @@ Preserve facts, technical meaning, and localization placeholders.
 - Read [architecture](docs/architecture.md) and [contribution guidance](CONTRIBUTING.md)
   before changing ownership, interfaces, or dependencies.
 - Before product UI work, use [clarify-ui](.agents/skills/clarify-ui/SKILL.md).
+  Always read and follow the applicable Emil Kowalski skills and workflow steps
+  for the task and platform. This applies to design, implementation, review,
+  and UI maintenance, even when the request does not name a skill.
   Before desktop UI work, read [the desktop design system](docs/desktop-design-system.md).
   Reuse its tokens and components. Verify the rendered result, responsive layout,
   keyboard focus, and affected states. It also defines native Qt/QML shell limits.
@@ -55,13 +58,14 @@ scope, worktrees, test selection, file retention, review, and completion.
 
 ## Load a skill when its method is needed
 
-Do not run a chain of skills as a checklist. Read only the relevant entrypoint
-and the conditional reference that resolves the current question.
+Follow the workflow for the task and read each skill when you reach its step.
+Use references required by the skill and keep optional steps tied to the task.
 
 | Work | Route |
 | --- | --- |
 | Feature, fix, or refactor | `clarify-delivery` |
-| Product UI design or review | `clarify-ui` |
+| Product UI design, implementation, review, or maintenance | `clarify-ui` and its [Emil workflow routes](.agents/skills/clarify-ui/SKILL.md#emil-workflows) |
+| Native Swift implementation or review | [`write-swift`](.agents/skills/write-swift/SKILL.md) and the [mobile guide](mobile/AGENTS.md) |
 | Unclear failure or measured regression | `diagnosing-bugs` |
 | Changed behavior with a useful regression test | `tdd` |
 | Interface or dependency design | `codebase-design` and `docs/architecture.md` |
@@ -70,7 +74,8 @@ and the conditional reference that resolves the current question.
 | Product ambiguity or requested design interview | `grilling`; `domain-modeling` for durable decisions |
 | Large effort with unresolved decisions | `wayfinder` |
 | Spec, issue, ticket, or questionnaire request | Matching `to-*` or `triage` skill and `docs/agents/issue-tracker.md` |
-| Uncertain external fact or experiment | `research` or `prototype` |
+| Uncertain external fact or one Clarify experiment | `research` or `clarify-prototype` |
+| Requested UI variants with a live picker | Emil's [`prototype`](.agents/skills/prototype/SKILL.md) |
 | PR description or continuation | `pr` or `handoff` |
 | Merge/rebase conflict | `resolving-merge-conflicts` |
 | Required manual setup | `wizard` |
