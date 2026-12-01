@@ -84,7 +84,7 @@ jobs:
   build:
     name: Unsigned app and extensions build
     if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
-    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'macos-26' }}
+    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'macos-26-intel' }}
     timeout-minutes: 60
     defaults:
       run:
