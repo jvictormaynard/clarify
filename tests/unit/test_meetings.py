@@ -33,6 +33,7 @@ from local_asr_live import MAX_CHUNK, RATE, LiveResult, TimedToken
 from provider_http import CancellationToken
 from repositories import AppConfig
 from workflow_config import WorkflowRoute, WorkflowScope
+from workflows import SelectionDisposition
 
 
 class FakeLive:
@@ -126,6 +127,13 @@ class MeetingsTests(unittest.TestCase):
         self.controller.feed(
             meeting_id, base64.b64encode(b"\x11\x22" * (MAX_CHUNK // 2)).decode()
         )
+
+    def test_copy_reports_when_the_clipboard_keeps_its_previous_value(self):
+        self.controller.copy = Mock(return_value=SelectionDisposition.PRESERVED)
+        reply = self.controller.dispatch(
+            {"id": 1, "method": "copyMcpSetup", "args": ["config"]}
+        )
+        self.assertEqual(reply["error"], "meeting_copy_failed")
 
     def test_existing_setup_checks_runtime_and_requires_only_speech_in_light_mode(self):
         controller = self.controller

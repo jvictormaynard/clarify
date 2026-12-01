@@ -233,8 +233,13 @@ release the streams. Desktop dictation and meeting capture have mutually exclusi
 admission. Meetings reserve the native engine across transcript segments, so a
 paired phone cannot start a second session on the same model between segments.
 
-`clarify/desktop/meetings.py` owns capture, checkpoints and the profile's
-`meetings.sqlite3`. It saves transcripts and notes with no audio files.
+`clarify/desktop/meetings.py` owns capture and checkpoint timing.
+`clarify/desktop/meeting_store.py` owns the profile's `meetings.sqlite3` and the
+saved transcript view. It saves transcripts and notes with no audio files.
+The optional `clarify.mcp` subprocess uses the same reader with a read-only
+SQLite connection. Desktop builds route `--meeting-mcp` to this subprocess
+entry point before starting Qt or acquiring the desktop lock. Only the desktop
+writer initializes and recovers the store.
 Recognition finalizes short transcript segments during long meetings. Summary
 generation is explicit and uses an enabled OpenAI-compatible loopback text
 route. It uses no credentials or environment proxies. It saves the result

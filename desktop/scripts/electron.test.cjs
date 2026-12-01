@@ -425,6 +425,11 @@ test('Windows grants microphone and loopback only to the detached editor and its
     for (const [method, args] of [['start', ['note', 'mic']], ['resume', ['note']], ['feed', ['note', 'AAE=', false, 'mic']]]) {
       assert.throws(() => call(settings, method, args), /Invalid renderer channel/);
     }
+    assert.throws(() => call(settings, 'copy', ['arbitrary text']), /Invalid renderer channel/);
+    assert.throws(() => call(editor, 'copyMcpSetup', ['config']), /Invalid renderer channel/);
+    const setupCopy = call(settings, 'copyMcpSetup', ['config']);
+    reply(null);
+    await setupCopy;
     assert.throws(() => call(editor, 'start', ['other', 'mic']), /capture_unavailable/);
     assert.equal(audio(editor), false);
     assert.equal(displayPermission(editor), false);

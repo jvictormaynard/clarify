@@ -495,8 +495,8 @@ async function startHost(
     if (!pillPreference && (surface === 'pill') !== (channel === 'workflow')) throw new Error('Invalid renderer channel');
     if (surface === 'meeting' && channel !== 'meetings') throw new Error('Invalid renderer channel');
     if (channel === 'meetings' && (
-      (surface === 'meeting' && ['install', 'cancelInstall'].includes(method))
-      || (separateMeeting && surface === 'settings' && !['state', 'list', 'create', 'install', 'cancelInstall'].includes(method))
+      (surface === 'meeting' && ['install', 'cancelInstall', 'copyMcpSetup'].includes(method))
+      || (separateMeeting && surface === 'settings' && !['state', 'list', 'create', 'install', 'cancelInstall', 'copyMcpSetup'].includes(method))
     )) {
       throw new Error('Invalid renderer channel');
     }
