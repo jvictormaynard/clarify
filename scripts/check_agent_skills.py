@@ -78,6 +78,51 @@ def local_links(path: Path, repo: Path) -> list[str]:
     return errors
 
 
+def file_hashes(folder: Path, *, skip: str = "") -> dict[str, str]:
+    return {
+        path.relative_to(folder).as_posix(): hashlib.sha256(
+            path.read_bytes()
+        ).hexdigest()
+        for path in folder.rglob("*")
+        if path.is_file() and path.relative_to(folder).as_posix() != skip
+    }
+
+
+def emil_inventory(base: Path, errors: list[str]) -> set[str]:
+    lock = base / "emil-lock.json"
+    if not lock.exists():
+        return set()
+    manifest = json.loads(lock.read_text(encoding="utf-8"))
+    if (
+        manifest["schema_version"] != 1
+        or manifest["repository"] != "https://github.com/emilkowalski/skills"
+        or not re.fullmatch(r"[0-9a-f]{40}", manifest["commit"])
+    ):
+        raise ValueError("invalid Emil skills source pin")
+    license_path = base / "licenses" / "emilkowalski-skills-MIT.txt"
+    if (
+        hashlib.sha256(license_path.read_bytes()).hexdigest()
+        != manifest["license_sha256"]
+    ):
+        raise ValueError("Emil skills license is missing or modified")
+    skills = manifest["skills"]
+    if not isinstance(skills, dict) or not skills:
+        raise ValueError("invalid Emil skills inventory")
+    for name, sources in skills.items():
+        if (
+            not NAME.fullmatch(name)
+            or not isinstance(sources, dict)
+            or "SKILL.md" not in sources
+            or any(not DIGEST.fullmatch(digest) for digest in sources.values())
+        ):
+            raise ValueError(f"invalid Emil skill source record: {name}")
+        folder = base / name
+        # Codex invocation metadata can sit beside the unmodified upstream files.
+        if file_hashes(folder, skip="agents/openai.yaml") != sources:
+            errors.append(f"vendored Emil skill files differ from source pin: {name}")
+    return set(skills)
+
+
 def check(repo: Path, upstream: Path | None = None) -> list[str]:
     repo = repo.resolve()
     base = repo / ".agents" / "skills"
@@ -126,9 +171,10 @@ def check(repo: Path, upstream: Path | None = None) -> list[str]:
             ):
                 raise ValueError(f"invalid source digests: {name}")
             if entry["decision"] == "adapted":
-                if entry["local_skill"] != name or name in expected:
+                local_name = entry["local_skill"]
+                if not isinstance(local_name, str) or local_name in expected:
                     raise ValueError(f"invalid or duplicate local mapping: {name}")
-                expected.add(name)
+                expected.add(local_name)
             elif entry["local_skill"] is not None:
                 raise ValueError(f"excluded skill has a local mapping: {name}")
         if any(not NAME.fullmatch(name) for name in expected):
@@ -150,6 +196,16 @@ def check(repo: Path, upstream: Path | None = None) -> list[str]:
                 f"{path.relative_to(repo)}: keep project skills as regular files"
             )
 
+    try:
+        emil_skills = emil_inventory(base, errors)
+        if expected & emil_skills:
+            raise ValueError(
+                f"duplicate Emil skill mappings: {sorted(expected & emil_skills)}"
+            )
+        expected.update(emil_skills)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return [*errors, f"Emil skill inventory: {exc}"]
+
     found: set[str] = set()
     for path in sorted(base.rglob("SKILL.md")):
         try:
@@ -163,7 +219,11 @@ def check(repo: Path, upstream: Path | None = None) -> list[str]:
                 raise ValueError("duplicate or nested skill entrypoint")
             found.add(name)
             metadata = path.parent / "agents" / "openai.yaml"
-            ui = metadata.read_text(encoding="utf-8")
+            ui = (
+                ""
+                if name in emil_skills and not metadata.exists()
+                else metadata.read_text(encoding="utf-8")
+            )
             policies = re.findall(
                 r"^  allow_implicit_invocation: (true|false)\s*$", ui, re.M
             )
@@ -200,14 +260,7 @@ def check(repo: Path, upstream: Path | None = None) -> list[str]:
             errors.append("upstream audit does not cover every SKILL.md")
         for entry in entries:
             folder = upstream / entry["source_path"]
-            actual_files = {
-                p.relative_to(folder).as_posix(): hashlib.sha256(
-                    p.read_bytes()
-                ).hexdigest()
-                for p in folder.rglob("*")
-                if p.is_file()
-            }
-            if actual_files != entry["source_files"]:
+            if file_hashes(folder) != entry["source_files"]:
                 errors.append(f"upstream source digest mismatch: {entry['name']}")
     return errors
 
