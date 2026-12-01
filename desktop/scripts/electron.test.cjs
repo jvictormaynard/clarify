@@ -717,6 +717,17 @@ test('preload exposes the native meeting capability and revokes hidden-window pl
 
 const webRTCModule = import('../electron/webrtc-transport.mjs');
 
+test('bounded ICE gathering keeps a relay candidate already in the SDP', async () => {
+  const { gather } = await webRTCModule;
+  const peer = candidate => Object.assign(new EventTarget(), {
+    iceGatheringState: 'gathering',
+    localDescription: { type: 'offer', sdp: 'v=0\r\n' + candidate + '\r\n' },
+  });
+  const relay = 'a=candidate:1 1 udp 100 192.0.2.1 50000 typ relay';
+  await gather(peer(relay), 0);
+  await assert.rejects(() => gather(peer(relay.replace('typ relay', 'typ host')), 0), /ice_timeout/);
+});
+
 class Channel {
   readyState='open'; bufferedAmount=0; sent=[];
   send(value){this.sent.push(value);}

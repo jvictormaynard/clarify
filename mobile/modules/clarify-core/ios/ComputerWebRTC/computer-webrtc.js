@@ -10,7 +10,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function gather(pc, timeout = 10000) {
   if (pc.iceGatheringState === 'complete') return;
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { cleanup(); reject(fail('ice_timeout')); }, timeout);
+    const timer = setTimeout(() => {
+      cleanup();
+      // WebKit can still be gathering after it has an advertised TURN route.
+      // Continue with the bounded SDP only when that relay is already usable.
+      const sdp = pc.localDescription?.sdp ?? '';
+      if (pc.signalingState !== 'closed' && /^a=candidate:.* typ relay\b/m.test(sdp)) resolve();
+      else reject(fail('ice_timeout'));
+    }, timeout);
     const check = () => { if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); } };
     const cleanup = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', check); };
     pc.addEventListener('icegatheringstatechange', check); check();
