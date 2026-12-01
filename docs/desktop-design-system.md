@@ -15,6 +15,10 @@ the standard within authorized UI work even when the request has no prior
 conversation or does not repeat the style requirement. Routine work that follows
 this standard does not need another style approval.
 
+Follow the [Emil workflows in Clarify UI](../.agents/skills/clarify-ui/SKILL.md#emil-workflows)
+for design, implementation, and review. Use these workflows with the shared
+desktop controls, tokens, and native shell rules in this guide.
+
 Inspect the current tokens, shared controls and an existing page for the same
 type of content before editing. Compose new pages from those owners. Matching
 colors in separate page controls is not sufficient. Keep visual metrics here;

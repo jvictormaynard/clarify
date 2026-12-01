@@ -4,6 +4,11 @@ Apply the [root guide](../AGENTS.md), including Humanizer for prose. This is the
 Clarify iOS app: Expo/React Native with a Swift module, keyboard and activity
 extension. No Android app is included. Expo Go cannot load these native parts.
 
+Always follow the applicable [Clarify UI workflows](../.agents/skills/clarify-ui/SKILL.md#emil-workflows)
+for mobile UI. Use [`animate-expo`](../.agents/skills/animate-expo/SKILL.md) for
+React Native motion and gestures. Follow [`write-swift`](../.agents/skills/write-swift/SKILL.md)
+when writing or reviewing Swift in the module or extensions.
+
 ## Source and dependencies
 
 - Use Node and the committed npm lockfile as defined in the
