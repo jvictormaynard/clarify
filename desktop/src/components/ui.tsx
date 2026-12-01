@@ -1,4 +1,5 @@
 import { useId, type ComponentProps, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { Button as ButtonControl, InlineButton } from "./primitives/button";
@@ -16,6 +17,7 @@ const variants = {
   default: "outline",
   primary: "default",
   ghost: "ghost",
+  quiet: "ghost-muted",
   destructive: "outline",
 } as const;
 
@@ -30,7 +32,7 @@ export function Button({
 }: ComponentProps<"button"> & {
   variant?: keyof typeof variants | "text";
   loading?: boolean;
-  size?: "default" | "history-icon" | "multiline";
+  size?: "default" | "icon" | "history-icon" | "multiline";
 }) {
   const buttonProps = {
     ...props,
@@ -49,6 +51,7 @@ export function Button({
     <ButtonControl
       {...buttonProps}
       variant={variants[variant]}
+      size={size === "icon" ? "icon" : undefined}
       className={cn("button", variant !== "default" && variant,
         size === "history-icon" && "history-icon-action h-[30px] w-[30px] p-0 pointer-coarse:h-11 pointer-coarse:w-11",
         size === "multiline" && "h-auto sm:h-auto max-w-full justify-start whitespace-normal px-2 py-1 text-left",
@@ -182,5 +185,34 @@ export function Section({
       {title && <h2>{title}</h2>}
       <div className={grouped ? "section-content" : "section-fields"} data-slot={grouped ? "settings-group" : "settings-fields"}>{children}</div>
     </section>
+  );
+}
+
+/**
+ * A status message with its optional next step, inside a Section. The text
+ * explains the state; the action (usually a text Button) recovers from it.
+ */
+export function Notice({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="section-notice" data-slot="settings-notice">
+      <p className="hint" role="status">{children}</p>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * The shared empty, no-result and first-use state for lists and panels.
+ * Show one icon tile, an optional short title and one sentence of guidance.
+ */
+export function EmptyState({ icon: Icon, title, children, bordered = false }: {
+  icon: LucideIcon; title?: ReactNode; children?: ReactNode; bordered?: boolean;
+}) {
+  return (
+    <div className="empty-state" data-slot="empty-state" data-bordered={bordered || undefined}>
+      <span className="empty-state-icon" aria-hidden="true"><Icon size={18} /></span>
+      {title && <strong className="empty-state-title">{title}</strong>}
+      {children && <p className="hint">{children}</p>}
+    </div>
   );
 }

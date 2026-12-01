@@ -1,9 +1,9 @@
 import { t } from "../i18n";
 import { useEffect, useState } from "react";
-import { Plus, Pencil, X } from "lucide-react";
+import { Plus, Pencil, X, TextQuote, SearchX } from "lucide-react";
 import type { Snippet } from "../settings/bridge";
 import { dictionaryIdentity } from "../settings/dictionary-identity";
-import { Button, Input, Switch, TextArea } from "../components/ui";
+import { Button, Input, Switch, TextArea, EmptyState } from "../components/ui";
 import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
 import { LibraryEditor } from "../components/library-editor";
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -69,12 +69,12 @@ export function SnippetsPage({ controller }: SettingsPageProps) {
         <div className="library-entry-actions">
           <Switch label={t("Usar snippet {v0}", { v0: index + 1 })} checked={entry.enabled}
             onChange={enabled => void controller.setLibraryPreference("snippets", index, "enabled", enabled)} />
-          <Button variant="ghost" aria-label={t("Editar snippet {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
-          <Button variant="ghost" aria-label={t("Remover snippet {v0}", { v0: index + 1 })}
+          <Button variant="quiet" size="icon" aria-label={t("Editar snippet {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
+          <Button variant="quiet" size="icon" aria-label={t("Remover snippet {v0}", { v0: index + 1 })}
             onClick={() => controller.setSnippets(entries.filter((_, row) => row !== index))}><X size={16} /></Button>
         </div>
       </div>)}
-      {!visible.length && <p className="library-empty hint">{entries.length ? t("Nenhum snippet encontrado.") : t("Adicione seu primeiro snippet.")}</p>}
+      {!visible.length && <EmptyState icon={entries.length ? SearchX : TextQuote}>{entries.length ? t("Nenhum snippet encontrado.") : t("Adicione seu primeiro snippet.")}</EmptyState>}
     </div>
     <LibraryEditor registerCloseGuard={controller.registerLibraryCloseGuard}
       dirty={!!editor && JSON.stringify(editor.value) !== JSON.stringify(editor.original ?? { trigger: "", replacement: "", enabled: true, case_sensitive: false })} open={!!editor} snippet={true} title={editor?.original ? t("Editar snippet") : t("Adicionar snippet")}

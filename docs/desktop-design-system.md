@@ -63,34 +63,36 @@ primitive utilities provide the final control states.
 
 | Role | Value or rule |
 | --- | --- |
-| Canvas / main text | `#000000` / `#f5f5f5` |
-| Card / popover | `97% #0a0a0a + 3% white` |
+| Surfaces, back to front | Window chrome `#0a0a0b`; content panel `#101012`; group cards `#17171a`; popovers `#1d1d21` |
+| Main text | `#f5f5f5` |
 | Muted text / placeholder | `#a3a3a3` |
 | Primary / primary text | `oklch(0.571 0.21 264)` / white |
 | Focus / error | Primary blue / `#f87171` |
-| Border / input border | White at 8% / 11% |
-| Settings sidebar / hover / selection | Card tone / white at 4% / white at 3% |
-| Typography | Inter; body 14/20, metadata 12/20; Settings titles 28/28 |
-| Geometry | 36 px inputs and normal buttons; 8 px controls; 12 px groups and dialogs |
+| Border / subtle divider / input border | White at 7% / 5% / 10% |
+| Sidebar / hover / selection | Window chrome / white at 4% / white at 7% with a 1 px top highlight |
+| Typography | Inter; body 14/20, metadata 13/20; page and Settings titles 24/32 at 600 with -0.025em tracking; dialog titles 22/28 at 600 |
+| Geometry | 36 px inputs and normal buttons; 8 px controls; 12 px cards (`--radius-card`); 14 px content panel (`--radius-panel`); 16 px dialogs |
 | Window | 216 px sidebar, 256 px maximized, 60 px collapsed; 44 px header |
-| Content | Main pane padding 40 px; max content width max(800 px, 50vw); outer radii 24/24/16/16 px |
-| Forms | 16 px/600 section titles; 14 px/500 row labels; 12 px descriptions |
+| Content | Raised panel with `--shadow-panel`; padding 36/40 px; max content width max(800 px, 50vw) |
+| Forms | 14 px/600 section titles outside the card; 56 px minimum rows; 14 px/500 row labels; 13 px descriptions |
 | Row descriptions | 18 px line height; balanced wrapping; 672 px maximum |
-| Navigation | 12 px outer inset; 8 px row padding/gap; 18 px icons; 14/20 type at weight 550 |
+| Navigation | 12 px outer inset; 34 px rows with 7/10 px padding and 2 px gap; 17 px icons; 14/20 type at weight 500 |
 | Menus | 28 px minimum row height from 640 px; 32 px below; 16/18 px icons |
 | Scrollbars | 6 px; foreground at 8%, 12% on hover; 3 px radius |
 | Advanced disclosure | 40 px minimum trigger; 12 px/500 muted label; 14 px chevron; 6 px gap; 12/16 px side padding |
 | Spacing | 4, 8, 12, 16, 20, 24 and 32 px |
-| Motion | Buttons 400 ms spring; switches 100/150 ms; dialogs 150 ms spring; menus 80 ms ease-out; immediate page navigation |
+| Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 240 ms; switches 100/150 ms; immediate page navigation |
 
 The root font size is 16 px so rem-based control geometry remains predictable.
 The body uses Inter 14/20. Main headings and Settings titles use
-Inter 28/28 at weight 400 with -0.04em tracking.
+Inter 24/32 at weight 600 with -0.025em tracking.
 Use monospace for captured keybindings, versions and technical metadata. Error and warning
 states need text as well as color. Lucide supplies shared icons.
 
-Use semantic roles for surfaces, text, borders and states. Keep the black canvas
-and neutral groups. `--muted` and `--accent` provide the shared selection and hover
+Use semantic roles for surfaces, text, borders and states. Each surface layer is
+a little lighter than the one behind it: chrome, panel, card, popover. Do not put
+a card directly on the chrome, and do not use translucent card mixes. Cards use
+`--card`, `--border` and `--shadow-card` (a 1 px top highlight and a soft drop). `--muted` and `--accent` provide the shared selection and hover
 tones. Use `--primary` for the main action in its context and `--ring` for focus.
 Use `--destructive` for destructive actions and errors, and `--success` for
 success feedback. Do not replace these roles with page-specific color values.
@@ -99,15 +101,49 @@ Provider brand colors remain within their brand controls.
 Inter is an explicit Clarify exception to the reference typography. Preserve the
 current layout, sizes and spacing when changing the font.
 
-Shared flat buttons transition their background over 400 ms with
-`--interaction-spring-ease`; they do not shrink on press. Switch tracks change
-over 100 ms and thumbs travel over 150 ms with that spring curve, using the
-current track geometry. Dialogs fade and scale from 0.9 over 150 ms with the same
-curve. Their backdrops fade over 150 ms. Menus and searchable pickers fade over
-80 ms ease-out. These values come from the pinned package's shared controls.
-Keep Base UI's lifecycle attributes on the animated popup so close transitions
-finish before it unmounts. Reduced motion removes these transitions. Keep the
-existing Clarify surface colors, glass effects, focus rings and draft guards.
+## Motion
+
+Motion follows Emil Kowalski's design-engineering rules in
+[`emil-design-eng`](../.agents/skills/emil-design-eng/SKILL.md). Motion is
+feedback, not decoration. `styles/tokens.css` owns every timing and curve below.
+Use the tokens; do not write a duration, curve or press scale in a page.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | Entry, exit and press feedback |
+| `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | An element that moves on screen |
+| `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | Sheets and drawers |
+| `--duration-press` / `--press-scale` | 160 ms / 0.97 | Pressed buttons |
+| `--duration-hover` | 150 ms, `ease` | Hover and selected tones |
+| `--duration-popover` | 160 ms | Menus, pickers and tooltips |
+| `--duration-dialog` | 220 ms | Dialogs and their backdrops |
+
+Decide by frequency first:
+
+- An action that the user does many times each day, or starts from the keyboard,
+  has no animation. Page navigation, shortcut capture and list keyboard focus
+  change immediately.
+- Hover and selection change color only, over `--duration-hover`.
+- Occasional surfaces (menus, pickers, dialogs, disclosures, tabs) animate with
+  `--ease-out`. Never use `ease-in` for interface motion.
+- Rare moments (onboarding steps, success confetti) can add delight.
+
+Every shared `Button` scales to `--press-scale` while pressed and returns with
+`--ease-out`. Disabled and busy buttons do not scale. Sidebar rows scale to 0.98.
+Anchored popups use the `popover-motion` utility in `styles/primitives.css`. They
+fade and scale from 0.96 at Base UI's `--transform-origin`, so they grow from
+their trigger. Exit takes 110 ms. Dialogs are not anchored: they scale from 0.96
+at the center, and their backdrops fade with them. Nothing appears from scale 0.
+`SettingsTabs` slides one indicator between tabs over 240 ms; tab labels do not
+wrap. Icon swaps, such as Copy to Check, cross-fade with a 2 px blur and a
+0.8 scale. Switch tracks change over 100 ms and thumbs travel over 150 ms with
+`--interaction-spring-ease`.
+
+Use CSS transitions, not keyframes, for state that the user can interrupt.
+Animate only `transform`, `scale`, `opacity`, `filter` and colors. Keep Base UI's
+lifecycle attributes on the animated popup so close transitions finish before it
+unmounts. Reduced motion removes movement and scale; state changes stay visible.
+Keep the existing Clarify surface colors, glass effects, focus rings and draft guards.
 Static reference inspection does not prove every runtime or native interaction.
 
 ## Component ownership and design decisions
@@ -164,8 +200,11 @@ conditional utilities and resolves conflicting Tailwind classes.
 
 Pages use the feature-facing facade in `components/ui.tsx`:
 
-- `Button`: outline, primary, ghost and inline actions, default button type,
-  loading state and disabled handling.
+- `Button`: outline (`default`), `primary`, `ghost`, `quiet` and inline (`text`)
+  actions, default button type, loading state and disabled handling. `quiet` is a
+  muted ghost for secondary row tools, such as edit, remove and restore. It
+  turns to the foreground color on hover. Use `size="icon"` for a 36 px square
+  icon button. Give every icon button an accessible name and a `title`.
 - `Input` and `TextArea`: styled shells around native editable controls. Preserve
   native events, input type, refs, form submission and accessible descriptions.
 - `Row` and `Field`: associated labels and help text, with aligned controls.
@@ -184,6 +223,16 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   existing input and operation lifetimes. History comparisons mount on expansion
   and unmount after collapse, so closed entries do not fetch text. Enter and Space
   toggle the control. Do not use native `details` or separate disclosure buttons.
+- `Notice`: a status sentence with its optional next step inside a `Section`.
+  It uses the row padding and divider. The text is on the left and the action
+  is on the right. Use it for missing setup, unavailable data and pending choices.
+  Use a `text` Button for navigation and an outline Button for a retry.
+  Do not put a bare `div` with a hint and a button inside a section.
+- `EmptyState`: the shared empty, no-result and first-use state for lists and
+  panels. It has one 40 px icon tile, an optional short title and one sentence
+  of guidance. Use `bordered` when it replaces a whole list or panel. Use
+  `SearchX` as the icon for a filtered list with no results. Do not repeat the
+  page's primary action inside it.
 - `Confirm`: controlled modal dialog with title, description and explicit actions.
 - `Picker`: searchable combobox with stable option IDs, keyboard selection,
   selected state, refresh, empty state and focus return.
@@ -238,8 +287,10 @@ confirmation and account context. Each local calendar day has its own bordered l
 above it and space between days. Date labels reuse the mobile formatter: localized
 Today, then short month/day dates, with the year for older years. Use natural
 capitalization, 18 px type with a 26 px line height, and refresh Today at local midnight. Pagination extends the existing day list
-instead of starting another one. Time and device occupy the left metadata column. The device is always visible
-below the time. The transcript and expanded comparison share the same left edge.
+instead of starting another one. Rows are text first: the transcript leads, and one
+muted metadata line below it shows the time, then the device icon and name. The
+device is always visible. The transcript, metadata and expanded comparison share
+the same left edge. Rows tint on hover only on devices that can hover.
 Original text is muted; Result keeps the foreground color. Correction follows the
 comparison as a secondary action. Copy and delete appear
 on hover or keyboard focus and remain visible for coarse pointers. Both icons
@@ -267,7 +318,8 @@ Models and services and paired Devices remain as Clarify-specific sections.
 Legacy shortcut links open General, retaining their original behavior.
 
 Libraries share a title row with Info and a right-aligned Add button. Search and
-an icon-only refresh button sit together below the introduction card. Refresh
+an icon-only refresh button form the header bar of the list card, below the
+introduction card. Search sits on the left and refresh on the right. Refresh
 reloads stored rows and synchronizes account library changes without saving or
 discarding library drafts. Actions uses
 the existing catalog refresh. Libraries use compact lists and separate Add/Edit
@@ -334,13 +386,13 @@ actions to an account.
 
 ## Page titles and feature guides
 
-Main pages and Settings use Inter at 28 px, regular weight, 28 px line height
-and -0.04em tracking. The shared workspace header owns this title style.
+Main pages and Settings use Inter at 24 px, weight 600, 32 px line height
+and -0.025em tracking. The shared workspace header owns this title style.
 Settings → About contains the Clarify name and the reported application version;
 the main sidebar has no product/version footer.
 
-Dictionary, Snippets and Actions have horizontal animated introduction cards
-below the page title. Each shares the full guide's three scenes, cycling every
+Dictionary, Snippets and Actions have compact, 184 px horizontal animated
+introduction cards below the page title. Each shares the full guide's three scenes, cycling every
 six seconds. All three save dismissal separately for the desktop profile and
 keep the full guide under the info button. Focus inside a card pauses its cycle;
 hidden documents and reduced motion also stop automatic cycling. Step buttons
@@ -383,6 +435,31 @@ rewriting and cloud-context limits. The existing library editors own all saves.
   actions. Preserve the native titlebar drag and control regions.
 - Keep automatic preferences, text drafts, pending state and account visibility
   under the UX contracts below. A visual change must preserve those behaviors.
+
+### Build a new screen
+
+Compose a new screen from these parts, in this order. Each step names the owner.
+
+1. **Shell.** Add the entry through `settings/navigation.ts`. The page renders
+   inside the existing `.page` container with one level-one heading in
+   `workspace-page-header`. A Settings section renders inside the Settings dialog.
+2. **Header action.** Put at most one `primary` Button in the header, for the
+   next useful step on this screen. Other actions are outline, `ghost` or `quiet`.
+3. **Groups.** Put related controls in a `Section` with a short title. Each
+   setting is a `Row`, `Field` or `Toggle`. Advanced options go in a
+   `SettingsDisclosure` at the end of the section.
+4. **State.** Show missing setup or unavailable data with a `Notice` beside the
+   control it affects. Show empty and no-result lists with `EmptyState`. Show
+   loading with the shared spinner or the Button `loading` state. Show errors in
+   `.error` text with an icon, next to the affected control.
+5. **Lists and libraries.** Reuse `LibraryPageHeader`, `LibraryToolbar` and the
+   `.library-list` rows. Row tools are `quiet` icon buttons. Rows tint on hover
+   only on devices that can hover.
+6. **Overlays.** Use the shared `Dialog`, `Confirm`, `Menu` and `Picker`. They
+   own the motion, focus return and Escape handling.
+7. **Check.** Run `npm run lint:ui`. It rejects page-level restyling of shared
+   controls. If a part is missing, extend the facade or primitive with a variant
+   and record the rule in this guide.
 
 ## Action priority
 

@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { Button, Field, Picker, Row, SettingsDisclosure } from "./ui";
+import { Button, Field, Notice, Picker, Row, SettingsDisclosure } from "./ui";
 import type { SettingsPageProps } from "../settings/use-settings";
 
 export function WorkflowRoute({ controller }: SettingsPageProps) {
@@ -40,13 +40,10 @@ export function WorkflowRoute({ controller }: SettingsPageProps) {
         />
       </Row>
       {!pendingOpenCode && state.routeProviderId === "chatgpt" && (
-        <div>
-          <p className="hint" role="status">{t(state.chatgptState?.connected && state.chatgptState.planEnabled
-            ? "Usando seu plano ChatGPT" : "Conecte o ChatGPT e permita o uso do plano.")}</p>
-          <Button variant="text" onClick={() => void run("chatgptCommand", "manage_usage", "")}>
-            {t("Gerenciar uso no ChatGPT")}
-          </Button>
-        </div>
+        <Notice action={<Button variant="text" onClick={() => void run("chatgptCommand", "manage_usage", "")}>
+          {t("Gerenciar uso no ChatGPT")}
+        </Button>}>{t(state.chatgptState?.connected && state.chatgptState.planEnabled
+          ? "Usando seu plano ChatGPT" : "Conecte o ChatGPT e permita o uso do plano.")}</Notice>
       )}
       {appleClarity && (
         <p className="hint" role="status">

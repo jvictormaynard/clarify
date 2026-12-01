@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { History, LoaderCircle, Monitor, Smartphone } from "lucide-react";
+import { History, LoaderCircle, Monitor, SearchX, Smartphone } from "lucide-react";
 import { t, uiLanguage } from "../i18n";
 import { calendarDay, historyDayTitle } from "../../../shared/history";
 import { Collapsible, CollapsibleTrigger } from "../components/primitives/collapsible";
-import { Button, Confirm } from "../components/ui";
+import { Button, Confirm, EmptyState } from "../components/ui";
 import { HistoryAudioActions } from "../components/history-audio-actions";
 import { HistoryComparison, HistoryDetailsPanel, HistoryEntryActions, type HistoryEntryExtension } from "../components/history-entry";
 import { PageSearch } from "../components/page-search";
@@ -171,11 +171,11 @@ export function HistoryPage({ controller, renderEntryAction }: SettingsPageProps
           </div>
         </section>)}
       </div>
-    </> : !loading && !cursor && !error && <div className="history-empty"><History size={26} aria-hidden="true" /><p className="hint">{t(query ? "Nenhum resultado encontrado." : "Nenhuma transcrição ainda.")}</p></div>}
+    </> : !loading && !cursor && !error && <EmptyState bordered icon={query ? SearchX : History}>{t(query ? "Nenhum resultado encontrado." : "Nenhuma transcrição ainda.")}</EmptyState>}
     {cursor && <div className="history-pagination"><Button loading={loading} onClick={() => void load(cursor)}>{t(query ? "Continuar busca" : "Carregar mais")}</Button></div>}
     {query && cursor && <p role="status" className="hint">{t("Ainda há registros para pesquisar.")}</p>}
     {error && <Button onClick={() => void load(cursor)}>{t("Tentar novamente")}</Button>}
-    {loading && !entries.length && <div className="history-empty" role="status" aria-label={t("Carregando…")}><LoaderCircle size={22} className="spin" aria-hidden="true" /></div>}
+    {loading && !entries.length && <div className="empty-state" data-bordered="" role="status" aria-label={t("Carregando…")}><LoaderCircle size={22} className="spin" aria-hidden="true" /></div>}
     <Confirm open={deletion !== null && deletion.context === context} onOpenChange={open => { if (!open && !deletionPending.current) setDeletion(null); }}
       title={t("Excluir transcrição")}
       description={t(state.accountState?.signedIn

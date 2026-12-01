@@ -1,7 +1,7 @@
 @layer components {
-  .mobile-app-card { position: relative; display: grid; grid-template-columns: minmax(180px, .85fr) minmax(0, 1.2fr); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-2xl); background: var(--card); margin: 12px 0 20px; }
+  .mobile-app-card { position: relative; display: grid; grid-template-columns: minmax(180px, .85fr) minmax(0, 1.2fr); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--card); box-shadow: var(--shadow-card); margin: 12px 0 20px; }
   .mobile-app-content { padding: 28px 24px; min-width: 0; }
-  .mobile-app-content h2 { font-size: 21px; line-height: 1.25; letter-spacing: -.6px; margin: 0 0 10px; min-height: 0; }
+  .mobile-app-content h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.02em; margin: 0 0 10px; min-height: 0; }
   .mobile-app-content > p { color: var(--muted-foreground); margin: 0 0 18px; line-height: 1.5; }
   .mobile-download { display: flex; align-items: center; gap: 16px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
   .mobile-download img { display: block; flex: 0 0 112px; background: white; border-radius: 8px; }

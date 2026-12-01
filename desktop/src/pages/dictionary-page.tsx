@@ -1,9 +1,9 @@
 import { t } from "../i18n";
 import { useEffect, useState } from "react";
-import { Plus, Pencil, X } from "lucide-react";
+import { Plus, Pencil, X, BookOpen, SearchX } from "lucide-react";
 import type { DictionaryEntry } from "../settings/bridge";
 import { dictionaryIdentity } from "../settings/dictionary-identity";
-import { Button, Input, Switch } from "../components/ui";
+import { Button, Input, Switch, EmptyState } from "../components/ui";
 import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
 import { LibraryEditor } from "../components/library-editor";
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -65,12 +65,12 @@ export function DictionaryPage({ controller }: SettingsPageProps) {
         <div className="library-entry-actions">
           <Switch label={t("Usar termo {v0}", { v0: index + 1 })} checked={entry.enabled}
             onChange={enabled => void controller.setLibraryPreference("dictionary", index, "enabled", enabled)} />
-          <Button variant="ghost" aria-label={t("Editar termo {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
-          <Button variant="ghost" aria-label={t("Remover termo {v0}", { v0: index + 1 })}
+          <Button variant="quiet" size="icon" aria-label={t("Editar termo {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
+          <Button variant="quiet" size="icon" aria-label={t("Remover termo {v0}", { v0: index + 1 })}
             onClick={() => controller.setDictionary(entries.filter((_, row) => row !== index))}><X size={16} /></Button>
         </div>
       </div>)}
-      {!visible.length && <p className="library-empty hint">{entries.length ? t("Nenhum termo encontrado.") : t("Adicione seu primeiro termo.")}</p>}
+      {!visible.length && <EmptyState icon={entries.length ? SearchX : BookOpen}>{entries.length ? t("Nenhum termo encontrado.") : t("Adicione seu primeiro termo.")}</EmptyState>}
     </div>
     <LibraryEditor registerCloseGuard={controller.registerLibraryCloseGuard}
       dirty={!!editor && JSON.stringify(editor.value) !== JSON.stringify(editor.original ?? { term: "", pronunciation: "", aliases: [], enabled: true })} open={!!editor} snippet={false} title={editor?.original ? t("Editar termo") : t("Adicionar termo")}
