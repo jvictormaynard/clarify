@@ -1,4 +1,7 @@
-# Vendored notice hashes must be identical on Windows and Linux checkouts.
+# Vendored skill and notice hashes must be identical on all checkouts.
+.agents/skills/**/*.md text eol=lf
+# Preserve the upstream final blank line in this skill.
+.agents/skills/write-swift/SKILL.md whitespace=-blank-at-eof
 .agents/skills/licenses/*.txt text eol=lf
 desktop/licenses/*.txt text eol=lf
 licenses/cryptography-APACHE.txt text eol=lf
