@@ -16,8 +16,10 @@ from local_asr_live import MAX_CHUNK, RATE
 
 try:
     from .meeting_speakers import _timed_words
+    from .meeting_store import merge_views
 except ImportError:
     from meeting_speakers import _timed_words
+    from meeting_store import merge_views
 
 LOG = logging.getLogger(__name__)
 
@@ -692,19 +694,6 @@ def _recover_clip(separator, embedding, open_session, language, budget, clip):
         if speaker:
             turn["speaker"] = speaker
     return pair if not budget.is_set() and pressure_normal() else None
-
-
-def merge_views(saved, current):
-    if not saved or not current:
-        return current or saved
-    turns = {
-        (turn["start"], turn["end"], turn["text"]): turn
-        for turn in saved["turns"] + current["turns"]
-    }
-    return {
-        "turns": list(turns.values()),
-        "blocks": saved["blocks"] | current["blocks"],
-    }
 
 
 def _intersects(span, block):

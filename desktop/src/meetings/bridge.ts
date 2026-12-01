@@ -123,6 +123,7 @@ export const meetingInstall = () => call<void>("install");
 export const meetingNameSpeaker = (id: string, speaker: number, name: string) => call<Meeting>("nameSpeaker", id, speaker, name);
 export const meetingCancelInstall = () => call<void>("cancelInstall");
 export const meetingSummarize = (id: string, template: Template) => call<void>("summarize", id, template);
+export const meetingCopyMcpSetup = (target: "codexCommand" | "config") => call<void>("copyMcpSetup", target);
 export const meetingCopy = (text: string) => call<void>("copy", text);
 
 let capture: MeetingCapture | null = null;

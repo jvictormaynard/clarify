@@ -113,6 +113,57 @@ Action and processing profile dialogs keep edits as drafts until **Save**.
 **Cancel** discards the dialog's edits. Previews use sample text and do not paste
 into another application.
 
+## Use saved meetings in an MCP client
+
+Clarify MCP gives a local AI client read access to saved meeting titles, notes,
+summaries and transcripts. The client can search by phrase or date and read
+transcripts with elapsed times and speaker labels. The desktop app can be closed.
+
+In the desktop app, open **Meetings → Set up MCP**. For Codex, copy the
+command, run it in a terminal with the Codex CLI, and start a new session.
+For another local client, copy the configuration and add it to the client's
+MCP settings. The app supplies the executable and profile paths. Keep Clarify
+at that location while the connector is in use.
+
+### Set up from source
+
+Run setup from this source checkout with Python 3.11 or later. Use a client
+that supports local **stdio** MCP servers. On Windows, use `py -3` in place
+of `python3` in the commands below.
+
+**Codex**
+
+```sh
+python3 -m clarify.mcp --setup codex
+```
+
+This adds or updates the `clarify` entry in your Codex configuration. Start a
+new Codex session to load it.
+
+**Other local clients**
+
+```sh
+python3 -m clarify.mcp --setup json
+```
+
+Add the generated `clarify` entry to your client's `mcpServers` settings.
+The configuration includes the absolute Python, checkout, and profile paths.
+Keep the checkout at that location while the connector is in use.
+
+Setup uses your usual desktop profile. If you use a custom profile, add
+`--profile` and the path to the folder that contains `meetings.sqlite3`.
+By default the command uses `CLARIFY_DATA_DIR` if set, then
+`%APPDATA%\Clarify` on Windows or `~/.clarify` on macOS.
+
+Ask your client, “Find my latest Clarify meeting and show its decisions with
+transcript timestamps.” If it cannot open the meeting database, check your
+profile path and open **Meetings** in the current desktop app once.
+
+The connector opens no network port. A connected client can read all saved
+meeting content in the selected profile, including text saved during a recording.
+The client can send this content to its AI provider. Connect only clients you
+trust, and remove the server from the client to stop access.
+
 ## Interface preview
 
 Interface captures are retained in the `Settings-tests` artifacts of CI runs.
