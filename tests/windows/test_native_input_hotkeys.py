@@ -17,12 +17,12 @@ class HookHotkeyTests(unittest.TestCase):
 
     def test_ctrl_tap_fires_once_on_release_and_chords_do_not_fire(self):
         state = self.state()
-        self.assertEqual(state.keyboard(0xA2, True), [])
+        self.assertEqual(state.keyboard(0xA2, True), [(0x5101, "modifier_down")])
         self.assertEqual(state.keyboard(0xA2, True), [])
         self.assertEqual(state.keyboard(0xA2, False), [(0x5101, "tap")])
         self.assertEqual(state.keyboard(0xA2, False), [])
         state.keyboard(0xA3, True)
-        state.keyboard(ord("C"), True)
+        self.assertEqual(state.keyboard(ord("C"), True), [(0x5101, "modifier_cancel")])
         state.keyboard(ord("C"), False)
         self.assertEqual(state.keyboard(0xA3, False), [])
 
@@ -32,8 +32,8 @@ class HookHotkeyTests(unittest.TestCase):
         state.keyboard(0xA2, True)
         self.assertEqual(state.mouse("XBUTTON1", True), (True, [(0x5101, "press")]))
         self.assertEqual(state.mouse("XBUTTON1", True), (True, []))
-        state.keyboard(0xA2, False)
-        self.assertEqual(state.mouse("XBUTTON1", False), (True, [(0x5101, "release")]))
+        self.assertEqual(state.keyboard(0xA2, False), [(0x5101, "release")])
+        self.assertEqual(state.mouse("XBUTTON1", False), (True, []))
         self.assertEqual(state.mouse("XBUTTON2", True), (False, []))
         self.assertEqual(state.mouse("LBUTTON", True), (False, []))
 
@@ -112,7 +112,7 @@ class InputHookAdapterTests(unittest.TestCase):
             key.flags = 0
             hook._keyboard(0, 0x100, ctypes.addressof(key))
             hook._keyboard(0, 0x101, ctypes.addressof(key))
-            self.assertEqual(events, [(0x5101, "tap")])
+            self.assertEqual(events, [(0x5101, "modifier_down"), (0x5101, "tap")])
             mouse = hook.MouseData(mouseData=1 << 16)
             self.assertEqual(hook._mouse(0, 0x20B, ctypes.addressof(mouse)), 1)
             self.assertEqual(hook._mouse(0, 0x20C, ctypes.addressof(mouse)), 1)

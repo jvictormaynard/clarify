@@ -59,20 +59,7 @@ export function DictationPage({ controller }: SettingsPageProps) {
           </p>
         )}
       </Section>
-      <Section title={t("Modo de gravação")}>
-        <Row title={t("Modo de gravação")}>
-          <Picker
-            label={t("Modo de gravação")}
-            value={state.hotkeyActivationMode}
-            options={[
-              { id: "toggle", label: t("Pressionar para iniciar e parar") },
-              ...(state.hotkeyPushToTalkSupported
-                ? [{ id: "push_to_talk", label: t("Segurar para gravar") }]
-                : []),
-            ]}
-            onChange={(v) => void run("setHotkeyActivationMode", v)}
-          />
-        </Row>
+      <Section title={t("Controles de gravação")}>
         <RecordingOptions
           value={{ ...(recording ?? recordingDraft(state.recordingControls)), enabled: state.recordingControls.vad.enabled }}
           onChange={setRecording}

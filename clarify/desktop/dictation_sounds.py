@@ -3,6 +3,7 @@
 import sys
 import threading
 import wave
+from contextlib import suppress
 from pathlib import Path
 
 
@@ -12,7 +13,7 @@ class DictationCuePlayer:
         self._closed = threading.Event()
         self._stream = None
         self._device = None
-        self._samples: dict[bool, bytes] = {}
+        self._samples: dict[str, bytes] = {}
 
     def _open(self) -> None:
         import sounddevice
@@ -28,10 +29,8 @@ class DictationCuePlayer:
             roots.append(Path(sys.executable).resolve().parent)
         roots.append(Path(__file__).resolve().parents[2])
         formats = []
-        for starting, name in (
-            (True, "dictation-start.wav"),
-            (False, "dictation-stop.wav"),
-        ):
+        for cue in ("start", "stop", "lock"):
+            name = f"dictation-{cue}.wav"
             path = next(
                 root / "assets" / "sounds" / name
                 for root in roots
@@ -41,8 +40,8 @@ class DictationCuePlayer:
                 formats.append(
                     (audio.getframerate(), audio.getnchannels(), audio.getsampwidth())
                 )
-                self._samples[starting] = audio.readframes(audio.getnframes())
-        if formats[0] != formats[1] or formats[0][2] != 2:
+                self._samples[cue] = audio.readframes(audio.getnframes())
+        if any(format != formats[0] for format in formats) or formats[0][2] != 2:
             raise ValueError("Dictation cues require matching 16-bit PCM formats")
         rate, channels, _ = formats[0]
         # Opening the Windows output can take seconds. Keep it open, but stop
@@ -67,13 +66,20 @@ class DictationCuePlayer:
                 self._discard_stream()
 
     def __call__(self, starting: bool) -> None:
+        self._play("start" if starting else "stop")
+
+    def play_lock(self) -> None:
+        with suppress(Exception):
+            self._play("lock")
+
+    def _play(self, cue: str) -> None:
         with self._lock:
             if self._closed.is_set():
                 return
             try:
                 self._open()
                 self._stream.start()
-                self._stream.write(self._samples[starting])
+                self._stream.write(self._samples[cue])
                 # stop drains queued frames. close/abort would cut off the tail.
                 self._stream.stop()
             except Exception:

@@ -370,7 +370,15 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
                 receive(12, 58, flags, False)
                 receive(12, 58, 0, False)
                 app.processEvents()
-                self.assertEqual(triggered, [HotkeyAction.RECORDING.value])
+                self.assertEqual(
+                    triggered,
+                    [
+                        "recording_shortcut_modifier_down",
+                        "recording_shortcut_modifier_cancel",
+                        "recording_shortcut_modifier_down",
+                        "recording_shortcut_tap",
+                    ],
+                )
 
             hold_settings = settings.with_activation_mode(
                 ActivationMode.PUSH_TO_TALK,
@@ -381,12 +389,19 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
             receive(12, 58, ctrl | option, False)
             backend._keyboard_timer.timeout.emit()
             app.processEvents()
-            self.assertEqual(triggered, ["recording_hold_press"])
+            self.assertEqual(
+                triggered, ["recording_shortcut_modifier_down", "recording_hold_press"]
+            )
             receive(12, 58, ctrl, False)
             receive(12, 59, 0, False)
             app.processEvents()
             self.assertEqual(
-                triggered, ["recording_hold_press", "recording_hold_release"]
+                triggered,
+                [
+                    "recording_shortcut_modifier_down",
+                    "recording_hold_press",
+                    "recording_hold_release",
+                ],
             )
             triggered.clear()
             receive(12, 58, ctrl | option, False)
@@ -403,8 +418,10 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertEqual(
                 triggered,
                 [
+                    "recording_shortcut_modifier_down",
                     "recording_hold_press",
                     "recording_hold_release",
+                    "recording_shortcut_modifier_down",
                     "recording_hold_press",
                     "escape",
                     "recording_hold_release",
@@ -457,7 +474,7 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertEqual(registrations, old)
             backend._receive(old_recording, True)
             app.processEvents()
-            self.assertEqual(actions, [HotkeyAction.RECORDING.value])
+            self.assertEqual(actions, ["recording_hold_press"])
         finally:
             backend.stop()
 
@@ -561,7 +578,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertEqual(backend.registered_ids, {0x5101, 0x5102})
             hooks[1].emit(0x5101, "tap")
             app.processEvents()
-            self.assertEqual(received, ["recording_hotkey"])
+            self.assertEqual(received, ["recording_shortcut_tap"])
             backend.set_capture_active(True)
             backend.stop()
             backend.set_capture_active(False)
@@ -620,7 +637,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertTrue(hooks[0].stopped)
             hooks[1].emit(0x5101, "tap")
             app.processEvents()
-            self.assertEqual(received, ["recording_hotkey"])
+            self.assertEqual(received, ["recording_shortcut_tap"])
             fail[0] = True
             with self.assertRaises(HotkeyRegistrationError):
                 backend.reconfigure(HotkeySettings.defaults())
@@ -663,7 +680,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         self.assertEqual(len(target.installed), 1)
 
         target.installed[0].nativeEventFilter(b"windows_generic_MSG", object())
-        self.assertEqual(received, ["recording_hotkey"])
+        self.assertEqual(received, ["recording_hold_press", "recording_hold_release"])
 
         backend.stop()
         self.assertEqual(target.removed, target.installed)

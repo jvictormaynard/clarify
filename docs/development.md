@@ -102,7 +102,8 @@ Accessibility, add the new app, and reopen it. Check Microphone access again
 before recording.
 
 New Mac profiles use Fn for dictation. Hold Fn to speak and release it to
-finish. The defaults for voice translation and expanding or collapsing the
+finish. Double-tap Fn for hands-free dictation and press it again to finish.
+The defaults for voice translation and expanding or collapsing the
 pill are Control+Shift+V and Control+Shift+R. Open **Shortcuts**
 in Settings to change the bindings. Press and release a chord made of only
 modifier keys to capture it, for example Fn, Fn+Option, or Control+Option.
@@ -338,10 +339,11 @@ restored. Confirm this manually from a packaged build by reserving one test
 combination in another application, attempting Apply, and checking that the
 other three Clarify actions still use their previous bindings.
 
-Recording defaults to toggle mode. Windows also supports Hold: key down starts
-capture and key release finishes it. Check `Esc` while still holding the shortcut,
-release after cancellation, immediate restart, and release during microphone
-startup. The pill microphone remains a click-to-toggle control in either mode.
+Check that holding the shortcut starts capture and releasing it transcribes.
+Double-tap the shortcut, release it, then press it again to transcribe. Check
+`Esc` while still holding the shortcut, release after cancellation, immediate
+restart, and release during microphone startup. Check the pill microphone
+and Stop buttons separately.
 
 ## Maintainer deploy from WSL
 

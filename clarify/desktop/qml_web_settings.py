@@ -111,8 +111,6 @@ PROPERTIES = (
     "inputMonitoringStatus",
     "dictationPermissions",
     "hotkeyUnavailable",
-    "hotkeyActivationMode",
-    "hotkeyPushToTalkSupported",
 )
 
 METHODS = frozenset(
@@ -185,7 +183,6 @@ METHODS = frozenset(
         "setLocalStreaming",
         "setLocalAsrCloudRefinement",
         "setHotkey",
-        "setHotkeyActivationMode",
         "resetHotkey",
         "resetAllHotkeys",
         "clearProvider",

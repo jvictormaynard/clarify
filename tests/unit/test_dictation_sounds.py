@@ -24,6 +24,7 @@ class DictationSoundTests(unittest.TestCase):
         self.player.prepare()
         self.player(True)
         self.player(False)
+        self.player.play_lock()
         self.assertEqual(self.backend.RawOutputStream.call_count, 1)
         self.assertEqual(
             events,
@@ -33,6 +34,9 @@ class DictationSoundTests(unittest.TestCase):
                 "drained",
                 "start",
                 ("write", 17444),
+                "drained",
+                "start",
+                ("write", 15600),
                 "drained",
             ],
         )

@@ -273,7 +273,7 @@ for (const method of ["testMicrophone", "stopMicrophoneTest", "refreshMicrophone
       if (method === "refreshMicrophones" && await page.getByRole("combobox", { name: "Microfone", exact: true }).getAttribute("aria-expanded") === "true") await page.keyboard.press("Escape");
       await expect(navigation).toBeEnabled();
       await expect(navigation).toHaveCSS("opacity", before);
-      await expect(page.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeEnabled();
       await navigation.click();
       await expect(settingsDialog(page).getByRole("heading", { name: "Geral", exact: true })).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Microfone", exact: true })).toBeEnabled();
@@ -409,14 +409,14 @@ test("settings organization: tasks and action editors replace workflow destinati
     "Início", "Reuniões", "Dicionário", "Snippets", "Estilo", "Ações", "Configurações",
   ]);
   await openSettings(page, "Ditado");
-  await expect(page.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeVisible();
   const settings = await openSettings(page, "Atalhos");
-  await expect(settings.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeVisible();
+  await expect(settings.getByText(/^Segure para ditar e solte para concluir/)).toBeVisible();
   await expect(settings.getByRole("heading", { name: "Atalhos do aplicativo", exact: true })).toBeVisible();
   await expect(settings.getByRole("button", { name: /^Atalho: (Reescrita|Tradução)$/ })).toHaveCount(0);
   await expect(settings.getByRole("combobox", { name: "Serviço", exact: true })).toHaveCount(0);
   await navigate(page, "Ditado");
-  await expect(page.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeVisible();
 });
 
 test("settings organization: action Save and Cancel operate from the action catalog", async ({ page }) => {
