@@ -36,6 +36,18 @@ The JSON fields are:
 }
 ```
 
+`computer_name` is a label, not an identity: `computer_id` identifies the computer.
+The desktop sends the operating system's device name: the macOS Computer Name
+(`scutil --get ComputerName`), or the host name on Windows and Linux without a
+`.local` suffix. The user can replace it in Settings → Devices → Name on iPhone.
+An empty field returns to the device name, and "Clarify Computer" is the last
+fallback. Names have no control characters, at most 100 characters and at most
+128 UTF-8 bytes, which is the iPhone limit. The custom name is stored in
+`computer-name.json` next to `computer.sqlite3`. A rename applies to new QR codes
+and status replies. A paired iPhone saves the name from each validated status
+reply, so it shows the new name without pairing again. Off the LAN, the name
+travels only inside the phone-to-desktop TLS session or the sealed WebRTC channel.
+
 The bootstrap token expires after five minutes and can be used once. Creating a
 new QR invalidates the previous token. The app discards this token after pairing.
 Only the explicitly supplied routes can receive a pairing or device credential.

@@ -230,6 +230,21 @@ final class ComputerConnection {
     updated.webrtc = paired.webrtc
     try save(updated); credential = updated; remoteStatus = "registered"
   }
+  // The computer can be renamed after pairing. The validated status reply is the
+  // current label; the computer ID stays the identity. Run this after remote
+  // route updates, which compare the saved credential with the one they read.
+  @MainActor private func adoptComputerName(_ name: String, computerID: UUID, owner: UInt64) {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard accepts(owner), let current = credential, current.computerID == computerID,
+      current.computerName != trimmed, ComputerInvitation.validName(trimmed) else { return }
+    var renamed = ComputerCredential(computerID: current.computerID, computerName: trimmed,
+      deviceID: current.deviceID, sessionToken: current.sessionToken, routes: current.routes)
+    renamed.webrtc = current.webrtc
+    // A label is not worth failing a good status check. Keep the old name if
+    // Keychain refuses the update; the next check tries again.
+    guard (try? save(renamed)) != nil else { return }
+    credential = renamed
+  }
   @MainActor func resumeRemoteRegistration() async throws {
     if ["account_required", "authorization_required"].contains(remoteStatus) {
       try await refresh(registerRemote: true)
@@ -345,6 +360,7 @@ final class ComputerConnection {
             remoteStatus = "authorization_required"
           }
         }
+        adoptComputerName(reply.computer_name, computerID: credential.computerID, owner: owner)
         return true
       } catch ComputerFailure.offline {
         try Task.checkCancellation()

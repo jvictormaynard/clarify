@@ -11,12 +11,15 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timezone
 import io
+import json
 import math
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
+import socket
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from typing import Callable, Protocol
@@ -91,6 +94,49 @@ def computer_addresses() -> list[str]:
         for entry in interface.addressEntries()
         if entry.ip().protocol() == QAbstractSocket.IPv4Protocol
     ]
+
+
+DEFAULT_COMPUTER_NAME = "Clarify Computer"
+
+
+def clean_computer_name(value) -> str:
+    """Return a name the host and the iPhone both accept, or an empty string.
+
+    The host allows 100 characters. The iPhone allows 128 UTF-8 bytes, so a
+    name with accents or emoji is cut at the smaller of the two limits.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(
+        "".join(char for char in value if ord(char) >= 32 and ord(char) != 127).split()
+    )[:100]
+    while len(text.encode("utf-8")) > 128:
+        text = text[:-1]
+    return text.strip()
+
+
+def system_computer_name(run=subprocess.run, platform=sys.platform) -> str:
+    """The name people already see for this computer in AirDrop or Settings."""
+    name = ""
+    if platform == "darwin":
+        try:
+            result = run(
+                ["/usr/sbin/scutil", "--get", "ComputerName"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            if result.returncode == 0:
+                name = result.stdout
+        except (OSError, subprocess.SubprocessError):
+            name = ""
+    if not clean_computer_name(name):
+        # Windows and Linux report the device name as the host name.
+        name = socket.gethostname()
+        if name.lower().endswith(".local"):
+            name = name[: -len(".local")]
+    return clean_computer_name(name)
 
 
 class ComputerHost(Protocol):
@@ -207,10 +253,12 @@ class QmlComputerController(QObject):
         blocked: Callable[[], bool] = lambda: False,
         render_qr: Callable[[str], str] = qr_image,
         clock: Callable[[], float] = time.time,
+        system_name: Callable[[], str] = system_computer_name,
         parent=None,
     ):
         super().__init__(parent)
         self.path = Path(state_path)
+        self._system_name_source = system_name
         self._factory = host_factory
         self._blocked = blocked
         self._account_transition = False
@@ -232,6 +280,11 @@ class QmlComputerController(QObject):
         self._refreshing = False
         self._enabled = False
         self._durable = False
+        # One small file outside the host state. The host creates its identity
+        # database on first start, so a name saved earlier cannot live there.
+        self._name_path = self.path.with_name("computer-name.json")
+        self._custom_name = ""
+        self._system_name = ""
         self._running = False
         self._relay_configured = False
         self._relay_connected = False
@@ -304,6 +357,36 @@ class QmlComputerController(QObject):
                 (int(value),),
             )
 
+    def _read_custom_name(self):
+        try:
+            value = json.loads(self._name_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        return clean_computer_name(value.get("name")) if isinstance(value, dict) else ""
+
+    def _write_custom_name(self, value):
+        if not value:
+            self._name_path.unlink(missing_ok=True)
+            return
+        self._name_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._name_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"name": value}), encoding="utf-8")
+        os.replace(temporary, self._name_path)
+
+    def computer_name(self):
+        """The name new pairing codes and status replies carry. Worker thread only."""
+        return (
+            self._read_custom_name()
+            or clean_computer_name(self._system_name_source())
+            or DEFAULT_COMPUTER_NAME
+        )
+
+    def _names(self):
+        return {
+            "custom": self._read_custom_name(),
+            "system": clean_computer_name(self._system_name_source()),
+        }
+
     def initialize(self):
         """Only the application composition root calls this after primary startup."""
         if self._initialized or self._closed:
@@ -321,6 +404,11 @@ class QmlComputerController(QObject):
             relayConfigured=self._relay_configured,
             relayConnected=self._relay_connected,
             durable=self._durable,
+            computerName=self._custom_name
+            or self._system_name
+            or DEFAULT_COMPUTER_NAME,
+            customComputerName=self._custom_name,
+            systemComputerName=self._system_name or DEFAULT_COMPUTER_NAME,
             busy=self._busy,
             blocked=blocked,
             error=self._error,
@@ -364,6 +452,7 @@ class QmlComputerController(QObject):
             "stop",
             "revoke",
             "durable",
+            "name",
         }:
             return False
         if action == "durable" and (
@@ -372,7 +461,11 @@ class QmlComputerController(QObject):
             return False
         if action == "revoke" and (not value or len(value) > 128):
             return False
-        if action not in {"revoke", "durable"} and value:
+        if action == "name" and (
+            len(value) > 200 or clean_computer_name(value) != value.strip()
+        ):
+            return False
+        if action not in {"revoke", "durable", "name"} and value:
             return False
         if self._is_blocked() and action not in {"stop", "revoke"}:
             self._clear_pairing()
@@ -441,6 +534,16 @@ class QmlComputerController(QObject):
         def run():
             result = {"action": action, "generation": generation}
             try:
+                if action in {"restore", "name"}:
+                    if action == "name":
+                        self._write_custom_name(clean_computer_name(value))
+                    result["names"] = self._names()
+                    if action == "name" and self._host is not None:
+                        self._host.rename(
+                            result["names"]["custom"]
+                            or result["names"]["system"]
+                            or DEFAULT_COMPUTER_NAME
+                        )
                 if action == "restore":
                     durable = self._read_durable()
                     result["durable"] = durable
@@ -547,6 +650,9 @@ class QmlComputerController(QObject):
             self._error = result.get("error", "")
         self._enabled = result.get("enabled", self._enabled)
         self._durable = result.get("durable", self._durable)
+        if "names" in result:
+            self._custom_name = result["names"]["custom"]
+            self._system_name = result["names"]["system"]
         if "status" in result:
             status = result["status"]
             self._running = bool(status.get("enabled", False))
@@ -648,6 +754,7 @@ def create_computer_controller(runtime, parent=None):
                 processor,
                 runtime.repositories.config.secret_store,
                 state_path,
+                computer_name=controller.computer_name(),
                 address_provider=computer_addresses,
                 allow_port_fallback=True,
                 cloudflare_config=None,

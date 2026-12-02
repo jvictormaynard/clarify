@@ -630,6 +630,7 @@ def main():
             Path(directory) / "computer.sqlite3",
             FixtureComputerHost,
             render_qr=fixture_qr,
+            system_name=lambda: "Fixture Mac",
             blocked=lambda: bool(
                 settings.accountState.get("signedIn")
                 or settings.accountState.get("managed")
@@ -764,6 +765,10 @@ class FixtureComputerHost:
         self.devices = []
         self.sequence = 0
         self.relay_connected = False
+        self.computer_name = "Fixture Mac"
+
+    def rename(self, name):
+        self.computer_name = name
 
     def start(self):
         # Pairing is available before processing has been configured.

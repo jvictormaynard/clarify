@@ -1,16 +1,50 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LoaderCircle, Smartphone } from "lucide-react";
 import { t } from "../i18n";
-import { Button, Row, Section, SettingsDisclosure, Switch } from "./ui";
+import { Button, Input, Row, Section, SettingsDisclosure, Switch } from "./ui";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
 import { call, getComputerPairing } from "../settings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
+import type { ComputerState } from "../settings/bridge";
 
 const errors: Record<string, string> = {
   unavailable: "O acesso pelo celular não está disponível nesta versão.",
   qr_unavailable: "Não foi possível gerar o QR. Atualize o Clarify e tente novamente.",
   failed: "Não foi possível alterar o acesso do celular. Verifique a conexão e tente novamente.",
 };
+
+/**
+ * The label paired phones show. Empty means the device name people already know
+ * from AirDrop and system settings. Saves on Enter or when focus leaves.
+ */
+function ComputerNameRow({ access, busy, run }: {
+  access: ComputerState; busy: boolean;
+  run: SettingsPageProps["controller"]["run"];
+}) {
+  const id = useId();
+  const saved = access.customComputerName ?? "";
+  const [draft, setDraft] = useState(saved);
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) setDraft(saved); }, [saved]);
+  const save = () => {
+    editing.current = false;
+    const value = draft.trim();
+    setDraft(value);
+    if (value !== saved) void run("computerCommand", "name", value);
+  };
+  return <Row title={t("Nome no iPhone")} htmlFor={id} hintId={`${id}-hint`}
+    hint={t("Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.")}>
+    <Input id={id} aria-describedby={`${id}-hint`} value={draft} maxLength={100} disabled={busy && !editing.current}
+      placeholder={access.systemComputerName} autoComplete="off" spellCheck={false}
+      onFocus={() => { editing.current = true; }}
+      onChange={event => { editing.current = true; setDraft(event.target.value); }}
+      onBlur={save}
+      onKeyDown={event => {
+        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(saved); editing.current = false; }
+      }} />
+  </Row>;
+}
 
 export function ComputerAccess({ controller }: SettingsPageProps) {
   const { state, run, closing, settingsOpen } = controller;
@@ -98,6 +132,7 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
         <Switch label={t("Manter acesso ao iniciar o Clarify")} checked={access.durable} disabled={busy}
           onChange={value => void run("computerCommand", "durable", String(value))} />
       </Row>
+      <ComputerNameRow access={access} busy={busy} run={run} />
       <Section title={t("Celulares pareados")}>
         {access.devices.length === 0 ? <p className="hint">{t("Nenhum celular pareado.")}</p>
           : <ul className="computer-devices">{access.devices.map(device => <li key={device.id}>

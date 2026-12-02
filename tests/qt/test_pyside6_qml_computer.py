@@ -37,6 +37,11 @@ class FakeHost:
             }
         ]
         self.calls = []
+        self.computer_name = ""
+
+    def rename(self, name):
+        self.calls.append(("rename", name))
+        self.computer_name = name
 
     @property
     def ready(self):
@@ -89,6 +94,7 @@ class ComputerControllerTests(unittest.TestCase):
         self.controller = self.make_controller()
 
     def make_controller(self, path=None, **options):
+        options.setdefault("system_name", lambda: "Fixture Mac")
         controller = QmlComputerController(
             path or Path(self.directory.name) / "computer.sqlite3",
             self.factory,
@@ -189,6 +195,65 @@ class ComputerControllerTests(unittest.TestCase):
         self.assertIs(
             host.call_args.kwargs["address_provider"], qml_computer.computer_addresses
         )
+        # The phone shows the device name people know from AirDrop and Settings.
+        self.assertEqual(
+            host.call_args.kwargs["computer_name"],
+            qml_computer.system_computer_name() or qml_computer.DEFAULT_COMPUTER_NAME,
+        )
+
+    def test_computer_name_fits_the_host_and_iphone_limits(self):
+        clean = qml_computer.clean_computer_name
+        self.assertEqual(clean("  João's\u0000 MacBook\n Pro  "), "João's MacBook Pro")
+        self.assertEqual(clean(None), "")
+        self.assertEqual(len(clean("a" * 140)), 100)
+        self.assertLessEqual(len(clean("ã" * 100).encode("utf-8")), 128)
+        self.assertLessEqual(len(clean("💻" * 40).encode("utf-8")), 128)
+
+        def scutil(stdout, code=0):
+            return Mock(return_value=Mock(returncode=code, stdout=stdout))
+
+        name = qml_computer.system_computer_name
+        self.assertEqual(
+            name(scutil("João's MacBook Pro\n"), "darwin"), "João's MacBook Pro"
+        )
+        with patch.object(
+            qml_computer.socket, "gethostname", return_value="studio.local"
+        ):
+            self.assertEqual(name(scutil("", 1), "darwin"), "studio")
+            self.assertEqual(name(scutil("ignored"), "linux"), "studio")
+        with patch.object(qml_computer.socket, "gethostname", return_value=""):
+            self.assertEqual(name(Mock(side_effect=OSError), "darwin"), "")
+
+    def test_custom_name_persists_renames_the_running_host_and_resets(self):
+        self.controller.initialize()
+        self.wait()
+        self.assertEqual(self.controller.snapshot()["computerName"], "Fixture Mac")
+        self.assertFalse(self.controller.command("name", "Bad\nName"))
+        self.assertFalse(self.controller.command("name", "x" * 101))
+        self.enable()
+        self.assertTrue(self.controller.command("name", " Studio "))
+        self.wait()
+        state = self.controller.snapshot()
+        self.assertEqual(
+            (
+                state["computerName"],
+                state["customComputerName"],
+                state["systemComputerName"],
+            ),
+            ("Studio", "Studio", "Fixture Mac"),
+        )
+        self.assertEqual(self.host.computer_name, "Studio")
+        self.assertEqual(self.controller.computer_name(), "Studio")
+        self.controller.shutdown()
+        restored = self.make_controller()
+        restored.initialize()
+        self.wait(restored)
+        self.assertEqual(restored.snapshot()["computerName"], "Studio")
+        self.assertTrue(restored.command("name", ""))
+        self.wait(restored)
+        self.assertEqual(restored.snapshot()["computerName"], "Fixture Mac")
+        self.assertEqual(restored.snapshot()["customComputerName"], "")
+        self.assertFalse(restored._name_path.exists())
 
     def test_default_off_and_profile_local_explicit_restart_consent(self):
         self.controller.initialize()

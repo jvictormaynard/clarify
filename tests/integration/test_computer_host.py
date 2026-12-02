@@ -1344,6 +1344,14 @@ class ComputerHostTests(ComputerHostFixture, unittest.TestCase):
         snapshot = self.host.snapshot()
         self.assertEqual(snapshot["devices"][0]["device_id"], session["device_id"])
         self.assertNotIn(session["session_token"], json.dumps(snapshot))
+        # A rename reaches paired phones on their next status check.
+        self.host.rename(" Studio ")
+        response = self.request("GET", path, token=session["session_token"])
+        self.assertEqual(response[1]["computer_name"], "Studio")
+        self.assertEqual(response[1]["computer_id"], session["computer_id"])
+        with self.assertRaises(Exception):
+            self.host.rename("Bad\nName")
+        self.assertEqual(self.host.computer_name, "Studio")
         self.host.revoke_device(session["device_id"])
         self.assertEqual(
             self.request("GET", path, token=session["session_token"])[0], 401

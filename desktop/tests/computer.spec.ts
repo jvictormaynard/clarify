@@ -42,6 +42,21 @@ test("computer: explicit consent, private QR, replacement, expiry, devices and s
   }
   await page.getByRole("switch", { name: "Manter acesso ao iniciar o Clarify", exact: true }).click();
   await expect(page.getByRole("switch", { name: "Manter acesso ao iniciar o Clarify", exact: true })).toBeChecked();
+  // Empty uses the device name. Enter saves; Escape restores the saved name.
+  const computerName = page.getByRole("textbox", { name: "Nome no iPhone", exact: true });
+  await expect(computerName).toHaveAttribute("placeholder", "Fixture Mac");
+  await computerName.fill("  Studio ");
+  await computerName.press("Enter");
+  await expect.poll(async () => (await rpc("snapshot")).computerState.computerName).toBe("Studio");
+  await expect(computerName).toHaveValue("Studio");
+  await computerName.fill("Discarded");
+  await computerName.press("Escape");
+  await expect(computerName).toHaveValue("Studio");
+  await computerName.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("computer-name.png") });
+  await computerName.fill("");
+  await computerName.press("Enter");
+  await expect.poll(async () => (await rpc("snapshot")).computerState.computerName).toBe("Fixture Mac");
   await page.getByRole("button", { name: "Conectar celular", exact: true }).click();
   await expect(qr).toBeVisible();
   await rpc("testComputer", ["expire"]);

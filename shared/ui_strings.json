@@ -9988,5 +9988,15 @@
     "pt": "{count} snippets",
     "en": "{count} snippets",
     "es": "{count} snippets"
+  },
+  "Nome no iPhone": {
+    "pt": "Nome no iPhone",
+    "en": "Name on iPhone",
+    "es": "Nombre en el iPhone"
+  },
+  "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.": {
+    "pt": "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.",
+    "en": "Paired phones show this name. Leave it empty to use this computer's name.",
+    "es": "Los teléfonos vinculados muestran este nombre. Déjalo vacío para usar el nombre de esta computadora."
   }
 }

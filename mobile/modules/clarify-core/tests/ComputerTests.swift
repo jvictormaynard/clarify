@@ -371,6 +371,7 @@ final class ComputerTests: XCTestCase {
     var resultOperationID: String?
     var idsCreated = 0
     var dictationReady = true
+    var statusName = "Fixture PC"
     var actionReadiness: [String: Any]? = ["dictate": true, "rewrite": true, "translate": true]
     var pauseStatus = false
     var onStatus: (() -> Void)?
@@ -418,7 +419,7 @@ final class ComputerTests: XCTestCase {
         if path.hasSuffix("/status") {
           if self.pauseStatus { await withCheckedContinuation { self.suspended = $0; self.onStatus?() } }
           if let failure = self.failureAfterStatusPause { throw failure }
-          json = ["schema_version": 1, "computer_id": self.replyComputer.uuidString, "computer_name": "Fixture PC", "ready": self.dictationReady]
+          json = ["schema_version": 1, "computer_id": self.replyComputer.uuidString, "computer_name": self.statusName, "ready": self.dictationReady]
           if let actions = self.actionReadiness { json["action_readiness"] = actions }
           if let registration = self.statusRemoteRegistration { json["remote_registration"] = registration }
           if let route = self.statusRemoteRoute { json["remote_route"] = route }
@@ -574,6 +575,19 @@ final class ComputerTests: XCTestCase {
       XCTAssertNil(f.saved); XCTAssertFalse(f.connection.configured); XCTAssertFalse(f.connection.busy)
       XCTAssertEqual(f.requests.map { $0.httpMethod }, ["GET", "POST"])
     }
+  }
+  @MainActor func testStatusAdoptsARenamedComputerWithoutChangingIdentity() async throws {
+    let f = Fixture()
+    f.statusName = "  João's MacBook Pro "
+    try await f.connection.refresh()
+    XCTAssertEqual(f.saved?.computerName, "João's MacBook Pro")
+    XCTAssertEqual(f.saved?.computerID, Self.computer)
+    XCTAssertEqual(f.saved?.sessionToken, Self.token)
+    XCTAssertEqual(f.connection.snapshot()["computerName"] as? String, "João's MacBook Pro")
+    // An invalid label fails the check and keeps the saved name.
+    f.statusName = "Bad\nName"
+    do { try await f.connection.refresh(); XCTFail("Invalid name accepted") } catch {}
+    XCTAssertEqual(f.saved?.computerName, "João's MacBook Pro")
   }
   @MainActor func testStatusExpiryInvalidatesWithoutHostedFallbackAndWrongIdentityIsRejected() async throws {
     let f = Fixture()

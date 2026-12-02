@@ -60,6 +60,8 @@ export type ComputerState = {
   relayConfigured?: boolean; relayConnected?: boolean;
   error: string; devices: { id: string; name: string }[];
   pairingReady: boolean; pairingExpiresAt: number;
+  /** The name paired phones show, the user's custom name, and the device name. */
+  computerName?: string; customComputerName?: string; systemComputerName?: string;
 };
 export type PersonalSetupState = {
   language: string; busy: boolean; error: string; cloudSpeechSetup?: boolean;
@@ -203,7 +205,7 @@ export type SettingsArguments = {
   cancelTextActionPreview: [];
   refreshTextActions: [];
   practiceCommand: [action: "open" | "close" | "done" | "start" | "stop" | "cancel" | "test-shortcut" | "leave-shortcut" | "finish-shortcut"];
-  computerCommand: [action: "enable" | "pair" | "stop" | "revoke" | "durable" | "close", value: string];
+  computerCommand: [action: "enable" | "pair" | "stop" | "revoke" | "durable" | "name" | "close", value: string];
   personalSetupCommand: [action: "interface_language" | "recommend" | "prepare_speech" | "configure" | "connect_opencode" | "complete" | "cancel" | "reset_text_choice" | "cuda_license", value: string];
   completeOnboarding: [mode: "account" | "byok" | "local" | "meetings" | "cloud-settings", key: string];
   accountCommand: [action: string, value: string];

@@ -1333,6 +1333,16 @@ class ComputerHost:
                     result["remote_registration"] = registration
             return result
 
+    def rename(self, computer_name: str):
+        """New pairing codes and status replies use this name.
+
+        Paired phones show it after their next status check. The name is only a
+        label: the computer ID stays the identity.
+        """
+        name = _name(computer_name)
+        with self._lock:
+            self.computer_name = name
+
     def snapshot(self) -> dict:
         with self._lock:
             db, owned = self._db, False
