@@ -77,8 +77,8 @@ export default function Output({ close = true, introduction }: { close?: boolean
           testID={`output.language.${item.value}`} title={item.label} selected={preferences.language === item.value} disabled={pending || refreshing || (!supported && item.value !== 'auto')}
           onPress={() => void save('language', item.value)} />)}
       </Section>
-        {!supported && <ChoiceRow testID="output.style.default" title={t('Padrão')} selected={preferences.style === 'default'}
-          disabled={pending || refreshing} onPress={() => void save('style', 'default')} />}
+      {!supported && <Section title={t('Tom')}><ChoiceRow testID="output.style.default" title={t('Padrão')} selected={preferences.style === 'default'}
+          disabled={pending || refreshing} onPress={() => void save('style', 'default')} /></Section>}
       </>} tone={preferences && <Section title={t('Tom')}>
         {outputStyles.map(item => <ChoiceRow key={item.value} testID={`output.style.${item.value}`} title={t(item.label)}
           selected={preferences.style === item.value} disabled={pending || refreshing || !supported} onPress={() => void save('style', item.value)} />)}

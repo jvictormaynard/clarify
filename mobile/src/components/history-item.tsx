@@ -76,8 +76,8 @@ export function HistoryItem({ entry, first, last, onOpen, onDelete }: {
         <Pressable accessibilityRole="button" accessibilityLabel={`${text}. ${historyTime(entry.createdAt, uiLanguage)}. ${source}`}
           accessibilityActions={actions.filter(item => !item.disabled).map(item => ({ name: item.id, label: item.title }))}
           onAccessibilityAction={event => choose(event.nativeEvent.actionName)}
-          onPress={entry.audioOnly ? undefined : onOpen} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ alignItems: 'flex-start', gap: 4, maxWidth: 78, flexShrink: 0 }}>
+          onPress={entry.audioOnly ? undefined : onOpen} style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 14, opacity: pressed && !entry.audioOnly ? 0.6 : 1 })}>
+          <View style={{ alignItems: 'flex-start', gap: 4, width: 64, flexShrink: 0, paddingTop: 2 }}>
             <Text style={[ui.small, { color: c.muted, fontVariant: ['tabular-nums'] }]}>{historyTime(entry.createdAt, uiLanguage)}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <SymbolView name={entry.sourceDevice === 'desktop' ? 'desktopcomputer' : 'iphone'} size={13} tintColor={c.muted} accessible={false} />

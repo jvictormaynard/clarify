@@ -48,9 +48,10 @@ export function DictationPolicyControls({ outputLanguage, tone, more }: { output
     </Section>
     {options.toneAllowed && tone}
     <TextButton testID="output.more" expanded={expanded} onPress={() => setExpanded(!expanded)}>{t('Mais opções')}</TextButton>
-    {expanded && <Section title={t('Mais opções')}>
-    <Text style={[ui.small, { color: c.muted }]}>{t('Idioma e tom se aplicam à revisão e às ações de texto.')}</Text>
+    {expanded && <>
+    <Text style={[ui.small, { color: c.muted, paddingHorizontal: 4 }]}>{t('Idioma e tom se aplicam à revisão e às ações de texto.')}</Text>
     {more}
+    <Section title={t('Mais opções')}>
     <ChoiceRow testID="output.policy.action" title={t('Aplicar ação de texto')}
       selected={choosing || policy?.mode === 'action'} disabled={!policy || pending || !options.actionsSupported}
       onPress={() => setChoosing(true)} />
@@ -67,8 +68,9 @@ export function DictationPolicyControls({ outputLanguage, tone, more }: { output
       {policy?.mode === 'action' && !options.selected && <Text accessibilityRole="alert" style={[ui.small, { color: c.danger }]}>{t('A ação mudou. Atualize as ações.')}</Text>}
       <Text style={[ui.small, { color: c.muted }]}>{t('Escolha uma ação para salvar. Até lá, a configuração anterior continua ativa.')}</Text>
     </>}
-    <Text style={[ui.small, { color: c.muted }]}>{t('Snippets isolados inserem o texto salvo exatamente. Outros snippets são expandidos uma vez antes da revisão.')}</Text>
-  </Section>}
+  </Section>
+    <Text style={[ui.small, { color: c.muted, paddingHorizontal: 4 }]}>{t('Snippets isolados inserem o texto salvo exatamente. Outros snippets são expandidos uma vez antes da revisão.')}</Text>
+  </>}
   {pending && <ActivityIndicator />}
   {!!error && <Text accessibilityRole="alert" style={[ui.small, { color: c.danger }]}>{t(error)}</Text>}
   </>;

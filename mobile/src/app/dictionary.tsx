@@ -2,11 +2,11 @@ import { ComputerLibraryNotice } from '../components/computer-connection';
 import { t } from "../i18n";
 import { useEffect, useState } from 'react';
 import { useIsFocused } from 'expo-router';
-import { ActivityIndicator, Alert, FlatList, Modal, ScrollView, Switch, Text, View } from 'react-native';
-import { DraftTextInput } from '../components/draft-text-input';
+import { ActivityIndicator, Alert, FlatList, Text, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Core, { type VocabularyEntry } from '../../modules/clarify-core';
-import { Button, Card, EmptyState, ModalHeader, TableRow, ui, usePalette, useReducedMotion } from '../components/ui';
+import { ActionRow, Button, Card, EditorSheet, EmptyState, Field, Group, ModalHeader, Notice, SearchField, TableRow, ToggleRow, space, type, ui, usePalette } from '../components/ui';
 import { isBusy, report, useClarify } from '../state/clarify';
 
 import { NatureCard } from '../components/nature-card';
@@ -23,7 +23,6 @@ export default function Dictionary() {
 
 function Words() {
   const c = usePalette();
-  const reducedMotion = useReducedMotion();
   const focused = useIsFocused();
   const { state, refresh, account, accountBusy } = useClarify();
   const [entries, setEntries] = useState<VocabularyEntry[]>([]);
@@ -58,39 +57,42 @@ function Words() {
   }
   const visibleEntries = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) =>
     [entry.term, entry.pronunciation, ...entry.aliases].join(' ').toLocaleLowerCase().includes(search.toLocaleLowerCase()));
-  const field = (label: string, value: string, change: (value: string) => void, placeholder: string) => <View style={{ gap: 8 }}><Text style={[ui.body, { color: c.text }]}>{label}</Text><DraftTextInput selectionColor={c.text} accessibilityLabel={label} initialValue={value} onChangeText={change} editable={!busy} autoCorrect={false} placeholder={placeholder} placeholderTextColor={c.muted} maxLength={label === t("Variações") ? 8192 : 256} style={[ui.input, { color: c.text, borderColor: c.controlBorder }]} /></View>;
+  const update = (change: Partial<VocabularyEntry>) => setEditing(current => current ? { ...current, value: { ...current.value, ...change } } : null);
   if (account?.mode === 'computer') return <View style={[ui.content, { flex: 1, backgroundColor: c.background }]}><ComputerLibraryNotice /></View>;
   return <>
-    <FlatList style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={[ui.content, { gap: 0 }]} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled"
+    <FlatList style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={[ui.content, { gap: 0 }]} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       data={visibleEntries}
       keyExtractor={({ index }) => String(index)}
-      ListHeaderComponent={<View style={{ gap: 16, marginBottom: 16 }}>
+      ListHeaderComponent={<View style={{ gap: space.md, marginBottom: space.md }}>
         <NatureCard kind="dictionary" title={t('Nomes e palavras que você usa.')} detail={t('Adicione nomes e termos que o Clarify deve reconhecer.')}>
           <Button primary disabled={busy || !loaded || entries.length >= 512} onPress={() => edit()}>{t("Adicionar palavra")}</Button>
         </NatureCard>
-        {account?.error && <Text accessibilityRole="alert" style={[ui.small, { color: c.text }]}>{t(account.error)}</Text>}
-        <DraftTextInput selectionColor={c.text} accessibilityLabel={t("Buscar no dicionário")} initialValue={search} onChangeText={setSearch} placeholder={t("Buscar palavra")} placeholderTextColor={c.muted} style={[ui.input, { color: c.text, backgroundColor: c.card, borderColor: c.controlBorder }]} />
-
+        {account?.error && <Notice tone="danger">{t(account.error)}</Notice>}
+        {entries.length > 0 && <SearchField label={t("Buscar no dicionário")} initialValue={search} onChangeText={setSearch} />}
       </View>}
       renderItem={({ item: { entry, index }, index: rowIndex }) => <TableRow first={rowIndex === 0} last={rowIndex === visibleEntries.length - 1} disabled={busy} onPress={() => edit(index)}>
-        <View style={ui.row}><Text style={[ui.body, { color: c.text, fontWeight: '600', flex: 1 }]}>{entry.term}</Text><Text style={[ui.small, { color: c.muted }]}>{entry.enabled ? t("Ativa") : t("Desativada")}</Text></View>
-        {(entry.pronunciation || entry.aliases.length > 0) && <Text style={[ui.small, { color: c.muted }]}>{[entry.pronunciation, entry.aliases.join(', ')].filter(Boolean).join(' · ')}</Text>}
+        <View style={[ui.row, { alignItems: 'flex-start' }]}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={[type.headline, { color: entry.enabled ? c.text : c.muted }]}>{entry.term}</Text>
+            {(entry.pronunciation || entry.aliases.length > 0) && <Text numberOfLines={2} style={[ui.small, { color: c.muted }]}>{[entry.pronunciation, entry.aliases.join(', ')].filter(Boolean).join(' · ')}</Text>}
+          </View>
+          <Text style={[ui.small, { color: c.muted, paddingTop: 2 }]}>{entry.enabled ? t("Ativa") : t("Desativada")}</Text>
+          <SymbolView name="chevron.right" size={13} weight="semibold" tintColor={c.muted} accessible={false} style={{ marginTop: 4 }} />
+        </View>
       </TableRow>}
-      ListEmptyComponent={loading ? <ActivityIndicator /> : loaded ? search ? <Text style={[ui.body, { color: c.muted }]}>{t("Nenhuma palavra encontrada.")}</Text> : <EmptyState title={t('Seu dicionário está vazio')} detail={t('Adicione nomes e termos que o Clarify deve reconhecer.')} /> : <Button onPress={() => { setLoading(true); void Core.getDictionary().then((values) => { setEntries(values); setLoaded(true); }).catch(report).finally(() => setLoading(false)); }}>{t("Carregar dicionário")}</Button>}
+      ListEmptyComponent={loading ? <ActivityIndicator /> : loaded ? search ? <EmptyState icon="magnifyingglass" title={t("Nenhuma palavra encontrada.")} detail={search} /> : <EmptyState icon="book" title={t('Seu dicionário está vazio')} detail={t('Adicione nomes e termos que o Clarify deve reconhecer.')} /> : <Button onPress={() => { setLoading(true); void Core.getDictionary().then((values) => { setEntries(values); setLoaded(true); }).catch(report).finally(() => setLoading(false)); }}>{t("Carregar dicionário")}</Button>}
     />
-    <Modal visible={editing !== null} animationType={reducedMotion ? 'none' : 'slide'} presentationStyle="pageSheet" onRequestClose={() => { if (!saving) setEditing(null); }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-        <ModalHeader title={editing?.index === -1 ? t("Adicionar palavra") : t("Editar palavra")} cancelLabel={t("Cancelar")} saveLabel={t("Salvar")}
-          onCancel={() => setEditing(null)} onSave={commit} busy={saving} loading={saving && !deleting} disabled={busy || !editing?.value.term.trim()} />
-        <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={[ui.content, { paddingTop: 12 }]} keyboardShouldPersistTaps="handled">
-        {editing && <Card>
-          {field(t("Palavra"), editing.value.term, (term) => setEditing(current => current ? { ...current, value: { ...current.value, term } } : null), t("Nome ou termo"))}
-          {field(t("Pronúncia"), editing.value.pronunciation, (pronunciation) => setEditing(current => current ? { ...current, value: { ...current.value, pronunciation } } : null), t("Opcional"))}
-          {field(t("Variações"), aliases, setAliases, t("Separe por vírgulas (opcional)"))}
-          <View style={ui.row}><Text style={[ui.body, { color: c.text }]}>{t("Usar esta palavra")}</Text><Switch accessibilityLabel={t("Usar esta palavra")} value={editing.value.enabled} disabled={busy} onValueChange={(enabled) => setEditing(current => current ? { ...current, value: { ...current.value, enabled } } : null)} /></View>
-        </Card>}
-        {editing && editing.index >= 0 && <Button loading={deleting} disabled={busy} destructive onPress={() => Alert.alert(t("Excluir palavra?"), editing.value.term, [{ text: t("Cancelar"), style: 'cancel' }, { text: t("Excluir"), style: 'destructive', onPress: () => void save(editing.base.filter((_, index) => index !== editing.index), true) }])}>{t("Excluir palavra")}</Button>}
-      </ScrollView></SafeAreaView>
-    </Modal>
+    <EditorSheet visible={editing !== null} onRequestClose={() => { if (!saving) setEditing(null); }} header={<ModalHeader title={editing?.index === -1 ? t("Adicionar palavra") : t("Editar palavra")} cancelLabel={t("Cancelar")} saveLabel={t("Salvar")}
+        onCancel={() => setEditing(null)} onSave={commit} busy={saving} loading={saving && !deleting} disabled={busy || !editing?.value.term.trim()} />}>
+      {editing && <>
+        <Card style={{ gap: space.md }}>
+          <Field label={t("Palavra")} initialValue={editing.value.term} onChangeText={term => update({ term })} editable={!busy} autoCorrect={false} placeholder={t("Nome ou termo")} maxLength={256} />
+          <Field label={t("Pronúncia")} initialValue={editing.value.pronunciation} onChangeText={pronunciation => update({ pronunciation })} editable={!busy} autoCorrect={false} placeholder={t("Opcional")} maxLength={256} />
+          <Field label={t("Variações")} initialValue={aliases} onChangeText={setAliases} editable={!busy} autoCorrect={false} placeholder={t("Separe por vírgulas (opcional)")} maxLength={8192} />
+        </Card>
+        <Group><ToggleRow title={t("Usar esta palavra")} value={editing.value.enabled} disabled={busy} onValueChange={enabled => update({ enabled })} /></Group>
+        {editing.index >= 0 && <Group><ActionRow title={t("Excluir palavra")} destructive loading={deleting} disabled={busy} onPress={() => Alert.alert(t("Excluir palavra?"), editing.value.term, [{ text: t("Cancelar"), style: 'cancel' }, { text: t("Excluir"), style: 'destructive', onPress: () => void save(editing.base.filter((_, index) => index !== editing.index), true) }])} /></Group>}
+      </>}
+    </EditorSheet>
   </>;
 }

@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Pressable, Text } from 'react-native';
-import { SymbolView } from 'expo-symbols';
+import { Text } from 'react-native';
 import { t } from '../i18n';
 import { useClarify } from '../state/clarify';
-import { NativeSheet, ui, usePalette } from './ui';
+import { IconButton, NativeSheet, ui, usePalette } from './ui';
 
 type FeatureKind = 'dictionary' | 'snippets' | 'style' | 'actions';
 const details: Record<FeatureKind, { title: string; paragraphs: string[] }> = {
@@ -32,14 +31,10 @@ export function FeatureInfo({ kind }: { kind: FeatureKind }) {
   const detail = details[kind];
   const computerLibrary = account?.mode === 'computer' && (kind === 'dictionary' || kind === 'snippets');
   return <>
-    <Pressable testID={`workspace.info.${kind}`} accessibilityRole="button" accessibilityLabel={t('Como usar')}
-      accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
-      style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
-      <SymbolView name="info.circle" size={21} tintColor={c.muted} accessible={false} />
-    </Pressable>
+    <IconButton testID={`workspace.info.${kind}`} icon="info.circle" label={t('Como usar')} expanded={open} tint={c.muted} onPress={() => setOpen(true)} />
     <NativeSheet visible={open} title={t(detail.title)} onClose={() => setOpen(false)}>
       {computerLibrary ? <Text style={[ui.body, { color: c.text }]}>{t('Use o dicionário e os snippets configurados no computador.')}</Text>
-        : detail.paragraphs.map(paragraph => <Text key={paragraph} style={[ui.body, { color: c.text }]}>{t(paragraph)}</Text>)}
+        : detail.paragraphs.map((paragraph, index) => <Text key={paragraph} style={[ui.body, { color: index === 0 ? c.text : c.muted, lineHeight: 24 }]}>{t(paragraph)}</Text>)}
     </NativeSheet>
   </>;
 }

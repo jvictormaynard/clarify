@@ -1,12 +1,13 @@
 import { t } from "../i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, PanResponder, Pressable, StyleSheet, Text, View, type PanResponderInstance } from 'react-native';
+import { PanResponder, Pressable, StyleSheet, Text, View, type PanResponderInstance } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import Core from '../../modules/clarify-core';
 import { PressToTalk, type RecordingAction } from '../press-to-talk';
 import { report, useClarify } from '../state/clarify';
-import { usePalette } from './ui';
+import { motion, type, usePalette, useReducedMotion } from './ui';
 
 export function RecordButton() {
   const { state } = useClarify();
@@ -60,14 +61,16 @@ export function RecordButton() {
     }
   }, [state.phase, state.operationID]);
   const hint = held && !localLocked && state.phase !== 'locked';
-  const [animation] = useState(() => new Animated.Value(0));
+  // Hint motion: the chevrons fade in and the microphone moves down while the press can lock.
+  const reduced = useReducedMotion();
+  const animation = useSharedValue(0);
   useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      if (active) Animated.timing(animation, { toValue: hint ? 1 : 0, duration: reduce ? 0 : 180, useNativeDriver: true }).start();
-    });
-    return () => { active = false; };
+    animation.set(withTiming(hint ? 1 : 0, { duration: motion.state, easing: motion.easeOut }));
   }, [hint, animation]);
+  // Reduce Motion keeps the chevron fade and removes the microphone movement.
+  const travel = reduced ? 0 : 1;
+  const tips = useAnimatedStyle(() => ({ opacity: animation.get() }));
+  const mic = useAnimatedStyle(() => ({ transform: [{ translateY: animation.get() * 9 * travel }, { scale: 1 - animation.get() * 0.22 * travel }] }));
   const locked = state.phase === 'locked' || localLocked;
   const busy = ['transcribing', 'rewriting'].includes(state.phase);
   return <View style={styles.wrap}>
@@ -75,23 +78,23 @@ export function RecordButton() {
       accessibilityState={{ disabled: !state.sessionActive || busy }} accessibilityHint={t("Segure para falar. Deslize para cima para travar.")}
       accessibilityActions={[{ name: 'activate', label: t("Gravar ou finalizar") }]} onAccessibilityAction={accessibleRecord}
       style={[styles.button, { backgroundColor: c.text, opacity: state.sessionActive && !busy ? 1 : 0.35 }]}>
-      <Animated.View pointerEvents="none" style={[styles.tips, { opacity: animation }]}>
+      <Animated.View pointerEvents="none" style={[styles.tips, tips]}>
         {[0, 1].map((i) => <View key={i} style={[styles.chevron, { borderColor: c.background }]} />)}
       </Animated.View>
       {locked ? <SymbolView name="paperplane.fill" size={30} tintColor={c.background} pointerEvents="none" /> :
-        <Animated.View pointerEvents="none" style={[styles.micDrawing, { transform: [{ translateY: animation.interpolate({ inputRange: [0, 1], outputRange: [0, 9] }) }, { scale: animation.interpolate({ inputRange: [0, 1], outputRange: [1, 0.78] }) }] }]}>
+        <Animated.View pointerEvents="none" style={[styles.micDrawing, mic]}>
           <View style={[styles.capsule, { backgroundColor: c.background }]} /><View style={[styles.arc, { borderColor: c.background }]} /><View style={[styles.stem, { backgroundColor: c.background }]} />
         </Animated.View>}
     </View>
     {['recording', 'locked'].includes(state.phase) && !!state.livePartial && <Text
       accessibilityLabel={`${t("Transcrição ao vivo")}: ${state.livePartial}`}
-      numberOfLines={3} style={{ color: c.text, fontSize: 14, lineHeight: 20, maxWidth: 320, paddingHorizontal: 16 }}>
+      numberOfLines={3} style={[type.callout, { color: c.text, maxWidth: 320, paddingHorizontal: 16 }]}>
       {state.livePartial}
     </Text>}
     {['recording', 'locked', 'transcribing', 'rewriting'].includes(state.phase) && <Pressable accessibilityRole="button" hitSlop={10} onPress={() => {
       operation.current = latest.current.operationID ?? operation.current;
       control.current?.reset(); send('cancel');
-    }}><Text style={{ color: c.muted, padding: 8 }}>{t("Cancelar")}</Text></Pressable>}
+    }}><Text style={[type.callout, { color: c.muted, fontWeight: '600', padding: 8 }]}>{t("Cancelar")}</Text></Pressable>}
   </View>;
 }
 const styles = StyleSheet.create({

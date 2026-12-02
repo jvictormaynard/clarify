@@ -3,7 +3,8 @@ import { t } from "../i18n";
 import { DarkTheme, DefaultTheme, ThemeProvider, Stack } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Button, usePalette, useReducedMotion } from '../components/ui';
+import { Button, space, usePalette, useReducedMotion } from '../components/ui';
+import { ClarifyLogo } from '../components/clarify-logo';
 import { ClarifyProvider, report, useClarify } from '../state/clarify';
 
 import { processingAvailable } from '../processing';
@@ -14,9 +15,10 @@ function Navigation() {
   const c = usePalette();
   const reducedMotion = useReducedMotion();
   const { account, onboardingRequired, setupError, refreshOnboarding, refreshAccount } = useClarify();
-  if (onboardingRequired === null || !account) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: c.background }}>
-    <ActivityIndicator />
-    {(setupError || !account) && <Button onPress={() => { void refreshOnboarding(); void refreshAccount().catch(report); }}>{t("Tentar carregar novamente")}</Button>}
+  if (onboardingRequired === null || !account) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.xl, padding: space.xl, backgroundColor: c.background }}>
+    <ClarifyLogo size={48} />
+    <ActivityIndicator color={c.muted} />
+    {(setupError || !account) && <View style={{ alignSelf: 'stretch' }}><Button onPress={() => { void refreshOnboarding(); void refreshAccount().catch(report); }}>{t("Tentar carregar novamente")}</Button></View>}
   </View>;
   const showOnboarding = onboardingRequired;
   const showSignIn = !showOnboarding && !processingAvailable(account);

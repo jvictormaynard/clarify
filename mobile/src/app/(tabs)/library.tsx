@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { ScrollView } from 'react-native';
-import { NavigationRow, ScreenHeader, Section, Divider, ui, usePalette } from '../../components/ui';
+import { NavigationRow, ScreenHeader, Section, ui, usePalette } from '../../components/ui';
 import { ComputerLibraryNotice } from '../../components/computer-connection';
 import { useClarify } from '../../state/clarify';
 import { t } from '../../i18n';
@@ -17,7 +17,6 @@ export default function Library() {
       </Section>
     </> : <Section title={t('Personalizar o Clarify')}>
       <NavigationRow testID="library.dictionary" title={t('Dicionário')} detail={t('Nomes e palavras que você usa.')} icon="book" onPress={() => router.push('/dictionary')} />
-      <Divider />
       <NavigationRow testID="library.snippets" title={t('Snippets')} detail={t('Insira textos salvos com uma frase.')} icon="text.quote" onPress={() => router.push('/snippets')} />
     </Section>}
     <Section title={t('Ações de texto')}>
