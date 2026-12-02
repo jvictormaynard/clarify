@@ -59,80 +59,50 @@ test('first connection has one QR action and does not ask for an internet accoun
   assert.equal(f.find('computer.remote-status'), undefined);
 });
 
-test('retained account needing authorization offers explicit reauthentication, not the same failing activation', async () => {
-  const f = fixture('account_required');
-  assert.equal(f.find('computer.authorize-remote'), undefined);
-  assert.ok(f.find('computer.reauthenticate')?.props.primary);
-  await f.find('computer.reauthenticate').props.onPress();
-  assert.deepEqual(f.commands, [['account', 'logout']]);
-});
-
-test('internet activation is primary only while authorization is needed and LAN is reachable', () => {
-  const f = fixture('authorization_required');
-  assert.ok(f.find('computer.authorize-remote')?.props.primary);
-  assert.equal(f.find('computer.scan'), undefined);
-  assert.equal(f.find('computer.disconnect').props.destructive, true);
-  assert.equal(f.find('computer.disconnect').props.primary, undefined);
-  const offline = fixture('authorization_required', { status: 'offline' });
-  assert.equal(offline.find('computer.authorize-remote'), undefined);
-  assert.ok(offline.find('computer.refresh').props.primary);
-  const signedOutOffline = fixture('account_required', { status: 'offline', signedIn: false });
-  assert.equal(signedOutOffline.nodes.some(n => n.type === signedOutOffline.signIn), false);
-  assert.equal(fixture('account_required', { status: 'offline' }).find('computer.reauthenticate'), undefined);
-});
-
-test('registered internet access has no repeated activation, QR or login form', () => {
-  const f = fixture('registered');
-  assert.ok(f.find('computer.remote-status'));
-  assert.equal(f.find('computer.authorize-remote'), undefined);
-  assert.equal(f.find('computer.scan'), undefined);
-  assert.equal(f.nodes.some(n => n.type === f.signIn), false);
-});
-
-test('an uncertain activation offers a read-only status check without a second claim', async () => {
-  const f = fixture('failed');
-  assert.ok(f.find('computer.remote-recover'));
-  await f.find('computer.remote-recover').props.onPress();
-  assert.deepEqual(f.commands, [['computer', 'refresh']]);
-  assert.equal(f.find('computer.authorize-remote'), undefined);
-});
-
-test('missing WebRTC setup offers only the recovery action that applies', async () => {
-  const unconfigured = fixture('webrtc_unconfigured', { signedIn: false });
-  assert.equal(unconfigured.find('computer.remote-recover'), undefined);
-  assert.equal(unconfigured.find('computer.remote-scan'), undefined);
-  assert.equal(unconfigured.nodes.some(n => n.type === unconfigured.signIn), false);
-  assert.match(unconfigured.find('computer.remote-status').props.children, /versão do Clarify/);
-  assert.ok(unconfigured.find('computer.refresh'));
-
-  const noBinding = fixture('webrtc_pairing_required', { signedIn: false });
-  assert.equal(noBinding.find('computer.remote-recover'), undefined);
-  await noBinding.find('computer.remote-scan').props.onPress();
-  assert.deepEqual(noBinding.commands, [['computer', 'scan']]);
-
-  const signedOut = fixture('webrtc_account_required', { status: 'offline', signedIn: false });
-  assert.equal(signedOut.nodes.some(n => n.type === signedOut.signIn), true);
-  assert.equal(signedOut.find('computer.remote-recover'), undefined);
-});
-
-test('WebRTC check verifies internet after failure and can check again after connecting', async () => {
-  const failed = fixture('webrtc_failed', { status: 'offline' });
-  await failed.find('computer.remote-recover').props.onPress();
-  assert.deepEqual(failed.commands, [['computer', 'refresh-internet']]);
-  for (const checking of [fixture('webrtc_checking', { busy: true }), fixture('webrtc_ready', { refreshing: true })]) {
-    assert.equal(checking.find('computer.remote-recover').props.loading, true);
+test('one connection: a working internet path shows no setup section and no Wi-Fi mode', () => {
+  for (const remote of ['connected', 'registered', 'webrtc_ready', 'webrtc_checking', 'webrtc_failed']) {
+    const f = fixture(remote);
+    assert.equal(f.find('computer.reach').props.children, 'Funciona em qualquer rede.');
+    assert.equal(f.find('computer.remote-status'), undefined);
+    assert.equal(f.find('computer.remote-recover'), undefined);
+    assert.equal(f.find('computer.authorize-remote'), undefined);
+    assert.equal(f.find('computer.scan'), undefined);
+    assert.equal(f.nodes.some(n => n.type === f.signIn), false);
   }
-  const connected = fixture('connected');
-  await connected.find('computer.remote-recover').props.onPress();
-  assert.deepEqual(connected.commands, [['computer', 'refresh-internet']]);
 });
 
-test('account entry is confined to remote authorization and in-flight activation cannot be repeated', () => {
-  const signedOut = fixture('account_required', { signedIn: false });
+test('without the account the phone works on Wi-Fi and offers sign-in as the one next step', () => {
+  const signedOut = fixture('webrtc_account_required', { signedIn: false });
+  assert.equal(signedOut.find('computer.reach').props.children, 'Funciona só na mesma rede Wi-Fi.');
+  assert.match(signedOut.find('computer.remote-status').props.children, /mesma conta Clarify do computador/);
   assert.equal(signedOut.nodes.some(n => n.type === signedOut.signIn), true);
+  // The computer has no internet key yet: sign in there; the iPhone receives it.
+  const computerSignedOut = fixture('webrtc_pairing_required');
+  assert.match(computerSignedOut.find('computer.remote-status').props.children, /No computador, entre/);
+  assert.equal(computerSignedOut.find('computer.remote-scan'), undefined);
+  assert.equal(computerSignedOut.nodes.some(n => n.type === computerSignedOut.signIn), false);
+  const bothSignedOut = fixture('webrtc_pairing_required', { signedIn: false });
+  assert.equal(bothSignedOut.nodes.some(n => n.type === bothSignedOut.signIn), true);
+});
+
+test('older computers keep their explicit recovery actions', async () => {
+  const renew = fixture('account_required');
+  assert.ok(renew.find('computer.reauthenticate')?.props.primary);
+  await renew.find('computer.reauthenticate').props.onPress();
+  assert.deepEqual(renew.commands, [['account', 'logout']]);
+  assert.equal(fixture('account_required', { status: 'offline' }).find('computer.reauthenticate'), undefined);
+  const authorize = fixture('authorization_required');
+  assert.ok(authorize.find('computer.authorize-remote')?.props.primary);
+  assert.equal(fixture('authorization_required', { status: 'offline' }).find('computer.authorize-remote'), undefined);
+  const uncertain = fixture('failed');
+  await uncertain.find('computer.remote-recover').props.onPress();
+  assert.deepEqual(uncertain.commands, [['computer', 'refresh']]);
   const pending = fixture('registering', { busy: true });
-  assert.equal(pending.find('computer.authorize-remote'), undefined);
-  assert.ok(pending.find('computer.remote-status'));
+  assert.equal(pending.find('computer.remote-status'), undefined);
+  assert.equal(pending.find('computer.reach').props.children, 'Ativando o acesso em qualquer rede…');
+  const old = fixture('webrtc_unconfigured', { signedIn: false });
+  assert.match(old.find('computer.remote-status').props.children, /Atualize o Clarify/);
+  assert.equal(old.nodes.some(n => n.type === old.signIn), false);
 });
 
 test('disconnect is its own destructive row and requires a separate confirmation', async () => {

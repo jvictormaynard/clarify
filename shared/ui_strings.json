@@ -10038,5 +10038,70 @@
     "pt": "Entre com a mesma conta Clarify do computador para conectar de qualquer lugar. Ou use a mesma rede Wi-Fi.",
     "en": "Sign in with the computer's Clarify account to connect from anywhere. Or use the same Wi-Fi network.",
     "es": "Inicia sesión con la cuenta de Clarify del ordenador para conectarte desde cualquier lugar. O usa la misma red Wi-Fi."
+  },
+  "Funciona em qualquer rede.": {
+    "pt": "Funciona em qualquer rede.",
+    "en": "Works on any network.",
+    "es": "Funciona en cualquier red."
+  },
+  "Ativando o acesso em qualquer rede…": {
+    "pt": "Ativando o acesso em qualquer rede…",
+    "en": "Turning on access from any network…",
+    "es": "Activando el acceso desde cualquier red…"
+  },
+  "Funciona só na mesma rede Wi-Fi.": {
+    "pt": "Funciona só na mesma rede Wi-Fi.",
+    "en": "Works only on the same Wi-Fi network.",
+    "es": "Solo funciona en la misma red Wi-Fi."
+  },
+  "Usar em qualquer rede": {
+    "pt": "Usar em qualquer rede",
+    "en": "Use on any network",
+    "es": "Usar en cualquier red"
+  },
+  "Entre com a mesma conta Clarify do computador. Depois, o iPhone conecta por qualquer rede.": {
+    "pt": "Entre com a mesma conta Clarify do computador. Depois, o iPhone conecta por qualquer rede.",
+    "en": "Sign in with the computer's Clarify account. Then the iPhone connects over any network.",
+    "es": "Inicia sesión con la cuenta de Clarify del ordenador. Después, el iPhone se conecta por cualquier red."
+  },
+  "No computador, entre na sua conta Clarify. O iPhone recebe o acesso na próxima verificação na mesma rede Wi-Fi.": {
+    "pt": "No computador, entre na sua conta Clarify. O iPhone recebe o acesso na próxima verificação na mesma rede Wi-Fi.",
+    "en": "Sign in to Clarify on the computer. The iPhone gets access at its next check on the same Wi-Fi network.",
+    "es": "Inicia sesión en Clarify en el ordenador. El iPhone recibe el acceso en la próxima comprobación en la misma red Wi-Fi."
+  },
+  "Entre novamente para usar em qualquer rede. O pareamento será mantido.": {
+    "pt": "Entre novamente para usar em qualquer rede. O pareamento será mantido.",
+    "en": "Sign in again to use it on any network. The pairing stays.",
+    "es": "Vuelve a iniciar sesión para usarlo en cualquier red. El emparejamiento se mantiene."
+  },
+  "Este computador usa uma versão anterior do acesso pela internet. Ative-o uma vez.": {
+    "pt": "Este computador usa uma versão anterior do acesso pela internet. Ative-o uma vez.",
+    "en": "This computer uses an older version of internet access. Turn it on once.",
+    "es": "Este ordenador usa una versión anterior del acceso por internet. Actívalo una vez."
+  },
+  "Não foi possível confirmar o acesso em qualquer rede. A conexão na mesma rede Wi-Fi continua.": {
+    "pt": "Não foi possível confirmar o acesso em qualquer rede. A conexão na mesma rede Wi-Fi continua.",
+    "en": "Could not confirm access from any network. The connection on the same Wi-Fi network continues.",
+    "es": "No se pudo confirmar el acceso desde cualquier red. La conexión en la misma red Wi-Fi continúa."
+  },
+  "Atualize o Clarify no iPhone e no computador para usar em qualquer rede.": {
+    "pt": "Atualize o Clarify no iPhone e no computador para usar em qualquer rede.",
+    "en": "Update Clarify on the iPhone and the computer to use it on any network.",
+    "es": "Actualiza Clarify en el iPhone y en el ordenador para usarlo en cualquier red."
+  },
+  "Funciona em qualquer rede quando o computador usa a mesma conta Clarify.": {
+    "pt": "Funciona em qualquer rede quando o computador usa a mesma conta Clarify.",
+    "en": "Works on any network when the computer uses the same Clarify account.",
+    "es": "Funciona en cualquier red cuando el ordenador usa la misma cuenta de Clarify."
+  },
+  "Na mesma rede Wi-Fi, nenhuma conta é necessária. Para conectar de qualquer rede, entre com a mesma conta Clarify do computador.": {
+    "pt": "Na mesma rede Wi-Fi, nenhuma conta é necessária. Para conectar de qualquer rede, entre com a mesma conta Clarify do computador.",
+    "en": "On the same Wi-Fi network, no account is needed. To connect from any network, sign in with the computer's Clarify account.",
+    "es": "En la misma red Wi-Fi no se necesita cuenta. Para conectarte desde cualquier red, inicia sesión con la cuenta de Clarify del ordenador."
+  },
+  "O áudio e o texto são processados no seu computador.": {
+    "pt": "O áudio e o texto são processados no seu computador.",
+    "en": "Your computer processes the audio and text.",
+    "es": "Tu ordenador procesa el audio y el texto."
   }
 }
