@@ -8,9 +8,9 @@ import { t } from '../i18n';
 import colors from '../../../shared/ui-colors.json';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { DraftTextInput } from './draft-text-input';
-import { cssEase, motion, radius, size, space, type } from './design-system';
+import { cssEase, motion, radius, size, space, titleMaxScale, type } from './design-system';
 
-export { cssEase, motion, radius, size, space, type } from './design-system';
+export { cssEase, motion, radius, size, space, titleMaxScale, type } from './design-system';
 type Symbol = SymbolViewProps['name'];
 
 export function usePalette() {
@@ -102,7 +102,7 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 
 export function Title({ children, subtitle }: { children: ReactNode; subtitle?: string }) {
   const c = usePalette();
-  return <View style={ui.heading}><Text accessibilityRole="header" style={[ui.title, { color: c.text }]}>{children}</Text>{subtitle && <Text style={[ui.body, { color: c.muted }]}>{subtitle}</Text>}</View>;
+  return <View style={ui.heading}><Text accessibilityRole="header" maxFontSizeMultiplier={titleMaxScale} style={[ui.title, { color: c.text }]}>{children}</Text>{subtitle && <Text style={[ui.body, { color: c.muted }]}>{subtitle}</Text>}</View>;
 }
 
 export const ButtonSurface = createContext<'default' | 'image'>('default');
@@ -167,7 +167,11 @@ export const ui = StyleSheet.create({
 });
 
 export function ScreenHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
-  return <View style={[ui.row, { alignItems: 'flex-start', paddingTop: space.xs }]}><View style={{ flex: 1 }}><Title subtitle={subtitle}>{title}</Title></View>{action}</View>;
+  // The action sits above the title so that a long title or large text can use the full width.
+  return <View style={{ gap: space.xxs }}>
+    {action && <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginRight: -space.xs }}>{action}</View>}
+    <Title subtitle={subtitle}>{title}</Title>
+  </View>;
 }
 
 // Rows mark themselves so Group can draw separators between consecutive rows.
@@ -333,7 +337,7 @@ export function NativeSheet({ visible, title, onClose, children }: { visible: bo
   return <Modal visible={visible} presentationStyle="pageSheet" animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <View style={[ui.row, { width: '100%', maxWidth: size.contentMax, alignSelf: 'center', paddingLeft: space.lg, paddingRight: space.sm, paddingTop: space.md, paddingBottom: space.xxs }]}>
-        <Text accessibilityRole="header" style={[type.title, { color: c.text, flex: 1 }]}>{title}</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={titleMaxScale} style={[type.title, { color: c.text, flex: 1 }]}>{title}</Text>
         <IconButton icon="xmark" label={t('Fechar')} filled onPress={onClose} />
       </View>
       <ScrollView contentContainerStyle={[ui.content, { paddingTop: space.sm }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{children}</ScrollView>

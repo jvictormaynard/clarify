@@ -37,7 +37,9 @@ fields are `size.control` (50 points) high. Rows are at least `size.row`
 (52 points) high. Row icon tiles are `size.iconTile` (30 points).
 
 The type scale uses the system font. Weight and size set hierarchy. Large text
-has negative tracking.
+has negative tracking. All text follows Dynamic Type. Page and sheet titles stop growing at
+`titleMaxScale` (1.6) so that they wrap instead of truncating. Do not set
+`numberOfLines` on titles.
 
 | Style | Size / line height | Use |
 | --- | --- | --- |
@@ -59,7 +61,7 @@ fields, notices and the pressed row highlight.
 
 | Component | Use |
 | --- | --- |
-| `Title`, `ScreenHeader` | Large page title with an optional subtitle and trailing action. |
+| `Title`, `ScreenHeader` | Large page title with an optional subtitle. `ScreenHeader` puts its action above the title. |
 | `WorkspaceHeader` | Tab page header: menu control, optional accessory and large title. |
 | `Card` | A surface for mixed content (text, fields, buttons). |
 | `Group` | An inset grouped list. It draws separators between rows and pads other content. |

@@ -8,7 +8,7 @@ import { useClarify } from '../state/clarify';
 import { t } from '../i18n';
 import colors from '../../../shared/ui-colors.json';
 import { ClarifyLogo } from './clarify-logo';
-import { Group, IconButton, IconTile, NavigationRow, motion, space, type, ui, usePalette, useReducedMotion } from './ui';
+import { Group, IconButton, IconTile, NavigationRow, motion, space, titleMaxScale, type, ui, usePalette, useReducedMotion } from './ui';
 
 // Tab page header: a menu control and an optional accessory, then the page title.
 export function WorkspaceHeader({ title, accessory }: { title: string; accessory?: ReactNode }) {
@@ -22,7 +22,7 @@ export function WorkspaceHeader({ title, accessory }: { title: string; accessory
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.sm, paddingTop: space.xxs }}>
         {title === 'Clarify' && <ClarifyLogo size={30} />}
-        <Text accessibilityRole="header" numberOfLines={1} style={[type.largeTitle, { color: c.text, flexShrink: 1 }]}>{title}</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={titleMaxScale} style={[type.largeTitle, { color: c.text, flexShrink: 1 }]}>{title}</Text>
       </View>
     </View>
     <WorkspaceMenu open={open} onClose={() => setOpen(false)} />
@@ -72,8 +72,8 @@ function WorkspaceMenu({ open, onClose }: { open: boolean; onClose: () => void }
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.xxs }}>
             <IconTile icon={account?.signedIn ? 'person.fill' : 'desktopcomputer'} size={44} />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={[type.headline, { color: c.text }]}>{t('Conta Clarify')}</Text>
-              <Text numberOfLines={1} ellipsizeMode="middle" style={[ui.small, { color: c.muted }]}>{account?.signedIn ? account.email : t('Meu computador')}</Text>
+              <Text maxFontSizeMultiplier={titleMaxScale} style={[type.headline, { color: c.text }]}>{t('Conta Clarify')}</Text>
+              <Text numberOfLines={account?.signedIn ? 1 : undefined} ellipsizeMode="middle" style={[ui.small, { color: c.muted }]}>{account?.signedIn ? account.email : t('Meu computador')}</Text>
             </View>
           </View>
           <Group>

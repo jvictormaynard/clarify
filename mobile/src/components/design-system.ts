@@ -24,6 +24,9 @@ export const type = StyleSheet.create({
   label: { fontSize: 13, lineHeight: 18, fontWeight: '600', letterSpacing: 0.1 },
 });
 
+// Large titles stop growing at this Dynamic Type multiplier so that they wrap instead of truncating.
+export const titleMaxScale = 1.6;
+
 // Motion. Durations are in milliseconds. Never use ease-in on interface motion.
 const easeOut = [0.23, 1, 0.32, 1] as const;
 const easeInOut = [0.77, 0, 0.175, 1] as const;
