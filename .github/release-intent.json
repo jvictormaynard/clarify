@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.17.4",
-  "base_sha": "458571ea7867010aa49fb2ab7f4c72d98ff668f9",
-  "notes": "Internal TestFlight build to validate recovery after switching networks. Test the explicit TURN check, LAN fallback and dictation on a physical iPhone over cellular.",
+  "base_sha": "6e20e29625623b529964fccb1675f08183182f7c",
+  "notes": "Internal TestFlight build for WebKit TURN gathering recovery. Verify Check internet connection and dictation on iPhone using cellular data.",
   "evidence": {
-    "build": "97",
-    "highest_build": "96",
+    "build": "98",
+    "highest_build": "97",
     "pending_builds_checked": true,
-    "checked_at": "2026-11-30T06:01:13Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46363422609",
+    "checked_at": "2026-12-02T01:40:46Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46789053673",
     "internal_testing": true
   }
 }
