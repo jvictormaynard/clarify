@@ -565,6 +565,39 @@ class ComputerControllerTests(unittest.TestCase):
         self.assertFalse(self.host.ready)
         self.assertNotIn("start", [name for name, _ in self.host.calls])
 
+    def test_account_change_pauses_access_and_restarts_it_with_consent_kept(self):
+        # Internet access needs the new account session, so a sign-in restarts
+        # the host. It must not turn access off or forget the start preference.
+        self.enable()
+        self.assertTrue(self.controller.command("durable", "true"))
+        self.wait()
+        barrier = self.controller.prepare_account_change()
+        self.assertNotIn("error", barrier.result(timeout=2))
+        self.wait()
+        self.assertFalse(self.host.enabled)
+        self.assertTrue(self.controller._read_durable())
+        self.controller.finish_account_change()
+        self.wait()
+        state = self.controller.snapshot()
+        self.assertTrue(state["running"])
+        self.assertTrue(state["durable"])
+        # An explicit stop during the change wins over the restart.
+        self.controller.prepare_account_change()
+        self.wait()
+        self.controller.command("stop")
+        self.wait()
+        self.controller.finish_account_change()
+        self.wait()
+        self.assertFalse(self.controller.snapshot()["enabled"])
+        self.assertFalse(self.controller.snapshot()["durable"])
+
+    def test_account_change_does_not_start_access_that_was_off(self):
+        self.controller.prepare_account_change()
+        self.wait()
+        self.controller.finish_account_change()
+        self.wait()
+        self.factory.assert_not_called()
+
     def test_account_worker_waits_for_personal_host_to_stop(self):
         self.enable()
         account = Mock(history=None, scope=None, signed_in=False)

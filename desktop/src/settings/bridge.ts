@@ -58,6 +58,8 @@ export type ChatGPTState = {
 export type ComputerState = {
   enabled: boolean; running: boolean; durable: boolean; busy: boolean; blocked: boolean;
   relayConfigured?: boolean; relayConnected?: boolean;
+  /** How phones reach this computer: ready (anywhere), connecting, sign_in (local network only), failed or disabled. */
+  internet?: string;
   error: string; devices: { id: string; name: string }[];
   pairingReady: boolean; pairingExpiresAt: number;
   /** The name paired phones show, the user's custom name, and the device name. */

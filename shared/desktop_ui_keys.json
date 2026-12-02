@@ -383,5 +383,11 @@
   "Ditar com {shortcut}. Alterar atalho",
   "Nome no iPhone",
   "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.",
-  "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo."
+  "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.",
+  "Os celulares pareados usam este computador em qualquer lugar.",
+  "Preparando a conexão pela internet…",
+  "Os celulares só conectam na mesma rede Wi-Fi. Entre na sua conta para usar em qualquer lugar.",
+  "A conexão pela internet não está disponível agora. Na mesma rede Wi-Fi, o iPhone continua conectando.",
+  "Use a mesma conta Clarify no iPhone. A rede não importa.",
+  "Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar."
 ]

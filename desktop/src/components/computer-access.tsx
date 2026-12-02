@@ -46,6 +46,21 @@ function ComputerNameRow({ access, busy, run }: {
   </Row>;
 }
 
+const reachMessages = {
+  ready: "Os celulares pareados usam este computador em qualquer lugar.",
+  connecting: "Preparando a conexão pela internet…",
+  sign_in: "Os celulares só conectam na mesma rede Wi-Fi. Entre na sua conta para usar em qualquer lugar.",
+  unavailable: "A conexão pela internet não está disponível agora. Na mesma rede Wi-Fi, o iPhone continua conectando.",
+} as const;
+
+/** Older hosts report only the legacy relay. Treat a live relay as ready. */
+function reachOf(access?: ComputerState): keyof typeof reachMessages {
+  const value = access?.internet;
+  if (value === "ready" || value === "connecting" || value === "sign_in") return value;
+  if (!value && access?.relayConnected) return "ready";
+  return value ? "unavailable" : "sign_in";
+}
+
 export function ComputerAccess({ controller }: SettingsPageProps) {
   const { state, run, closing, settingsOpen } = controller;
   const access = state.computerState;
@@ -111,6 +126,7 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
   };
   const error = readError ? errors.failed : access?.error ? errors[access.error] ?? errors.failed : "";
   const devices = access?.devices ?? [];
+  const reach = reachOf(access);
   // One level of grouping: each Section is one panel of rows. Paired phones are
   // a sibling panel, never a card nested inside the access card.
   return <><Section title={t("Acesso pelo celular")}>
@@ -122,11 +138,11 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
       </Button>
     </Row>
     {access?.enabled && <>
-      <Notice>{!access.running ? t("O computador está offline. Pare o acesso e tente novamente.")
-        : access.relayConnected ? t("Acesso pela internet ativo.") : t("Acesso disponível na mesma rede Wi-Fi.")}</Notice>
-      {access.running && access.relayConfigured && !access.relayConnected && <Notice>
-        {t("Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em {computer} e escolha Ativar acesso pela internet.", { computer: access.computerName ?? t("Meu computador") })}
-      </Notice>}
+      {/* One connection state. Internet access is the standard; the local
+          network is a fallback the user never has to choose. */}
+      <Notice action={access.running && reach === "sign_in" && <Button variant="text" onClick={() => void controller.navigate("account")}>{t("Entrar ou criar conta")}</Button>}>
+        {!access.running ? t("O computador está offline. Pare o acesso e tente novamente.") : t(reachMessages[reach])}
+      </Notice>
       <Row title={t("Manter acesso ao iniciar o Clarify")}>
         <Switch label={t("Manter acesso ao iniciar o Clarify")} checked={access.durable} disabled={busy}
           onChange={value => void run("computerCommand", "durable", String(value))} />
@@ -157,7 +173,8 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
         }}>{t("Ativar acesso e gerar QR")}</Button>
       </> : <>
         <p>{t("No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.")}</p>
-        <p className="hint">{t("Na primeira conexão, use a mesma rede Wi-Fi.")}</p>
+        <p className="hint">{reach === "ready" ? t("Use a mesma conta Clarify no iPhone. A rede não importa.")
+          : t("Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.")}</p>
         {image && now < expires && <>
           <div className="computer-qr" ref={qrContainer}><img src={image} alt={t("QR para parear o iPhone")} width={256} height={256} /></div>
           <p role="status">{t("Expira em {seconds} s", { seconds: Math.max(0, Math.ceil(expires - now)) })}</p>

@@ -57,6 +57,39 @@ class BridgeTests(ComputerHostFixture, unittest.TestCase):
         self.assertEqual(request(self.text())["status"], 401)
         bridge.close()
 
+    def test_pairing_over_the_peer_needs_the_one_use_qr_token(self):
+        # Pairing works away from the computer's network, but the WebRTC
+        # ticket alone grants nothing: the QR token is still required once.
+        qr = self.pairing()
+        bridge = ComputerBridge(self.host)
+
+        def pair(token):
+            return bridge.request(
+                dict(
+                    method="POST",
+                    path="/v1/computer/pair",
+                    authorization="",
+                    body={"pairing_token": token, "device_name": "Remote iPhone"},
+                )
+            )
+
+        self.assertEqual(pair("x" * 43)["status"], 401)
+        qr = self.pairing()
+        reply = pair(qr["pairing_token"])
+        self.assertEqual(reply["status"], 200)
+        self.assertEqual(reply["body"]["computer_id"], qr["computer_id"])
+        self.assertEqual(pair(qr["pairing_token"])["status"], 401)
+        remote = bridge.request(
+            dict(
+                method="POST",
+                path="/v1/computer/remote",
+                authorization="Bearer " + reply["body"]["session_token"],
+                body={},
+            )
+        )
+        self.assertEqual(remote["status"], 403)
+        bridge.close()
+
 
 class ControlTests(unittest.TestCase):
     def test_cloudflare_grant_is_scoped_and_reused_by_both_peers(self):

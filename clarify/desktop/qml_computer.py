@@ -285,9 +285,11 @@ class QmlComputerController(QObject):
         self._name_path = self.path.with_name("computer-name.json")
         self._custom_name = ""
         self._system_name = ""
+        self._resume_after_account = False
         self._running = False
         self._relay_configured = False
         self._relay_connected = False
+        self._internet = ""
         self._devices: list[dict[str, str]] = []
         self._error = ""
         self._image = ""
@@ -403,6 +405,7 @@ class QmlComputerController(QObject):
             running=self._running,
             relayConfigured=self._relay_configured,
             relayConnected=self._relay_connected,
+            internet=self._internet,
             durable=self._durable,
             computerName=self._custom_name
             or self._system_name
@@ -478,6 +481,8 @@ class QmlComputerController(QObject):
         if action == "pair" and not self._running:
             return False
         if action == "stop":
+            # An explicit stop also cancels a restart after an account change.
+            self._resume_after_account = False
             self._authorized.clear()
         elif action == "enable":
             self._authorized.set()
@@ -506,7 +511,13 @@ class QmlComputerController(QObject):
             self._submit("refresh")
 
     def prepare_account_change(self):
-        """Close personal access before the account worker mutates its owner."""
+        """Close personal access before the account worker mutates its owner.
+
+        This pauses access; it does not withdraw consent. Paired phones belong
+        to this computer, and internet access needs the new account session, so
+        access restarts when the account change finishes.
+        """
+        self._resume_after_account = self._resume_after_account or self._enabled
         self._account_transition = True
         self._authorized.clear()
         self._clear_pairing()
@@ -514,10 +525,16 @@ class QmlComputerController(QObject):
         self.changed.emit()
         # A failed activation can retain a host whose drain is not confirmed.
         # Always put the barrier on its owning worker before changing accounts.
-        return self._submit("stop")
+        return self._submit("suspend")
 
     def finish_account_change(self):
         self._account_transition = False
+        resume, self._resume_after_account = self._resume_after_account, False
+        if resume and not self._closed and not self._is_blocked():
+            self._last_blocked = False
+            self._authorized.set()
+            self._submit("enable")
+            return
         self.refresh()
 
     def _submit(self, action, value=""):
@@ -551,6 +568,11 @@ class QmlComputerController(QObject):
                         result["enabled"] = self._start_host()
                 elif action == "enable":
                     result["enabled"] = self._start_host()
+                elif action == "suspend":
+                    if self._host is not None:
+                        self._host.stop()
+                        self._host = None
+                    result.update(enabled=False, status={})
                 elif action == "stop":
                     try:
                         self._write_durable(False)
@@ -658,6 +680,7 @@ class QmlComputerController(QObject):
             self._running = bool(status.get("enabled", False))
             self._relay_configured = bool(status.get("relay_configured", False))
             self._relay_connected = bool(status.get("relay_connected", False))
+            self._internet = str(status.get("internet", ""))[:16]
             self._devices = [
                 {
                     "id": str(device.get("device_id", device.get("id", ""))),

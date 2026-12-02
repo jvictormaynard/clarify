@@ -28,7 +28,9 @@ test("computer: explicit consent, private QR, replacement, expiry, devices and s
   await pairing.getByRole("button", { name: "Fechar", exact: true }).click();
   await expect(qr).toHaveCount(0);
   await expect.poll(() => rpc("getComputerPairing")).toEqual({});
-  await expect(page.getByText("Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em Fixture Mac e escolha Ativar acesso pela internet.", { exact: true })).toBeVisible();
+  // Not signed in: one state that says what works now and offers sign-in.
+  await expect(page.getByText("Os celulares só conectam na mesma rede Wi-Fi. Entre na sua conta para usar em qualquer lugar.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entrar ou criar conta", exact: true })).toBeVisible();
   // Options and paired phones are visible rows in two sibling panels, not a
   // disclosure with a card nested inside the access card.
   const devices = page.locator("section.settings-section").filter({ has: page.getByRole("heading", { name: "Celulares pareados", exact: true }) });
@@ -66,8 +68,9 @@ test("computer: explicit consent, private QR, replacement, expiry, devices and s
   await pairing.getByRole("button", { name: "Fechar", exact: true }).click();
   await expect(devices.getByText("Fixture iPhone", { exact: true })).toBeVisible();
   await rpc("testComputer", ["internet"]);
-  await expect(page.getByText("Acesso pela internet ativo.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em Fixture Mac e escolha Ativar acesso pela internet.", { exact: true })).toBeHidden();
+  await expect(page.getByText("Os celulares pareados usam este computador em qualquer lugar.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entrar ou criar conta", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Wi-Fi/)).toHaveCount(0);
   const connection = page.locator("section.settings-section").filter({ has: page.getByRole("heading", { name: "Acesso pelo celular", exact: true }) });
   for (const width of [640, 820, 1040]) {
     await page.setViewportSize({ width, height: 760 });

@@ -149,3 +149,61 @@ class LifecycleTests(ComputerHostFixture, unittest.TestCase):
             remote.stop()
             remote.workers.shutdown(wait=True)
             remote.controls.shutdown(wait=True)
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_internet_access_uses_the_iphone_signal_url_by_default(self):
+        from clarify.desktop import computer_webrtc
+
+        app = json.loads(
+            (Path(__file__).resolve().parents[2] / "mobile" / "app.json").read_text()
+        )
+        plist = app["expo"]["ios"]["infoPlist"]
+        # Both apps must reach the same signaling service to find each other.
+        self.assertEqual(
+            computer_webrtc.DEFAULT_SIGNAL_URL, plist["ClarifyWebRTCSignalURL"]
+        )
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(
+                computer_webrtc.configuration(), computer_webrtc.DEFAULT_SIGNAL_URL
+            )
+        with patch.dict("os.environ", {"CLARIFY_WEBRTC_SIGNAL_URL": ""}):
+            self.assertIsNone(computer_webrtc.configuration())
+        with patch.dict(
+            "os.environ", {"CLARIFY_WEBRTC_SIGNAL_URL": "http://signal.example/signal"}
+        ):
+            with self.assertRaises(ValueError):
+                computer_webrtc.configuration()
+
+
+class InternetStatusTests(ComputerHostFixture, unittest.TestCase):
+    def test_status_names_one_connection_state(self):
+        account = SimpleNamespace(signed_in=False, context_stamp=lambda: (1,))
+        remote = ComputerWebRTC(account)
+        remote.signal = lambda *_: {"registered": True}
+        owner = WebRTCHost(self.host, remote)
+        url = "https://signal.example/signal"
+        with patch("clarify.desktop.computer_webrtc.configuration", return_value=url):
+            self.assertEqual(remote.status(), "sign_in")
+            self.assertEqual(owner.snapshot()["internet"], "sign_in")
+            account.signed_in = True
+            self.assertEqual(remote.status(), "connecting")
+            owner.start()
+            try:
+                remote.connected = True
+                remote.last_signal = time.monotonic()
+                self.assertEqual(owner.snapshot()["internet"], "ready")
+                remote.last_signal = time.monotonic() - 60
+                self.assertEqual(remote.status(), "connecting")
+            finally:
+                owner.stop()
+            # A failed remote start keeps the local network route.
+            remote.start = lambda host: (_ for _ in ()).throw(RuntimeError("down"))
+            owner.start()
+            try:
+                self.assertEqual(owner.snapshot()["internet"], "failed")
+                self.assertTrue(owner.snapshot()["enabled"])
+            finally:
+                owner.stop()
+        with patch("clarify.desktop.computer_webrtc.configuration", return_value=None):
+            self.assertEqual(remote.status(), "disabled")

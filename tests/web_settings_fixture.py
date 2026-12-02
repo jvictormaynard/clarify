@@ -299,6 +299,9 @@ class Dispatcher(QObject):
                 controller.refresh()
             elif action in ("internet", "local"):
                 controller._host.relay_connected = action == "internet"
+                controller._host.internet = (
+                    "ready" if action == "internet" else "sign_in"
+                )
                 controller.refresh()
             print(json.dumps({"id": request.get("id"), "result": True}), flush=True)
             return
@@ -765,6 +768,7 @@ class FixtureComputerHost:
         self.devices = []
         self.sequence = 0
         self.relay_connected = False
+        self.internet = "sign_in"
         self.computer_name = "Fixture Mac"
 
     def rename(self, name):
@@ -794,6 +798,7 @@ class FixtureComputerHost:
             "devices": list(self.devices),
             "relay_configured": True,
             "relay_connected": self.relay_connected,
+            "internet": self.internet if self.enabled else "",
         }
 
     def revoke_device(self, device_id):
