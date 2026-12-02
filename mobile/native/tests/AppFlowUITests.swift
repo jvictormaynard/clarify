@@ -357,13 +357,18 @@ final class AppFlowUITests: XCTestCase {
     back(); tab("Início")
     XCTAssertEqual(app.tabBars.buttons.count, 4)
   }
+  // A pressable row is one button, so VoiceOver reads its texts as one label
+  // (for example "Fixture term, Ativa, Avançar"). Match the text inside that label.
+  func row(containing text: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+  }
   // The paired computer owns the library. The iPhone lists its rows and edits them there.
   func verifyComputerLibrary(edit: Bool = false) {
     tab("Biblioteca")
     for (row, seeded) in [("library.dictionary", "Fixture term"), ("library.snippets", "fixture signature")] {
       press(row)
       XCTAssertTrue(app.descendants(matching: .any)["library.location"].firstMatch.waitForExistence(timeout: 15))
-      XCTAssertTrue(app.staticTexts[seeded].firstMatch.waitForExistence(timeout: 15))
+      XCTAssertTrue(row(containing: seeded).waitForExistence(timeout: 15))
       capture("computer-\(row)")
       back()
     }
@@ -371,7 +376,7 @@ final class AppFlowUITests: XCTestCase {
     press("library.dictionary"); press("dictionary.add")
     enter("iPhone term", in: app.textFields["Palavra"], name: "computer-term")
     press("Salvar")
-    XCTAssertTrue(app.staticTexts["iPhone term"].firstMatch.waitForExistence(timeout: 15))
+    XCTAssertTrue(row(containing: "iPhone term").waitForExistence(timeout: 15))
     let library = fixture("/__fixture/state")["library"] as? [String: Any]
     let terms = (library?["dictionary"] as? [[String: Any]])?.compactMap { $0["term"] as? String }
     XCTAssertEqual(terms, ["Fixture term", "iPhone term"], "The save replaces the computer's list")
