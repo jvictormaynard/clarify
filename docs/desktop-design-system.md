@@ -265,10 +265,10 @@ Dialogs and dropdowns retain their own keyboard handling.
 
 `components/titlebar.tsx` owns the native drag region, identity and page context.
 On macOS the window uses the native traffic lights at the system's default inset
-(`titleBarStyle: hiddenInset`) and the native sidebar material (`vibrancy: sidebar`).
-The titlebar is 36 px so its controls center on the lights, with 78 px reserved at
-the left. The sidebar and titlebar stay transparent over the material; the content
-panel stays opaque. Windows and Linux use
+(`titleBarStyle: hiddenInset`). The titlebar is 36 px so its controls center on the
+lights, with 78 px reserved at the left. The chrome stays opaque: a translucent
+sidebar material shows other windows through it and muddies the black-and-white
+palette. Windows and Linux use
 the drawn minimize, maximize and close controls. The Electron preload reports
 `nativeTrafficLights`; browser fixtures do not, so they keep the drawn controls on
 every host. Both close paths use the same unsaved-change guard. Page geometry belongs in
