@@ -240,28 +240,21 @@ The optional `clarify.mcp` subprocess uses the same reader with a read-only
 SQLite connection. Desktop builds route `--meeting-mcp` to this subprocess
 entry point before starting Qt or acquiring the desktop lock. Only the desktop
 writer initializes and recovers the store.
-Optional meeting sync follows the account history model: the account service
-stores each synced meeting. `clarify/desktop/meeting_sync.py` runs one worker
-thread for commands and cursor synchronization. The Qt thread only queues
-commands and reads its state. Each upload is a version 1 meeting document,
-zlib-compressed and base64-encoded within the service's 320 KiB record limit.
-`server/cloud/service/meeting_sync.py` validates the document and keeps a
-per-account revision cursor and tombstones. Delete synced data erases the
-records and starts a new generation. A device with an older generation gets
-`409 meeting_sync_reset`, removes its received copies and records sync as off,
-so a pending upload cannot restore deleted meetings. Sync is on by default for a signed-in
-account. A row in `meetings.sqlite3` records the cursor, or the user's choice to
-turn sync off on this computer. Only meetings created while sync is on, or that
-the user selects, upload; earlier local meetings are never inferred to belong
-to the account. SQLite triggers advance
-a content version for each synchronized edit. Uploads, received copies and
-deletions use the same store transactions. The last accepted upload wins.
-A pending local edit or deletion is not replaced by a received copy or deletion. A deletion
-removes received copies; the computer that recorded the meeting keeps it as a
-local meeting. Turning sync off on one computer removes its received copies and
-keeps its selection for a later sync. Received copies are visible only while
-their account is signed in. The desktop records that account in the database, so
-the MCP reader applies the same rule.
+Meeting sync runs in the background for a signed-in account, like account
+history; there is no setting. `clarify/desktop/meeting_sync.py` runs one worker
+thread for all network calls. The Qt thread only reads the signed-in account and
+schedules a sync at most every 15 seconds after local edits. Each upload is a
+version 1 meeting document, zlib-compressed and base64-encoded within the
+service's 320 KiB record limit. `server/cloud/service/meeting_sync.py` validates
+the document and keeps a per-account revision cursor and tombstones. At sign-in,
+local meetings without an account join the signed-in account. SQLite triggers
+advance a content version for each synchronized edit. Uploads, received copies
+and deletions use the same store transactions. The last accepted upload wins.
+A pending local edit or deletion is not replaced by a received copy or deletion.
+A deletion removes received copies; the computer that recorded the meeting keeps
+it as a local meeting. Received copies are visible only while their account is
+signed in. The desktop records that account in the database, so the MCP reader
+applies the same rule.
 Recognition finalizes short transcript segments during long meetings. Summary
 generation is explicit and uses an enabled OpenAI-compatible loopback text
 route. It uses no credentials or environment proxies. It saves the result

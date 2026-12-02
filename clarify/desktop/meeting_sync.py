@@ -1,7 +1,7 @@
 """Account synchronization for meetings.
 
-One worker thread owns every network request. The Qt thread only queues
-commands and reads a small state snapshot. The account service stores each
+One worker thread owns every network request. The Qt thread only reads the
+signed-in account and schedules a sync after local edits. The account service stores each
 synced meeting as compressed JSON, like account history. Audio is never sent.
 """
 
@@ -12,7 +12,6 @@ import binascii
 import hashlib
 import json
 import math
-import queue
 import threading
 import time
 import uuid
@@ -33,7 +32,6 @@ MAX_BATCH_BYTES = 440 * 1024
 MAX_COMPRESSED = 320 * 1024
 MAX_DOCUMENT = 16 * 1024 * 1024
 STATUSES = ("draft", "completed", "interrupted")
-COMMANDS = {"enable", "disable", "reset", "syncNow"}
 
 
 class SyncFailure(Exception):
@@ -165,26 +163,26 @@ def validate_document(value):
 
 
 class MeetingSync:
+    """Sync meetings with the signed-in account in the background.
+
+    There is no setting. Signing in syncs every meeting on this computer;
+    signing out hides the copies received from that account.
+    """
+
     def __init__(self, store, account, *, changed=None, clock=time.time):
         self._store = store
         self.account = account
         self.changed = changed or (lambda: None)
         self.clock = clock
         self._lock = threading.RLock()
-        self._commands = queue.Queue()
         self._wake = threading.Event()
         self._stopped = threading.Event()
         self._thread = None
         self._owner = None
         self._observed = False
         self._identity = None
-        self._status = "signedOut"
-        self._busy = None
-        self._error = ""
-        self._last_sync = None
         self._next_sync = 0.0
         self._too_large = set()
-        self._result = None
 
     # Qt thread API -----------------------------------------------------
 
@@ -203,48 +201,16 @@ class MeetingSync:
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2)
 
-    def state(self):
-        with self._lock:
-            return {
-                "status": self._status,
-                "busy": self._busy,
-                "error": self._error,
-                "lastSync": self._last_sync,
-                "tooLarge": len(self._too_large),
-                "result": self._result,
-            }
-
-    def command(self, name):
-        if name not in COMMANDS:
-            raise ValueError("Invalid sync command")
-        with self._lock:
-            if self._busy:
-                raise SyncFailure("sync_busy")
-            self._busy = name
-            self._error = ""
-        self._commands.put(name)
-        self._wake.set()
-
     def owner(self):
-        """The account that receives new meetings, only while sync is on."""
+        """The signed-in account that receives new meetings, or ""."""
         with self._lock:
-            return self._owner if self._status == "on" else ""
-
-    def select(self, meeting_id, enabled):
-        with self._lock:
-            owner = self._owner if self._status == "on" else None
-        if owner is None:
-            raise SyncFailure("sync_off")
-        changed = self._store().select_for_sync(meeting_id, owner, enabled)
-        self.kick()
-        return changed
+            return self._owner or ""
 
     def kick(self):
         """Schedule a sync soon after a local change, at most every 15 seconds."""
         with self._lock:
-            if self._status != "on":
-                return
-            self._next_sync = min(self._next_sync, self.clock() + EDIT_SECONDS)
+            if self._owner:
+                self._next_sync = min(self._next_sync, self.clock() + EDIT_SECONDS)
 
     def remove_account(self, identity):
         """Account deletion removes this device's account copies."""
@@ -265,25 +231,23 @@ class MeetingSync:
             except Exception:
                 # A sync problem must not stop meetings or the desktop.
                 with self._lock:
-                    self._error = self._error or "sync_failed"
-                    self._busy = None
-            if not self._commands.empty():
-                continue
+                    self._next_sync = self.clock() + SYNC_SECONDS
             self._wake.wait(5)
 
     def _tick(self):
         self._observe_account()
-        try:
-            name = self._commands.get_nowait()
-        except queue.Empty:
-            name = None
-        if name is not None:
-            self._run_command(name)
+        with self._lock:
+            owner = self._owner
+            due = bool(owner) and self.clock() >= self._next_sync
+        if not due:
             return
         with self._lock:
-            due = self._status == "on" and self.clock() >= self._next_sync
-        if due:
-            self._guard(self._refresh)
+            self._next_sync = self.clock() + SYNC_SECONDS
+        try:
+            self._synchronize(owner)
+        except (SyncFailure, AccountError, OSError, ValueError):
+            # Offline, signed out or rejected: try again at the next interval.
+            pass
 
     def _observe_account(self):
         identity = self.account.history_identity()
@@ -299,54 +263,15 @@ class MeetingSync:
         store = self._store()
         # The first observation also clears an account left by an earlier run.
         changed = store.set_sync_account(owner)
-        enabled = False
         if owner:
-            # Sync is on by default, like account dictation history. Earlier
-            # local meetings still upload only when the user selects them.
-            enabled = store.sync_choice(owner)
-            if enabled is None:
-                store.enable_sync(owner, DOCUMENT_FORMAT)
-                enabled = True
+            # Meetings recorded while signed out join the signed-in account.
+            changed |= store.adopt_local(owner) > 0
+            store.ensure_sync(owner, DOCUMENT_FORMAT)
         with self._lock:
-            self._error = ""
             self._next_sync = 0.0
             self._too_large.clear()
-            self._status = "on" if enabled else "off" if owner else "signedOut"
         if changed:
             self.changed()
-
-    def _run_command(self, name):
-        handlers = {
-            "enable": self._enable,
-            "disable": self._disable,
-            "reset": self._reset,
-            "syncNow": self._refresh,
-        }
-        try:
-            self._guard(handlers[name])
-        finally:
-            with self._lock:
-                if self._busy == name:
-                    self._busy = None
-                # The renderer reports a command outcome once per serial.
-                serial = self._result["serial"] + 1 if self._result else 1
-                self._result = {"command": name, "error": self._error, "serial": serial}
-
-    def _guard(self, action):
-        try:
-            action()
-        except SyncFailure as failure:
-            with self._lock:
-                self._error = failure.code
-                self._next_sync = self.clock() + SYNC_SECONDS
-        except AccountError:
-            with self._lock:
-                self._error = "sync_offline"
-                self._next_sync = self.clock() + SYNC_SECONDS
-        except (OSError, ValueError):
-            with self._lock:
-                self._error = "sync_failed"
-                self._next_sync = self.clock() + SYNC_SECONDS
 
     def _call(self, method, path, body):
         with self._lock:
@@ -360,80 +285,12 @@ class MeetingSync:
             raise SyncFailure("signed_out")
         return code, result
 
-    def _require_owner(self):
-        with self._lock:
-            owner = self._owner
-        if not owner:
-            raise SyncFailure("signed_out")
-        return owner
-
-    # Commands ----------------------------------------------------------
-
-    def _enable(self):
-        owner = self._require_owner()
-        self._store().enable_sync(owner, DOCUMENT_FORMAT)
-        with self._lock:
-            self._status = "on"
-            self._next_sync = 0.0
-        self.changed()
-        self._refresh()
-
-    def _disable(self):
-        """Stop syncing here. Received copies leave; the account keeps them."""
-        owner = self._require_owner()
-        store = self._store()
-        store.forget_sync(owner, keep_selection=True)
-        store.disable_sync(owner, DOCUMENT_FORMAT)
-        with self._lock:
-            self._status = "off"
-            self._too_large.clear()
-        self.changed()
-
-    def _reset(self):
-        owner = self._require_owner()
-        code, _ = self._call("DELETE", "/v1/meetings/sync", {"confirm": True})
-        if code != 204:
-            raise SyncFailure("sync_failed")
-        self._stop_after_reset(owner)
-
-    def _stop_after_reset(self, owner):
-        """The account data was deleted. Keep recorded meetings as local ones.
-
-        Other devices learn of the new generation on their next round and
-        stop in the same way, so no pending upload restores deleted data.
-        """
-        store = self._store()
-        store.forget_sync(owner)
-        # Stay off until the user turns sync on again after deleting data.
-        store.disable_sync(owner, DOCUMENT_FORMAT)
-        with self._lock:
-            self._status = "off"
-            self._too_large.clear()
-        self.changed()
-
     # Synchronization ---------------------------------------------------
 
-    def _refresh(self):
-        owner = self._require_owner()
-        with self._lock:
-            if self._status != "on":
-                raise SyncFailure("sync_off")
-            self._next_sync = self.clock() + SYNC_SECONDS
-        if self._synchronize(owner):
-            with self._lock:
-                self._last_sync = int(self.clock() * 1000)
-                if self._error in ("sync_offline", "sync_failed"):
-                    self._error = ""
-
-    def _batch(self, store, owner, generation, cursor):
+    def _batch(self, store, owner, cursor):
         limit = MAX_BATCH + len(self._too_large)
         uploads, deletes = store.sync_candidates(owner, limit)
-        batch = {
-            "generation": generation,
-            "cursor": cursor,
-            "upserts": [],
-            "deletes": deletes,
-        }
+        batch = {"cursor": cursor, "upserts": [], "deletes": deletes}
         sent = []
         too_large = set()
         size = len(json.dumps(batch))
@@ -447,6 +304,7 @@ class MeetingSync:
             try:
                 encoded = encode_document(document)
             except MeetingTooLarge:
+                # The meeting stays on this computer; retry after it changes.
                 too_large.add((meeting_id, version))
                 continue
             item = {"id": meeting_id, "document": encoded}
@@ -471,25 +329,17 @@ class MeetingSync:
     def _synchronize(self, owner):
         store = self._store()
         for _ in range(MAX_BURST):
-            position = store.sync_cursor(owner, DOCUMENT_FORMAT)
-            if position is None:
-                return False  # Sync was turned off during this round.
-            generation, cursor = position
-            batch, sent = self._batch(store, owner, generation, cursor)
+            cursor = store.sync_cursor(owner, DOCUMENT_FORMAT)
+            if cursor is None:
+                return  # The account was removed during this round.
+            batch, sent = self._batch(store, owner, cursor)
             code, result = self._call("POST", "/v1/meetings/sync", batch)
-            if code == 409 and result.get("code") == "meeting_sync_reset":
-                self._stop_after_reset(owner)
-                raise SyncFailure("sync_reset")
-            if code == 507:
-                raise SyncFailure("sync_full")
             if code != 200:
-                raise SyncFailure("sync_failed")
-            new_generation, new_cursor, entries, deleted, more = self._page(
-                result, generation, cursor
-            )
+                raise SyncFailure("sync_full" if code == 507 else "sync_failed")
+            new_cursor, entries, deleted, more = self._page(result, cursor)
             with self._lock:
-                if self._owner != owner or self._status != "on":
-                    return False
+                if self._owner != owner:
+                    return
             changed = False
             for meeting_id, version, uploaded in sent:
                 store.sync_uploaded(meeting_id, owner, version, uploaded)
@@ -506,23 +356,16 @@ class MeetingSync:
                 )
             for meeting_id in deleted:
                 changed |= store.apply_remote_delete(owner, meeting_id)
-            store.set_sync_cursor(owner, DOCUMENT_FORMAT, new_generation, new_cursor)
+            store.set_sync_cursor(owner, DOCUMENT_FORMAT, new_cursor)
             if changed:
                 self.changed()
             pending, removals = store.sync_candidates(owner, 1)
             if not more and not removals and (not pending or not batch["upserts"]):
-                return True
-        return True
+                return
 
     @staticmethod
-    def _page(result, generation, cursor):
-        new_generation, new_cursor = result.get("generation"), result.get("cursor")
-        if (
-            isinstance(new_generation, bool)
-            or not isinstance(new_generation, int)
-            or (generation is not None and new_generation != generation)
-        ):
-            raise SyncFailure("sync_failed")
+    def _page(result, cursor):
+        new_cursor = result.get("cursor")
         entries, deleted, more = (
             result.get("entries"),
             result.get("deleted"),
@@ -550,4 +393,4 @@ class MeetingSync:
         for item in deleted:
             if not isinstance(item, str) or str(uuid.UUID(item)) != item:
                 raise SyncFailure("sync_failed")
-        return new_generation, new_cursor, entries, deleted, more
+        return new_cursor, entries, deleted, more

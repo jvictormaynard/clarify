@@ -28,9 +28,8 @@ class MeetingSyncTests(TestCase):
         self.a, self.ca = client_for("meeting-a@example.test")
         self.b, self.cb = client_for("meeting-b@example.test")
 
-    def sync(self, *, client=None, generation=0, cursor=0, upserts=(), deletes=()):
+    def sync(self, *, client=None, cursor=0, upserts=(), deletes=()):
         body = {
-            "generation": generation,
             "cursor": cursor,
             "upserts": list(upserts),
             "deletes": list(deletes),
@@ -81,7 +80,6 @@ class MeetingSyncTests(TestCase):
         self.assertEqual(
             self.ok(cursor=removed["cursor"], deletes=[item["id"], str(uuid.uuid4())]),
             {
-                "generation": 0,
                 "cursor": removed["cursor"],
                 "hasMore": False,
                 "entries": [],
@@ -136,8 +134,6 @@ class MeetingSyncTests(TestCase):
         for invalid in (
             {"cursor": True},
             {"cursor": -1},
-            {"generation": "0"},
-            {"generation": None, "cursor": 1},
             {"upserts": [record() for _ in range(21)]},
             {"deletes": [str(uuid.uuid4()) for _ in range(101)]},
             {"deletes": ["not-a-uuid"]},
@@ -147,7 +143,6 @@ class MeetingSyncTests(TestCase):
         ):
             with self.subTest(request=repr(invalid)[:80]):
                 body = {
-                    "generation": 0,
                     "cursor": 0,
                     "upserts": [],
                     "deletes": [],
@@ -174,43 +169,9 @@ class MeetingSyncTests(TestCase):
             self.ok(cursor=first["cursor"], deletes=[removed["id"]])
             self.ok(cursor=first["cursor"], upserts=[record()])
             self.assertEqual(self.sync(upserts=[record()]).status_code, 507)
-
-    def test_delete_all_erases_and_rejects_older_devices(self):
-        from cloud.service import meeting_sync
-
-        items = [record(), record()]
-        self.ok(upserts=items)
-        for body in (
-            {},
-            {"confirm": 1},
-            {"confirm": "true"},
-            {"confirm": True, "x": 1},
-        ):
-            with self.subTest(body=body):
-                response = self.ca.delete("/v1/meetings/sync", body, format="json")
-                self.assertEqual(response.status_code, 400)
-                self.assertEqual(response.json(), {"code": "confirmation_required"})
-        response = self.ca.delete("/v1/meetings/sync", {"confirm": True}, format="json")
-        self.assertEqual(response.status_code, 204)
-        model = apps.get_model("service", "MeetingRecord")
-        self.assertFalse(model.objects.filter(user=self.a).exists())
-        # A device with a pending upload from before cannot restore the data.
-        response = self.sync(upserts=[items[0]])
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json(), {"code": "meeting_sync_reset"})
-        self.assertFalse(model.objects.filter(user=self.a).exists())
-        # A device that turns sync on again adopts the new generation.
-        fresh = self.ok(generation=None, upserts=[record()])
-        self.assertEqual((fresh["generation"], fresh["cursor"]), (1, 1))
-        self.assertEqual(self.sync(generation=None, cursor=1).status_code, 400)
         # Tombstones have a separate bound.
-        with mock.patch.object(meeting_sync, "MAX_ACCOUNT_ROWS", 2):
-            gone = record()
-            self.ok(generation=1, upserts=[gone], deletes=[])
-            self.ok(generation=1, deletes=[gone["id"]])
-            self.assertEqual(
-                self.sync(generation=1, upserts=[record()]).status_code, 507
-            )
+        with mock.patch.object(meeting_sync, "MAX_ACCOUNT_ROWS", 3):
+            self.assertEqual(self.sync(upserts=[record()]).status_code, 507)
 
     def test_accounts_are_isolated_and_account_deletion_cascades(self):
         item, other = record(), record()

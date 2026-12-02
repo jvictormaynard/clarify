@@ -49,7 +49,7 @@ from workflows import SelectionDisposition
 try:
     from . import meeting_overlap
     from .meeting_store import MeetingStore
-    from .meeting_sync import MeetingSync, SyncFailure
+    from .meeting_sync import MeetingSync
     from .macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from .meeting_source_labels import (
         BIN_MS,
@@ -71,7 +71,7 @@ try:
 except ImportError:
     import meeting_overlap
     from meeting_store import MeetingStore
-    from meeting_sync import MeetingSync, SyncFailure
+    from meeting_sync import MeetingSync
     from macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from meeting_source_labels import (
         BIN_MS,
@@ -474,9 +474,8 @@ class Meetings:
                 else 0,
                 "interruptedId": self.interrupted_id,
                 "releasing": bool(self.media_lease and not self.capture),
-                "sync": {**self.sync.state(), "revision": self.sync_revision}
-                if self.sync is not None
-                else None,
+                # Received meetings change the list without a local edit.
+                "syncRevision": self.sync_revision,
             }
 
     def list(self, query, offset):
@@ -2108,8 +2107,6 @@ class Meetings:
             "summarize": (self.generate, (str, str)),
             "copy": (self.copy_text, (str,)),
             "copyMcpSetup": (self.copy_mcp_setup, (str,)),
-            "syncCommand": (self.sync_command, (str,)),
-            "syncMeeting": (self.sync_meeting, (str, bool)),
         }
         method, args = request.get("method"), request.get("args")
         if (
@@ -2143,31 +2140,6 @@ class Meetings:
         with self.lock:
             if self.capture and self.capture.lease_id == lease_id:
                 self.interrupt(meeting_id, reason)
-
-    def _require_sync(self):
-        if self.sync is None:
-            raise MeetingError("sync_unavailable")
-        return self.sync
-
-    def sync_command(self, name):
-        try:
-            self._require_sync().command(name)
-        except SyncFailure as failure:
-            raise MeetingError(failure.code) from None
-        except ValueError:
-            raise MeetingError("invalid_meeting") from None
-
-    def sync_meeting(self, meeting_id, enabled):
-        sync = self._require_sync()
-        with self.lock:
-            try:
-                changed = sync.select(meeting_id, enabled)
-            except SyncFailure as failure:
-                raise MeetingError(failure.code) from None
-            if changed:
-                self.library_revision += 1
-                self.sync_revision += 1
-            return changed
 
     def copy_mcp_setup(self, target):
         if target not in ("codexCommand", "config"):

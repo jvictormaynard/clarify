@@ -159,17 +159,17 @@ Audio and voice vectors stay in memory and are released when processing ends.
 Clarify saves recovered text and any supported labels alongside the original
 transcript.
 
-Meeting sync requires a Clarify account. It is on when you sign in, like
-account history, and you can turn it off on each computer. A synced meeting contains its title, notes, generated notes and
-transcript with times and speaker names. Audio is not sent. The account service
-stores synced meetings in your account, like account history, and they travel
-over HTTPS. New meetings recorded while you are signed in sync automatically.
-Earlier meetings, and meetings recorded without an account, sync only when you
-select them. Your other signed-in computers with sync on receive them. Delete
-synced data removes the meetings from your account and turns sync off on your
-computers; each computer keeps the meetings it recorded. Account deletion also removes them.
-An AI app that you connect through MCP can read the synced meetings on that
-computer.
+When you sign in to a Clarify account, Desktop Meetings syncs with that
+account, like account history. There is no separate setting. A synced meeting
+contains its title, notes, generated notes and transcript with times and speaker
+names. Audio is not sent. The account service stores synced meetings in your
+account, and they travel over HTTPS. Meetings on the computer, including those
+recorded while signed out, sync with the account you sign in to. Your other
+signed-in computers receive them. Deleting a meeting removes it from your account
+and your other computers; the computer that recorded it keeps its copy when you
+delete it elsewhere. When you sign out, meetings received from that account are
+hidden. Account deletion removes them from the service and this computer. An AI
+app that you connect through MCP can read the synced meetings on that computer.
 
 iPhone stopped recordings remain in the app's private Application Support
 storage until explicit deletion from a History item in Dictation. Audio is excluded from device

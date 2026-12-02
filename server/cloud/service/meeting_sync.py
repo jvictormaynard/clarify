@@ -47,10 +47,6 @@ class Capacity(Exception):
     pass
 
 
-class Reset(Exception):
-    pass
-
-
 def _render(value):
     return JSONRenderer().render(value)
 
@@ -94,23 +90,13 @@ def _lock_owner(user):
 
 def validate(payload):
     if not isinstance(payload, dict) or set(payload) != {
-        "generation",
         "cursor",
         "upserts",
         "deletes",
     }:
         raise ValueError()
-    generation, cursor, upserts, deletes = (
-        payload[k] for k in ("generation", "cursor", "upserts", "deletes")
-    )
+    cursor, upserts, deletes = (payload[k] for k in ("cursor", "upserts", "deletes"))
     if type(cursor) is not int or not 0 <= cursor <= 2**63 - 1:
-        raise ValueError()
-    # A device that has not synced yet sends null and adopts the generation.
-    if generation is not None and (
-        type(generation) is not int or not 0 <= generation <= 2**63 - 1
-    ):
-        raise ValueError()
-    if generation is None and cursor:
         raise ValueError()
     if not isinstance(upserts, list) or len(upserts) > MAX_UPSERTS:
         raise ValueError()
@@ -131,22 +117,18 @@ def validate(payload):
         or upsert_ids.intersection(deletes)
     ):
         raise ValueError()
-    return generation, cursor, items, deletes
+    return cursor, items, deletes
 
 
 def synchronize(user, payload):
     # Validate before the transaction. Never log or echo invalid content.
     try:
-        generation, cursor, upserts, deletes = validate(payload)
+        cursor, upserts, deletes = validate(payload)
     except _INVALID:
         raise exceptions.ValidationError() from None
     with transaction.atomic():
         _lock_owner(user)
         state, _ = MeetingSyncState.objects.get_or_create(user=user)
-        # After Delete synced data, a device with older pending uploads must
-        # not restore the deleted meetings.
-        if generation is not None and generation != state.generation:
-            raise Reset()
         if cursor > state.revision:
             raise exceptions.ValidationError()
         ids = [item["id"] for item in upserts] + deletes
@@ -204,7 +186,6 @@ def synchronize(user, payload):
             )[: MAX_PAGE + 1]
         )
     result = {
-        "generation": state.generation,
         "cursor": cursor,
         "hasMore": False,
         "entries": [],
@@ -212,11 +193,7 @@ def synchronize(user, payload):
     }
     # Upper bound of the rendered page: the largest cursor plus one separator
     # per item. One valid maximum-sized entry always fits the budget.
-    used = len(
-        _render(
-            {**result, "generation": 2**63 - 1, "cursor": 2**63 - 1, "hasMore": True}
-        )
-    )
+    used = len(_render({**result, "cursor": 2**63 - 1, "hasMore": True}))
     consumed = 0
     for row in rows[:MAX_PAGE]:
         record_id = str(row.record_id)
@@ -239,37 +216,9 @@ def synchronize(user, payload):
     return result
 
 
-def delete_all(user):
-    """Erase every synced meeting and start a new generation.
-
-    Devices that synced the old generation receive 409 meeting_sync_reset,
-    remove their received copies and turn sync off.
-    """
-    with transaction.atomic():
-        _lock_owner(user)
-        state, _ = MeetingSyncState.objects.get_or_create(user=user)
-        MeetingRecord.objects.filter(user=user).delete()
-        state.generation += 1
-        state.revision = 0
-        state.save(update_fields=["generation", "revision"])
-
-
 class MeetingSyncView(ServiceView):
     def post(self, request):
         try:
             return Response(synchronize(request.user, request.data))
         except Capacity:
             return Response({"code": "meeting_sync_full"}, status=507)
-        except Reset:
-            return Response({"code": "meeting_sync_reset"}, status=409)
-
-    def delete(self, request):
-        data = request.data
-        if not (
-            isinstance(data, dict)
-            and set(data) == {"confirm"}
-            and data["confirm"] is True
-        ):
-            return Response({"code": "confirmation_required"}, status=400)
-        delete_all(request.user)
-        return Response(status=204)

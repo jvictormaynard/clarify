@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
-  ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Circle, Cloud, Copy, Download, MoreHorizontal,
+  ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Circle, Copy, Download, MoreHorizontal,
   Pause, Pencil, Play, Plug, Plus, Search, Square, Trash2, X,
 } from "lucide-react";
-import { Button, Confirm, Input, Switch, TextArea } from "../components/ui";
+import { Button, Confirm, Input, TextArea } from "../components/ui";
 import {
   Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle,
 } from "../components/primitives/dialog";
@@ -13,9 +13,8 @@ import { electron, isMacDesktop } from "../platform";
 import {
   meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingCopyMcpSetup, meetingNameSpeaker,
   meetingList, meetingPause, meetingResume, meetingSave, meetingStart, meetingStop, meetingSummarize,
-  meetingSyncCommand, meetingSyncMeeting,
   LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState,
-  type MeetingSyncCommand, type MeetingSyncState, type TranscriptTurn,
+  type TranscriptTurn,
 } from "../meetings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { meetingError, meetingText as m } from "./meetings-copy";
@@ -337,162 +336,6 @@ function MeetingMcpSetup() {
   </>;
 }
 
-function MeetingSyncChooser() {
-  const [rows, setRows] = useState<MeetingEntry[] | null>(null);
-  const [more, setMore] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [toggleError, setToggleError] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
-  const load = useCallback(async (offset: number) => {
-    setFailed(false);
-    try {
-      const page = await meetingList("", offset);
-      setRows(previous => [...(offset ? previous ?? [] : []), ...page]);
-      setMore(page.length === pageSize);
-    } catch {
-      setFailed(true);
-    }
-  }, []);
-  useEffect(() => { void load(0); }, [load]);
-  const toggle = async (row: MeetingEntry, enabled: boolean) => {
-    setPending(row.id);
-    setToggleError("");
-    try {
-      if (await meetingSyncMeeting(row.id, enabled)) {
-        setRows(previous => previous?.map(item => item.id === row.id ? { ...item, synced: enabled } : item) ?? null);
-      }
-    } catch (reason) {
-      setToggleError(reason instanceof Error ? reason.message : "sync_failed");
-    } finally {
-      setPending(null);
-    }
-  };
-  const local = rows?.filter(row => !row.remote) ?? [];
-  return <section aria-labelledby="meeting-sync-choose">
-    <h3 id="meeting-sync-choose">{m("syncChoose")}</h3>
-    <p className="meeting-hint">{m("syncChooseHint")}</p>
-    {rows === null && !failed && <p className="meeting-hint" role="status">{m("loading")}</p>}
-    {rows !== null && !local.length && <p className="meeting-hint">{m("syncChooseEmpty")}</p>}
-    {local.length > 0 && <ul className="meeting-sync-list">
-      {local.map(row => <li key={row.id}>
-        <span>
-          <span className="meeting-row-title">{row.title.trim() || m("untitled")}</span>
-          <small className="meeting-hint">{dateLabel(row.startedAt ?? row.createdAt)}</small>
-        </span>
-        <Switch label={row.title.trim() || m("untitled")} checked={!!row.synced} disabled={pending !== null}
-          onChange={enabled => void toggle(row, enabled)} />
-      </li>)}
-    </ul>}
-    {more && <Button variant="text" onClick={() => void load(rows?.length ?? 0)}>{m("more")}</Button>}
-    {failed && <p className="error" role="alert">{m("listError")}</p>}
-    {toggleError && <p className="error" role="alert">{meetingError(toggleError, "syncFailed")}</p>}
-  </section>;
-}
-
-function syncHint(sync: MeetingSyncState) {
-  const key = { signedOut: "syncSignedOutHint", off: "syncOffHint", on: "syncOnHint" } as const;
-  return m(key[sync.status]);
-}
-
-function MeetingSyncSetup({ sync }: { sync: MeetingSyncState }) {
-  const [open, setOpen] = useState(false);
-  const [choosing, setChoosing] = useState(false);
-  const [confirm, setConfirm] = useState<"disable" | "reset" | null>(null);
-  const [failure, setFailure] = useState("");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const steps = useRef<HTMLDivElement>(null);
-  const busy = sync.busy;
-  // A command or view change can remove the focused control. Keep keyboard
-  // focus inside the dialog instead of losing it to the page.
-  useLayoutEffect(() => {
-    const focused = document.activeElement;
-    if (open && steps.current && (!focused || focused === document.body)) steps.current.focus();
-  }, [open, sync.status, choosing]);
-  const error = failure || sync.error;
-
-  const run = async (command: MeetingSyncCommand) => {
-    setFailure("");
-    try {
-      await meetingSyncCommand(command);
-    } catch (reason) {
-      setFailure(reason instanceof Error ? reason.message : "sync_failed");
-    }
-  };
-  const lastSync = sync.lastSync ? new Date(sync.lastSync) : null;
-  // Sync is on after sign-in, so both states explain what it shares.
-  const facts = <ul className="meeting-sync-facts">
-    <li>{m("syncSent")}</li>
-    <li>{m("syncStored")}</li>
-    <li>{m("syncScope")}</li>
-    <li>{m("syncMcp")}</li>
-  </ul>;
-
-  return <>
-    <div className="meeting-mcp-entry">
-      <div>
-        <strong>{m("syncTitle")}</strong>
-        <p className="meeting-hint">{syncHint(sync)}</p>
-      </div>
-      <Button ref={trigger} onClick={() => { setFailure(""); setChoosing(false); setOpen(true); }}>
-        <Cloud aria-hidden="true" />{m("syncManage")}
-      </Button>
-    </div>
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogPopup finalFocus={trigger}>
-        <DialogHeader>
-          <DialogTitle>{m("syncTitle")}</DialogTitle>
-          <DialogDescription>{m("syncIntro")}</DialogDescription>
-        </DialogHeader>
-        <div ref={steps} tabIndex={-1} className="meeting-mcp-steps meeting-sync-steps">
-          {sync.status === "signedOut" ? <section>
-            <p className="meeting-hint">{m("syncSignedOutHint")}</p>
-          </section> : sync.status === "off" ? <section>
-            {facts}
-            <Button variant="primary" loading={busy === "enable"} disabled={!!busy} onClick={() => void run("enable")}>
-              {m("syncEnable")}
-            </Button>
-          </section> : choosing ? <>
-            <MeetingSyncChooser />
-            <Button variant="text" onClick={() => setChoosing(false)}><ArrowLeft aria-hidden="true" />{m("syncTitle")}</Button>
-          </> : <>
-            <section aria-labelledby="meeting-sync-status">
-              <h3 id="meeting-sync-status">{m("syncOnHint")}</h3>
-              {facts}
-              <p className="meeting-hint">
-                {lastSync ? <>{m("syncLast")}: <time dateTime={lastSync.toISOString()}>{dateLabel(lastSync.getTime(), true)}</time></> : m("syncNever")}
-              </p>
-              {sync.tooLarge > 0 && <p className="meeting-hint">{m("syncTooLarge")}</p>}
-              <div className="meeting-sync-actions">
-                <Button loading={busy === "syncNow"} disabled={!!busy} onClick={() => void run("syncNow")}>{m("syncNow")}</Button>
-                <Button onClick={() => setChoosing(true)}>{m("syncChoose")}</Button>
-              </div>
-            </section>
-            <section>
-              <div className="meeting-sync-actions">
-                <Button disabled={!!busy} onClick={() => setConfirm("disable")}>{m("syncDisable")}</Button>
-                <Button variant="text" className="meeting-destructive" disabled={!!busy} onClick={() => setConfirm("reset")}>{m("syncReset")}</Button>
-              </div>
-            </section>
-          </>}
-        </div>
-        <DialogFooter variant="bare">
-          {error && <p role="alert" className="error">{meetingError(error, "syncFailed")}</p>}
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-    <Confirm open={confirm !== null} finalFocus={steps} onOpenChange={value => { if (!value) setConfirm(null); }}
-      title={m(confirm === "reset" ? "syncResetTitle" : "syncDisable")}
-      description={m(confirm === "reset" ? "syncResetHint" : "syncDisableHint")}>
-      <Button onClick={() => setConfirm(null)}>{m("cancel")}</Button>
-      <Button className="meeting-destructive" onClick={() => {
-        const command = confirm === "reset" ? "reset" : "disable";
-        setConfirm(null);
-        void run(command);
-      }}>{m(confirm === "reset" ? "syncReset" : "syncDisable")}</Button>
-    </Confirm>
-  </>;
-}
-
 type IndexPage = { query: string; rows: MeetingEntry[]; offset: number; more: boolean };
 const emptyIndex: IndexPage = { query: "", rows: [], offset: 0, more: false };
 
@@ -567,7 +410,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   const generating = state?.generating;
   const summaryRevision = state?.summaryRevision;
   const libraryRevision = separateEditor ? state?.libraryRevision : undefined;
-  const syncRevision = state?.sync?.revision;
+  const syncRevision = state?.syncRevision;
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -674,7 +517,6 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
 
   return <div className="meetings-page" data-hub={separateEditor}>
     {state?.supported && <MeetingSetup state={state} panel={setupPanel} nextAction={createButton} />}
-    {ready && !selected && state?.sync && <MeetingSyncSetup sync={state.sync} />}
     {ready && !selected && <MeetingMcpSetup />}
     <div className="meetings-layout" data-selected={selected !== null}>
       <section className="meetings-index" aria-label={m("meetings")}>
@@ -706,7 +548,6 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
                 <span className="meeting-row-meta">
                   <time dateTime={new Date(date).toISOString()}>{dateLabel(date)}</time>
                   <MeetingStatus status={row.status} />
-                  {row.synced && <Cloud className="meeting-synced" aria-label={m("syncedBadge")} role="img" />}
                 </span>
               </Button>
             </li>;

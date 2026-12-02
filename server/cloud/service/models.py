@@ -125,8 +125,6 @@ class MeetingSyncState(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True
     )
     revision = models.PositiveBigIntegerField(default=0)
-    # Delete synced data starts a new generation and rejects older devices.
-    generation = models.PositiveBigIntegerField(default=0)
 
 
 class MeetingRecord(models.Model):

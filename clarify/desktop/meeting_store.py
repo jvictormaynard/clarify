@@ -18,13 +18,8 @@ COLUMNS = """id, title, created_at AS createdAt, updated_at AS updatedAt,
 # received it. The desktop records the signed-in account in the database, so
 # the separate MCP reader applies the same rule without account access.
 SYNC_ACCOUNT = "(SELECT owner FROM meeting_sync_account WHERE id = 1)"
-# Synced means that sync is on for this account here. A selection kept while
-# sync is off does not reach the account until sync is on again.
 SYNC_COLUMNS = f""", origin = 'remote' AS remote,
-    sync_owner <> '' AND sync_owner IS {SYNC_ACCOUNT} AND EXISTS (
-        SELECT 1 FROM meeting_sync_cursor c
-        WHERE c.owner = meetings.sync_owner AND c.enabled = 1
-    ) AS synced"""
+    sync_owner <> '' AND sync_owner IS {SYNC_ACCOUNT} AS synced"""
 VISIBLE = f"(meetings.origin = 'local' OR meetings.sync_owner IS {SYNC_ACCOUNT})"
 SYNC_SCHEMA = """
     CREATE TABLE IF NOT EXISTS meeting_sync_account (
@@ -35,8 +30,7 @@ SYNC_SCHEMA = """
         PRIMARY KEY (meeting_id, owner)
     );
     CREATE TABLE IF NOT EXISTS meeting_sync_cursor (
-        owner TEXT PRIMARY KEY, format INTEGER NOT NULL, generation INTEGER,
-        cursor INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+        owner TEXT PRIMARY KEY, format INTEGER NOT NULL, cursor INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS meetings_sync ON meetings(sync_owner, status);
     CREATE TRIGGER IF NOT EXISTS meeting_sync_edit
@@ -470,95 +464,46 @@ class MeetingStore(MeetingReader):
 
     # A cursor row means that sync is on for this account on this device.
 
-    # Sync is on by default for a signed-in account. A row records the cursor,
-    # or enabled = 0 when the user turned sync off on this computer.
-
-    def sync_choice(self, owner):
-        """Return None before the first choice, else whether sync is on."""
-        with closing(self.connect()) as db:
-            row = db.execute(
-                "SELECT enabled FROM meeting_sync_cursor WHERE owner = ?", (owner,)
-            ).fetchone()
-        return None if row is None else bool(row["enabled"])
-
-    def enable_sync(self, owner, document_format):
-        # Start from the beginning: turning sync off removed received copies.
+    def ensure_sync(self, owner, document_format):
         with closing(self.connect()) as db, db:
             db.execute(
-                """INSERT INTO meeting_sync_cursor(owner, format, generation, cursor,
-                       enabled) VALUES (?, ?, NULL, 0, 1)
-                   ON CONFLICT(owner) DO UPDATE SET format = excluded.format,
-                       generation = NULL, cursor = 0, enabled = 1
-                   WHERE meeting_sync_cursor.enabled = 0""",
+                """INSERT OR IGNORE INTO meeting_sync_cursor(owner, format, cursor)
+                   VALUES (?, ?, 0)""",
                 (owner, document_format),
             )
 
-    def disable_sync(self, owner, document_format):
+    def adopt_local(self, owner):
+        """Meetings recorded on this computer while signed out join the account."""
         with closing(self.connect()) as db, db:
-            db.execute(
-                """INSERT INTO meeting_sync_cursor(owner, format, generation, cursor,
-                       enabled) VALUES (?, ?, NULL, 0, 0)
-                   ON CONFLICT(owner) DO UPDATE SET generation = NULL, cursor = 0,
-                       enabled = 0""",
-                (owner, document_format),
-            )
+            return db.execute(
+                """UPDATE meetings SET sync_owner = ?, synced_version = NULL,
+                   sync_digest = '' WHERE origin = 'local' AND sync_owner = ''""",
+                (owner,),
+            ).rowcount
 
     def sync_cursor(self, owner, document_format):
-        """Return (generation, cursor), or None when sync is off here.
+        """Return None when the account has no sync state on this computer.
 
-        The generation is None until the first round adopts the account's.
         A newer document format reads the account again from the start, so
         records that an older version skipped become available.
         """
         with closing(self.connect()) as db:
             row = db.execute(
-                """SELECT format, generation, cursor FROM meeting_sync_cursor
-                   WHERE owner = ? AND enabled = 1""",
+                "SELECT format, cursor FROM meeting_sync_cursor WHERE owner = ?",
                 (owner,),
             ).fetchone()
         if row is None:
             return None
-        cursor = row["cursor"] if row["format"] == document_format else 0
-        return row["generation"], cursor
+        return row["cursor"] if row["format"] == document_format else 0
 
-    def set_sync_cursor(self, owner, document_format, generation, cursor):
-        # Update only: a round that ends after sync was turned off must not
-        # turn it on again.
+    def set_sync_cursor(self, owner, document_format, cursor):
+        # Update only: a round that ends after account removal must not
+        # restore its sync state.
         with closing(self.connect()) as db, db:
             db.execute(
-                """UPDATE meeting_sync_cursor SET format = ?, generation = ?,
-                   cursor = ? WHERE owner = ? AND enabled = 1""",
-                (document_format, generation, cursor, owner),
+                "UPDATE meeting_sync_cursor SET format = ?, cursor = ? WHERE owner = ?",
+                (document_format, cursor, owner),
             )
-
-    def select_for_sync(self, meeting_id, owner, enabled):
-        """Add a local meeting to the account, or remove only its account copy."""
-        with closing(self.connect()) as db, db:
-            if enabled:
-                changed = db.execute(
-                    """UPDATE meetings SET sync_owner = ?, synced_version = NULL,
-                       sync_digest = '' WHERE id = ? AND origin = 'local'
-                       AND sync_owner IN ('', ?)""",
-                    (owner, meeting_id, owner),
-                ).rowcount
-                db.execute(
-                    "DELETE FROM meeting_sync_deletes WHERE meeting_id = ? AND owner = ?",
-                    (meeting_id, owner),
-                )
-            else:
-                changed = db.execute(
-                    """UPDATE meetings SET sync_owner = '', synced_version = NULL,
-                       sync_digest = '' WHERE id = ? AND origin = 'local'
-                       AND sync_owner = ?""",
-                    (meeting_id, owner),
-                ).rowcount
-                if changed:
-                    db.execute(
-                        """INSERT OR IGNORE INTO meeting_sync_deletes(meeting_id, owner)
-                           VALUES (?, ?)""",
-                        (meeting_id, owner),
-                    )
-            return changed == 1
 
     def sync_candidates(self, owner, limit):
         with closing(self.connect()) as db:
@@ -769,35 +714,18 @@ class MeetingStore(MeetingReader):
             )
             return removed == 1
 
-    def forget_sync(self, owner, *, keep_selection=False):
-        """Remove received copies from this device and keep local meetings.
-
-        With keep_selection, the account still has its copies. Local meetings
-        stay selected, and their edits and deletions upload after unlock.
-        """
+    def forget_sync(self, owner):
+        """Account deletion: remove received copies and keep local meetings."""
         with closing(self.connect()) as db, db:
-            received = [
-                row["id"]
-                for row in db.execute(
-                    "SELECT id FROM meetings WHERE origin = 'remote' AND sync_owner = ?",
-                    (owner,),
-                )
-            ]
-            db.executemany(
-                "DELETE FROM meetings WHERE id = ?", [(i,) for i in received]
+            received = db.execute(
+                "DELETE FROM meetings WHERE origin = 'remote' AND sync_owner = ?",
+                (owner,),
+            ).rowcount
+            db.execute(
+                """UPDATE meetings SET sync_owner = '', synced_version = NULL,
+                   sync_digest = '' WHERE sync_owner = ?""",
+                (owner,),
             )
-            # Removing received copies is local cleanup. The deletion trigger
-            # queued them, but the account must keep them.
-            db.executemany(
-                "DELETE FROM meeting_sync_deletes WHERE meeting_id = ? AND owner = ?",
-                [(meeting_id, owner) for meeting_id in received],
-            )
-            if not keep_selection:
-                db.execute(
-                    """UPDATE meetings SET sync_owner = '', synced_version = NULL,
-                       sync_digest = '' WHERE sync_owner = ?""",
-                    (owner,),
-                )
-                db.execute("DELETE FROM meeting_sync_deletes WHERE owner = ?", (owner,))
+            db.execute("DELETE FROM meeting_sync_deletes WHERE owner = ?", (owner,))
             db.execute("DELETE FROM meeting_sync_cursor WHERE owner = ?", (owner,))
-            return len(received)
+            return received

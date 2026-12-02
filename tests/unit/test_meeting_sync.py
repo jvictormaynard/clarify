@@ -17,16 +17,9 @@ class FakeService:
         self.users = {}
 
     def handle(self, user, method, path, body):
-        assert path == "/v1/meetings/sync"
-        data = self.users.setdefault(
-            user, {"generation": 0, "revision": 0, "records": {}}
-        )
+        assert (method, path) == ("POST", "/v1/meetings/sync")
+        data = self.users.setdefault(user, {"revision": 0, "records": {}})
         records = data["records"]
-        if method == "DELETE":
-            data.update(generation=data["generation"] + 1, revision=0, records={})
-            return 204, {}
-        if body["generation"] not in (None, data["generation"]):
-            return 409, {"code": "meeting_sync_reset"}
         for item in body["upserts"]:
             decode_document(item["document"])
             if records.get(item["id"], {}).get("document") != item["document"]:
@@ -46,7 +39,6 @@ class FakeService:
         )
         page = rows[:20]
         return 200, {
-            "generation": data["generation"],
             "cursor": page[-1][0] if page else body["cursor"],
             "hasMore": len(rows) > len(page),
             "entries": [{"id": key, "document": doc} for _, key, doc in page if doc],
@@ -84,15 +76,13 @@ class Device:
         sync._tick()
         return sync
 
-    def run(self, command=None):
-        if command:
-            self.sync.command(command)
+    def run(self):
+        """One background round, as after an edit or the sync interval."""
+        self.sync._next_sync = 0.0
         self.sync._tick()
-        return self.sync.state()
 
-    def record(self, title, text, speaker="Ana", *, earlier=False):
-        # An earlier meeting predates sign-in or this version.
-        meeting = self.store.create("" if earlier else self.sync.owner())
+    def record(self, title, text, speaker="Ana"):
+        meeting = self.store.create(self.sync.owner())
         self.store.save(meeting["id"], {"title": title, "notes": "Private notes"})
         turns = [{"start": 0.0, "end": 4.0, "text": text, "speaker": 1}]
         self.store.checkpoint(meeting["id"], 0.0, 4.0, text, turns)
@@ -111,15 +101,13 @@ class MeetingSyncTests(unittest.TestCase):
     def records(self):
         return self.service.users["user-a"]["records"]
 
-    def test_devices_share_meetings_edits_and_deletions(self):
-        # Signing in turns sync on, like account dictation history.
+    def test_signed_in_devices_share_meetings_edits_and_deletions(self):
+        # No setting: signing in syncs, like account dictation history.
         first = Device(self, self.service, "user-a")
-        self.assertEqual(first.sync.state()["status"], "on")
         meeting_id = first.record("Roadmap review", "We ship on Friday")
-        first.run("syncNow")
+        first.run()
 
         second = Device(self, self.service, "user-a")
-        self.assertEqual(second.sync.state()["status"], "on")
         copy_ = second.store.get(meeting_id)
         self.assertEqual(copy_["title"], "Roadmap review")
         self.assertEqual(copy_["speakers"], {1: "Ana"})
@@ -127,95 +115,58 @@ class MeetingSyncTests(unittest.TestCase):
         self.assertTrue(copy_["remote"] and copy_["synced"])
 
         second.store.save(meeting_id, {"title": "Roadmap decisions"})
-        second.run("syncNow")
-        first.run("syncNow")
+        second.run()
+        first.run()
         self.assertEqual(first.store.get(meeting_id)["title"], "Roadmap decisions")
         self.assertFalse(first.store.get(meeting_id)["remote"])
 
-        # Deleting a received copy removes it from the account. The computer
-        # that recorded the meeting keeps it as a local meeting.
-        second.store.delete(meeting_id)
-        second.run("syncNow")
-        first.run("syncNow")
-        kept = first.store.get(meeting_id)
-        self.assertEqual((kept["title"], kept["synced"]), ("Roadmap decisions", False))
-        self.assertIsNone(self.records()[meeting_id]["document"])
-
-        # Deleting synced data erases the account copies. A device with a
-        # pending edit stops syncing instead of restoring the data.
-        other = first.record("Hiring sync", "Offer goes out Monday")
-        first.run("syncNow")
-        second.run("syncNow")
-        second.store.save(other, {"title": "Pending edit"})
-        first.run("reset")
-        self.assertEqual(first.sync.state()["status"], "off")
-        state = second.run("syncNow")
-        self.assertEqual((state["status"], state["error"]), ("off", "sync_reset"))
-        self.assertNotIn(other, second.ids())
-        self.assertIn(other, first.ids())
-        self.assertFalse(first.store.get(other)["synced"])
-        self.assertEqual(self.records(), {})
-        # Turning sync on again starts with the new, empty account data.
-        second.run("enable")
-        self.assertEqual(self.records(), {})
-
-    def test_old_meetings_sync_only_when_selected(self):
-        first = Device(self, self.service, "user-a")
-        old = first.record("Before sync", "Legacy content", earlier=True)
-        first.run("syncNow")
-        self.assertEqual(self.records(), {})
-        self.assertFalse(first.store.get(old)["synced"])
-
-        first.sync.select(old, True)
-        first.run("syncNow")
-        second = Device(self, self.service, "user-a")
-        self.assertEqual(second.store.get(old)["title"], "Before sync")
-
-        # Turning sync off here persists and keeps the selection that the
-        # account still has.
-        first.run("disable")
-        first.sync = first.start()
-        self.assertEqual(first.sync.state()["status"], "off")
-        self.assertFalse(first.store.get(old)["synced"])
-        first.store.save(old, {"title": "Edited while off"})
-        first.run("enable")
-        self.assertTrue(first.store.get(old)["synced"])
-        second.run("syncNow")
-        self.assertEqual(second.store.get(old)["title"], "Edited while off")
-
         # A received copy with a pending edit outlives a deletion; its upload
         # wins, as the last accepted upload does for edits.
-        first.sync.select(old, False)
-        first.run("syncNow")
-        second.store.save(old, {"title": "Kept by a pending edit"})
+        first.store.delete(meeting_id)
+        first.run()
+        second.store.save(meeting_id, {"title": "Kept by a pending edit"})
         second.sync._synchronize(second.sync.owner())
-        self.assertEqual(second.store.get(old)["title"], "Kept by a pending edit")
-        second.store.delete(old)
-        second.run("syncNow")
+        self.assertEqual(
+            second.store.get(meeting_id)["title"], "Kept by a pending edit"
+        )
+        first.run()
+        restored = first.store.get(meeting_id)
+        self.assertEqual(restored["title"], "Kept by a pending edit")
+        self.assertTrue(restored["remote"])
 
-        # Removing a meeting from the account keeps the original on its device.
-        self.assertIsNone(second.store.get(old))
-        self.assertEqual(first.store.get(old)["title"], "Edited while off")
-        self.assertFalse(first.store.get(old)["synced"])
+        # Deleting a received copy removes it from the account. The computer
+        # that recorded a meeting keeps it as a local meeting.
+        other = first.record("Hiring sync", "Offer goes out Monday")
+        first.run()
+        second.run()
+        second.store.delete(other)
+        second.run()
+        first.run()
+        kept = first.store.get(other)
+        self.assertEqual((kept["title"], kept["synced"]), ("Hiring sync", False))
+        self.assertIsNone(self.records()[other]["document"])
 
-    def test_received_copies_are_visible_only_to_their_account(self):
+    def test_signed_out_meetings_join_the_account_and_copies_follow_it(self):
         first = Device(self, self.service, "user-a")
         meeting_id = first.record("Board prep", "Numbers are final")
-        first.run("syncNow")
-        second = Device(self, self.service, "user-a")
-        local = second.record("Local only", "Stays here", earlier=True)
+        first.run()
+
+        second = Device(self, self.service, None)
+        local = second.record("Recorded while signed out", "Stays here")
+        self.assertEqual(second.ids(), {local})
+        second.account.user = "user-a"
+        second.run()
         self.assertEqual(second.ids(), {local, meeting_id})
+        self.assertIn(local, self.records())
 
         second.account.user = None
-        self.assertEqual(second.run()["status"], "signedOut")
+        second.run()
         self.assertEqual(second.ids(), {local})
         self.assertIsNone(second.reader.get(meeting_id))
 
-        second.account.user = "user-a"
-        self.assertEqual(second.run()["status"], "on")
-        self.assertEqual(second.reader.get(meeting_id)["title"], "Board prep")
-
         # A launch while signed out hides the account that a quit left behind.
+        second.account.user = "user-a"
+        second.run()
         second.account.user = None
         second.sync = second.start()
         self.assertEqual(second.ids(), {local})
@@ -223,10 +174,12 @@ class MeetingSyncTests(unittest.TestCase):
         second.sync = second.start()
         self.assertEqual(second.ids(), {local, meeting_id})
 
-        # This device stops syncing and removes copies it received.
-        second.run("disable")
-        self.assertEqual(second.sync.state()["status"], "off")
+        # Account deletion removes received copies and keeps local meetings.
+        identity = second.account.history_identity()
+        second.account.user = None
+        second.sync.remove_account(identity)
         self.assertEqual(second.ids(), {local})
+        self.assertFalse(second.store.get(local)["synced"])
 
 
 if __name__ == "__main__":
