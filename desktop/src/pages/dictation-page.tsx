@@ -59,7 +59,7 @@ export function DictationPage({ controller }: SettingsPageProps) {
           </p>
         )}
       </Section>
-      <Section title={t("Modo de gravação")}>
+      <Section title={t("Ditado")}>
         <Row title={t("Modo de gravação")}>
           <Picker
             label={t("Modo de gravação")}

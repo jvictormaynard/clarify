@@ -181,6 +181,8 @@
 }
 
 .settings-dialog-content { padding: 40px 44px; }
+/* Compact windows keep the icon rail; the content keeps a 24 px inset. */
+@media (max-width: 767px) { .settings-dialog-content { padding: 24px; } .settings-page-header { padding-inline-end: 24px; } }
 [data-slot="dialog-title"] { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.02em; }
 
 .settings-dialog .row { padding: 14px 16px; }

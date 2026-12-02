@@ -51,8 +51,9 @@
 .settings-dialog-unsaved { margin-right: auto; color: var(--muted-foreground); font-size: 12px; }
 .page-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .page-description { flex: 1; min-width: min(240px, 100%); margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.625; }
-.text-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; min-width: 0; padding: 12px 12px 12px 16px; }
-.section-content > * + .text-action-row { border-top: 1px solid var(--border-subtle); }
+/* The action name is a ghost button with 8 px padding; the row inset puts its text on the list's 16 px edge. */
+.text-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; min-width: 0; min-height: 60px; padding: 12px 12px 12px 8px; }
+.library-list > * + .text-action-row { border-top: 1px solid var(--border-subtle); }
 .text-action-summary { flex: 1; min-width: min(200px, 100%); overflow-wrap: anywhere; }
 .text-action-summary h3,
 .text-action-preview h3 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; }
@@ -68,7 +69,6 @@
   .settings-dialog-navigation .navigation-item { width: 40px; justify-content: center; padding: 6px; }
   .settings-dialog-navigation .navigation-item > span,
   .settings-dialog-label { display: none; }
-  .settings-dialog-content,
   .text-action-editor-content { padding: 16px; }
   .settings-dialog,
   .text-action-editor,
@@ -152,6 +152,12 @@
   .row-control > [data-slot="combobox-trigger"] {
     flex: 0 1 224px;
     width: 224px;
+  }
+
+  /* Free text needs room for its placeholder and a typical value. The shell's
+     own w-full utility follows the track, so a minimum sets the track width. */
+  .row-control > .control:has(> input:not([type="number"])) {
+    min-width: 288px;
   }
 }
 
@@ -319,12 +325,16 @@
   letter-spacing: -.005em;
 }
 
+/* Ungrouped fields share the column edge with grouped cards. */
 .section-fields {
   display: grid;
   gap: 12px;
   min-width: 0;
-  margin-inline: var(--space-4);
 }
+
+/* A grid would stretch a button to the column width; keep its content width. */
+.section-fields > .button,
+.section-fields > .text-button { justify-self: start; }
 
 .section-fields > .hint,
 .section-fields > p,
@@ -374,6 +384,10 @@
   width: calc(100% - 32px);
   max-width: calc(100% - 32px);
   margin-inline: var(--space-4);
+}
+
+.section-content > .error {
+  margin: 12px var(--space-4);
 }
 
 .section-content > div:not([class]) {
@@ -470,7 +484,6 @@
 
 @media (max-width: 639px) {
   .settings-section > h2 { padding-inline: 12px; }
-  .section-fields { margin-inline: 12px; }
 }
 
 .auth-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
