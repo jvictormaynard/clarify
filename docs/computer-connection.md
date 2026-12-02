@@ -88,16 +88,36 @@ store. A Settings snapshot must not expose permanent device credentials.
 
 ## Internet access through WebRTC
 
-New hosts use direct WebRTC data channels with TURN fallback. They do not create
-Cloudflare tunnels. The desktop remains opt-in, and LAN pairing remains available
-without an account. The computer must remain awake and run Clarify.
+Internet access is the standard connection. There is no Wi-Fi mode and internet
+mode for the user to choose. The iPhone tries the paired LAN routes first and the
+WebRTC peer next. New hosts use direct WebRTC data channels with TURN fallback.
+They do not create Cloudflare tunnels. Mobile access itself stays opt-in on the
+desktop. The computer must remain awake and run Clarify.
 
-Configure the exact HTTPS `/signal` URL through `CLARIFY_WEBRTC_SIGNAL_URL` on
-desktop and `ClarifyWebRTCSignalURL` in the iOS containing app. Without this
-configuration, internet access remains disabled. A verified account authorizes
-signaling and short-lived TURN access. Pairing pins the computer's P-256 public
-key. The signed answer binds the ticket and SDP to that saved key; a discovered
-key cannot replace it. Each processing request still needs the paired device token.
+Both apps use the production signaling URL by default:
+`ClarifyWebRTCSignalURL` in `mobile/app.json` and `DEFAULT_SIGNAL_URL` in
+`clarify/desktop/computer_webrtc.py`. A contract test keeps them equal.
+`CLARIFY_WEBRTC_SIGNAL_URL` replaces the desktop endpoint for a test or private
+deployment; an empty value disables internet access. Relay (TURN) traffic is an
+operating cost of every signed-in user.
+
+A verified account authorizes signaling and short-lived TURN access. The phone
+and the computer must use the same Clarify account. Without an account, the
+phone works on the computer's LAN only; both apps show this as one limited state
+with a sign-in action. A desktop sign-in or sign-out pauses mobile access and
+starts it again with the new session; it keeps the start-at-login preference.
+
+Pairing pins the computer's P-256 public key from the QR code. The signed answer
+binds the ticket and SDP to that saved key; a discovered key cannot replace it.
+Each processing request still needs the paired device token.
+
+Pairing works from any network. If no QR route answers, the signed-in iPhone opens
+a peer with the QR key and sends the one-use pairing POST over that peer. The
+peer that paired stays open for the first status check. A phone that paired on
+the LAN before the computer signed in receives the key as `webrtc` in a status
+reply. It accepts that key only on a pinned LAN route, saves it once and never
+replaces a saved key. Remote registration (`/v1/computer/remote`) stays blocked
+on the peer.
 
 Electron main owns the hidden data-channel peer and its private Python pipe.
 Settings and pill renderers cannot access that pipe. The iOS containing app owns

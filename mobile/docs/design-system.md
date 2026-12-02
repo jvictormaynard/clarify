@@ -110,6 +110,12 @@ computer are rows; Disconnect is a destructive row in its own group. An offline
 computer makes Check connection the primary button in the status card. Do not
 hide connection actions behind an expand toggle.
 
+The connection has no Wi-Fi and internet modes. The status card says where it
+works in one line: on any network, or only on the same Wi-Fi network. When the
+phone cannot work on any network, one "Usar em qualquer rede" section gives the
+single next step (sign in with the computer's account, sign in on the computer,
+or update). Show nothing when there is no step to take.
+
 ## Compose a new screen
 
 1. Start from the closest existing screen and its parts. Put the primary action
