@@ -82,9 +82,6 @@ function WorkspaceMenu({ open, onClose }: { open: boolean; onClose: () => void }
             </View>
             <SymbolView name="chevron.right" size={13} weight="semibold" tintColor={c.muted} accessible={false} />
           </PressableScale>
-          <Group>
-            <NavigationRow testID="menu.actions" title={t('Gerenciar ações')} icon="wand.and.stars" onPress={() => navigate('/text-actions')} />
-          </Group>
           <View style={{ flex: 1 }} />
           <Group>
             <NavigationRow testID="menu.guide" title={t('Como usar')} icon="questionmark.circle" onPress={() => navigate('/guide')} />

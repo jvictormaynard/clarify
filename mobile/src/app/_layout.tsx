@@ -32,7 +32,7 @@ function Navigation() {
       <Stack.Screen name="text-actions" options={{ headerRight: () => <FeatureInfo kind="actions" />, headerShown: true, title: t('Gerenciar ações'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="snippets" options={{ headerRight: () => <FeatureInfo kind="snippets" />, headerShown: true, title: t('Snippets'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="processing" options={{ headerShown: true, title: t('Processamento'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
-      <Stack.Screen name="output" options={{ headerRight: () => <FeatureInfo kind="style" />, headerShown: true, title: t('Saída do ditado'), presentation: 'formSheet', animation: reducedMotion ? 'none' : 'slide_from_bottom' }} />
+      <Stack.Screen name="output" options={{ headerRight: () => <FeatureInfo kind="style" />, headerShown: true, title: t('Estilo do ditado'), presentation: 'formSheet', animation: reducedMotion ? 'none' : 'slide_from_bottom' }} />
       <Stack.Screen name="microphone" options={{ headerShown: true, title: t('Microfone e teclado'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="privacy" options={{ headerShown: true, title: t('Histórico e privacidade'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="settings" options={{ headerShown: false, title: t("Ajustes"), animation: reducedMotion ? 'none' : 'slide_from_right' }} />

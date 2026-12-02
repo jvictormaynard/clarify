@@ -109,7 +109,7 @@ export function SnippetsLibrary() {
         </Card>
         <Group>
           <ToggleRow title={t('Usar snippet')} value={editing.value.enabled} disabled={busy} onValueChange={enabled => update({ enabled })} />
-          <ToggleRow title={t('Diferenciar maiúsculas e minúsculas')} value={editing.value.case_sensitive} disabled={busy} onValueChange={case_sensitive => update({ case_sensitive })} />
+          <ToggleRow title={t('Diferenciar maiúsculas e minúsculas')} detail={t('A frase só funciona com as mesmas letras maiúsculas e minúsculas.')} value={editing.value.case_sensitive} disabled={busy} onValueChange={case_sensitive => update({ case_sensitive })} />
         </Group>
         {existing && <Group><ActionRow testID="snippets.delete" title={t('Excluir snippet')} destructive loading={deleting} disabled={busy} onPress={() => Alert.alert(t('Excluir snippet?'), editing.value.trigger,
           [{ text: t('Cancelar'), style: 'cancel' }, { text: t('Excluir'), style: 'destructive', onPress: remove }])} /></Group>}

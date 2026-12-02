@@ -31,7 +31,7 @@ export default function Library() {
     !computer ? t(fallback) : value === undefined ? computerName : `${count(value, one, many)} · ${computerName}`;
   return <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.background }}>
     <ScrollView testID="app.library" style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: 0 }]} contentInsetAdjustmentBehavior="automatic">
-      <View style={{ marginHorizontal: -space.lg }}><WorkspaceHeader title={t('Biblioteca')} subtitle={t('Suas palavras, textos e ações.')} /></View>
+      <View style={{ marginHorizontal: -space.lg }}><WorkspaceHeader title={t('Biblioteca')} subtitle={t('Suas palavras e textos salvos.')} /></View>
       <Section title={t('Personalizar o Clarify')}
         detail={computer ? t('O dicionário e os snippets ficam em {computer}. As alterações feitas aqui valem para o ditado no iPhone e no computador.', { computer: computerName }) : undefined}>
         <NavigationRow testID="library.dictionary" title={t('Dicionário')} icon="book" onPress={() => router.push('/dictionary')}
@@ -39,13 +39,6 @@ export default function Library() {
         <NavigationRow testID="library.snippets" title={t('Snippets')} icon="text.quote" onPress={() => router.push('/snippets')}
           detail={detail(counts?.snippets, '1 snippet', '{count} snippets', 'Insira textos salvos com uma frase.')} />
       </Section>
-      <Section title={t('Ações de texto')}>
-        <NavigationRow testID="library.actions" title={t('Gerenciar ações')} detail={t(computer ? 'Gerencie estas ações no computador pareado.' : 'Crie e edite suas instruções de texto.')}
-          icon="wand.and.stars" onPress={() => router.push('/text-actions')} />
-      </Section>
-      {computer && <Section title={t('Meu computador')}>
-        <NavigationRow title={t('Gerenciar conexão')} icon="desktopcomputer" onPress={() => router.push('/processing')} />
-      </Section>}
     </ScrollView>
   </SafeAreaView>;
 }

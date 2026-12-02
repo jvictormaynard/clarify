@@ -65,10 +65,6 @@ export function ComputerText() {
     } catch (error) { setNotice(errorMessage(error)); }
   }
   return <View style={{ gap: space.lg }}>
-    <Group>
-      <NavigationRow testID="actions.destination" title={t(destinationLabel(account))} icon={account?.mode === 'computer' ? 'desktopcomputer' : 'cloud'} onPress={() => router.push('/processing')} />
-      <NavigationRow testID="actions.manage" title={t('Gerenciar ações')} icon="wand.and.stars" onPress={() => router.push('/text-actions')} />
-    </Group>
     <View style={{ gap: space.xs }}>
       <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Texto para processar')}</Text>
       <DraftTextInput testID="actions.text" accessibilityLabel={t('Texto para processar')} multiline initialValue={model.draft}
@@ -105,6 +101,11 @@ export function ComputerText() {
       <Button testID="actions.copy" onPress={() => void copy()}>{t('Copiar texto')}</Button>
     </Card>}
     {!!notice && <Notice icon={notice === t('Texto copiado.') ? 'checkmark.circle' : undefined}>{t(notice)}</Notice>}
+    {/* The task comes first. Where it runs and action management follow it. */}
+    <Group>
+      <NavigationRow testID="actions.destination" title={t(destinationLabel(account))} icon={account?.mode === 'computer' ? 'desktopcomputer' : 'cloud'} onPress={() => router.push('/processing')} />
+      <NavigationRow testID="actions.manage" title={t('Gerenciar ações')} icon="wand.and.stars" onPress={() => router.push('/text-actions')} />
+    </Group>
     <NativeSheet visible={sheet !== null} title={t(sheet === 'language' ? 'Idioma de saída' : 'Escolher ação')} onClose={() => setSheet(null)}>
       {sheet === 'language' ? <Group>{[{ value: 'auto' as const, label: t('Idioma original') }, ...targetLanguages].map(item => <ChoiceRow key={item.value} testID={`actions.target.${item.value}`} title={item.label} selected={model.language === item.value}
         disabled={busy} onPress={() => { void session.saveLanguage(item.value).then(saved => { if (saved) setSheet(null); }); }} />)}</Group>

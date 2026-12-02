@@ -10123,5 +10123,50 @@
     "pt": "Entre com a mesma conta Clarify aqui e no computador. Depois, o iPhone conecta por qualquer rede.",
     "en": "Sign in with the same Clarify account here and on the computer. Then the iPhone connects over any network.",
     "es": "Inicia sesión con la misma cuenta de Clarify aquí y en el ordenador. Después, el iPhone se conecta por cualquier red."
+  },
+  "Suas palavras e textos salvos.": {
+    "pt": "Suas palavras e textos salvos.",
+    "en": "Your words and saved text.",
+    "es": "Tus palabras y textos guardados."
+  },
+  "Mude qualquer texto com suas ações salvas.": {
+    "pt": "Mude qualquer texto com suas ações salvas.",
+    "en": "Change any text with your saved actions.",
+    "es": "Cambia cualquier texto con tus acciones guardadas."
+  },
+  "Sem instrução de tom.": {
+    "pt": "Sem instrução de tom.",
+    "en": "No tone instruction.",
+    "es": "Sin instrucción de tono."
+  },
+  "Onde ficam seus dados": {
+    "pt": "Onde ficam seus dados",
+    "en": "Where your data stays",
+    "es": "Dónde se guardan tus datos"
+  },
+  "A frase só funciona com as mesmas letras maiúsculas e minúsculas.": {
+    "pt": "A frase só funciona com as mesmas letras maiúsculas e minúsculas.",
+    "en": "The phrase works only with the same uppercase and lowercase letters.",
+    "es": "La frase solo funciona con las mismas mayúsculas y minúsculas."
+  },
+  "Depois de ativado, fica pronto até você desativar. Cada gravação pode durar até 5 minutos.": {
+    "pt": "Depois de ativado, fica pronto até você desativar. Cada gravação pode durar até 5 minutos.",
+    "en": "Once on, it stays ready until you turn it off. Each recording can last up to 5 minutes.",
+    "es": "Una vez activado, sigue listo hasta que lo desactives. Cada grabación puede durar hasta 5 minutos."
+  },
+  "Crie e edite as ações no Clarify de {computer}. O iPhone usa a lista de lá.": {
+    "pt": "Crie e edite as ações no Clarify de {computer}. O iPhone usa a lista de lá.",
+    "en": "Create and edit actions in Clarify on {computer}. The iPhone uses that list.",
+    "es": "Crea y edita las acciones en Clarify de {computer}. El iPhone usa esa lista."
+  },
+  "Ações em {computer}": {
+    "pt": "Ações em {computer}",
+    "en": "Actions on {computer}",
+    "es": "Acciones en {computer}"
+  },
+  "Pronta": {
+    "pt": "Pronta",
+    "en": "Ready",
+    "es": "Lista"
   }
 }

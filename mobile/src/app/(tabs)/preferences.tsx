@@ -31,7 +31,7 @@ export default function Preferences() {
     <ScreenHeader title={t('Ajustes')} action={<TextButton onPress={() => router.back()}>{t('Fechar')}</TextButton>} />
     <Section title={t('Conta e processamento')}>
       <NavigationRow testID="settings.account" title={t('Conta')} detail={account?.signedIn ? account.email : t('Entrar ou criar conta')} icon="person.crop.circle" onPress={() => router.push('/account')} />
-      <NavigationRow testID="settings.processing" title={t('Processamento')} detail={t(destinationLabel(account))} icon="desktopcomputer" onPress={() => router.push('/processing')} />
+      <NavigationRow testID="settings.processing" title={t(account?.mode === 'computer' ? 'Meu computador' : 'Processamento')} detail={t(destinationLabel(account))} icon="desktopcomputer" onPress={() => router.push('/processing')} />
     </Section>
     <Section title={t('Ditado e teclado')}>
       <NavigationRow testID="settings.output" title={t('Estilo do ditado')} detail={t('Edição, tom e idioma de saída')} icon="textformat" onPress={() => router.push('/output')} />

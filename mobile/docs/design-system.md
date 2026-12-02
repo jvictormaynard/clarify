@@ -76,6 +76,7 @@ computer. Do not use either color for a button background or a large surface.
 | `ChoiceRow` | One choice in a list. A checkmark shows the selected value. Set `opens` when the choice needs a value from a list (see [choices that need a value](#choices-that-need-a-value)). |
 | `ToggleRow` | A setting with a native iOS switch. |
 | `ActionRow` | A text action in a group, such as Copy or Delete. Set `destructive` for deletion. |
+| `ValueRow` | A read-only fact in a group: a title and its value on the trailing side, such as an action and its state. |
 | `Button` | Primary (filled foreground) or quiet (filled `accentSoft`) action. `destructive` colors the label. |
 | `TextButton` | A low-emphasis action such as Close or More options. |
 | `IconButton` | A 44-point icon control. `filled` draws the round close/back style. |
@@ -106,14 +107,23 @@ the step it needs as one sentence and one button that opens that screen.
 ## Navigation
 
 The tab bar has four tabs: Home, Library, Style and Actions. Library holds the
-dictionary, snippets and saved actions in one place. In computer mode the
+dictionary and snippets. Saved actions belong to the Actions tab. In computer mode the
 dictionary and snippets live on the paired computer. Library shows their counts
 and the computer name, and each list says once where it is saved
 (`ComputerLibraryLocation`). A failed read or save uses `ComputerLibraryProblem`:
 a `Notice` with Try again for an offline computer, and the reloaded list with
 the edit still open for a conflict. The side menu leads with the
-paired computer and its state, then Manage actions; How to use, Settings and
-Account sit at the bottom. Home shows the paired computer as a chip in its header.
+paired computer and its state; How to use, Settings and Account sit at the
+bottom. Home shows the paired computer as a chip in its header.
+
+Give each destination one entry point per surface. Do not repeat a tab or the
+computer card as a row on another tab. A tab's large title and subtitle scroll
+with its content (put the `WorkspaceHeader` inside the scroll view), so rows
+never slide under a fixed header. Put the page's task first: on Actions, the
+text and the action come before where it runs and Manage actions. A page never
+ends in a dead end: in computer mode, Manage actions lists the computer's
+actions with `ValueRow` states and says where to change them. A setting's
+default is a selectable choice with a short detail, never a disabled checked row.
 
 Pairing (first run and Processing) uses one picture of the iPhone and the
 computer, three `Steps` and one primary Scan action. A paired computer shows the

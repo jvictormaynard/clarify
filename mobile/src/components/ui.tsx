@@ -281,6 +281,17 @@ export function ActionRow({ title, onPress, destructive = false, disabled = fals
 }
 (ActionRow as RowComponent).groupRow = true;
 
+// A read-only fact in a group: a title with its value on the trailing side.
+export function ValueRow({ title, value, muted = false, testID }: { title: string; value: string; muted?: boolean; testID?: string }) {
+  const c = usePalette();
+  return <View testID={testID} accessible accessibilityLabel={`${title}, ${value}`}
+    style={[rowFrame, { minHeight: size.row, justifyContent: 'space-between', paddingVertical: space.sm - space.xxs }]}>
+    <Text numberOfLines={2} style={[type.row, { color: muted ? c.muted : c.text, flexShrink: 1 }]}>{title}</Text>
+    <Text style={[ui.small, { color: c.muted }]}>{value}</Text>
+  </View>;
+}
+(ValueRow as RowComponent).groupRow = true;
+
 export function EmptyState({ title, detail, icon, children }: { title: string; detail: string; icon?: Symbol; children?: ReactNode }) {
   const c = usePalette();
   return <View style={{ alignItems: 'center', gap: space.sm, paddingVertical: space.xxl, paddingHorizontal: space.md }}>

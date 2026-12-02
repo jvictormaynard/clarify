@@ -73,7 +73,7 @@ export function HistoryItem({ entry, first, last, onOpen, onDelete }: {
     onAction={event => { if (event.nativeEvent.menuID === menuID) choose(event.nativeEvent.id); }}>
     <TableRow first={first} last={last}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${text}. ${historyTime(entry.createdAt, uiLanguage)}. ${source}`}
+        <Pressable accessibilityRole={entry.audioOnly ? undefined : 'button'} accessibilityLabel={`${text}. ${historyTime(entry.createdAt, uiLanguage)}. ${source}`}
           accessibilityActions={actions.filter(item => !item.disabled).map(item => ({ name: item.id, label: item.title }))}
           onAccessibilityAction={event => choose(event.nativeEvent.actionName)}
           onPress={entry.audioOnly ? undefined : onOpen} style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 14, opacity: pressed && !entry.audioOnly ? 0.6 : 1 })}>

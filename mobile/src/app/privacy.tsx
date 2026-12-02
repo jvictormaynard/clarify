@@ -15,7 +15,7 @@ export default function Details() {
     try { await operation(); } catch (error) { report(error); } finally { setAction(''); }
   }
   return <ScrollView style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={ui.content} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled">
-    <Section title={t('Histórico e privacidade')}>
+    <Section title={t('Onde ficam seus dados')}>
       <Text style={[ui.body, { color: c.muted }]}>{t(account?.mode === 'computer' ? 'O histórico desta conexão fica neste iPhone.' : "Novos ditados da conta são sincronizados entre seus dispositivos. Registros antigos e ditados sem conta permanecem neste iPhone.")}</Text>
       <Text style={[ui.body, { color: c.muted }]}>{t('O áudio completo fica neste iPhone até você excluir. Apagar o histórico remove os textos. Os áudios restantes continuam como itens no histórico.')}</Text>
     </Section>

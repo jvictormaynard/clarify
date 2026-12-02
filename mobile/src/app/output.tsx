@@ -63,8 +63,8 @@ export default function Output({ close = true, introduction }: { close?: boolean
     } catch (error) { if (request === generation.current) setError(errorMessage(error)); }
     finally { saving.current = false; setPending(false); }
   }
-  const legacy = preferences && !outputStyles.some(item => item.value === preferences.style);
-  return <ScrollView testID="app.output" style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={ui.content} contentInsetAdjustmentBehavior="automatic">
+  const legacy = preferences && preferences.style !== 'default' && !outputStyles.some(item => item.value === preferences.style);
+  return <ScrollView testID="app.output" style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={[ui.content, introduction ? { paddingTop: 0 } : null]} contentInsetAdjustmentBehavior="automatic">
     {introduction}
     {!supported && supportChecked && !error && <Text accessibilityRole="alert" style={[ui.body, { color: c.muted }]}>{t('Atualize o Clarify neste destino para mudar a saída do ditado.')}</Text>}
     {!!error && <Text testID="output.error" accessibilityRole="alert" style={[ui.body, { color: c.danger }]}>{t(error)}</Text>}
@@ -80,6 +80,9 @@ export default function Output({ close = true, introduction }: { close?: boolean
       {!supported && <Section title={t('Tom')}><ChoiceRow testID="output.style.default" title={t('Padrão')} selected={preferences.style === 'default'}
           disabled={pending || refreshing} onPress={() => void save('style', 'default')} /></Section>}
       </>} tone={preferences && <Section title={t('Tom')}>
+        {/* Default is a real choice: no tone instruction. It was a disabled checked row. */}
+        <ChoiceRow testID="output.style.default" title={t('Padrão')} detail={t('Sem instrução de tom.')}
+          selected={preferences.style === 'default'} disabled={pending || refreshing} onPress={() => void save('style', 'default')} />
         {outputStyles.map(item => <ChoiceRow key={item.value} testID={`output.style.${item.value}`} title={t(item.label)}
           selected={preferences.style === item.value} disabled={pending || refreshing || !supported} onPress={() => void save('style', item.value)} />)}
         {legacy && <ChoiceRow title={t(outputStyleLabel(preferences.style))} selected disabled onPress={() => {}} />}

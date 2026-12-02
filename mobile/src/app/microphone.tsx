@@ -23,7 +23,7 @@ export default function Details() {
           <StatusPill tone={state.sessionActive ? 'ok' : 'idle'} label={t(state.sessionActive ? 'Ativo' : 'Desativado')} />
         </View>
       </View>
-      <Text style={[ui.small, { color: c.muted }]}>{t('Não desliga por inatividade. Cada gravação pode durar até 5 minutos.')}</Text>
+      <Text style={[ui.small, { color: c.muted }]}>{t('Depois de ativado, fica pronto até você desativar. Cada gravação pode durar até 5 minutos.')}</Text>
       <Button primary={!state.sessionActive} loading={activating || action === 'microphone'} disabled={busy || !state.configured} onPress={() => void perform('microphone', () => state.sessionActive ? Core.deactivate().then(refresh) : activate())}>{state.sessionActive ? t("Desativar microfone") : t("Ativar microfone")}</Button>
     </Card>
     <View style={{ gap: space.xs }}>
