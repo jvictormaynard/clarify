@@ -4,7 +4,7 @@ import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import Core from '../../modules/clarify-core';
 import { t } from '../i18n';
 import { isBusy, report, useClarify } from '../state/clarify';
-import { Card, ui, usePalette } from './ui';
+import { Card, IconTile, space, type, ui, usePalette } from './ui';
 
 export function MicrophoneSwitch({ compact = false }: { compact?: boolean } = {}) {
   const c = usePalette();
@@ -26,16 +26,17 @@ export function MicrophoneSwitch({ compact = false }: { compact?: boolean } = {}
   const enabled = requested ?? state.sessionActive;
   const toggle = <Switch accessibilityLabel={t("Ativar Clarify")} accessibilityState={{ busy: changing }} value={enabled}
         disabled={blocked} onValueChange={value => void change(value)}
-        style={{ alignSelf: 'center', marginHorizontal: 8 }} />;
+        style={{ alignSelf: 'center' }} />;
   if (compact) return toggle;
-  return <Card style={{ paddingVertical: 12 }}>
-    <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={[ui.body, { fontWeight: '600', color: c.text }]}>{(enabled ? t('Microfone ativo') : t('Ativar Clarify'))}</Text>
+  return <Card style={{ paddingVertical: space.sm }}>
+    <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+      <IconTile icon={enabled ? 'mic.fill' : 'mic.slash'} size={40} tint={enabled ? c.background : c.muted} background={enabled ? c.text : c.accentSoft} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={[type.headline, { color: c.text }]}>{(enabled ? t('Microfone ativo') : t('Ativar Clarify'))}</Text>
         <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.muted }]}>{enabled ? t('O Clarify está ativo para receber ditados do teclado.') : t('Ative o Clarify antes de usar o microfone do teclado.')}</Text>
       </View>
+      {changing && <ActivityIndicator size="small" color={c.accent} />}
       {toggle}
-      {changing && <ActivityIndicator size="small" color={c.accent} style={{ marginLeft: 4 }} />}
     </View>
   </Card>;
 }

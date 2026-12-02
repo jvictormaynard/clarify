@@ -67,7 +67,7 @@ export function QuickStartGuide({ onFinish, busy = false, replay = false, onBack
           <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
             <SymbolView name="checkmark" size={24} tintColor={c.background} accessible={false} />
           </View>
-          <Text accessibilityRole="header" style={[ui.title, { fontSize: 32, lineHeight: 40, textAlign: 'center', color: c.text }]}>{t('Tudo pronto!')}</Text>
+          <Text accessibilityRole="header" style={[ui.title, { textAlign: 'center', color: c.text }]}>{t('Tudo pronto!')}</Text>
           <Text style={[ui.body, { textAlign: 'center', color: c.muted }]}>{t('Toque no microfone para falar. Toque em enviar para concluir.')}</Text>
         </View>
         <DraftTextInput inputRef={practiceInput} testID="onboarding.practiceInput" accessibilityLabel={t('Texto de teste')}
