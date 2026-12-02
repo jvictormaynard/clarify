@@ -9998,5 +9998,10 @@
     "pt": "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.",
     "en": "Paired phones show this name. Leave it empty to use this computer's name.",
     "es": "Los teléfonos vinculados muestran este nombre. Déjalo vacío para usar el nombre de esta computadora."
+  },
+  "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.": {
+    "pt": "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.",
+    "en": "Paired phones stop using this computer until you turn access on again.",
+    "es": "Los teléfonos vinculados dejan de usar esta computadora hasta que vuelvas a activar el acceso."
   }
 }

@@ -210,6 +210,11 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   These fields align with the heading without an outer card. Keep the textarea's
   own input border and focus state. `TextArea` also supports `unstyled` when a
   surrounding composer owns the field border and focus state.
+  Use one level of grouping. Never put a `Section`, card or bordered list inside
+  another `Section` panel or a disclosure in one. A related list, such as paired
+  phones, is a sibling `Section` with one `Row` per item and a `Notice` when it
+  is empty. Nested cards repeat borders and padding and hide which surface owns
+  the content.
 - `SettingsDisclosure`: the shared collapsible pattern for advanced rows inside
   a section, library entry, help text or history comparison. Use its full-width
   trigger, Lucide chevron and shared Base UI

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { LoaderCircle, Smartphone } from "lucide-react";
 import { t } from "../i18n";
-import { Button, Input, Row, Section, SettingsDisclosure, Switch } from "./ui";
+import { Button, Input, Notice, Row, Section, Switch } from "./ui";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
 import { call, getComputerPairing } from "../settings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -110,43 +110,41 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
     void run("computerCommand", "pair", "");
   };
   const error = readError ? errors.failed : access?.error ? errors[access.error] ?? errors.failed : "";
+  const devices = access?.devices ?? [];
+  // One level of grouping: each Section is one panel of rows. Paired phones are
+  // a sibling panel, never a card nested inside the access card.
   return <><Section title={t("Acesso pelo celular")}>
     <Row title={t("Conectar celular")}
       hint={t("Use os modelos deste computador no iPhone.")}>
-      <Button variant={!access?.devices.length && !open ? "primary" : "default"} disabled={!access || access.error === "unavailable" || access.blocked || busy}
+      <Button variant={!devices.length && !open ? "primary" : "default"} disabled={!access || access.error === "unavailable" || access.blocked || busy}
         onClick={() => { setOpen(true); if (access?.running) pair(); }}>
         <Smartphone size={16} />{t("Conectar celular")}
       </Button>
     </Row>
     {access?.enabled && <>
-      <p className="hint" role="status">{!access.running ? t("O computador está offline. Pare o acesso e tente novamente.")
-        : access.relayConnected ? t("Acesso pela internet ativo.") : t("Acesso disponível na mesma rede Wi-Fi.")}</p>
-      {access.running && access.relayConfigured && !access.relayConnected && <p className="hint" role="status">
+      <Notice>{!access.running ? t("O computador está offline. Pare o acesso e tente novamente.")
+        : access.relayConnected ? t("Acesso pela internet ativo.") : t("Acesso disponível na mesma rede Wi-Fi.")}</Notice>
+      {access.running && access.relayConfigured && !access.relayConnected && <Notice>
         {t("Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.")}
-      </p>}
-      {access.devices.length > 0 && <p className="hint">{access.devices.length === 1
-        ? t("1 celular pareado") : t("{count} celulares pareados", { count: access.devices.length })}</p>}
-      <SettingsDisclosure title={t("Dispositivos e opções")}>
-      <div className="computer-options-content">
+      </Notice>}
       <Row title={t("Manter acesso ao iniciar o Clarify")}>
         <Switch label={t("Manter acesso ao iniciar o Clarify")} checked={access.durable} disabled={busy}
           onChange={value => void run("computerCommand", "durable", String(value))} />
       </Row>
       <ComputerNameRow access={access} busy={busy} run={run} />
-      <Section title={t("Celulares pareados")}>
-        {access.devices.length === 0 ? <p className="hint">{t("Nenhum celular pareado.")}</p>
-          : <ul className="computer-devices">{access.devices.map(device => <li key={device.id}>
-            <span>{device.name || t("Celular")}</span>
-            <Button disabled={busy} aria-label={t("Revogar acesso de {name}", { name: device.name || t("Celular") })}
-              onClick={() => void run("computerCommand", "revoke", device.id)}>{t("Revogar")}</Button>
-          </li>)}</ul>}
-      </Section>
-      <Button disabled={busy} onClick={() => { close(); void run("computerCommand", "stop", ""); }}>{t("Parar acesso")}</Button>
-      </div>
-      </SettingsDisclosure>
+      <Row title={t("Parar acesso")} hint={t("Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.")}>
+        <Button disabled={busy} onClick={() => { close(); void run("computerCommand", "stop", ""); }}>{t("Parar acesso")}</Button>
+      </Row>
     </>}
     {error && <p role="alert" className="error">{t(error)}</p>}
   </Section>
+  {access?.enabled && <Section title={t("Celulares pareados")}>
+    {devices.length === 0 ? <Notice>{t("Nenhum celular pareado.")}</Notice>
+      : devices.map(device => <Row key={device.id} title={device.name || t("Celular")}>
+        <Button disabled={busy} aria-label={t("Revogar acesso de {name}", { name: device.name || t("Celular") })}
+          onClick={() => void run("computerCommand", "revoke", device.id)}>{t("Revogar")}</Button>
+      </Row>)}
+  </Section>}
   <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
     <DialogPopup className="max-w-lg" bottomStickOnMobile={false}>
       <DialogHeader><DialogTitle>{t("Conectar celular")}</DialogTitle>
