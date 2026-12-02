@@ -120,8 +120,11 @@ function AnywhereAccess({ reach, account, busy, reachable, accountCommand, refre
     retry: 'Não foi possível confirmar o acesso em qualquer rede. A conexão na mesma rede Wi-Fi continua.',
     update: 'Atualize o Clarify no iPhone e no computador para usar em qualquer rede.',
   }[reach];
+  // Both devices need the same account; the form below is the iPhone's half.
+  const text = reach === 'computer_sign_in' && !account.signedIn
+    ? 'Entre com a mesma conta Clarify aqui e no computador. Depois, o iPhone conecta por qualquer rede.' : message;
   return <Section title={t('Usar em qualquer rede')}>
-    <Text testID="computer.remote-status" accessibilityLiveRegion="polite" style={[ui.body, { color: c.text }]}>{t(message)}</Text>
+    <Text testID="computer.remote-status" accessibilityLiveRegion="polite" style={[ui.body, { color: c.text }]}>{t(text)}</Text>
     {(reach === 'sign_in' || (reach === 'computer_sign_in' && !account.signedIn)) && <AccountSignIn account={account} busy={busy} command={accountCommand} />}
     {reach === 'reauthenticate' && reachable && <Button primary testID="computer.reauthenticate" disabled={busy} loading={busy}
       onPress={() => void accountCommand('logout').catch(report)}>{t('Entrar novamente')}</Button>}

@@ -83,6 +83,7 @@ test('without the account the phone works on Wi-Fi and offers sign-in as the one
   assert.equal(computerSignedOut.nodes.some(n => n.type === computerSignedOut.signIn), false);
   const bothSignedOut = fixture('webrtc_pairing_required', { signedIn: false });
   assert.equal(bothSignedOut.nodes.some(n => n.type === bothSignedOut.signIn), true);
+  assert.match(bothSignedOut.find('computer.remote-status').props.children, /aqui e no computador/);
 });
 
 test('older computers keep their explicit recovery actions', async () => {
