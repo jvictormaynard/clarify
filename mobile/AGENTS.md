@@ -20,6 +20,9 @@ when writing or reviewing Swift in the module or extensions.
 - `shared/ui-colors.json` owns shared semantic colors. Use `usePalette()` from
   `src/components/ui.tsx` in screens. Keep native control geometry and contrast;
   do not copy desktop DOM controls or introduce another screen palette.
+- Read the [mobile design system](docs/design-system.md) before UI work. It owns
+  spacing, type, radii, motion and the shared components. Screens compose the
+  parts in `src/components/ui.tsx`; they do not define local styles or timing.
 - For editable text, follow [native text drafts](README.md#native-text-drafts).
 - `modules/clarify-core/ios/` owns account processing, audio and storage.
   `native/keyboard/` owns keyboard interaction and insertion.

@@ -1,0 +1,140 @@
+# Mobile design system
+
+This guide is the visual specification for the Clarify iOS app screens in
+`mobile/src/app/` and the shared parts in `mobile/src/components/`. Read it before
+you add or change a screen, sheet, row or state. The native keyboard extension
+keeps its own UIKit design and is not part of this guide.
+
+Follow the [Emil workflows in Clarify UI](../../.agents/skills/clarify-ui/SKILL.md#emil-workflows)
+and [`animate-expo`](../../.agents/skills/animate-expo/SKILL.md) for motion.
+This guide records how those rules apply in this app.
+
+## Owners
+
+| Owner | Contents |
+| --- | --- |
+| [`shared/ui-colors.json`](../../shared/ui-colors.json) | Semantic colors for light and dark mode. Do not copy hex values into screens. |
+| [`src/components/design-system.ts`](../src/components/design-system.ts) | Spacing, radii, sizes, type scale and motion values. |
+| [`src/components/ui.tsx`](../src/components/ui.tsx) | `usePalette()`, `useReducedMotion()` and the shared components. It re-exports the tokens. |
+
+Screens compose the parts in `ui.tsx`. A screen does not define its own font
+sizes, radii, press feedback or animation timing. If a screen needs a new
+pattern, add it to `ui.tsx` (or a sibling module that `ui.tsx` re-exports),
+use the tokens, and update this guide in the same change.
+
+## Tokens
+
+Spacing uses a 4-point scale: `space.xxs` 4, `xs` 8, `sm` 12, `md` 16, `lg` 20,
+`xl` 24 and `xxl` 32. Page content has 20 points of side padding and a maximum
+width of 640 points (`ui.content`).
+
+Radii get smaller as shapes nest: `radius.icon` 8 for icon tiles,
+`radius.control` 12 for buttons, fields and notices, `radius.card` 16 for cards
+and groups, and `radius.hero` 20 for image cards. `radius.round` makes circles.
+
+Sizes: every touch target is at least `size.touch` (44 points). Buttons and
+fields are `size.control` (50 points) high. Rows are at least `size.row`
+(52 points) high. Row icon tiles are `size.iconTile` (30 points).
+
+The type scale uses the system font. Weight and size set hierarchy. Large text
+has negative tracking.
+
+| Style | Size / line height | Use |
+| --- | --- | --- |
+| `type.largeTitle` | 32 / 38, bold | Page title (`Title`, tab headers). |
+| `type.title` | 22 / 28, semibold | Sheet title, image card title, account email. |
+| `type.headline` | 17 / 22, semibold | Card titles, list item names, empty-state titles. |
+| `type.row` | 17 / 22 | Row titles. |
+| `type.body` | 16 / 22 | Paragraphs and field text. |
+| `type.callout` | 15 / 20 | Secondary paragraphs. |
+| `type.footnote` | 13 / 18 | Details, captions, timestamps. |
+| `type.label` | 13 / 18, semibold | Section labels above a group. |
+
+Use `c.text` for primary text and `c.muted` for secondary text. Use `c.danger`
+only for errors and destructive actions. Use `c.warning` and `c.warningSoft`
+only for warnings. `c.accentSoft` fills quiet buttons, icon tiles, search
+fields, notices and the pressed row highlight.
+
+## Components
+
+| Component | Use |
+| --- | --- |
+| `Title`, `ScreenHeader` | Large page title with an optional subtitle and trailing action. |
+| `WorkspaceHeader` | Tab page header: menu control, optional accessory and large title. |
+| `Card` | A surface for mixed content (text, fields, buttons). |
+| `Group` | An inset grouped list. It draws separators between rows and pads other content. |
+| `Section` | A `type.label` heading above a `Group`, with an optional footnote below it. |
+| `NavigationRow` | Opens another screen. Icon tile, title, optional detail, chevron. |
+| `ChoiceRow` | One choice in a list. A checkmark shows the selected value. |
+| `ToggleRow` | A setting with a native iOS switch. |
+| `ActionRow` | A text action in a group, such as Copy or Delete. Set `destructive` for deletion. |
+| `Button` | Primary (filled foreground) or quiet (filled `accentSoft`) action. `destructive` colors the label. |
+| `TextButton` | A low-emphasis action such as Close or More options. |
+| `IconButton` | A 44-point icon control. `filled` draws the round close/back style. |
+| `IconTile` | A glyph in a rounded square. |
+| `Notice` | Status, warning or error text with an optional recovery action next to it. |
+| `EmptyState` | Icon, title and explanation when a list has no items. |
+| `Field`, `SearchField` | Labeled text field and filled search field. Both keep native drafts (see [native text drafts](../README.md#native-text-drafts)). |
+| `NativeSheet` | A page sheet with a title and a close button. |
+| `EditorSheet`, `ModalHeader` | A page sheet for an editor, with Cancel and Save in the header. |
+| `TableRow` | One item in a long, virtualized list (history, dictionary, snippets). |
+| `StepContent` | Animates the change between onboarding and guide steps. |
+| `NatureCard` | The image card at the top of a feature page. One per page. |
+
+## Compose a new screen
+
+1. Start from the closest existing screen and its parts. Put the primary action
+   where the user expects it: in the image card, at the bottom of a flow, or in
+   the sheet header.
+2. Put a list of choices, settings or links in a `Section` or `Group`, not in
+   separate cards. Put rows next to each other so that `Group` draws the
+   separators. Do not add `Divider` between rows by hand.
+3. Use one primary `Button` per view. Other actions are quiet buttons,
+   `TextButton` or `ActionRow`. Put a destructive action last, in its own `Group`.
+4. Show errors with `Notice tone="danger"` next to the control that failed, and
+   give the recovery action in the notice or next to it. Use `EmptyState` for
+   empty lists and a short `ActivityIndicator` for loading.
+5. Use native iOS parts: the Expo Router stack header for pushed screens,
+   `formSheet` or page sheets for modal tasks, native tabs, native switches and
+   system alerts for destructive confirmation.
+6. Keep labels short and specific. Give every icon-only control an
+   `accessibilityLabel`. Keep test IDs stable.
+7. Check the screen in light and dark mode, with the largest text size, with
+   long translated text, and with empty, loading and error data.
+
+## Motion
+
+Motion must have a purpose: feedback, state indication, spatial consistency or
+the prevention of a sudden change. If you cannot name the purpose, do not
+animate. All values come from `motion` in `design-system.ts`.
+
+| Interaction | Rule | Value |
+| --- | --- | --- |
+| Tab switch, settings toggle, scrolling | No custom animation. Use the platform default. | |
+| Button and icon press | Scale on touch-down; release fast. | `pressScale` 0.97, `press` 120 ms, `cssEase.out` |
+| Row press | Tint appears at once on touch-down and fades on release. | `accentSoft`, fade `state` 180 ms |
+| Step change (onboarding, guide) | Fade in and move up a short distance. | `enter` 240 ms, `enterOffset` 8, `easeOut` |
+| Side menu | Slide from the leading edge; leave faster than it enters. | `drawerEnter` 320 ms on `easeSheet`, `drawerExit` 220 ms on `easeOut`, scrim `scrimOpacity` 0.4 |
+| Screen push, sheets | Native stack and native sheet animation. Do not rebuild them in JavaScript. | |
+
+Rules:
+
+- Use Reanimated, not React Native `Animated`, for new motion. Use a CSS
+  transition (`transitionProperty`) for a two-state change and a shared value
+  for continuous or interruptible motion.
+- Animate only `transform` and `opacity` (and `backgroundColor` for the row
+  highlight). Do not animate height, width, margin or padding.
+- Never use ease-in on interface motion. Never start from `scale(0)`.
+- Interface motion stays under 300 ms. The side menu and sheets are the
+  exceptions.
+- Exits are faster than entries. Press feedback shows on touch-down.
+- Motion must be interruptible. Use `withTiming` or a spring that starts from
+  the current value.
+- Pass only plain values into worklets. `cssEase` curves cannot be copied into
+  a worklet, so keep them out of `useAnimatedStyle` and `withTiming` callbacks.
+- Reduce Motion is part of the first version of an animation. With Reduce
+  Motion on, keep opacity changes and remove movement and scale: press feedback
+  changes opacity to `reducedPressOpacity`, steps only fade, and the side menu
+  only fades. Read the setting with `useReducedMotion()` from `ui.tsx`.
+- Haptics are not part of the system yet. If you add `expo-haptics`, use one
+  haptic for each committed event, at the same moment as the visual change.
