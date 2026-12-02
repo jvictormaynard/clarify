@@ -481,7 +481,9 @@ test("settings organization: action Save and Cancel operate from the action cata
     await expect(settings.getByRole("button", { name: "Editar perfil de Reescrita" })).toBeVisible();
     await settings.getByRole("button", { name: "Configurar revisão na nuvem", exact: true }).click();
     await expect(settings.getByRole("combobox", { name: "Contexto da revisão", exact: true })).toContainText("Ditado na nuvem");
-    await settings.getByRole("tab", { name: "Serviços e modelos locais" }).click();
+    await page.evaluate(() => (window as any).__testDesktop.window("recording-setup", "services:groq"));
+    await expect(settings.getByRole("tab", { name: "Serviços e modelos locais" })).toHaveAttribute("aria-selected", "true");
+    await expect(settings.getByRole("combobox", { name: "Serviço na nuvem" })).toContainText("Groq");
     const sections = settings.getByRole("tabpanel").locator("section");
     await expect(sections.first()).toHaveAttribute("id", "local-models");
   });

@@ -2,6 +2,8 @@
 
 import threading
 import unittest
+import wave
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from clarify.desktop.dictation_sounds import DictationCuePlayer
@@ -13,7 +15,8 @@ class DictationSoundTests(unittest.TestCase):
         self.backend = Mock(RawOutputStream=Mock(return_value=self.output))
         self.backend.default.device = (-1, 2)
         self.enterContext(patch.dict("sys.modules", sounddevice=self.backend))
-        self.player = DictationCuePlayer()
+        with patch("clarify.desktop.dictation_sounds.sys.platform", "win32"):
+            self.player = DictationCuePlayer()
         self.addCleanup(self.player.close)
 
     def test_cues_reuse_prepared_output_and_drain_before_return(self):
@@ -41,6 +44,46 @@ class DictationSoundTests(unittest.TestCase):
         self.player.prepare()
         self.player(True)
         self.output.close.assert_called_once()
+        self.assertEqual(self.backend.RawOutputStream.call_count, 1)
+
+    def test_macos_supplies_each_cue_once_and_clears_the_last_buffer(self):
+        with patch("clarify.desktop.dictation_sounds.sys.platform", "darwin"):
+            player = DictationCuePlayer()
+        self.addCleanup(player.close)
+        self.backend.CallbackStop = type("CallbackStop", (Exception,), {})
+        self.output.samplerate = 48000
+        self.output.samplesize = 2
+        self.output.channels = 1
+        self.output.latency = 0.06
+        played = bytearray()
+
+        def start():
+            callbacks = self.backend.RawOutputStream.call_args.kwargs
+            self.assertIn("callback", callbacks)
+            while len(played) < 20000:
+                # Nonzero bytes reveal a callback that leaves part of a buffer stale.
+                output = bytearray(b"\xff" * 2048)
+                try:
+                    callbacks["callback"](output, 1024, None, None)
+                except self.backend.CallbackStop:
+                    played.extend(output)
+                    callbacks["finished_callback"]()
+                    return
+                played.extend(output)
+            self.fail("Cue did not stop at the end of the WAV")
+
+        self.output.start.side_effect = start
+        player.prepare()
+        for starting, name in ((True, "start"), (False, "stop")):
+            with self.subTest(cue=name):
+                cue = Path(__file__).resolve().parents[2] / "assets" / "sounds"
+                with wave.open(str(cue / f"dictation-{name}.wav"), "rb") as wav:
+                    expected = wav.readframes(wav.getnframes())
+                played.clear()
+                player(starting)
+                padding = bytes(-len(expected) % 2048 + 2048)
+                self.assertEqual(played, expected + padding)
+        self.output.write.assert_not_called()
         self.assertEqual(self.backend.RawOutputStream.call_count, 1)
 
     def test_failed_playback_and_device_change_reopen_output(self):

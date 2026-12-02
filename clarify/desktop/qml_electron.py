@@ -46,6 +46,10 @@ WORKFLOW_PROPERTIES = (
     "feedbackOperationId",
     "completionId",
     "feedbackTitle",
+    "recordingSetupMessage",
+    "recordingSetupAvailable",
+    "recordingSetupFeedback",
+    "canOpenRecordingSetup",
     "transitionPending",
     "writingStyleCaption",
     "writingStyleFinished",
@@ -62,6 +66,8 @@ WORKFLOW_METHODS = {
     "chooseTranslation": (str,),
     "cancelTranslation": (),
     "openSettings": (),
+    "openRecordingSetup": (int,),
+    "resolveRecordingSetup": (),
     "openFiles": (),
     "showResult": (),
     "copyResult": (),
@@ -312,6 +318,12 @@ class ElectronDesktopProcess(QObject):
         if self._ready:
             self._publish_settings(full=True)
         return True
+
+    def show_recording_setup(self, page):
+        if self._ready:
+            if page == "services":
+                self.settings.browse_saved_transcription_model()
+            self._send({"event": "recording-setup", "page": page})
 
     def _sync_settings_visibility(self):
         if self._visible and self.bridge.surface != "settings":

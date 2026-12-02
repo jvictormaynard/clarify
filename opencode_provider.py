@@ -293,13 +293,16 @@ class OpenCodeAdapter(ProviderAdapter):
     def available(self):
         return bool(self.executable or opencode_runtime.available())
 
+    def runtime_executable(self):
+        return self.executable or opencode_runtime.executable()
+
     def install(self, cancel_token=None):
         return opencode_runtime.install(cancel_token)
 
     @contextmanager
     def _launch(self, args, prompt, expected_runtime):
         acp = args == ["acp"]
-        executable = self.executable or opencode_runtime.executable()
+        executable = self.runtime_executable()
         if not executable:
             raise ProviderConfigurationError(
                 "opencode", "Select Connect to install the verified OpenCode runtime."
@@ -606,7 +609,7 @@ class OpenCodeAdapter(ProviderAdapter):
             return output.decode("utf-8")
 
     def discover_models(self, connection, cancel_token=None):
-        runtime = _runtime_identity(self.executable or opencode_runtime.executable())
+        runtime = _runtime_identity(self.runtime_executable())
         started = time.monotonic()
         with self._catalog_lock:
             self._catalog_started += 1

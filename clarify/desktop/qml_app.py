@@ -527,10 +527,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         from .dictation_practice import PracticeController, practice_readiness
-        from .practice_local_model import LocalModelReadiness
+        from .practice_local_model import LocalModelReadiness, installed_model_stamp
     except ImportError:
         from dictation_practice import PracticeController, practice_readiness
-        from practice_local_model import LocalModelReadiness
+        from practice_local_model import LocalModelReadiness, installed_model_stamp
 
     def practice_can_start() -> bool:
         return (
@@ -539,17 +539,56 @@ def main(argv: list[str] | None = None) -> int:
             and not (meetings and meetings.busy)
         )
 
-    local_practice_model = LocalModelReadiness(
-        scheduler, changed=lambda: settings.practiceStateChanged.emit()
+    from clarify_account import AccountError
+    from apple_clarity_provider import PROVIDER_ID as APPLE_CLARITY_PROVIDER_ID
+    from provider_types import ProviderError
+
+    def readiness_changed():
+        bridge.refreshRecordingSetup()
+        settings.practiceStateChanged.emit()
+
+    def check_apple_model(_model, _device, cancelled):
+        if cancelled():
+            return False
+        runtime.provider_registry.adapter(APPLE_CLARITY_PROVIDER_ID).validate(None)
+        return True
+
+    local_model = LocalModelReadiness(
+        scheduler, changed=readiness_changed, stamp=installed_model_stamp
     )
-    app.aboutToQuit.connect(local_practice_model.close)
+    apple_model = LocalModelReadiness(
+        scheduler, status=check_apple_model, changed=readiness_changed
+    )
+    app.aboutToQuit.connect(local_model.close)
+    app.aboutToQuit.connect(apple_model.close)
+
+    def recording_setup():
+        try:
+            return runtime.dictation_setup(
+                bridge.language,
+                local_model.ready,
+                lambda model: apple_model.ready(model, ""),
+            )
+        except AccountError:
+            return ("recording_account_sign_in", "account"), None
+        except (OSError, ProviderError, ValueError):
+            return ("recording_setup_unavailable", "transcription"), None
+
+    def refresh_practice_readiness():
+        local_model.invalidate()
+        apple_model.invalidate()
+        bridge.refreshRecordingSetup()
+
     practice = PracticeController(
         runtime.practice_workflow,
         language=lambda: repositories.config.load().ui.language,
         readiness=lambda: practice_readiness(
-            settings, practice_can_start, local_practice_model.ready
+            settings,
+            practice_can_start,
+            local_model.ready,
+            lambda: recording_setup()[0],
         ),
-        refresh_readiness=local_practice_model.invalidate,
+        refresh_readiness=refresh_practice_readiness,
         guided_shortcut_test=sys.platform == "darwin",
         can_open=lambda: capture_idle() and not settings.microphoneTestBusy,
         identity=runtime.account.history_identity,
@@ -565,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
         audio_batch_controller=audio_batch,
         target_provider=quick_paste.capture_target,
         paste_runner=quick_paste.paste,
+        recording_setup=recording_setup,
         processing_allowed=lambda: (
             external_processing_allowed()
             and not voice_translation.active
@@ -831,6 +871,42 @@ def main(argv: list[str] | None = None) -> int:
     web_settings = ElectronDesktopProcess(
         settings, bridge, status_pill, desktop_unavailable, app, app, meetings=meetings
     )
+    # Check persisted settings. Provider selection and unsaved drafts do not
+    # replace the saved recording route.
+    refresh_setup = QTimer(app)
+    refresh_setup.setSingleShot(True)
+    refresh_setup.timeout.connect(bridge.refreshRecordingSetup)
+    local_work_busy = settings.localAsrBusy or settings.localBenchmarkBusy
+
+    def on_provider_state():
+        nonlocal local_work_busy
+        busy = settings.localAsrBusy or settings.localBenchmarkBusy
+        if local_work_busy and not busy:
+            local_model.invalidate()
+        local_work_busy = busy
+        refresh_setup.start(0)
+
+    for changed in (
+        settings.configChanged,
+        settings.saved,
+        settings.textActionsChanged,
+        settings.accountStateChanged,
+        settings.chatgptStateChanged,
+        bridge.languageChanged,
+    ):
+        changed.connect(lambda: refresh_setup.start(0))
+    settings.providerStateChanged.connect(on_provider_state)
+
+    # Model files and Apple Intelligence can change outside the Settings process.
+    local_assets_timer = QTimer(app)
+    local_assets_timer.setInterval(3000)
+    local_assets_timer.timeout.connect(local_model.refresh_if_changed)
+    local_assets_timer.start()
+    apple_status_timer = QTimer(app)
+    apple_status_timer.setInterval(15000)
+    apple_status_timer.timeout.connect(apple_model.recheck)
+    apple_status_timer.start()
+    refresh_setup.start(0)
     quick_paste.excluded_executable = lambda: str(electron_path)
 
     runtime.recording_audio.before_recording = settings.stopPlaybackBeforeRecording
@@ -854,6 +930,7 @@ def main(argv: list[str] | None = None) -> int:
     bridge.resultRequested.connect(shell.show_window)
     files_visibility = _AudioFilesWindowVisibility(bridge, window)
     bridge.settingsRequested.connect(web_settings.show)
+    bridge.recordingSetupRequested.connect(web_settings.show_recording_setup)
     app.aboutToQuit.connect(web_settings.shutdown)
     app.aboutToQuit.connect(meetings.shutdown)
     _ = files_visibility

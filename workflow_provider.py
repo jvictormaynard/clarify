@@ -35,6 +35,7 @@ from dataclasses import replace
 from contextlib import contextmanager, nullcontext
 import time
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from apple_clarity_provider import PROVIDER_ID as APPLE_CLARITY_PROVIDER_ID
 from shared.dictation_policy import (
@@ -46,11 +47,13 @@ from shared.dictation_policy import (
 from audio_file_batch import FileTranscriptionSelection
 from dictionary_snippets import DictionarySnippetService
 from local_asr import PROVIDER_ID as LOCAL_ASR_PROVIDER_ID
+from provider_adapters import is_keyless_loopback_url
 from provider_http import NetworkError, ProviderCancelledError, ProviderTimeoutError
 from provider_registry import PROVIDER_REGISTRY, ProviderRegistry, configured_connection
 from provider_types import (
     ProviderCapability,
     ProviderConnection,
+    ProviderError,
     RewriteRequest,
     RewriteResult,
     TranscriptionRequest,
@@ -61,7 +64,12 @@ from provider_types import (
 from repositories import AppConfig
 from text_actions import TextActionInputPolicy
 from transcription_performance import safe_timings
-from workflow_config import WorkflowRoute, WorkflowScope
+from workflow_config import (
+    WorkflowConfigurationError,
+    WorkflowRoute,
+    WorkflowScope,
+    validate_workflow_route,
+)
 from workflows import RecordingSnapshot, TranscriptionTransportError
 
 
@@ -272,6 +280,135 @@ class WorkflowProviderService:
             account_id=route.account_id,
         )
 
+    def dictation_setup_problem(
+        self, language, local_model_ready, apple_ready, *, snapshot=None
+    ):
+        """Return a safe message key and Settings destination for a known blocker."""
+        current = snapshot.config if snapshot is not None else self.config.current()
+        if not current.onboarding_completed:
+            return "recording_setup_incomplete", "onboarding"
+        speech = current.workflow(WorkflowScope.TRANSCRIPTION)
+        problem = self._route_setup_problem(
+            speech, WorkflowScope.TRANSCRIPTION, current, "speech", "transcription"
+        )
+        if problem:
+            return problem
+        if speech.provider_id == LOCAL_ASR_PROVIDER_ID:
+            ready = local_model_ready(speech.model_id, current.local_asr_device)
+            if ready is None:
+                return "recording_speech_checking", ""
+            if not ready:
+                return "recording_speech_install", "services"
+
+        policy = DictationCleanupPolicy(
+            parse_cleanup_level(current.dictation_cleanup_level)
+        )
+        if not policy.allows_refinement(True):
+            return None
+        target = parse_output_language(language)
+        scope, route, action, error, _apple, _separate, requested = (
+            self._dictation_refinement(
+                current, speech.provider_id, policy, target, snapshot
+            )
+        )
+        if not requested:
+            return None
+        if error:
+            return "recording_action_unavailable", "style"
+        if action is not None:
+            if action.route is None:
+                return None  # Hosted action availability is checked by its owner.
+            route, current = action.route, action.config
+            page = "profiles"
+        else:
+            page = scope.value
+        problem = self._route_setup_problem(route, scope, current, "rewrite", page)
+        if problem:
+            return problem
+        if route.provider_id == APPLE_CLARITY_PROVIDER_ID:
+            ready = apple_ready(route.model_id)
+            if ready is None:
+                return "recording_rewrite_checking", ""
+            if not ready:
+                return "recording_rewrite_apple", page
+        return None
+
+    def _route_setup_problem(self, route, scope, current, stage, page):
+        if not route.enabled:
+            return f"recording_{stage}_disabled", page
+        if not route.model_id.strip():
+            return f"recording_{stage}_model", page
+        try:
+            validate_workflow_route(route, scope, registry=self.registry)
+            adapter = self.registry.adapter(route.provider_id)
+            connection = self._connection(route, current=current)
+        except WorkflowConfigurationError as error:
+            if error.field == "custom_endpoint":
+                return f"recording_{stage}_endpoint", page
+            return f"recording_{stage}_route", page
+        except (ProviderError, ValueError):
+            return f"recording_{stage}_route", page
+        auth = adapter.metadata.authentication
+        if auth == "api_key" and route.provider_id != LOCAL_ASR_PROVIDER_ID:
+            try:
+                endpoint = urlsplit(connection.base_url)
+                valid_endpoint = (
+                    endpoint.scheme in {"http", "https"}
+                    and endpoint.hostname
+                    and endpoint.port != 0
+                )
+            except ValueError:
+                valid_endpoint = False
+            if not valid_endpoint:
+                return f"recording_{stage}_endpoint", f"services:{route.provider_id}"
+            keyless = route.provider_id == "openai" and is_keyless_loopback_url(
+                connection.base_url
+            )
+            if not connection.api_key and not keyless:
+                return f"recording_{stage}_key", f"services:{route.provider_id}"
+        if route.provider_id == "chatgpt":
+            state = adapter.session.snapshot()
+            if not state["connected"] or not state["planEnabled"]:
+                return "recording_rewrite_chatgpt", "services:chatgpt"
+            if connection.account_id != state["accountId"]:
+                return "recording_rewrite_chatgpt_model", page
+        if route.provider_id == "opencode" and not adapter.runtime_executable():
+            return "recording_rewrite_opencode", "services:opencode"
+        return None
+
+    def _dictation_refinement(self, current, provider, policy, target, snapshot):
+        local = provider == LOCAL_ASR_PROVIDER_ID
+        scope = (
+            WorkflowScope.LOCAL_ASR_REFINEMENT if local else WorkflowScope.REFINEMENT
+        )
+        route = current.workflow(scope)
+        apple = route.provider_id == APPLE_CLARITY_PROVIDER_ID
+        allowed = policy.allows_refinement(True)
+        apple_review = apple and route.enabled and allowed
+        action, error = None, ""
+        if snapshot is not None and not (local and apple):
+            action, error = snapshot.action, snapshot.action_error
+        multimodal = self.registry.describe(provider).supports(
+            ProviderCapability.MULTIMODAL_AUDIO
+        )
+        separate = multimodal and (
+            action is not None
+            or apple_review
+            or target not in (None, "auto")
+            or policy.separate_recognition
+            or any(item.enabled for item in self.dictionary_service.state.snippets)
+        )
+        if action is not None or error:
+            requested = allowed and (not local or current.local_asr_cloud_refinement)
+        else:
+            requested = (
+                allowed
+                and (not multimodal or separate)
+                and route.enabled
+                and (not local or apple_review or current.local_asr_cloud_refinement)
+            )
+        return scope, route, action, error, apple_review, separate, requested
+
     def transcribe(
         self,
         audio_source: RecordingSnapshot,
@@ -289,16 +426,12 @@ class WorkflowProviderService:
             if dictation_snapshot is not None
             else self.config.current()
         )
-        after_action = None
-        after_action_error = ""
         after_language = "auto"
         if self.text_actions is not None and selection is None:
             dictation_snapshot = dictation_snapshot or self.snapshot_dictation()
             if not self.dictation_snapshot_is_current(dictation_snapshot):
                 raise RuntimeError("Dictation account context changed")
             current = dictation_snapshot.config
-            after_action = dictation_snapshot.action
-            after_action_error = dictation_snapshot.action_error
             after_language = dictation_snapshot.language
         style = parse_writing_style(writing_style)
         target = parse_output_language(output_language)
@@ -323,33 +456,23 @@ class WorkflowProviderService:
         if selection is None and str(language or "auto").lower() == "auto":
             language = getattr(current, "recognition_language", "auto")
         metadata = self.registry.describe(provider)
-        refinement_scope = (
-            WorkflowScope.LOCAL_ASR_REFINEMENT
-            if provider == LOCAL_ASR_PROVIDER_ID
-            else WorkflowScope.REFINEMENT
-        )
-        refinement_route = current.workflow(refinement_scope)
-        apple_review = (
-            refinement_route.provider_id == APPLE_CLARITY_PROVIDER_ID
-            and refinement_route.enabled
-            and policy.allows_refinement(True)
-        )
-        if (
-            provider == LOCAL_ASR_PROVIDER_ID
-            and refinement_route.provider_id == APPLE_CLARITY_PROVIDER_ID
-        ):
-            # The local provider and the saved cloud action have separate consent.
-            after_action = None
-            after_action_error = ""
         # A multimodal model normally edits in its audio request. With active
         # snippets, keep recognition separate so standalone saved text bypasses
         # editing, and inline saved content is present before optional cleanup.
-        snippet_two_stage = metadata.supports(ProviderCapability.MULTIMODAL_AUDIO) and (
-            after_action is not None
-            or apple_review
-            or target not in (None, "auto")
-            or policy.separate_recognition
-            or any(item.enabled for item in self.dictionary_service.state.snippets)
+        (
+            refinement_scope,
+            refinement_route,
+            after_action,
+            after_action_error,
+            apple_review,
+            snippet_two_stage,
+            refinement_requested,
+        ) = self._dictation_refinement(
+            current,
+            provider,
+            policy,
+            target,
+            dictation_snapshot if selection is None else None,
         )
         inline_style = style is not None and policy.allows_refinement(
             metadata.supports(ProviderCapability.MULTIMODAL_AUDIO)
@@ -435,32 +558,10 @@ class WorkflowProviderService:
         )
         timings["text_cleanup_ms"] = (time.perf_counter() - cleanup_started) * 1000
         refinement_source = transcript
-        refinement_requested = (
-            policy.allows_refinement(True)
-            and standalone_snippet is None
-            and (
-                not metadata.supports(ProviderCapability.MULTIMODAL_AUDIO)
-                or snippet_two_stage
-            )
-            and refinement_route.enabled
-            and (
-                provider != LOCAL_ASR_PROVIDER_ID
-                or apple_review
-                or current.local_asr_cloud_refinement
-            )
-        )
+        refinement_requested = refinement_requested and standalone_snippet is None
         refinement_used = False
         refinement_error_type = ""
         refinement_started = time.perf_counter()
-        if after_action is not None or after_action_error:
-            refinement_requested = (
-                policy.allows_refinement(True)
-                and standalone_snippet is None
-                and (
-                    provider != LOCAL_ASR_PROVIDER_ID
-                    or current.local_asr_cloud_refinement
-                )
-            )
         if refinement_requested:
             try:
                 if after_action_error:
