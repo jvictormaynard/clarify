@@ -95,7 +95,11 @@ computer. Do not use either color for a button background or a large surface.
 
 The tab bar has four tabs: Home, Library, Style and Actions. Library holds the
 dictionary, snippets and saved actions in one place. In computer mode the
-computer owns the library, so Library says so once. The side menu leads with the
+dictionary and snippets live on the paired computer. Library shows their counts
+and the computer name, and each list says once where it is saved
+(`ComputerLibraryLocation`). A failed read or save uses `ComputerLibraryProblem`:
+a `Notice` with Try again for an offline computer, and the reloaded list with
+the edit still open for a conflict. The side menu leads with the
 paired computer and its state, then Manage actions; How to use, Settings and
 Account sit at the bottom. Home shows the paired computer as a chip in its header.
 

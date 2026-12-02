@@ -21,8 +21,10 @@ import threading
 import time
 from typing import Callable, Protocol
 
-from PySide6.QtCore import QObject, Property, QTimer, Signal
+from PySide6.QtCore import QObject, Property, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtNetwork import QAbstractSocket, QNetworkInterface
+
+from computer_library import ComputerLibraryError
 
 
 def _windows_physical_interfaces() -> set[int] | None:
@@ -119,6 +121,81 @@ def _timestamp(value) -> float:
     return float(value)
 
 
+class _OwnerJob:
+    def __init__(self, function):
+        self.function, self.state = function, "pending"
+        self.result = self.error = None
+        self.done = threading.Event()
+
+
+class _OwnerCalls(QObject):
+    """Run a host request's owner call on the Qt thread with a bounded wait.
+
+    A request that times out before the Qt thread starts its job abandons it,
+    so a late write can never follow a reply that reported failure.
+    """
+
+    _requested = Signal(object)
+
+    def __init__(self, parent=None, timeout=5.0):
+        super().__init__(parent)
+        self._timeout = timeout
+        self._lock = threading.Lock()
+        self._closed = False
+        self._jobs: set[_OwnerJob] = set()
+        self._requested.connect(self._run, Qt.ConnectionType.QueuedConnection)
+
+    def call(self, function):
+        if QThread.currentThread() == self.thread():
+            return function()
+        job = _OwnerJob(function)
+        with self._lock:
+            if self._closed:
+                raise ComputerLibraryError("library_unavailable")
+            self._jobs.add(job)
+        self._requested.emit(job)
+        if not job.done.wait(self._timeout):
+            with self._lock:
+                if job.state == "pending":
+                    job.state = "abandoned"
+                    self._jobs.discard(job)
+                    raise ComputerLibraryError("library_busy")
+            job.done.wait()
+        if job.error is not None:
+            raise job.error
+        return job.result
+
+    @Slot(object)
+    def _run(self, job):
+        with self._lock:
+            if job.state != "pending":
+                return
+            job.state = "running"
+        try:
+            job.result = job.function()
+        except Exception as error:
+            job.error = error
+        finally:
+            with self._lock:
+                job.state = "done"
+                self._jobs.discard(job)
+            job.done.set()
+
+    def close(self):
+        """Release waiting host threads before shutdown joins them."""
+        with self._lock:
+            self._closed = True
+            jobs, self._jobs = (
+                [job for job in self._jobs if job.state == "pending"],
+                set(),
+            )
+            for job in jobs:
+                job.state = "abandoned"
+                job.error = ComputerLibraryError("library_unavailable")
+        for job in jobs:
+            job.done.set()
+
+
 class QmlComputerController(QObject):
     changed = Signal()
 
@@ -171,6 +248,32 @@ class QmlComputerController(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self.refresh)
+        self._library_owner = None
+        self._owner_calls = _OwnerCalls(self)
+
+    def bind_library(self, owner):
+        """Settings owns persisted rows, desktop drafts and account sync."""
+        self._library_owner = owner
+
+    def read_library(self, section):
+        return self._library_call(lambda owner: owner.read_remote_library(section))
+
+    def write_library(self, section, request):
+        return self._library_call(
+            lambda owner: owner.write_remote_library(section, request)
+        )
+
+    def _library_call(self, action):
+        # Host request threads arrive here. Only the Qt thread touches Settings.
+        owner = self._library_owner
+        if self._closed or owner is None:
+            raise ComputerLibraryError("library_unavailable")
+        try:
+            return self._owner_calls.call(lambda: action(owner))
+        except ComputerLibraryError:
+            raise
+        except Exception:
+            raise ComputerLibraryError("library_unavailable") from None
 
     def _read_durable(self):
         if not self.path.exists():
@@ -479,6 +582,7 @@ class QmlComputerController(QObject):
         if self._closed:
             return self._shutdown_succeeded
         self._closed = True
+        self._owner_calls.close()
         self._authorized.clear()
         self._timer.stop()
         self._result_timer.stop()
@@ -538,6 +642,7 @@ def create_computer_controller(runtime, parent=None):
             runtime.dictionary_service,
             registry=runtime.provider_registry,
         )
+        processor.library_owner = controller
         return WebRTCHost(
             Host(
                 processor,

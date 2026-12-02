@@ -77,6 +77,7 @@ SETTINGS_INPUTS = {
     "account_history.py",
     "clarify_account.py",
     "cloud_defaults.py",
+    "computer_library.py",
     "dictionary_settings.py",
     "dictionary_snippets.py",
     "history_store.py",

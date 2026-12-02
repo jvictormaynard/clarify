@@ -411,6 +411,33 @@ final class ComputerConnection {
     Task { @MainActor in _ = try? await self.send("DELETE", path: "/v1/computer/operations/" + operation.wireID.uuidString,
       route: operation.route, token: operation.credential.sessionToken, timeout: 2, via: peer) }
   }
+  // The computer owns the library. A read returns persisted rows; a write names
+  // the revision it replaces. Neither is repeated after an uncertain transport.
+  @MainActor func library(_ section: String?, replacing body: [String: Any]? = nil) async throws -> [String: Any] {
+    guard section.map({ ["dictionary", "snippets"].contains($0) }) ?? (body == nil) else { throw ComputerFailure.invalidResponse }
+    if activeRoute == nil, configured, !busy { try await refresh() }
+    guard let credential else { throw ComputerFailure.authentication }
+    guard let route = activeRoute else { throw ComputerFailure.offline }
+    let owner = generation
+    let data: Data, code: Int
+    do {
+      (data, code) = try await send(body == nil ? "GET" : "PUT", path: "/v1/computer/library" + (section.map { "/" + $0 } ?? ""),
+        route: route, token: credential.sessionToken, json: body, timeout: 20, owner: owner)
+    } catch ComputerFailure.offline {
+      if accepts(owner) {
+        ready = false; actionReadiness = .unavailable; textActions = .unavailable; outputPreferencesSupported = false
+        processingCapabilities = .unavailable; status = "offline"; activeRoute = nil
+      }
+      throw ComputerFailure.offline
+    }
+    guard accepts(owner) else { throw CancellationError() }
+    if [401, 403].contains(code) { try invalidate(); throw ComputerFailure.authentication }
+    let raw = try? ComputerJSON.object(data, maximum: ComputerProtocolLimits.maximumResponseBytes)
+    guard code == 200, let raw else {
+      throw ComputerLibraryFailure(wire: raw?["error"] as? String) ?? ComputerFailure.invalidResponse
+    }
+    return raw
+  }
   // Claim before capture. The existing registry owns cancellation and retirement.
   @MainActor func prepareLive(_ operationID: String, preferences: OutputPreferences,
     policy: DictationPolicy, partial: @escaping (String) -> Void) throws -> ComputerLiveCapture? {

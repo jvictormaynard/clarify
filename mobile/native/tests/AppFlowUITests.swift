@@ -319,7 +319,7 @@ final class AppFlowUITests: XCTestCase {
     }
     tab("Início")
     XCTAssertEqual(app.tabBars.buttons.count, 4)
-    verifyLibraryIsolation()
+    verifyComputerLibrary()
     tab("Ajustes"); press("settings.account")
     XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout: 15))
     for provider in ["google", "microsoft", "github"] {
@@ -357,14 +357,26 @@ final class AppFlowUITests: XCTestCase {
     back(); tab("Início")
     XCTAssertEqual(app.tabBars.buttons.count, 4)
   }
-  func verifyLibraryIsolation() {
-    for label in ["Dicionário", "Snippets"] {
-      tab(label)
-      XCTAssertTrue(app.staticTexts["Use o dicionário e os snippets configurados no computador."].firstMatch.waitForExistence(timeout: 15))
-      XCTAssertFalse(app.buttons["Adicionar palavra"].exists)
-      XCTAssertFalse(app.buttons["Adicionar snippet"].exists)
-      capture("computer-library-\(label)")
+  // The paired computer owns the library. The iPhone lists its rows and edits them there.
+  func verifyComputerLibrary(edit: Bool = false) {
+    tab("Biblioteca")
+    for (row, seeded) in [("library.dictionary", "Fixture term"), ("library.snippets", "fixture signature")] {
+      press(row)
+      XCTAssertTrue(app.descendants(matching: .any)["library.location"].firstMatch.waitForExistence(timeout: 15))
+      XCTAssertTrue(app.staticTexts[seeded].firstMatch.waitForExistence(timeout: 15))
+      capture("computer-\(row)")
+      back()
     }
+    guard edit else { return }
+    press("library.dictionary"); press("dictionary.add")
+    enter("iPhone term", in: app.textFields["Palavra"], name: "computer-term")
+    press("Salvar")
+    XCTAssertTrue(app.staticTexts["iPhone term"].firstMatch.waitForExistence(timeout: 15))
+    let library = fixture("/__fixture/state")["library"] as? [String: Any]
+    let terms = (library?["dictionary"] as? [[String: Any]])?.compactMap { $0["term"] as? String }
+    XCTAssertEqual(terms, ["Fixture term", "iPhone term"], "The save replaces the computer's list")
+    capture("computer-library-added")
+    back()
   }
   func signOutKeepingComputer() {
     press("account.logout")
@@ -374,7 +386,7 @@ final class AppFlowUITests: XCTestCase {
     app.terminate(); app.launch()
     tab("Início")
     XCTAssertFalse(app.descendants(matching: .any)["onboarding.welcome"].firstMatch.exists)
-    verifyLibraryIsolation()
+    verifyComputerLibrary()
     tab("Ajustes"); press("settings.account")
     XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout: 15))
     capture("account-logout-keeps-computer")
@@ -390,7 +402,7 @@ final class AppFlowUITests: XCTestCase {
     signIn(checkPersistence: true)
     XCTAssertFalse(app.buttons["home.account"].exists)
     capture("dictation")
-    verifyLibraryIsolation()
+    verifyComputerLibrary(edit: true)
     tab("Ajustes"); capture("settings")
     press("settings.account")
     XCTAssertTrue(app.descendants(matching: .any)["app.account"].firstMatch.waitForExistence(timeout: 15))
@@ -425,7 +437,7 @@ final class AppFlowUITests: XCTestCase {
   func testCompactKeyboardAndActionLayout() {
     signIn(checkPersistence: false)
     capture("compact-dictation")
-    verifyLibraryIsolation()
+    verifyComputerLibrary()
     tab("Ajustes"); capture("compact-settings")
     press("settings.account")
     XCTAssertTrue(app.staticTexts["clarify-e2e@example.test"].firstMatch.waitForExistence(timeout: 15))
