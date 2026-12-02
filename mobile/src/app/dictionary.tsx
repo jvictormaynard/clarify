@@ -9,7 +9,6 @@ import { ActionRow, Button, Card, EditorSheet, EmptyState, Field, Group, ModalHe
 import { ComputerLibraryLocation, ComputerLibraryProblem, libraryProblem, useLibraryList, type LibraryProblem } from '../components/computer-library';
 import { isBusy, report, useClarify } from '../state/clarify';
 
-import { NatureCard } from '../components/nature-card';
 
 const empty = (): VocabularyEntry => ({ term: '', pronunciation: '', aliases: [], enabled: true });
 const key = (entry: VocabularyEntry) => entry.term.trim().toLocaleLowerCase();
@@ -86,9 +85,9 @@ function Words() {
       data={visibleEntries}
       keyExtractor={({ index }) => String(index)}
       ListHeaderComponent={<View style={{ gap: space.md, marginBottom: space.md }}>
-        <NatureCard kind="dictionary" title={t('Nomes e palavras que você usa.')} detail={t('Adicione nomes e termos que o Clarify deve reconhecer.')}>
-          <Button primary testID="dictionary.add" disabled={busy || !loaded || unavailable || entries.length >= 512} onPress={() => edit()}>{t("Adicionar palavra")}</Button>
-        </NatureCard>
+        {/* One guiding sentence and the primary action, as on every library page. */}
+        <Text style={[ui.body, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Adicione nomes e termos que o Clarify deve reconhecer.')}</Text>
+        <Button primary testID="dictionary.add" disabled={busy || !loaded || unavailable || entries.length >= 512} onPress={() => edit()}>{t("Adicionar palavra")}</Button>
         {computer && <ComputerLibraryLocation />}
         {computer && problem && <ComputerLibraryProblem problem={problem} disabled={loading || busy} onRetry={() => void reload(problem.kind === 'offline')} />}
         {!computer && account?.error && <Notice tone="danger">{t(account.error)}</Notice>}

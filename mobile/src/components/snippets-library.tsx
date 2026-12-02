@@ -8,7 +8,6 @@ import { ActionRow, Button, Card, EditorSheet, EmptyState, Field, Group, ModalHe
 import { ComputerLibraryLocation, ComputerLibraryProblem, libraryProblem, useLibraryList, type LibraryProblem } from './computer-library';
 import { isBusy, report, useClarify } from '../state/clarify';
 
-import { NatureCard } from './nature-card';
 
 const empty = (): Snippet => ({ trigger: '', replacement: '', enabled: true, case_sensitive: false });
 const key = (entry: Snippet) => entry.trigger.trim().toLocaleLowerCase();
@@ -75,7 +74,8 @@ export function SnippetsLibrary() {
     <FlatList style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={[ui.content, { gap: 0 }]} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       data={visible} keyExtractor={({ index }) => String(index)}
       ListHeaderComponent={<View style={{ gap: space.md, marginBottom: space.md }}>
-        <NatureCard kind="snippets" title={t('Salve uma frase')} detail={t('Diga uma frase para inserir um texto salvo. Use para assinaturas, endereços e respostas frequentes.')}><Button primary testID="snippets.add" disabled={busy || !loaded || unavailable || entries.length >= 512} onPress={() => edit()}>{t('Adicionar snippet')}</Button></NatureCard>
+        <Text style={[ui.body, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Diga uma frase para inserir um texto salvo. Use para assinaturas, endereços e respostas frequentes.')}</Text>
+        <Button primary testID="snippets.add" disabled={busy || !loaded || unavailable || entries.length >= 512} onPress={() => edit()}>{t('Adicionar snippet')}</Button>
         {computer && <ComputerLibraryLocation />}
         {computer && problem && <ComputerLibraryProblem problem={problem} disabled={loading || busy} onRetry={() => void reload(problem.kind === 'offline')} />}
         {!computer && account?.error && <Notice tone="danger">{t(account.error)}</Notice>}
