@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
   ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Circle, Copy, Download, MoreHorizontal,
-  Pause, Pencil, Play, Plus, Search, Square, Trash2, X,
+  Pause, Pencil, Play, Plug, Plus, Search, Square, Trash2, X,
 } from "lucide-react";
 import { Button, Confirm, Input, TextArea } from "../components/ui";
 import {
@@ -11,7 +11,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../compon
 import { uiLanguage } from "../i18n";
 import { electron, isMacDesktop } from "../platform";
 import {
-  meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingNameSpeaker,
+  meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingCopyMcpSetup, meetingNameSpeaker,
   meetingList, meetingPause, meetingResume, meetingSave, meetingStart, meetingStop, meetingSummarize,
   LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState, type TranscriptTurn,
 } from "../meetings/bridge";
@@ -271,6 +271,70 @@ function MeetingSetup({ state, panel, nextAction }: {
   </section>;
 }
 
+function MeetingMcpSetup() {
+  const [open, setOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [result, setResult] = useState<"copied" | "error" | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const copy = async (target: "codexCommand" | "config") => {
+    setCopying(true);
+    setResult(null);
+    try {
+      await meetingCopyMcpSetup(target);
+      setResult("copied");
+    } catch {
+      setResult("error");
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  return <>
+    <div className="meeting-mcp-entry">
+      <div>
+        <strong>{m("mcpTitle")}</strong>
+        <p className="meeting-hint">{m("mcpIntro")}</p>
+      </div>
+      <Button ref={trigger} onClick={() => { setResult(null); setOpen(true); }}>
+        <Plug aria-hidden="true" />{m("mcpSetup")}
+      </Button>
+    </div>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogPopup finalFocus={trigger}>
+        <DialogHeader>
+          <DialogTitle>{m("mcpTitle")}</DialogTitle>
+          <DialogDescription>{m("mcpAccess")}</DialogDescription>
+        </DialogHeader>
+        <div className="meeting-mcp-steps">
+          <section>
+            <h3>{m("mcpCodex")}</h3>
+            <p className="meeting-hint">{m(isMacDesktop() ? "mcpCodexHint" : "mcpWindowsHint")}</p>
+            <Button variant="primary" disabled={copying} onClick={() => void copy("codexCommand")}>
+              <Copy aria-hidden="true" />{m("mcpCopyCommand")}
+            </Button>
+          </section>
+          <section>
+            <h3>{m("mcpOther")}</h3>
+            <p className="meeting-hint">{m("mcpOtherHint")}</p>
+            <Button disabled={copying} onClick={() => void copy("config")}>
+              <Copy aria-hidden="true" />{m("mcpCopyConfig")}
+            </Button>
+          </section>
+          <section>
+            <h3>{m("mcpTry")}</h3>
+            <p className="meeting-hint">{m("mcpPrompt")}</p>
+          </section>
+        </div>
+        <DialogFooter variant="bare">
+          {result === "copied" && <p role="status" className="meeting-hint">{m("copied")}</p>}
+          {result === "error" && <p role="alert" className="error">{m("mcpCopyError")}</p>}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  </>;
+}
+
 type IndexPage = { query: string; rows: MeetingEntry[]; offset: number; more: boolean };
 const emptyIndex: IndexPage = { query: "", rows: [], offset: 0, more: false };
 
@@ -451,6 +515,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
 
   return <div className="meetings-page" data-hub={separateEditor}>
     {state?.supported && <MeetingSetup state={state} panel={setupPanel} nextAction={createButton} />}
+    {ready && !selected && <MeetingMcpSetup />}
     <div className="meetings-layout" data-selected={selected !== null}>
       <section className="meetings-index" aria-label={m("meetings")}>
         {!needsSetup && <Button ref={createButton} className="meeting-new" variant="primary" loading={creating} disabled={!ready || (separateEditor && !!active)} onClick={() => void create()}>

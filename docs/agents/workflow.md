@@ -137,6 +137,11 @@ Windows acceptance separately. Static Swift checks on Windows do not prove
 iOS behavior. Environment failures and unavailable platforms remain unexecuted
 gates; repair in-scope failures and report unrelated failures with evidence.
 
+For UI changes, complete the verification steps in the
+[applicable Emil workflow](../../.agents/skills/clarify-ui/SKILL.md#emil-workflows)
+as part of the platform checks above. Record the observed results and any
+step the available environment could not exercise.
+
 Resolve navigation and representative states in the real client before expanding
 a broad UI change. Label mockups and fixture captures accurately.
 
@@ -298,3 +303,7 @@ in the [skill audit](skill-audit.md). Validate metadata, links, inventory, and
 attribution with `python scripts/check_agent_skills.py`. Use the creator's
 validator when available. Exercise realistic task routes after a rule change.
 These checks do not establish measured agent speed, judgment, or native acceptance.
+
+For imported skills kept as-is, put Clarify routing and platform details in
+the project guidance. Update the source pin and file hashes together when
+importing a new upstream version. Keep upstream references beside their skills.

@@ -6,12 +6,11 @@ import base64
 import binascii
 from collections import deque
 from collections.abc import Callable
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from functools import partial
-import json
 import logging
 import os
 from pathlib import Path
@@ -24,6 +23,8 @@ import time
 import uuid
 
 import requests
+
+from clarify.mcp import meeting_setup
 
 from local_asr import (
     LocalASRCancelledError,
@@ -43,9 +44,11 @@ from provider_adapters import OpenAICompatibleAdapter, is_keyless_loopback_url
 from provider_http import CancellationToken, ProviderHttpClient
 from provider_types import ProviderConnection, RewriteRequest
 from workflow_config import WorkflowScope
+from workflows import SelectionDisposition
 
 try:
     from . import meeting_overlap
+    from .meeting_store import MeetingStore
     from .macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from .meeting_source_labels import (
         BIN_MS,
@@ -66,6 +69,7 @@ try:
     )
 except ImportError:
     import meeting_overlap
+    from meeting_store import MeetingStore
     from macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from meeting_source_labels import (
         BIN_MS,
@@ -87,7 +91,6 @@ except ImportError:
 
 
 LOG = logging.getLogger(__name__)
-ACTIVE = ("starting", "recording", "paused", "finalizing")
 WINDOW_SECONDS = 60
 MAX_SECONDS = 4 * 60 * 60
 MAX_TEXT = 64 * 1024
@@ -107,8 +110,6 @@ TEMPLATES = {
     "followup": "Write a concise follow-up with Overview and Action items. Give an owner "
     "and date only when the source gives them.",
 }
-COLUMNS = """id, title, created_at AS createdAt, updated_at AS updatedAt,
-    started_at AS startedAt, duration, status, source, error, summary <> '' AS hasSummary"""
 
 
 def windows_cpu_count():
@@ -152,293 +153,6 @@ def mix_pcm16(microphone, system):
 
 class MeetingError(Exception):
     """A stable message code safe to send to the desktop renderer."""
-
-
-def now_ms():
-    return time.time_ns() // 1_000_000
-
-
-class MeetingStore:
-    def __init__(self, path: Path):
-        self.path = path
-        if os.name != "nt":
-            try:
-                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            except FileExistsError:
-                pass
-        with closing(self.connect()) as db, db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS meetings (
-                    id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
-                    notes TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',
-                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-                    started_at INTEGER, duration REAL NOT NULL DEFAULT 0,
-                    status TEXT NOT NULL DEFAULT 'draft', source TEXT NOT NULL DEFAULT 'mic',
-                    error TEXT NOT NULL DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS meetings_recent ON meetings(updated_at DESC, id);
-                CREATE TABLE IF NOT EXISTS meeting_segments (
-                    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
-                    start REAL NOT NULL, end REAL NOT NULL, text TEXT NOT NULL,
-                    speaker_turns TEXT NOT NULL DEFAULT '',
-                    PRIMARY KEY (meeting_id, start)
-                );
-                CREATE TABLE IF NOT EXISTS meeting_speakers (
-                    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
-                    speaker INTEGER NOT NULL, name TEXT NOT NULL,
-                    PRIMARY KEY (meeting_id, speaker)
-                );
-                CREATE TABLE IF NOT EXISTS meeting_overlap_recovery (
-                    meeting_id TEXT PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
-                    view TEXT NOT NULL
-                );
-            """)
-            if not any(
-                column[1] == "speaker_turns"
-                for column in db.execute("PRAGMA table_info(meeting_segments)")
-            ):
-                db.execute(
-                    "ALTER TABLE meeting_segments ADD COLUMN speaker_turns TEXT NOT NULL DEFAULT ''"
-                )
-            db.execute(
-                "UPDATE meetings SET status = 'interrupted', error = 'capture_interrupted' "
-                "WHERE status IN (?, ?, ?, ?)",
-                ACTIVE,
-            )
-
-    def connect(self, *, timeout=2):
-        db = sqlite3.connect(self.path, timeout=timeout)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
-        db.execute("PRAGMA secure_delete = ON")
-        return db
-
-    @staticmethod
-    def entry(row):
-        return {**dict(row), "hasSummary": bool(row["hasSummary"])} if row else None
-
-    def list(self, query, offset):
-        # LIKE treats input as data, including '%' and '_'.
-        needle = (
-            "%"
-            + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            + "%"
-        )
-        with closing(self.connect()) as db:
-            rows = db.execute(
-                f"""SELECT {COLUMNS} FROM meetings
-                WHERE title LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\'
-                    OR summary LIKE ? ESCAPE '\\' OR EXISTS (
-                        SELECT 1 FROM meeting_segments s
-                        WHERE s.meeting_id = meetings.id AND s.text LIKE ? ESCAPE '\\'
-                    ) OR EXISTS (
-                        SELECT 1 FROM meeting_overlap_recovery r, json_each(r.view, '$.turns') t
-                        WHERE r.meeting_id = meetings.id
-                        AND json_extract(t.value, '$.text') LIKE ? ESCAPE '\\'
-                    )
-                ORDER BY updated_at DESC, id LIMIT 50 OFFSET ?""",
-                (needle, needle, needle, needle, needle, offset),
-            )
-            return [self.entry(row) for row in rows]
-
-    def get(self, meeting_id, *, detail=True, before=float("inf"), overlap=None):
-        columns = COLUMNS + (", notes, summary" if detail else "")
-        with closing(self.connect()) as db:
-            # Read the metadata and segment set from the same transaction.
-            db.execute("BEGIN")
-            row = self.entry(
-                db.execute(
-                    f"SELECT {columns} FROM meetings WHERE id = ?", (meeting_id,)
-                ).fetchone()
-            )
-            if row is not None and detail:
-                recovery = db.execute(
-                    "SELECT view FROM meeting_overlap_recovery WHERE meeting_id = ?",
-                    (meeting_id,),
-                ).fetchone()
-                view = meeting_overlap.merge_views(
-                    json.loads(recovery["view"]) if recovery else None, overlap
-                )
-                original, projected = [], []
-                for item in db.execute(
-                    """SELECT start, end, text, speaker_turns FROM meeting_segments
-                       WHERE meeting_id = ? AND start < ? ORDER BY start""",
-                    (meeting_id, before),
-                ):
-                    block = dict(item)
-                    turns = block.pop("speaker_turns")
-                    mixed = json.loads(turns) if turns else [block]
-                    original.extend(mixed)
-                    if view:
-                        projected.extend(view["blocks"].get(str(block["start"]), mixed))
-                if view:
-                    row["originalSegments"] = original
-                    row["segments"] = sorted(
-                        projected + view["turns"], key=lambda turn: turn["start"]
-                    )
-                else:
-                    row["segments"] = original
-                row["speakers"] = dict(
-                    db.execute(
-                        "SELECT speaker, name FROM meeting_speakers WHERE meeting_id = ?",
-                        (meeting_id,),
-                    )
-                )
-            return row
-
-    def create(self):
-        meeting_id = str(uuid.uuid4())
-        stamp = now_ms()
-        with closing(self.connect()) as db, db:
-            db.execute(
-                "INSERT INTO meetings(id, created_at, updated_at) VALUES (?, ?, ?)",
-                (meeting_id, stamp, stamp),
-            )
-        return self.get(meeting_id)
-
-    def save(self, meeting_id, patch):
-        # Only the coordinator's validated editable columns reach this statement.
-        fields = ", ".join(f"{key} = ?" for key in patch)
-        with closing(self.connect()) as db, db:
-            return (
-                db.execute(
-                    f"UPDATE meetings SET {fields}, updated_at = ? WHERE id = ?",
-                    (*patch.values(), now_ms(), meeting_id),
-                ).rowcount
-                == 1
-            )
-
-    def capture_state(
-        self, meeting_id, status, *, source=None, error="", recovery=None
-    ):
-        with closing(self.connect()) as db, db:
-            db.execute(
-                """UPDATE meetings SET status = ?, error = ?,
-                   source = coalesce(?, source), updated_at = ?,
-                   started_at = CASE WHEN ? = 'recording'
-                                THEN coalesce(started_at, ?) ELSE started_at END
-                   WHERE id = ?""",
-                (status, error, source, now_ms(), status, now_ms(), meeting_id),
-            )
-            if recovery is not None:
-                self._save_overlap(db, meeting_id, recovery)
-        return self.get(meeting_id, detail=False)
-
-    @staticmethod
-    def _save_overlap(db, meeting_id, recovery):
-        saved = db.execute(
-            "SELECT view FROM meeting_overlap_recovery WHERE meeting_id = ?",
-            (meeting_id,),
-        ).fetchone()
-        view = meeting_overlap.merge_views(
-            json.loads(saved["view"]) if saved else None, recovery
-        )
-        db.execute(
-            """INSERT INTO meeting_overlap_recovery(meeting_id, view) VALUES (?, ?)
-               ON CONFLICT(meeting_id) DO UPDATE SET view = excluded.view""",
-            (meeting_id, json.dumps(view, ensure_ascii=False)),
-        )
-
-    def save_overlap(self, meeting_id, recovery):
-        # Optional archival can retry at the next checkpoint if SQLite is busy.
-        with closing(self.connect(timeout=0.05)) as db, db:
-            self._save_overlap(db, meeting_id, recovery)
-
-    def checkpoint(self, meeting_id, start, duration, text, turns=()):
-        with closing(self.connect()) as db, db:
-            if text:
-                db.execute(
-                    """INSERT INTO meeting_segments(meeting_id, start, end, text, speaker_turns)
-                       VALUES (?, ?, ?, ?, ?)
-                       ON CONFLICT(meeting_id, start) DO UPDATE SET end = excluded.end,
-                           text = excluded.text, speaker_turns = excluded.speaker_turns""",
-                    (meeting_id, start, duration, text, self._turn_revision(turns)),
-                )
-            db.execute(
-                "UPDATE meetings SET duration = ? WHERE id = ?", (duration, meeting_id)
-            )
-
-    def annotate(self, meeting_id, start, end, text, turns):
-        with closing(self.connect()) as db, db:
-            db.execute(
-                """UPDATE meeting_segments SET speaker_turns = ?
-                   WHERE meeting_id = ? AND start = ? AND end = ? AND text = ?""",
-                (json.dumps(turns, ensure_ascii=False), meeting_id, start, end, text),
-            )
-
-    @staticmethod
-    def _turn_revision(turns):
-        return json.dumps(turns, ensure_ascii=False) if turns else ""
-
-    def revise_speakers(self, meeting_id, updates, accepts, *, status):
-        """Change only unchanged checkpoint rows while the capture owns them."""
-        with closing(self.connect(timeout=0.05)) as db, db:
-            # Acquire the writer slot before checking ownership. Stop and Resume
-            # use this database to change status, so they cannot overtake a commit.
-            db.execute("BEGIN IMMEDIATE")
-            if not accepts():
-                return []
-            revised = [
-                db.execute(
-                    """UPDATE meeting_segments SET speaker_turns = ?
-                       WHERE meeting_id = ? AND start = ? AND end = ? AND text = ?
-                         AND speaker_turns = ? AND EXISTS (
-                             SELECT 1 FROM meetings WHERE id = ? AND status = ?
-                         )""",
-                    (
-                        self._turn_revision(turns),
-                        meeting_id,
-                        start,
-                        end,
-                        text,
-                        self._turn_revision(previous),
-                        meeting_id,
-                        status,
-                    ),
-                ).rowcount
-                == 1
-                for start, end, text, previous, turns in updates
-            ]
-            if not accepts():
-                db.rollback()
-                return []
-            return revised
-
-    def name_speaker(self, meeting_id, speaker, name):
-        with closing(self.connect()) as db, db:
-            if name:
-                db.execute(
-                    """INSERT INTO meeting_speakers(meeting_id, speaker, name) VALUES (?, ?, ?)
-                       ON CONFLICT(meeting_id, speaker) DO UPDATE SET name = excluded.name""",
-                    (meeting_id, speaker, name),
-                )
-            else:
-                db.execute(
-                    "DELETE FROM meeting_speakers WHERE meeting_id = ? AND speaker = ?",
-                    (meeting_id, speaker),
-                )
-
-    def store_summary(self, meeting, summary):
-        with closing(self.connect()) as db, db:
-            return (
-                db.execute(
-                    """UPDATE meetings SET summary = ?, updated_at = ?
-                   WHERE id = ? AND title = ? AND notes = ? AND summary = ?""",
-                    (
-                        summary,
-                        now_ms(),
-                        meeting["id"],
-                        meeting["title"],
-                        meeting["notes"],
-                        meeting["summary"],
-                    ),
-                ).rowcount
-                == 1
-            )
-
-    def delete(self, meeting_id):
-        with closing(self.connect()) as db, db:
-            db.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
 
 
 def configured_summary(metadata, config):
@@ -2354,6 +2068,7 @@ class Meetings:
             "interrupt": (self.interrupt_from_renderer, (str, str, str)),
             "summarize": (self.generate, (str, str)),
             "copy": (self.copy_text, (str,)),
+            "copyMcpSetup": (self.copy_mcp_setup, (str,)),
         }
         method, args = request.get("method"), request.get("args")
         if (
@@ -2388,7 +2103,13 @@ class Meetings:
             if self.capture and self.capture.lease_id == lease_id:
                 self.interrupt(meeting_id, reason)
 
+    def copy_mcp_setup(self, target):
+        if target not in ("codexCommand", "config"):
+            raise MeetingError("invalid_meeting")
+        self.copy_text(meeting_setup(self.path.parent)[target])
+
     def copy_text(self, text):
         if len(text.encode("utf-8")) > 2 * 1024 * 1024 or "\x00" in text:
             raise MeetingError("meeting_text_limit")
-        self.copy(text)
+        if self.copy(text) == SelectionDisposition.PRESERVED:
+            raise MeetingError("meeting_copy_failed")

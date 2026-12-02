@@ -21,6 +21,11 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
+if __name__ == "__main__" and sys.argv[1:2] == ["--meeting-mcp"]:
+    from clarify.mcp import main as meeting_mcp_main
+
+    sys.exit(meeting_mcp_main(sys.argv[2:]))
+
 from PySide6.QtCore import QTimer, QUrl, Qt  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402

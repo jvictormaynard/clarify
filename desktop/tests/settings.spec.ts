@@ -56,6 +56,64 @@ settingsScenario({ locale: "en" }, () => {
     await expect(create).toBeFocused();
   });
 
+  test("Meetings MCP setup copies connection details and returns keyboard focus", async ({ page }, testInfo) => {
+    await page.evaluate(() => {
+      const desktop = window.clarifyDesktop!;
+      const rpc = desktop.call.bind(desktop);
+      const state: MeetingState = {
+        supported: true, setupReady: true, installStage: null, installProgress: 0,
+        active: null, partial: "", generating: null, summaryAvailable: false,
+        summaryPending: null, summaryError: null, summaryRevision: 0, libraryRevision: 0,
+        error: "", loopback: true,
+      };
+      let failCopy = true;
+      (window as any).__mcpCopied = [];
+      desktop.call = async (channel, method, args) => {
+        if (channel !== "meetings") return rpc(channel, method, args);
+        if (method === "state") return state as any;
+        if (method === "list") return [] as any;
+        if (method === "copyMcpSetup") {
+          if (failCopy) {
+            failCopy = false;
+            throw new Error("clipboard unavailable");
+          }
+          (window as any).__mcpCopied.push(args[0]);
+          return undefined as any;
+        }
+        throw new Error(`Unexpected meeting method: ${method}`);
+      };
+    });
+    await navigate(page, "Meetings");
+    const trigger = page.getByRole("button", { name: "Set up MCP" });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Use meetings in an AI app" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("this profile");
+    for (const width of [640, 820, 1040]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect(page.evaluate(() => document.documentElement.scrollWidth)).resolves.toBe(width);
+      const bounds = await dialog.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(640);
+      await page.screenshot({ animations: "disabled", path: testInfo.outputPath(`meeting-mcp-${width}.png`) });
+    }
+    const codex = dialog.getByRole("button", { name: "Copy Codex command" });
+    await codex.click();
+    await expect(dialog.getByRole("alert")).toHaveText("Could not copy. Try again.");
+    await codex.click();
+    await expect(dialog.getByRole("status")).toHaveText("Copied to clipboard");
+    await dialog.getByRole("button", { name: "Copy configuration" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__mcpCopied)).toEqual([
+      "codexCommand", "config",
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+
   test("meeting shortcut reopens the exact note from Home and summary requires an explicit stop choice", async ({ page }, testInfo) => {
     await page.evaluate(() => {
       const testWindow = window as any;

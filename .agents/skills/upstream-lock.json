@@ -121,8 +121,8 @@
       "bucket": "engineering",
       "source_path": "skills/engineering/prototype",
       "decision": "adapted",
-      "local_skill": "prototype",
-      "reason": "Use Python, QML, or React according to the question; isolate data; remove automatic archival branches and issue writes.",
+      "local_skill": "clarify-prototype",
+      "reason": "Use Python, QML, or React to test a specific Clarify decision. Keep this route distinct from Emil's visual variant picker. Isolate data and omit automatic archival branches and issue writes.",
       "source_files": {
         "agents/openai.yaml": "5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc",
         "LOGIC.md": "f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9",
