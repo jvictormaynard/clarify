@@ -55,6 +55,8 @@ export type MeetingState = {
   captureId?: string | null;
   interruptedId?: string | null;
   releasing?: boolean;
+  /** Increases when account sync changes the list without a local edit. */
+  syncRevision?: number;
 };
 type CaptureAdmission = {
   captureId: string;

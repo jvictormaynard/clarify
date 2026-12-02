@@ -116,6 +116,7 @@ for provider registration, server secrets, native continuation and acceptance ga
 | `GET /v1/snippets` | This account's snippet library and revision |
 | `PUT /v1/snippets` | Replace snippets using `revision` and `entries` |
 | `POST /v1/history/sync` | Synchronize bounded new account records and deletions with a durable cursor |
+| `POST /v1/meetings/sync` | Synchronize meeting documents and deletions with a durable cursor |
 | `POST /v1/dictations` | Retired: HTTP 410, `inference_retired` |
 | `POST /v1/text` | Retired: HTTP 410, `inference_retired` |
 | `GET /v1/text-actions`, `PUT /v1/text-actions` | Read or replace revision-controlled action definitions |
@@ -161,6 +162,12 @@ expose administrator access or processing endpoints.
   A library is data; it cannot grant server inference or select credentials.
 - `/v1/history/sync` stores account records until explicitly deleted. Bounded
   storage and permanent tombstones prevent stale uploads from restoring them.
+  Synchronization does not call a provider.
+- `/v1/meetings/sync` stores account meeting documents until they are deleted.
+  It validates each compressed version 1 document before storage. Each account
+  keeps at most 20,000 live records and 200 MiB of encoded documents. Deleted
+  uploaded records keep a tombstone. Tombstones do not count against the live
+  limit; all rows are limited to 100,000. Account deletion removes them.
   Synchronization does not call a provider.
 - Historical cost, reservation and funding records remain for audit. Retired
   processing endpoints cannot create a new reservation. Legacy cached processing
