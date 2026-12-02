@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.17.4",
-  "base_sha": "8ce955d917a00dacc0ab1033b2ec3f79fac448cc",
+  "base_sha": "6e20e29625623b529964fccb1675f08183182f7c",
   "notes": "Internal TestFlight build for WebKit TURN gathering recovery. Verify Check internet connection and dictation on iPhone using cellular data.",
   "evidence": {
     "build": "98",
     "highest_build": "97",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-01T08:29:39Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46607415495",
+    "checked_at": "2026-12-02T01:40:46Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46789053673",
     "internal_testing": true
   }
 }
