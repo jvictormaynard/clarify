@@ -125,7 +125,7 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
       <Notice>{!access.running ? t("O computador está offline. Pare o acesso e tente novamente.")
         : access.relayConnected ? t("Acesso pela internet ativo.") : t("Acesso disponível na mesma rede Wi-Fi.")}</Notice>
       {access.running && access.relayConfigured && !access.relayConnected && <Notice>
-        {t("Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.")}
+        {t("Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em {computer} e escolha Ativar acesso pela internet.", { computer: access.computerName ?? t("Meu computador") })}
       </Notice>}
       <Row title={t("Manter acesso ao iniciar o Clarify")}>
         <Switch label={t("Manter acesso ao iniciar o Clarify")} checked={access.durable} disabled={busy}
@@ -156,7 +156,7 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
           autoPair.current = true; void run("computerCommand", "enable", "");
         }}>{t("Ativar acesso e gerar QR")}</Button>
       </> : <>
-        <p>{t("No iPhone: Clarify → Conta → Meu computador → Ler QR do computador.")}</p>
+        <p>{t("No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.")}</p>
         <p className="hint">{t("Na primeira conexão, use a mesma rede Wi-Fi.")}</p>
         {image && now < expires && <>
           <div className="computer-qr" ref={qrContainer}><img src={image} alt={t("QR para parear o iPhone")} width={256} height={256} /></div>

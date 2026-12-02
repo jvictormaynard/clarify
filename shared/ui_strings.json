@@ -7779,10 +7779,10 @@
     "en": "Use this computer’s models on your iPhone.",
     "es": "Usa los modelos de este ordenador en el iPhone."
   },
-  "Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.": {
-    "pt": "Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.",
-    "en": "To connect away from Wi-Fi, open Account → My computer on your iPhone and enable internet access.",
-    "es": "Para conectar fuera del Wi-Fi, abre Cuenta → Mi ordenador en el iPhone y activa el acceso por internet."
+  "Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em {computer} e escolha Ativar acesso pela internet.": {
+    "pt": "Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em {computer} e escolha Ativar acesso pela internet.",
+    "en": "To use it away from Wi-Fi, open the Clarify menu on your iPhone, tap {computer} and choose Enable internet access.",
+    "es": "Para usarlo fuera del Wi-Fi, abre el menú de Clarify en el iPhone, toca {computer} y elige Activar el acceso por internet."
   },
   "1 celular pareado": {
     "pt": "1 celular pareado",
@@ -7804,10 +7804,10 @@
     "en": "Allow paired phones to use this computer’s models.",
     "es": "Permite que los móviles emparejados usen los modelos de este ordenador."
   },
-  "No iPhone: Clarify → Conta → Meu computador → Ler QR do computador.": {
-    "pt": "No iPhone: Clarify → Conta → Meu computador → Ler QR do computador.",
-    "en": "On iPhone: Clarify → Account → My computer → Scan computer QR.",
-    "es": "En el iPhone: Clarify → Cuenta → Mi ordenador → Leer QR del ordenador."
+  "No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.": {
+    "pt": "No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.",
+    "en": "On your iPhone, open the Clarify menu, tap Connect your computer and choose Scan computer QR code.",
+    "es": "En el iPhone, abre el menú de Clarify, toca Conecta tu ordenador y elige Leer QR del ordenador."
   },
   "Dispositivos": {
     "pt": "Dispositivos",
@@ -9997,11 +9997,11 @@
   "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.": {
     "pt": "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.",
     "en": "Paired phones show this name. Leave it empty to use this computer's name.",
-    "es": "Los teléfonos vinculados muestran este nombre. Déjalo vacío para usar el nombre de esta computadora."
+    "es": "Los móviles emparejados muestran este nombre. Déjalo vacío para usar el nombre de este ordenador."
   },
   "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.": {
     "pt": "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.",
     "en": "Paired phones stop using this computer until you turn access on again.",
-    "es": "Los teléfonos vinculados dejan de usar esta computadora hasta que vuelvas a activar el acceso."
+    "es": "Los móviles emparejados dejan de usar este ordenador hasta que vuelvas a activar el acceso."
   }
 }
