@@ -257,7 +257,10 @@ class PracticeController:
 
 
 def practice_readiness(
-    settings, can_start, local_model_ready=lambda _model, _device: False
+    settings,
+    can_start,
+    local_model_ready=lambda _model, _device: False,
+    recording_setup=None,
 ):
     """Read persisted route readiness without testing credentials or capturing audio."""
     if (
@@ -273,6 +276,18 @@ def practice_readiness(
     account = settings.accountState
     if account.get("busy") or account.get("pending") or settings.hotkeyCaptureAction:
         return "practice_busy"
+    if recording_setup is not None:
+        problem = recording_setup()
+        if problem is None:
+            return ""
+        message, page = problem
+        if not page:
+            return "practice_busy"
+        if page == "account":
+            return "practice_session"
+        if message == "recording_speech_install":
+            return "practice_model"
+        return "practice_configuration"
     if account.get("managed") or account.get("signedIn"):
         # The provider/account owner revalidates session and quota on processing.
         if not account.get("signedIn"):

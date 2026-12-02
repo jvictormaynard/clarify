@@ -108,6 +108,11 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
 .pill-tooltip { display: none; }
 .pill-idle .pill-tooltip { position: absolute; display: inline-flex; align-items: center; gap: 4px; bottom: calc(100% + 9px); left: 50%; translate: -50% 4px; opacity: 0; pointer-events: none; white-space: nowrap; background: var(--pill-tooltip-background); color: var(--foreground); border: 1px solid var(--pill-tooltip-border); border-radius: 999px; padding: 7px 13px; font-size: 14px; line-height: 20px; font-weight: 400; box-shadow: var(--pill-tooltip-shadow); transition: opacity 140ms ease, translate 140ms ease; }
 .pill-tooltip kbd { font: inherit; }
+.pill-disabled-mic { position: relative; display: inline-flex; }
+.pill-disabled-mic:hover .pill-tooltip { opacity: 1; translate: -50% 0; }
+.pill-capture { max-width: calc(100% - 16px); }
+.workflow-pill[data-setup-feedback="true"],
+.workflow-pill[data-setup-feedback="true"] .pill-feedback-layer { transition: none; }
 .pill-idle button:not([aria-expanded="true"]):hover .pill-tooltip, .pill-idle button:not([aria-expanded="true"]):focus-visible .pill-tooltip { opacity: 1; translate: -50% 0; transition-delay: 160ms; }
 @starting-style { .pill-motion-layer[data-visible="true"] { opacity: 0; translate: 0 3px; } }
 

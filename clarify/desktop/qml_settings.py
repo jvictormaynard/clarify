@@ -3769,6 +3769,14 @@ class QmlSettingsController(QObject):
             return False
         return self._browse_local(self._local_profile, devices[index]["id"])
 
+    def browse_saved_transcription_model(self) -> None:
+        if self.localAsrBusy or self.localBenchmarkBusy:
+            return
+        config = self.repositories.config.load()
+        route = config.workflow("transcription")
+        if route.provider_id == LOCAL_ASR_PROVIDER_ID:
+            self._browse_local(route.model_id, config.local_asr_device)
+
     def _browse_local(self, model, device, *, exact_pack=False):
         if not self._processing_allowed():
             return False

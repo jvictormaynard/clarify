@@ -51,6 +51,7 @@ export interface WorkflowState {
   showRecordingStop: boolean; refinementFailed: boolean; canShowResult: boolean;
   recoveryResultVisible: boolean; canRetryTranscription: boolean; cancellationVisible: boolean; canUndoCancellation: boolean;
   feedbackVisible: boolean; feedbackOperationId: number; feedbackTitle: string; completionId: string; recordingShortcut: string;
+  recordingSetupMessage: string; recordingSetupAvailable: boolean; recordingSetupFeedback: boolean; canOpenRecordingSetup: boolean;
   transitionPending: boolean; writingStyleCaption: string; writingStyleFinished: boolean;
   writingStyleApplied: boolean; mode: string; language: string;
   translationOptions: {code: string; label?: string; name?: string}[];
@@ -61,7 +62,7 @@ export interface WorkflowState {
   updateAvailable: boolean; updateBusy: boolean; updateVersion: string;
   dictationWritingStyle: WritingStyle | ''; writingStyleRefinementAllowed: boolean;
 }
-type Method = 'startRecordingFromButton' | 'stopRecording' | 'cancelRecording' | 'chooseTranslation' | 'cancelTranslation' | 'openSettings' | 'openFiles' | 'showResult' | 'copyResult' | 'finish' | 'reset' | 'undoCancellation' | 'dismissFeedback' | 'retryTranscription' | 'pasteLastTranscription' | 'toggleWindow' | 'quit' | 'runTextAction' | 'selectQuickMicrophone' | 'refreshMicrophones' | 'installUpdate';
+type Method = 'startRecordingFromButton' | 'stopRecording' | 'cancelRecording' | 'chooseTranslation' | 'cancelTranslation' | 'openSettings' | 'openRecordingSetup' | 'resolveRecordingSetup' | 'openFiles' | 'showResult' | 'copyResult' | 'finish' | 'reset' | 'undoCancellation' | 'dismissFeedback' | 'retryTranscription' | 'pasteLastTranscription' | 'toggleWindow' | 'quit' | 'runTextAction' | 'selectQuickMicrophone' | 'refreshMicrophones' | 'installUpdate';
 type MeetingIndicator = { status?: MeetingActivity; id?: string; level?: number };
 function languageName(code: string, locale: string) {
   const name = new Intl.DisplayNames([locale], {type:'language'}).of(code) || code;
@@ -71,7 +72,7 @@ export function Pill() {
   const [state, setState] = useState<Partial<WorkflowState>>({surface: 'idle'});
   const [{ status: meetingActivity, id: meetingId, level: meetingLevel }, setMeeting] = useState<MeetingIndicator>({});
   const meetingActive = !!meetingActivity && meetingActivity !== "interrupted";
-  const result = !meetingActive && ['result', 'voice_result', 'voice_error'].includes(state.surface || '');
+  const result = !meetingActive && !state.recordingSetupFeedback && ['result', 'voice_result', 'voice_error'].includes(state.surface || '');
   const translation = !meetingActive && state.surface === 'translation_picker';
   const [openingMeeting, setOpeningMeeting] = useState(false);
   const [error, setError] = useState('');
@@ -133,8 +134,8 @@ export function Pill() {
     if (!state.feedbackVisible || meetingActive) return;
     const layout = feedbackLayer.current && getComputedStyle(feedbackLayer.current);
     const inset = layout ? parseFloat(layout.paddingLeft) + parseFloat(layout.paddingRight) + parseFloat(layout.columnGap) : 60;
-    setFeedbackWidth(Math.min(620, Math.max(120, Math.ceil((feedbackLabel.current?.scrollWidth || 0) + (feedbackActions.current?.offsetWidth || 0) + inset + 2))));
-  }, [meetingActive, state.feedbackVisible, state.feedbackTitle, state.canUndoCancellation, state.canRetryTranscription, state.canShowResult, state.recoveryResultVisible, state.refinementFailed, state.surface, state.uiLanguage, state.targetIcon]);
+    setFeedbackWidth(Math.min(620, Math.max(120, Math.ceil((feedbackLabel.current?.getBoundingClientRect().width || 0) + (feedbackActions.current?.getBoundingClientRect().width || 0) + inset + 2))));
+  }, [meetingActive, state.feedbackVisible, state.feedbackTitle, state.canUndoCancellation, state.canRetryTranscription, state.canShowResult, state.recoveryResultVisible, state.refinementFailed, state.recordingSetupFeedback, state.canOpenRecordingSetup, state.surface, state.uiLanguage, state.targetIcon]);
   useLayoutEffect(() => {
     if (completion && doneContent.current) setDoneWidth(Math.max(72, Math.ceil(doneContent.current.getBoundingClientRect().width) + 24));
   }, [completion, meetingActive, state.uiLanguage]);
@@ -163,11 +164,12 @@ export function Pill() {
       if (menu || languageMenu) { if (menu) moreOptions.current?.focus(); setMenu(false); setLanguageMenu(false); return; }
       if (translation) run('cancelTranslation');
       else if (result) run('reset');
+      else if (state.recordingSetupFeedback && state.feedbackVisible) run('dismissFeedback', state.feedbackOperationId);
       else dock.collapse();
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [translation, result, menu, languageMenu, submenu]);
+  }, [translation, result, menu, languageMenu, submenu, state.recordingSetupFeedback, state.feedbackVisible, state.feedbackOperationId]);
   useEffect(() => {
     if (!translation) return;
     const focusLanguage = () => {
@@ -199,10 +201,10 @@ export function Pill() {
     return () => clearTimeout(timer);
   }, [state.completionId, state.busy, state.recording, state.transitionPending, state.feedbackVisible]);
   useEffect(() => {
-    if (!state.feedbackVisible || state.canRetryTranscription || state.recoveryResultVisible) return;
+    if (!state.feedbackVisible || state.canRetryTranscription || state.recoveryResultVisible || state.recordingSetupFeedback) return;
     const timer = setTimeout(() => run('dismissFeedback', state.feedbackOperationId), state.cancellationVisible || state.refinementFailed ? 5000 : 3200);
     return () => clearTimeout(timer);
-  }, [state.feedbackVisible, state.feedbackOperationId, state.canRetryTranscription, state.recoveryResultVisible, state.cancellationVisible, state.refinementFailed]);
+  }, [state.feedbackVisible, state.feedbackOperationId, state.canRetryTranscription, state.recoveryResultVisible, state.cancellationVisible, state.refinementFailed, state.recordingSetupFeedback]);
   // Native hit testing must follow the painted edges throughout expansion.
   useLayoutEffect(() => {
     const host = electron();
@@ -237,13 +239,13 @@ export function Pill() {
   const done = !!completion && !processing && !state.recording && !state.feedbackVisible;
   const capture = !meetingActive && !!(state.recording || processing || state.feedbackVisible || done);
   const starting = capture && ((state.transitionPending && !state.canRetryTranscription && !state.cancellationVisible) || (state.recording && !state.recordingReady));
-  const problem = !!state.feedbackVisible && (state.surface === 'error' || state.surface === 'voice_error' || !!state.refinementFailed);
+  const problem = !!state.feedbackVisible && (state.surface === 'error' || state.surface === 'voice_error' || !!state.refinementFailed || !!state.recordingSetupFeedback);
   const width = state.feedbackVisible ? feedbackWidth : done ? doneWidth : state.recording ? (state.showRecordingStop ? (starting ? 112 : 128) : starting ? (state.targetIcon ? 96 : 72) : state.targetIcon ? 104 : 72) : state.targetIcon ? 96 : 72;
   const meeting = !capture && !result && !translation ? meetingActivity : undefined;
   const meetingRecording = meeting === "recording";
   const collapsed = !dock.expanded && !capture && !result && !translation && !meeting && !menu && !languageMenu && !error;
   return <main className="pill-stage" onPointerDownCapture={dock.press} onPointerUpCapture={dock.release} onPointerCancelCapture={dock.release}>
-    <section data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined} data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible} data-feedback-problem={problem} data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording} data-meeting={meeting} className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${meeting ? ' pill-meeting' : ''}${collapsed ? ' pill-collapsed' : ''}`} aria-label={meeting ? meetingsLabel(meeting) : t(state.status || 'Clarify')} aria-busy={!!starting}
+    <section data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined} data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible} data-setup-feedback={!!state.recordingSetupFeedback} data-feedback-problem={problem} data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording} data-meeting={meeting} className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${meeting ? ' pill-meeting' : ''}${collapsed ? ' pill-collapsed' : ''}`} aria-label={meeting ? meetingsLabel(meeting) : t(state.status || 'Clarify')} aria-busy={!!starting}
       style={{ width: capture && !result && !translation ? width : undefined }}
       tabIndex={!meeting && !capture && !result && !translation ? 0 : undefined}
       onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave}
@@ -282,9 +284,12 @@ export function Pill() {
           {state.showRecordingStop && <div className="pill-stop">{button('Parar gravação', <Square />, 'stopRecording', !state.recordingReady || !!state.feedbackVisible)}</div>}
         </div>
         <div ref={feedbackLayer} className="pill-feedback-layer" data-visible={!!state.feedbackVisible} aria-hidden={!state.feedbackVisible}>
-          <span ref={feedbackLabel} className="pill-feedback-label">{t(feedback.feedbackTitle || '')}</span>
+          <span className="pill-feedback-label"><span ref={feedbackLabel}>{t(feedback.feedbackTitle || '')}</span></span>
           <div ref={feedbackActions} className="pill-feedback-actions">
-            {feedback.cancellationVisible ? <button className="pill-undo" disabled={!state.feedbackVisible || !state.canUndoCancellation} onClick={() => run('undoCancellation')}>{t('Desfazer')}</button> : <>
+            {feedback.recordingSetupFeedback ? <>
+              {feedback.canOpenRecordingSetup && <button className="pill-undo" disabled={!state.feedbackVisible} onClick={() => run('openRecordingSetup', state.feedbackOperationId)}>{t('recording_fix_setup')}</button>}
+              <button aria-label={t('Fechar')} disabled={!state.feedbackVisible} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
+            </> : feedback.cancellationVisible ? <button className="pill-undo" disabled={!state.feedbackVisible || !state.canUndoCancellation} onClick={() => run('undoCancellation')}>{t('Desfazer')}</button> : <>
               {feedback.recoveryResultVisible ? button('Copiar', <Copy />, 'copyResult', !state.feedbackVisible) : feedback.canShowResult && button('Ver resultado', <Copy />, 'showResult', !state.feedbackVisible)}
               {feedback.canRetryTranscription && button('Tentar novamente', <RotateCcw />, 'retryTranscription', !state.feedbackVisible)}
               <button aria-label={t('Fechar')} disabled={!state.feedbackVisible} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
@@ -304,7 +309,10 @@ export function Pill() {
             </button>}
         </>}
         {(!meeting || meeting === "interrupted") && <>
-          {button('Iniciar gravação', <Mic />, 'startRecordingFromButton')}
+          {state.recordingSetupMessage ? <span className="pill-disabled-mic">
+            <button type="button" aria-label={t('Iniciar gravação')} aria-description={t(state.recordingSetupMessage)} disabled><Mic /></button>
+            <span className="pill-tooltip" aria-hidden="true">{t(state.recordingSetupMessage)}</span>
+          </span> : button('Iniciar gravação', <Mic />, 'startRecordingFromButton')}
           {electron()?.separateMeetingWindow && !meetingActivity && <button type="button" className="pill-new-meeting"
             aria-label={meetingText('create')} disabled={openingMeeting} onClick={event => {
               if (event.detail <= 1) void newMeeting();
@@ -328,6 +336,7 @@ export function Pill() {
       }}><LanguageMark code={code} /><span>{code === 'auto' ? t('Idioma original') : languageName(code, state.uiLanguage || 'en')}</span>{state.language === code && <Check className="language-selected" />}</button>)}
     </nav>}
     {menu && <nav ref={quickMenu} data-pill-interactive className="pill-menu pill-quick-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Mais opções')}>
+      {state.recordingSetupAvailable && <button aria-description={t(state.recordingSetupMessage || '')} onPointerEnter={() => hoverSubmenu(null)} onClick={() => run('resolveRecordingSetup')}><TriangleAlert />{t('recording_fix_setup')}</button>}
       <button ref={microphoneTrigger} className="pill-submenu-trigger" aria-haspopup="menu" aria-expanded={submenu === 'microphone'}
         onPointerEnter={() => hoverSubmenu('microphone')} onClick={() => openSubmenu('microphone')}
         onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); openSubmenu('microphone', true); } }}><Mic />{t('Microfone')}<ChevronRight className="pill-submenu-chevron" aria-hidden /></button>

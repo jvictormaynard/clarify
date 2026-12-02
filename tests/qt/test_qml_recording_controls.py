@@ -27,7 +27,49 @@ class RecordingControlsTests(unittest.TestCase):
     def setUp(self):
         self.service = Service()
         self.queue = []
-        self.bridge = QmlWorkflowBridge(self.service, dispatch_runner=self.queue.append)
+        self.problem = None
+        self.bridge = QmlWorkflowBridge(
+            self.service,
+            dispatch_runner=self.queue.append,
+            recording_setup=lambda: (self.problem, None),
+        )
+
+    def test_setup_block_stops_button_toggle_and_hold_before_dispatch(self):
+        self.problem = ("recording_speech_install", "services")
+        for start in (
+            self.bridge.startRecordingFromButton,
+            lambda: self.bridge.handleHotkey("recording_hotkey"),
+            lambda: self.bridge.handleHotkey("recording_hold_press"),
+        ):
+            with self.subTest(start=start):
+                start()
+                self.assertEqual(self.bridge.recordingSetupMessage, self.problem[0])
+                self.assertTrue(self.bridge.feedbackVisible)
+                self.assertEqual(self.queue, [])
+                self.bridge.handleHotkey("recording_hold_release")
+
+        pages = []
+        self.bridge.recordingSetupRequested.connect(pages.append)
+        self.bridge.openRecordingSetup(self.bridge.feedbackOperationId)
+        self.assertEqual(pages, ["services"])
+        self.assertFalse(self.bridge.feedbackVisible)
+        self.problem = None
+        self.bridge.refreshRecordingSetup()
+        self.assertEqual(self.bridge.recordingSetupMessage, "")
+        self.bridge.handleHotkey("recording_hold_press")
+        self.queue.pop(0)()
+        self.assertIsInstance(self.service.commands[-1], StartDictation)
+
+    def test_setup_change_blocks_a_queued_recording(self):
+        self.bridge.handleHotkey("recording_hold_press")
+        self.problem = ("recording_rewrite_model", "refinement")
+        self.bridge.refreshRecordingSetup()
+        self.queue.pop(0)()
+        self.assertEqual(self.service.commands, [])
+        self.assertTrue(self.bridge.feedbackVisible)
+        self.assertEqual(self.bridge.feedbackTitle, "recording_rewrite_model")
+        self.bridge.handleHotkey("recording_hold_release")
+        self.assertEqual(self.queue, [])
 
     def test_mouse_start_has_stop_and_release_does_not_stop_it(self):
         self.bridge.startRecordingFromButton()

@@ -626,6 +626,11 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   assert.equal(pill.options.focusable, false); assert.equal(pill.options.webPreferences.sandbox, true);
   input.write('{"event":"workflow","state":{"surface":"recording"}}\n');
   assert.equal(pill.focusable, false); assert.equal(pill.focused, undefined);
+  input.write('{"event":"workflow","state":{"surface":"idle","recordingSetupFeedback":true,"feedbackVisible":true}}\n');
+  assert.equal(pill.focusable, true); assert.equal(pill.focused, undefined);
+  input.write('{"event":"recording-setup","page":"services:groq"}\n');
+  assert.equal(settings.messages.at(-1).value, 'recording-setup');
+  assert.equal(settings.messages.at(-1).target, 'services:groq');
   input.write('{"event":"workflow","state":{"surface":"translation_picker"}}\n');
   assert.equal(pill.focusable, true); assert.equal(pill.focused, true);
   input.write('{"event":"workflow","state":{"surface":"voice_result"}}\n');
