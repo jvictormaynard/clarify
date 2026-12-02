@@ -4,7 +4,6 @@ import { ActionRow, Button, Card, Group, IconTile, PressableScale, Section, Stat
 import { t } from '../i18n';
 import { report, useClarify } from '../state/clarify';
 import { computerStatus } from '../processing';
-import { AccountSignIn } from './account-sign-in';
 import type { AccountSnapshot } from '../../modules/clarify-core';
 
 // Hosted accounts can still switch to computer processing. Computer mode needs no choice.
@@ -125,7 +124,9 @@ function AnywhereAccess({ reach, account, busy, reachable, accountCommand, refre
     ? 'Entre com a mesma conta Clarify aqui e no computador. Depois, o iPhone conecta por qualquer rede.' : message;
   return <Section title={t('Usar em qualquer rede')}>
     <Text testID="computer.remote-status" accessibilityLiveRegion="polite" style={[ui.body, { color: c.text }]}>{t(text)}</Text>
-    {(reach === 'sign_in' || (reach === 'computer_sign_in' && !account.signedIn)) && <AccountSignIn account={account} busy={busy} command={accountCommand} />}
+    {/* One step, one button. The Account page owns the email and code flow. */}
+    {(reach === 'sign_in' || (reach === 'computer_sign_in' && !account.signedIn)) && <Button primary testID="computer.sign-in" disabled={busy}
+      onPress={() => router.push('/account')}>{t('Entrar ou criar conta')}</Button>}
     {reach === 'reauthenticate' && reachable && <Button primary testID="computer.reauthenticate" disabled={busy} loading={busy}
       onPress={() => void accountCommand('logout').catch(report)}>{t('Entrar novamente')}</Button>}
     {reach === 'authorize' && reachable && <Button primary testID="computer.authorize-remote" disabled={busy}

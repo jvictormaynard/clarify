@@ -91,6 +91,18 @@ computer. Do not use either color for a button background or a large surface.
 | `Steps` | Numbered steps for a short setup task, one sentence each. Use it instead of a long path written in one paragraph. |
 | `NatureCard` | The image card for onboarding and guides. Do not use it as a page introduction; tab pages use the `WorkspaceHeader` subtitle. |
 
+### Space between stacked controls
+
+Fields, buttons and help text that stack must never touch. `Group` (and so
+`Section`) spaces only its direct children, and `Card` uses its own `gap`. A
+component that renders several controls must return one `View` with
+`gap: space.sm`, not a bare fragment, so it keeps its spacing in any container.
+`AccountSignIn` is the example. A separator between two ways to continue, such
+as "Ou continue com seu e-mail", is a short line on each side of the text.
+
+Keep a multi-step form (email, then code) on its own screen. Another page shows
+the step it needs as one sentence and one button that opens that screen.
+
 ## Navigation
 
 The tab bar has four tabs: Home, Library, Style and Actions. Library holds the

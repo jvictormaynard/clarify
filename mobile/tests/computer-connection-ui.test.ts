@@ -28,14 +28,13 @@ function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready
       IconTile: 'IconTile', PressableScale: 'PressableScale', Section: 'Section', StatusPill: 'StatusPill', Steps: 'Steps',
       radius: { round: 999 }, space: { xxs: 4, xs: 8, sm: 12, md: 16, lg: 20, xl: 24 }, type: { title: {}, label: {} },
       ui: { section: {}, body: {}, small: {} }, usePalette: () => ({ text: '#fff', muted: '#aaa' }) };
-    if (name === 'expo-router') return { router: { push() {} } };
+    if (name === 'expo-router') return { router: { push(path) { commands.push(['push', path]); } } };
     if (name === '../i18n') return { t: text => text };
     if (name === '../state/clarify') return { useClarify: () => ({ account, accountBusy: busy,
       accountCommand: async (...args) => { commands.push(['account', ...args]); },
       computerCommand: async (...args) => { commands.push(['computer', ...args]); },
     }), report() {} };
     if (name === '../processing') return { computerStatus: value => value };
-    if (name === './account-sign-in') return { AccountSignIn: signIn };
     throw new Error(`Unexpected import: ${name}`);
   } };
   vm.runInNewContext(code, sandbox);
@@ -67,22 +66,23 @@ test('one connection: a working internet path shows no setup section and no Wi-F
     assert.equal(f.find('computer.remote-recover'), undefined);
     assert.equal(f.find('computer.authorize-remote'), undefined);
     assert.equal(f.find('computer.scan'), undefined);
-    assert.equal(f.nodes.some(n => n.type === f.signIn), false);
+    assert.equal(f.find('computer.sign-in'), undefined);
   }
 });
 
-test('without the account the phone works on Wi-Fi and offers sign-in as the one next step', () => {
+test('without the account the phone works on Wi-Fi and offers sign-in as the one next step', async () => {
   const signedOut = fixture('webrtc_account_required', { signedIn: false });
   assert.equal(signedOut.find('computer.reach').props.children, 'Funciona só na mesma rede Wi-Fi.');
   assert.match(signedOut.find('computer.remote-status').props.children, /mesma conta Clarify do computador/);
-  assert.equal(signedOut.nodes.some(n => n.type === signedOut.signIn), true);
+  await signedOut.find('computer.sign-in').props.onPress();
+  assert.deepEqual(signedOut.commands, [['push', '/account']]);
   // The computer has no internet key yet: sign in there; the iPhone receives it.
   const computerSignedOut = fixture('webrtc_pairing_required');
   assert.match(computerSignedOut.find('computer.remote-status').props.children, /No computador, entre/);
   assert.equal(computerSignedOut.find('computer.remote-scan'), undefined);
-  assert.equal(computerSignedOut.nodes.some(n => n.type === computerSignedOut.signIn), false);
+  assert.equal(computerSignedOut.find('computer.sign-in'), undefined);
   const bothSignedOut = fixture('webrtc_pairing_required', { signedIn: false });
-  assert.equal(bothSignedOut.nodes.some(n => n.type === bothSignedOut.signIn), true);
+  assert.ok(bothSignedOut.find('computer.sign-in')?.props.primary);
   assert.match(bothSignedOut.find('computer.remote-status').props.children, /aqui e no computador/);
 });
 
@@ -103,7 +103,7 @@ test('older computers keep their explicit recovery actions', async () => {
   assert.equal(pending.find('computer.reach').props.children, 'Ativando o acesso em qualquer rede…');
   const old = fixture('webrtc_unconfigured', { signedIn: false });
   assert.match(old.find('computer.remote-status').props.children, /Atualize o Clarify/);
-  assert.equal(old.nodes.some(n => n.type === old.signIn), false);
+  assert.equal(old.find('computer.sign-in'), undefined);
 });
 
 test('disconnect is its own destructive row and requires a separate confirmation', async () => {

@@ -34,7 +34,7 @@ function fixture(file, modules = {}, globals = {}) {
     };
     if (name === 'react-native') return { TextInput: 'TextInput', Text: 'Text', View: 'View' };
     if (name === '../i18n') return { t: text => text };
-    if (name === './ui') return { Button: 'Button', TextButton: 'TextButton', StepContent: 'StepContent', Title: 'Title', ui: {}, usePalette: () => ({}) };
+    if (name === './ui') return { Button: 'Button', TextButton: 'TextButton', StepContent: 'StepContent', Title: 'Title', ui: {}, space: { xxs: 4, xs: 8, sm: 12 }, usePalette: () => ({}) };
     if (name === 'expo-symbols') return { SymbolView: 'SymbolView' };
     if (name === './onboarding-ui') return { OnboardingTitle: 'Title', OnboardingHeader: 'Header', KeyboardSetupIllustration: 'Illustration', PrivacyNote: 'PrivacyNote', onboardingStyles: {} };
     if (name === './draft-text-input') return { DraftTextInput: 'DraftTextInput' };
