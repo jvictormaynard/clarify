@@ -45,6 +45,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+import computer_library
 from computer_relay_client import ComputerRelayClient
 from computer_processing import (
     ComputerActionChanged,
@@ -1085,6 +1086,9 @@ class ComputerHost:
             "text": "POST",
             "session": "DELETE",
             "remote": "POST",
+            "library": "GET",
+            "library/dictionary": ("GET", "PUT"),
+            "library/snippets": ("GET", "PUT"),
         }
         route = path[len(_PREFIX) :] if path.startswith(_PREFIX) else ""
         if route.startswith("operations/"):
@@ -1094,7 +1098,7 @@ class ComputerHost:
             expected = routes[route]
         else:
             raise _APIError(404, "not_found")
-        if method != expected:
+        if method not in (expected if isinstance(expected, tuple) else (expected,)):
             raise _APIError(405, "method_not_allowed")
         if route == "pair":
             body = read_body(4096)
@@ -1109,6 +1113,14 @@ class ComputerHost:
             elif route in {"dictations", "text"}:
                 body = read_body(MAX_BODY_BYTES)
                 result = self._process(device, route, body)
+            elif route.startswith("library"):
+                section = route[len("library/") :] or None
+                body = (
+                    read_body(computer_library.MAX_REQUEST_BYTES)
+                    if method == "PUT"
+                    else read_body(None)
+                )
+                result = self._library(section, body)
             else:
                 read_body(None)
                 if route == "status":
@@ -1165,6 +1177,25 @@ class ComputerHost:
             reply(error.status, {"error": error.code})
         except Exception:
             reply(500, {"error": "internal_error"})
+        return result
+
+    def _library(self, section, body):
+        """Persisted rows only. The processor's owner serializes desktop effects."""
+        with self._lock:
+            self._require_started()
+            generation = self._generation
+        read = getattr(self.processor, "read_library", None)
+        write = getattr(self.processor, "write_library", None)
+        if not callable(read) or not callable(write):
+            raise _APIError(404, "not_found")
+        try:
+            result = read(section) if body is None else write(section, body)
+        except computer_library.ComputerLibraryError as error:
+            raise _APIError(error.status, error.code) from None
+        with self._lock:
+            self._require_started()
+            if generation is not self._generation:
+                raise _APIError(503, "host_stopped")
         return result
 
     def _require_started(self):

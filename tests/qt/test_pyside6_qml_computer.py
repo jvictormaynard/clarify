@@ -401,6 +401,49 @@ class ComputerControllerTests(unittest.TestCase):
         self.assertFalse(self.controller.snapshot()["running"])
         self.assertEqual(self.controller.snapshot()["error"], "failed")
 
+    def test_library_calls_run_on_qt_thread_and_never_after_a_reported_timeout(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        from computer_library import ComputerLibraryError
+
+        threads = []
+        owner = Mock()
+        owner.read_remote_library.side_effect = lambda section: (
+            threads.append(threading.get_ident()) or {"section": section}
+        )
+        self.controller.bind_library(owner)
+        self.controller._owner_calls._timeout = 0.2
+
+        def code(future):
+            with self.assertRaises(ComputerLibraryError) as error:
+                future.result(3)
+            return error.exception.code
+
+        with ThreadPoolExecutor(max_workers=1) as host:
+            pending = host.submit(self.controller.read_library, "dictionary")
+            deadline = time.monotonic() + 3
+            while not pending.done() and time.monotonic() < deadline:
+                self.app.processEvents()
+            self.assertEqual(pending.result(), {"section": "dictionary"})
+            self.assertEqual(threads, [threading.get_ident()])
+
+            # The Qt thread is blocked: the host reports busy, so the queued
+            # write must not run later.
+            late = host.submit(self.controller.write_library, "snippets", {})
+            self.assertEqual(code(late), "library_busy")
+            self.app.processEvents()
+            owner.write_remote_library.assert_not_called()
+
+            self.controller._owner_calls._timeout = 5
+            waiting = host.submit(self.controller.read_library, None)
+            while not self.controller._owner_calls._jobs:
+                time.sleep(0.001)
+            started = time.monotonic()
+            self.controller.shutdown()
+            self.assertEqual(code(waiting), "library_unavailable")
+            self.assertLess(time.monotonic() - started, 2)
+            self.assertEqual(len(threads), 1)
+
     def test_shutdown_drains_mobile_work_before_shared_provider_shutdown(self):
         from clarify.desktop.qml_runtime import QtWorkflowRuntime
 
