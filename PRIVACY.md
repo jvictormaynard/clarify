@@ -77,7 +77,8 @@ Internet access stays disabled without an operator-configured signaling endpoint
 ## Account information and security
 
 The service stores the email address, verified account status, sessions,
-account dictionary, account snippets, action definitions and synchronized history.
+account dictionary, account snippets, action definitions, synchronized history
+and, when you turn on meeting sync, synced meetings.
 Historical processing and funding records remain for accounting; new processing
 does not consume a Clarify inference allocation.
 Resend delivers the email codes. Enter the code in the app; the email does not
@@ -138,7 +139,8 @@ system audio, it also transcribes sound from apps on Windows and macOS 14.2 or
 later. On macOS, Clarify requests system audio access and captures only audio.
 Clarify does not save meeting audio. It saves meeting notes, transcripts and
 summaries in the local profile. You can delete
-them from Meetings. They do not sync with your Clarify account. If you request
+them from Meetings. They stay on this computer unless you turn on meeting sync.
+If you request
 a summary, Clarify sends the transcript and your notes to the configured
 text model on this computer.
 When speaker labels are enabled, Clarify analyzes voices on the device. It
@@ -156,6 +158,18 @@ speech with nearby clean speech to match speaker labels in the same meeting.
 Audio and voice vectors stay in memory and are released when processing ends.
 Clarify saves recovered text and any supported labels alongside the original
 transcript.
+
+When you sign in to a Clarify account, Desktop Meetings syncs with that
+account, like account history. There is no separate setting. A synced meeting
+contains its title, notes, generated notes and transcript with times and speaker
+names. Audio is not sent. The account service stores synced meetings in your
+account, and they travel over HTTPS. Meetings on the computer, including those
+recorded while signed out, sync with the account you sign in to. Your other
+signed-in computers receive them. Deleting a meeting removes it from your account
+and your other computers; the computer that recorded it keeps its copy when you
+delete it elsewhere. When you sign out, meetings received from that account are
+hidden. Account deletion removes them from the service and this computer. An AI
+app that you connect through MCP can read the synced meetings on that computer.
 
 iPhone stopped recordings remain in the app's private Application Support
 storage until explicit deletion from a History item in Dictation. Audio is excluded from device
