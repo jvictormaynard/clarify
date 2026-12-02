@@ -32,7 +32,10 @@ class QuickActionsTests(unittest.TestCase):
             state=WorkflowState(), subscribe=lambda listener: None
         )
         paste = Mock()
-        bridge = QmlWorkflowBridge(service, paste_runner=paste)
+        pending = []
+        bridge = QmlWorkflowBridge(
+            service, paste_runner=paste, dispatch_runner=pending.append
+        )
         self.assertFalse(bridge.canPasteLastTranscription)
         bridge._on_workflow_state(
             WorkflowState(
@@ -65,6 +68,9 @@ class QuickActionsTests(unittest.TestCase):
         self.assertFalse(
             QmlWorkflowBridge(service, paste_runner=paste).canPasteLastTranscription
         )
+        self.assertTrue(bridge.handleHotkey("recording_hold_press"))
+        self.assertEqual(len(pending), 1)
+        self.assertFalse(bridge.pasteLastTranscription())
 
     def test_menu_does_not_replace_external_target(self):
         external = SelectionTarget(123, r"C:\Apps\Editor.exe")

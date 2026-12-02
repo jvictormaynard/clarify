@@ -278,10 +278,11 @@ class MacGlobalHotkeyBackend(QObject):
 
     triggered = Signal(str)
     restarted = Signal()
+    recordingShortcutReset = Signal()
     availabilityChanged = Signal(list)
     shortcutCaptured = Signal(object)
     _native_event = Signal(int, int, bool)
-    _keyboard_action = Signal(int, int, bool)
+    _keyboard_action = Signal(int, int, str)
 
     def __init__(
         self,
@@ -360,6 +361,7 @@ class MacGlobalHotkeyBackend(QObject):
             raise
         self._settings = settings
         self._reset_keyboard()
+        self.recordingShortcutReset.emit()
         self._release_hold()
         unavailable.extend(shortcut.display for shortcut in unsupported.values())
         if unavailable != self._unavailable:
@@ -442,46 +444,55 @@ class MacGlobalHotkeyBackend(QObject):
         self._modifier_blocked = bool(self._modifier_flags)
 
     def _is_hold(self, number):
-        return (
-            self._actions.get(number) == HotkeyAction.RECORDING.value
-            and self._settings.activation_mode is ActivationMode.PUSH_TO_TALK
-        )
+        return self._actions.get(number) == HotkeyAction.RECORDING.value
 
     def _start_modifier_hold(self):
         number = self._keyboard_bindings.get(self._modifier_chord)
         if self._is_hold(number):
             self._keyboard_hold = number
-            self._emit_keyboard_action(number, True)
+            self._emit_keyboard_action(number, "press")
 
-    def _emit_keyboard_action(self, number, pressed):
-        self._keyboard_action.emit(self._keyboard_generation, number, pressed)
+    def _emit_keyboard_action(self, number, phase):
+        self._keyboard_action.emit(self._keyboard_generation, number, phase)
 
-    def _dispatch_keyboard(self, generation, number, pressed):
+    def _dispatch_keyboard(self, generation, number, phase):
         if generation != self._keyboard_generation or self._capturing:
             return
         if number == _KEYBOARD_ESCAPE:
             self.triggered.emit("escape")
+        elif phase in {"tap", "modifier_down", "modifier_cancel"}:
+            self.triggered.emit(f"recording_shortcut_{phase}")
         else:
-            self._dispatch(self._generation, number, pressed)
+            self._dispatch(self._generation, number, phase == "press")
 
     def _release_keyboard_hold(self):
         if self._keyboard_hold is not None:
-            self._emit_keyboard_action(self._keyboard_hold, False)
+            self._emit_keyboard_action(self._keyboard_hold, "release")
             self._keyboard_hold = None
 
-    def _finish_chord(self, chord):
+    def _cancel_modifier_candidate(self):
+        number = self._keyboard_bindings.get(self._modifier_chord)
+        if self._keyboard_hold is None and self._is_hold(number):
+            self._emit_keyboard_action(number, "modifier_cancel")
+
+    def _finish_chord(self, chord, held):
         if self._capturing:
             self.shortcutCaptured.emit(chord.definition())
         else:
             number = self._keyboard_bindings.get(chord)
-            if number is not None and not self._is_hold(number):
-                self._emit_keyboard_action(number, True)
-                self._emit_keyboard_action(number, False)
+            if number is None or held:
+                return
+            if self._is_hold(number):
+                self._emit_keyboard_action(number, "tap")
+            else:
+                self._emit_keyboard_action(number, "press")
+                self._emit_keyboard_action(number, "release")
 
     def _keyboard_event(self, kind, code, flags, repeat):
         if kind in TAP_DISABLED:
             if self._held in self._keyboard_bindings.values():
                 self._release_hold()
+            self.recordingShortcutReset.emit()
             self._reset_keyboard(flags)
             return
         flags &= _FLAGS_MASK
@@ -490,15 +501,20 @@ class MacGlobalHotkeyBackend(QObject):
             if flags == previous:
                 return
             self._keyboard_timer.stop()
+            held = self._keyboard_hold is not None
+            if not previous & ~flags:
+                self._cancel_modifier_candidate()
             self._release_keyboard_hold()
             if previous & ~flags:
                 if self._modifier_chord is not None:
-                    self._finish_chord(self._modifier_chord)
+                    self._finish_chord(self._modifier_chord, held)
                 self._modifier_chord = None
                 self._modifier_blocked = bool(flags)
             elif not self._modifier_blocked and not self._keyboard_down:
                 self._modifier_chord = _ModifierChord(flags)
-                if self._is_hold(self._keyboard_bindings.get(self._modifier_chord)):
+                number = self._keyboard_bindings.get(self._modifier_chord)
+                if self._is_hold(number):
+                    self._emit_keyboard_action(number, "modifier_down")
                     self._keyboard_timer.start()
             return
         if kind == KEY_UP:
@@ -507,12 +523,13 @@ class MacGlobalHotkeyBackend(QObject):
         if repeat:
             return
         self._keyboard_timer.stop()
+        self._cancel_modifier_candidate()
         self._modifier_chord = None
         self._modifier_blocked = bool(flags)
         # Carbon only registers unmodified Escape. A held chord may still
         # have modifiers down when the user cancels.
         if kind == KEY_DOWN and code == _ESCAPE[0] and self._keyboard_hold is not None:
-            self._emit_keyboard_action(_KEYBOARD_ESCAPE, True)
+            self._emit_keyboard_action(_KEYBOARD_ESCAPE, "press")
         self._release_keyboard_hold()
         if kind == KEY_DOWN:
             self._keyboard_down.add(code)
@@ -549,6 +566,7 @@ class MacGlobalHotkeyBackend(QObject):
         self._capturing = bool(active)
         self._generation += 1
         self._key_down.clear()
+        self.recordingShortcutReset.emit()
         self._release_hold()
         self._reset_keyboard()
         return self._capturing and self._keyboard is not None
@@ -577,6 +595,7 @@ class MacGlobalHotkeyBackend(QObject):
 
     def stop(self):
         self._generation += 1
+        self.recordingShortcutReset.emit()
         self._key_down.clear()
         self._held = None
         self._capturing = False

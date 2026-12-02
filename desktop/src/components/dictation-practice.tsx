@@ -183,7 +183,7 @@ export function DictationPractice({ controller }: SettingsPageProps) {
               if (guided && !await run("practiceCommand", "leave-shortcut")) return;
               setCapture("recording_hotkey", opener);
             }}>{t("Alterar atalho")}</Button></div>
-            <p className="hint">{t(state.hotkeyActivationMode === "push_to_talk" ? "Segure para falar. Solte para concluir." : "Pressione para falar. Pressione novamente para concluir.")}</p>
+            <p className="hint">{t("dictation_shortcut_hint")}</p>
             {phase === "shortcut" && (shortcutUnavailable || listeningForShortcut) &&
               <p className="hint" role="status">{t(shortcutUnavailable
                 ? "Este atalho está indisponível. Confira as permissões ou escolha outro atalho."
@@ -222,7 +222,7 @@ export function DictationPractice({ controller }: SettingsPageProps) {
               <p role="status">{t(waiting ? "practice_waiting" : "practice_processing")}</p> : practice?.text ?
               <TextArea unstyled shellClassName="w-full" className="resize-none" aria-label={t("practice_result")} readOnly value={practice.text} rows={4} /> : <>
               <ShortcutKeys shortcut={shortcut} />
-              <p>{shortcut ? t(state.hotkeyActivationMode === "push_to_talk" ? "practice_shortcut_hold" : "practice_shortcut_toggle", { shortcut }) : t("Definir atalho")}</p>
+              <p>{shortcut ? t("practice_shortcut", { shortcut }) : t("Definir atalho")}</p>
             </>}
           </div>
         </div>

@@ -90,7 +90,7 @@ registration is deferred until a business account is available.
 - A React/Electron workspace with Dictation, Style, Text actions, Dictionary, Snippets and History
 - A Settings dialog for General, Devices, Models and services, Shortcuts, Privacy and Clarify account
 - Named text actions with custom instructions, optional shortcuts and previews
-- Toggle or hold-to-record keyboard activation; the microphone button uses toggle
+- Hold the dictation shortcut to record, or double-tap it for hands-free recording
 - A personal dictionary for names and technical terms, with per-term enablement
 - Local-only usage statistics without storing transcripts
 - Bundled SoX runtime in the portable Windows build
@@ -301,7 +301,7 @@ See [macOS shortcuts](docs/development.md#macos-setup) for the Mac defaults.
 
 | Windows shortcut | Action |
 | --- | --- |
-| `Alt + L` (default) | Start or stop recording |
+| `Alt + L` (default) | Hold for dictation or double-tap for hands-free dictation |
 | `Esc` | Cancel an active recording or close the translation language picker |
 | `Alt + K` (default) | Rewrite the selected text |
 | `Alt + T` (default) | Translate the selected text |
@@ -312,12 +312,11 @@ All five global shortcuts can be captured, validated, and reset in **Settings â†
 Atalhos** (Shortcuts). Standalone Ctrl, Alt, Shift or Windows keys and the Mouse 4
 and Mouse 5 side buttons are also supported. Ordinary combinations such as Ctrl+C
 keep their behavior. Hover over the pill's flag to open the vertical language list
-and select a flag. Toggle starts and stops on successive presses. Hold records
-while the shortcut is pressed and stops on release. `Esc` cancels, including
-while holding the shortcut. The pill microphone button always uses toggle.
-You can also assign a modifier by itself (`Ctrl`, `Alt`, `Shift`, or `Win`) or
-a side mouse button (`Mouse 4` or `Mouse 5`). Modifier taps run on release;
-normal combinations such as `Ctrl+C` do not trigger a standalone modifier.
+and select a flag. Hold the dictation shortcut while you speak and release it
+to transcribe. For hands-free dictation, press the shortcut twice quickly.
+Press it again or click Stop to transcribe. A single quick tap cancels.
+Press `Esc` to cancel an active recording. You can also click the pill microphone
+to start dictation and click Stop to finish.
 Primary, secondary, and middle mouse buttons remain available for normal use.
 Hover over the pill's flag to open the animated vertical language menu.
 Cancellation feedback and Undo appear inside the pill, not in another window.

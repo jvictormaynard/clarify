@@ -292,6 +292,13 @@ class _ModifierPress:
     started_at: float
 
 
+@dataclass
+class _MousePress:
+    hotkey_id: int
+    modifiers: frozenset[str]
+    released: bool = False
+
+
 class HookHotkeyState:
     """Match modifier taps and side buttons without capturing text.
 
@@ -306,18 +313,21 @@ class HookHotkeyState:
             if definition.requires_hook and not definition.uses_fn
         }
         self.ids = set(self.bindings.values())
-        self.hold = settings.activation_mode.value == "push_to_talk"
         self.clock = clock
         self.down: dict[int, str] = {}
         self.pending: dict[int, _ModifierPress] = {}
-        self.mouse_down: dict[str, int] = {}
+        self.mouse_down: dict[str, _MousePress] = {}
 
-    def _invalidate(self, key):
+    def _invalidate(self, key, *, releasing=False):
         events = []
         for candidate in self.pending.values():
-            if key not in candidate.expected:
+            if releasing or key not in candidate.expected:
                 if candidate.held:
                     events.append((candidate.hotkey_id, "release"))
+                elif releasing and candidate.clean and key in candidate.expected:
+                    events.append((candidate.hotkey_id, "tap"))
+                elif candidate.clean and candidate.hotkey_id == 0x5101:
+                    events.append((candidate.hotkey_id, "modifier_cancel"))
                 candidate.clean = False
                 candidate.held = False
         return events
@@ -327,7 +337,16 @@ class HookHotkeyState:
         if pressed:
             if virtual_key in self.down:
                 return []
-            events = self._invalidate(key)
+            events = []
+            if virtual_key == 0x1B and (
+                any(c.held and c.hotkey_id == 0x5101 for c in self.pending.values())
+                or any(
+                    mouse.hotkey_id == 0x5101 and not mouse.released
+                    for mouse in self.mouse_down.values()
+                )
+            ):
+                events.append((0x5101, "escape"))
+            events.extend(self._invalidate(key))
             duplicate_modifier = (
                 key in _MODIFIER_KEYS.values() and key in self.down.values()
             )
@@ -346,6 +365,8 @@ class HookHotkeyState:
                 self.pending[virtual_key] = _ModifierPress(
                     identifier, expected, clean, False, self.clock()
                 )
+                if clean and identifier == 0x5101:
+                    events.append((identifier, "modifier_down"))
             return events
         self.down.pop(virtual_key, None)
         candidate = self.pending.pop(virtual_key, None)
@@ -353,19 +374,28 @@ class HookHotkeyState:
         if candidate:
             if candidate.held:
                 events.append((candidate.hotkey_id, "release"))
-            elif candidate.clean and not (self.hold and candidate.hotkey_id == 0x5101):
+            elif candidate.clean:
                 events.append((candidate.hotkey_id, "tap"))
         # Releasing a required modifier also ends a special-key chord.
-        events.extend(self._invalidate(key + " released"))
+        events.extend(self._invalidate(key, releasing=True))
+        if key not in self.down.values():
+            for mouse in self.mouse_down.values():
+                if (
+                    not mouse.released
+                    and mouse.hotkey_id == 0x5101
+                    and key.lower() in mouse.modifiers
+                ):
+                    mouse.released = True
+                    events.append((mouse.hotkey_id, "release"))
         return events
 
     def mouse(self, key, pressed):
         events = self._invalidate(key) if pressed else []
         if not pressed:
-            identifier = self.mouse_down.pop(key, None)
-            return identifier is not None, events + (
-                [(identifier, "release")] if identifier is not None else []
-            )
+            mouse = self.mouse_down.pop(key, None)
+            if mouse is not None and not mouse.released:
+                events.append((mouse.hotkey_id, "release"))
+            return mouse is not None, events
         if key in self.mouse_down:
             return True, events
         modifiers = frozenset(
@@ -376,21 +406,20 @@ class HookHotkeyState:
         identifier = self.bindings.get((modifiers, key))
         if identifier is None:
             return False, events
-        self.mouse_down[key] = identifier
+        self.mouse_down[key] = _MousePress(identifier, modifiers)
         return True, events + [(identifier, "press")]
 
     def poll(self):
         events = []
-        if self.hold:
-            for candidate in self.pending.values():
-                if (
-                    candidate.hotkey_id == 0x5101
-                    and candidate.clean
-                    and not candidate.held
-                    and self.clock() - candidate.started_at >= 0.2
-                ):
-                    candidate.held = True
-                    events.append((candidate.hotkey_id, "press"))
+        for candidate in self.pending.values():
+            if (
+                candidate.hotkey_id == 0x5101
+                and candidate.clean
+                and not candidate.held
+                and self.clock() - candidate.started_at >= 0.2
+            ):
+                candidate.held = True
+                events.append((candidate.hotkey_id, "press"))
         return events
 
 
@@ -419,7 +448,7 @@ class WindowsInputHook:
         self.user32 = user32
         self.state = HookHotkeyState(settings)
         self.ids = self.state.ids
-        self.needs_poll = self.state.hold and any(
+        self.needs_poll = any(
             key in _MODIFIER_KEYS.values() and identifier == 0x5101
             for (_, key), identifier in self.state.bindings.items()
         )
@@ -515,20 +544,8 @@ class WindowsInputHook:
 
 
 def supports_push_to_talk() -> bool:
-    """Whether this native layer can observe key-up edges safely.
-
-    RegisterHotKey delivers WM_HOTKEY key-down notifications only. Until a
-    keyboard-hook adapter with explicit lifecycle ownership is added, the
-    packaged Windows path exposes toggle mode and rejects push-to-talk.
-    """
+    """The legacy Tk adapter uses RegisterHotKey without key-up events."""
     return False
-
-
-def supports_qt_push_to_talk() -> bool:
-    """The Qt shell owns a scoped physical-key release timer on Windows."""
-    import sys
-
-    return sys.platform == "win32"
 
 
 def physical_key_down(user32, virtual_key: int) -> bool:

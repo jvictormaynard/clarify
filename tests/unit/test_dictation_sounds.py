@@ -27,6 +27,7 @@ class DictationSoundTests(unittest.TestCase):
         self.player.prepare()
         self.player(True)
         self.player(False)
+        self.player.play_lock()
         self.assertEqual(self.backend.RawOutputStream.call_count, 1)
         self.assertEqual(
             events,
@@ -36,6 +37,9 @@ class DictationSoundTests(unittest.TestCase):
                 "drained",
                 "start",
                 ("write", 17444),
+                "drained",
+                "start",
+                ("write", 15600),
                 "drained",
             ],
         )
@@ -74,13 +78,17 @@ class DictationSoundTests(unittest.TestCase):
 
         self.output.start.side_effect = start
         player.prepare()
-        for starting, name in ((True, "start"), (False, "stop")):
+        for name, play in (
+            ("start", lambda: player(True)),
+            ("stop", lambda: player(False)),
+            ("lock", player.play_lock),
+        ):
             with self.subTest(cue=name):
                 cue = Path(__file__).resolve().parents[2] / "assets" / "sounds"
                 with wave.open(str(cue / f"dictation-{name}.wav"), "rb") as wav:
                     expected = wav.readframes(wav.getnframes())
                 played.clear()
-                player(starting)
+                play()
                 padding = bytes(-len(expected) % 2048 + 2048)
                 self.assertEqual(played, expected + padding)
         self.output.write.assert_not_called()

@@ -917,15 +917,18 @@ Windows rejects one combination; settings therefore cannot leave a stale or
 partially active set.
 
 The Qt backend owns hook installation, replacement, polling, and cleanup.
-Callbacks queue action IDs to Qt and never record text. Standalone modifiers
-run on clean release, so ordinary chords do not trigger them. Modifier Hold
-recording starts after 200 ms and ends when released or used in a chord. Only
-configured side mouse buttons are consumed. Injected input is ignored.
+Callbacks queue input to Qt. A modifier recording shortcut waits 200 ms before
+starting a hold, and a clean tap is detected on release. Ordinary chords can
+still use the modifier. Only configured side mouse buttons are consumed.
+Injected input is ignored.
 
-`RegisterHotKey` delivers key-down notifications and has no key-up edge. The
-production Qt shell adds a scoped physical-key timer for Hold recording: key
-release ends the recording, and Escape cancels it while the shortcut remains
-held. Global Escape is also registered while the translation language picker
+`RegisterHotKey` delivers key-down notifications. The Qt shell uses a scoped
+physical-key timer to detect release. Both desktop backends send recording
+edges to a shared Qt gesture handler for dictation and practice. It keeps the
+same recording when a second quick press locks it for hands-free dictation.
+Stored bindings keep their key combinations when the old activation preference
+is present. Escape cancels while the shortcut is held. Global Escape is also
+registered while the translation language picker
 is open, so cancellation does not depend on Clarify taking keyboard focus.
 The binding is released after a language choice or cancellation.
 Selected-text translation always includes the chosen language's display name

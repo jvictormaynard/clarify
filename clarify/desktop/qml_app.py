@@ -133,6 +133,7 @@ try:
     )
     from .macos_hotkeys import MacGlobalHotkeyBackend, default_hotkeys  # noqa: E402
     from .qt_shell import QtSingleInstanceGuard, WindowsGlobalHotkeyBackend  # noqa: E402
+    from .recording_shortcut import RecordingShortcut  # noqa: E402
 except ImportError:  # PyInstaller analyzes this file as a standalone entry point.
     from qml_audio_batch import QmlAudioFileImportController  # noqa: E402
     from qml_bridge import QmlWorkflowBridge  # noqa: E402
@@ -158,6 +159,7 @@ except ImportError:  # PyInstaller analyzes this file as a standalone entry poin
     )
     from macos_hotkeys import MacGlobalHotkeyBackend, default_hotkeys  # noqa: E402
     from qt_shell import QtSingleInstanceGuard, WindowsGlobalHotkeyBackend  # noqa: E402
+    from recording_shortcut import RecordingShortcut  # noqa: E402
 
 
 if os.environ.get("CLARIFY_IMPORT_SMOKE_TEST") == "1":
@@ -764,13 +766,46 @@ def main(argv: list[str] | None = None) -> int:
             hotkeys.shortcutCaptured.connect(settings.setNativeHotkeyCapture)
         else:
             hotkeys = WindowsGlobalHotkeyBackend(app, settings=bindings, parent=app)
+
+    def dispatch_hotkey(action):
+        if updates.installing:
+            return False
+        if practice.open:
+            handled = practice.handle_hotkey(action)
+            if action in {"recording_hold_press", "recording_hold_lock"}:
+                return practice.holding_recording_shortcut
+            return handled
+        return bridge.handleHotkey(action)
+
+    shortcut = RecordingShortcut(dispatch_hotkey, parent=app)
+    if runtime.cue_player is not None:
+        shortcut.locked.connect(
+            lambda: scheduler.run_in_background(runtime.cue_player.play_lock)
+        )
     if hotkeys is not None:
+        was_holding = False
+        was_practicing = practice.open
 
         def sync_escape():
+            nonlocal was_holding, was_practicing
+            holding = (
+                practice.holding_recording_shortcut
+                if practice.open
+                else bridge.holding_recording_shortcut
+            )
+            recording_ended = was_holding and not holding
+            practice_changed = was_practicing != practice.open
+            was_holding, was_practicing = holding, practice.open
+            if recording_ended or practice_changed:
+                shortcut.reset()
             hotkeys.set_recording_active(
-                practice.busy or bridge.surface in {"recording", "translation_picker"}
+                shortcut.active
+                or practice.busy
+                or bridge.surface in {"recording", "translation_picker"}
             )
 
+        hotkeys.recordingShortcutReset.connect(shortcut.interrupt)
+        shortcut.changed.connect(sync_escape)
         bridge.surfaceChanged.connect(sync_escape)
         practice.subscribe(sync_escape)
         sync_escape()
@@ -920,17 +955,12 @@ def main(argv: list[str] | None = None) -> int:
         visibility_hotkey_allowed=lambda: not bridge.recording and not practice.busy,
         parent=app,
     )
-    shell.hotkeyTriggered.connect(
-        lambda action: (
-            (practice.handle_hotkey(action) or bridge.handleHotkey(action))
-            if not updates.installing
-            else None
-        )
-    )
+    shell.hotkeyTriggered.connect(shortcut.handle)
     bridge.resultRequested.connect(shell.show_window)
     files_visibility = _AudioFilesWindowVisibility(bridge, window)
     bridge.settingsRequested.connect(web_settings.show)
     bridge.recordingSetupRequested.connect(web_settings.show_recording_setup)
+    app.aboutToQuit.connect(shortcut.reset)
     app.aboutToQuit.connect(web_settings.shutdown)
     app.aboutToQuit.connect(meetings.shutdown)
     _ = files_visibility
