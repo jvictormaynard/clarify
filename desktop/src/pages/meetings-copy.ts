@@ -159,8 +159,6 @@ const copy = {
   export: ["Export Markdown", "Exportar Markdown", "Exportar Markdown"],
   delete: ["Delete meeting", "Excluir reunião", "Eliminar reunión"],
   deleteHint: ["This permanently deletes the meeting, its notes and its transcript.", "Isso exclui permanentemente a reunião, as notas e a transcrição.", "Esto elimina de forma permanente la reunión, sus notas y su transcripción."],
-  deleteSyncedHint: ["It is also removed from your account and from your other computers.", "Ela também será removida da sua conta e dos seus outros computadores.", "También se quitará de tu cuenta y de tus otros equipos."],
-  deleteReceivedHint: ["It is also removed from your account and from your other computers. The computer that recorded it keeps its copy.", "Ela também será removida da sua conta e dos seus outros computadores. O computador que gravou a reunião mantém a cópia dele.", "También se quitará de tu cuenta y de tus otros equipos. El equipo que grabó la reunión conserva su copia."],
   deleteError: ["Could not delete the meeting. Try again.", "Não foi possível excluir a reunião. Tente novamente.", "No se pudo eliminar la reunión. Inténtalo de nuevo."],
   cancel: ["Cancel", "Cancelar", "Cancelar"],
 };

@@ -987,8 +987,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
         setActionError("");
       }
     }} title={m(confirm === "generate" ? "replaceTitle" : "delete")}
-      description={confirm === "generate" ? m("replaceHint")
-        : meeting?.synced ? `${m("deleteHint")} ${m(meeting.remote ? "deleteReceivedHint" : "deleteSyncedHint")}` : m("deleteHint")}
+      description={m(confirm === "generate" ? "replaceHint" : "deleteHint")}
       error={dialogError && actionError && meetingError(reason, actionError)}>
       <Button disabled={actionLocked} onClick={() => { setConfirm(null); setActionError(""); }}>{m("cancel")}</Button>
       {confirm === "generate"

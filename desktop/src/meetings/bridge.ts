@@ -13,10 +13,6 @@ export type MeetingEntry = {
   source: "mic" | "system";
   error: string;
   hasSummary: boolean;
-  /** Stored in the signed-in account and synced to its other computers. */
-  synced?: boolean;
-  /** Received from another device through account sync. */
-  remote?: boolean;
   systemAudio?: boolean;
   lightMode?: boolean;
   speakerLabels?: boolean;
