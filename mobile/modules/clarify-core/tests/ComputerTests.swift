@@ -18,8 +18,13 @@ final class ComputerTests: XCTestCase {
       guard !closed else { throw ComputerFailure.offline }
       requests.append(request)
       if statusOffline && request.url?.path == "/v1/computer/status" { throw ComputerFailure.offline }
-      let object: [String: Any] = request.url?.path.hasSuffix("/status") == true
+      var object: [String: Any] = request.url?.path.hasSuffix("/status") == true
         ? ["schema_version": 1, "computer_id": computerID.uuidString, "computer_name": "Fixture PC", "ready": true, "live_recognition": live] : [:]
+      if request.url?.path == "/v1/computer/pair" {
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        object = ["schema_version": 1, "computer_id": computerID.uuidString, "computer_name": "Fixture PC",
+          "device_id": ComputerTests.device.uuidString, "session_token": ComputerTests.token]
+      }
       return (try JSONSerialization.data(withJSONObject: object),
         HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
@@ -372,6 +377,7 @@ final class ComputerTests: XCTestCase {
     var idsCreated = 0
     var dictationReady = true
     var statusName = "Fixture PC"
+    var statusWebRTC: [String: Any]?
     var actionReadiness: [String: Any]? = ["dictate": true, "rewrite": true, "translate": true]
     var pauseStatus = false
     var onStatus: (() -> Void)?
@@ -421,6 +427,7 @@ final class ComputerTests: XCTestCase {
           if let failure = self.failureAfterStatusPause { throw failure }
           json = ["schema_version": 1, "computer_id": self.replyComputer.uuidString, "computer_name": self.statusName, "ready": self.dictationReady]
           if let actions = self.actionReadiness { json["action_readiness"] = actions }
+          if let webrtc = self.statusWebRTC { json["webrtc"] = webrtc }
           if let registration = self.statusRemoteRegistration { json["remote_registration"] = registration }
           if let route = self.statusRemoteRoute { json["remote_route"] = route }
         } else if path.hasPrefix("/v1/computer/library"), let library = self.library {
@@ -456,7 +463,16 @@ final class ComputerTests: XCTestCase {
       return ComputerConnectGrant(grant: ComputerJSON.base64URL(Data(repeating: 4, count: 32)),
         expiresAt: Int(ComputerTests.now.timeIntervalSince1970) + 200,
         controlURL: registration.controlURL, hostname: ComputerTests.sealedHostname, accountIsCurrent: { self.grantCurrent })
-    }, clock: { ComputerTests.now })
+    }, openPeer: { computerID, binding, _ in
+      XCTAssertEqual(computerID, ComputerTests.computer)
+      self.peerBindings.append(binding)
+      if let failure = self.peerFailure { throw failure }
+      let peer = RTCPeer(); self.openedPeers.append(peer); return peer
+    }, accountConfigured: { self.accountSignedIn }, clock: { ComputerTests.now })
+    var peerBindings: [ComputerWebRTCBinding] = []
+    var openedPeers: [RTCPeer] = []
+    var peerFailure: Error?
+    var accountSignedIn = true
     init(paired: Bool = true, routes: [ComputerRoute]? = nil) {
       saved = paired ? ComputerCredential(computerID: ComputerTests.computer, computerName: "Fixture PC", deviceID: ComputerTests.device,
         sessionToken: ComputerTests.token, routes: routes ?? [ComputerTests.route]) : nil
@@ -575,6 +591,85 @@ final class ComputerTests: XCTestCase {
       XCTAssertNil(f.saved); XCTAssertFalse(f.connection.configured); XCTAssertFalse(f.connection.busy)
       XCTAssertEqual(f.requests.map { $0.httpMethod }, ["GET", "POST"])
     }
+  }
+  private static let signalURL = "https://signal.example/signal"
+  private static var webRTCInvitation: [String: Any] {
+    let key = P256.Signing.PrivateKey().publicKey.x963Representation
+    func encode(_ data: Data) -> String {
+      data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+    var value = invitation
+    value["webrtc"] = ["signal_url": signalURL,
+      "public_key": ["kty": "EC", "crv": "P-256", "x": encode(key[1..<33]), "y": encode(key[33..<65])]]
+    return value
+  }
+  @MainActor func testPairingAwayFromTheComputerNetworkUsesTheQRPinnedPeer() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    let f = Fixture(paired: false)
+    f.offlineHosts = [URL(string: Self.route.url)!.host!]
+    let qr = try Self.qr(Self.webRTCInvitation)
+    try await f.connection.pair(qr, deviceName: "Fixture", now: Self.now)
+    // Only the LAN probe used the local transport; the pairing POST used the peer.
+    XCTAssertEqual(f.requests.map { $0.url!.path }, ["/v1/computer/status"])
+    let peer = try XCTUnwrap(f.openedPeers.first)
+    XCTAssertEqual(peer.requests.map { $0.url!.path }, ["/v1/computer/pair"])
+    XCTAssertEqual(f.peerBindings.first?.signal_url, Self.signalURL)
+    XCTAssertEqual(f.saved?.sessionToken, Self.token)
+    XCTAssertNotNil(f.saved?.webrtc)
+    XCTAssertFalse(peer.closed, "The pairing peer stays open for the first status check")
+    try await f.connection.refresh()
+    XCTAssertTrue(f.connection.ready)
+    XCTAssertEqual(peer.requests.last?.url?.path, "/v1/computer/status")
+    XCTAssertEqual(f.connection.snapshot(accountConfigured: true)["remoteStatus"] as? String, "connected")
+  }
+  @MainActor func testLANStatusAddsTheInternetKeyOnceAndNeverReplacesIt() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    // Paired while the computer had no internet access: no key in the QR.
+    let f = Fixture(paired: true)
+    XCTAssertNil(f.saved?.webrtc)
+    let first = Self.webRTCInvitation["webrtc"] as! [String: Any]
+    f.statusWebRTC = first
+    try await f.connection.refresh()
+    let saved = try XCTUnwrap(f.saved?.webrtc)
+    XCTAssertEqual(saved.public_key, first["public_key"] as? [String: String])
+    // A later status reply cannot swap the pinned key.
+    f.statusWebRTC = Self.webRTCInvitation["webrtc"] as? [String: Any]
+    try await f.connection.refresh()
+    XCTAssertEqual(f.saved?.webrtc, saved)
+    // An unconfigured signal URL is ignored.
+    let other = Fixture(paired: true)
+    other.statusWebRTC = ["signal_url": "https://other.example/signal", "public_key": first["public_key"]!]
+    try await other.connection.refresh()
+    XCTAssertNil(other.saved?.webrtc)
+  }
+  @MainActor func testPairingAwayFromTheNetworkNeedsAnAccountAndAnInternetQR() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    let signedOut = Fixture(paired: false)
+    signedOut.offlineHosts = [URL(string: Self.route.url)!.host!]
+    signedOut.accountSignedIn = false
+    do { try await signedOut.connection.pair(Self.qr(Self.webRTCInvitation), deviceName: "Fixture", now: Self.now); XCTFail("Paired without an account") }
+    catch { XCTAssertEqual(error as? ComputerFailure, .accountRequired) }
+    XCTAssertTrue(signedOut.openedPeers.isEmpty); XCTAssertNil(signedOut.saved)
+    // A computer without internet access offers only its local routes.
+    let local = Fixture(paired: false)
+    local.offlineHosts = [URL(string: Self.route.url)!.host!]
+    do { try await local.connection.pair(Self.qr(Self.invitation), deviceName: "Fixture", now: Self.now); XCTFail("Paired while offline") }
+    catch { XCTAssertEqual(error as? ComputerFailure, .offline) }
+    // A peer that cannot connect is offline and sends no pairing token.
+    let failed = Fixture(paired: false)
+    failed.offlineHosts = [URL(string: Self.route.url)!.host!]
+    failed.peerFailure = ComputerFailure.authentication
+    do { try await failed.connection.pair(Self.qr(Self.webRTCInvitation), deviceName: "Fixture", now: Self.now); XCTFail("Paired through a failed peer") }
+    catch { XCTAssertEqual(error as? ComputerFailure, .offline) }
+    XCTAssertNil(failed.saved)
+    // On the computer's network, the QR's internet binding is not used for pairing.
+    let nearby = Fixture(paired: false)
+    try await nearby.connection.pair(Self.qr(Self.webRTCInvitation), deviceName: "Fixture", now: Self.now)
+    XCTAssertTrue(nearby.openedPeers.isEmpty)
+    XCTAssertEqual(nearby.requests.map { $0.url!.path }, ["/v1/computer/status", "/v1/computer/pair"])
   }
   @MainActor func testStatusAdoptsARenamedComputerWithoutChangingIdentity() async throws {
     let f = Fixture()

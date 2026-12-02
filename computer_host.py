@@ -564,6 +564,7 @@ class ComputerHost:
             Path(state_path),
         )
         self.computer_name = _name(computer_name)
+        self.webrtc_binding: Callable[[], dict | None] | None = None
         self.host = str(ipaddress.IPv4Address(host))
         if not isinstance(port, int) or not 0 <= port <= 65535:
             raise ValueError("Invalid computer host port")
@@ -1325,6 +1326,11 @@ class ComputerHost:
                 )
                 is True,
             }
+            # Internet access set up after pairing. A phone on the pinned LAN
+            # route can save this key without scanning a new QR code.
+            binding = self.webrtc_binding() if callable(self.webrtc_binding) else None
+            if binding:
+                result["webrtc"] = binding
             if self._tunnel_settings is not None:
                 result["remote_route"] = self._cloudflare_route()
             else:

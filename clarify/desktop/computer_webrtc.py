@@ -285,6 +285,7 @@ class WebRTCHost:
 
     def __init__(self, host, remote):
         self.host, self.remote = host, remote
+        host.webrtc_binding = remote.binding
 
     def __getattr__(self, name):
         return getattr(self.host, name)

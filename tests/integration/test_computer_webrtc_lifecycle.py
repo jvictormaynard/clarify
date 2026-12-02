@@ -193,6 +193,14 @@ class InternetStatusTests(ComputerHostFixture, unittest.TestCase):
                 remote.connected = True
                 remote.last_signal = time.monotonic()
                 self.assertEqual(owner.snapshot()["internet"], "ready")
+                # A phone paired before internet access receives the key on
+                # its pinned status check, without a new QR code.
+                _, session = self.pair()
+                status = self.request(
+                    "GET", "/v1/computer/status", token=session["session_token"]
+                )[1]
+                self.assertEqual(status["webrtc"]["signal_url"], url)
+                self.assertNotIn("d", status["webrtc"]["public_key"])
                 remote.last_signal = time.monotonic() - 60
                 self.assertEqual(remote.status(), "connecting")
             finally:

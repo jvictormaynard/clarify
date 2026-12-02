@@ -4,6 +4,8 @@ final class ComputerConnection {
   static let shared = ComputerConnection()
   typealias Transport = (URLRequest, ComputerRoute) async throws -> (Data, HTTPURLResponse)
   typealias GrantRequest = @MainActor (ComputerRemoteRegistration, UUID) async throws -> ComputerConnectGrant
+  /// Opens a connected peer for a computer, verified against the key in its QR.
+  typealias PeerOpener = @MainActor (UUID, ComputerWebRTCBinding, @escaping () -> Void) async throws -> ComputerWebRTCTransport
   private var webRTC: ComputerWebRTCTransport?
   private var webRTCIdentity = UUID()
   private var webRTCStatus: WebRTCStatus?
@@ -17,6 +19,8 @@ final class ComputerConnection {
   private let clock: () -> Date
   private let save: (ComputerCredential?) throws -> Void
   private let newOperationID: () throws -> UUID
+  private let openPeer: PeerOpener
+  private let accountConfigured: @MainActor () -> Bool
   private(set) var credential: ComputerCredential?
   private(set) var generation: UInt64 = 0
   private(set) var busy = false
@@ -42,8 +46,11 @@ final class ComputerConnection {
     newOperationID: @escaping () throws -> UUID = { try ComputerOperationID.make() },
     cloudflareConfiguration: @escaping () throws -> ComputerCloudflareConfiguration? = ComputerCloudflareConfiguration.current,
     requestGrant: @escaping GrantRequest = { try await CloudAccount.shared.requestComputerGrant($0, computerID: $1) },
+    openPeer: @escaping PeerOpener = ComputerConnection.openEngine,
+    accountConfigured: @escaping @MainActor () -> Bool = { CloudAccount.shared.configured },
     clock: @escaping () -> Date = Date.init) {
     self.save = save; self.transport = transport; self.newOperationID = newOperationID
+    self.openPeer = openPeer; self.accountConfigured = accountConfigured
     self.cloudflareConfiguration = cloudflareConfiguration; self.requestGrant = requestGrant; self.clock = clock
     credential = read()
     if let credential, (try? credential.validate()) == nil { self.credential = nil }
@@ -101,7 +108,10 @@ final class ComputerConnection {
     try Task.checkCancellation()
     let data: Data, response: HTTPURLResponse
     do {
-      if let peer = retainedPeer ?? (token == credential?.sessionToken ? webRTC : nil), !["/v1/computer/pair", "/v1/computer/remote"].contains(path) { (data, response) = try await peer.send(request) }
+      // Pairing uses a peer only when pair() opened it for this QR. The saved
+      // session's peer never carries pairing or remote registration.
+      let implicit = token == credential?.sessionToken && !["/v1/computer/pair", "/v1/computer/remote"].contains(path) ? webRTC : nil
+      if let peer = retainedPeer ?? implicit { (data, response) = try await peer.send(request) }
       else { (data, response) = try await transport(request, route) }
     }
     catch is CancellationError { throw CancellationError() }
@@ -137,9 +147,40 @@ final class ComputerConnection {
         guard generation == owner else { throw CancellationError() }
       }
     }
+    // Away from the computer's network, pair through the internet peer. The
+    // peer's signed answer must match the computer key in this QR, and the
+    // one-use pairing token still authorizes the new device.
+    var peer: ComputerWebRTCTransport?
+    let peerID = UUID()
+    if selected == nil, let binding = invitation.webrtc {
+      guard accountConfigured() else { throw ComputerFailure.accountRequired }
+      do {
+        peer = try await openPeer(invitation.computerID, binding) { [weak self] in
+          guard let self, self.webRTCIdentity == peerID, self.webRTC != nil else { return }
+          for operation in self.operations.values { operation.live?.cancel() }
+          self.webRTC = nil; self.ready = false; self.actionReadiness = .unavailable; self.webRTCStatus = .failed
+        }
+      } catch is CancellationError { throw CancellationError() }
+      catch { try Task.checkCancellation(); throw ComputerFailure.offline }
+      guard generation == owner, peer?.computerID == invitation.computerID else {
+        peer?.close(); throw generation == owner ? ComputerFailure.invalidResponse : CancellationError()
+      }
+      selected = invitation.routes.first
+    }
     guard let route = selected else { throw ComputerFailure.offline }
+    do {
+      try await completePairing(invitation, deviceName: deviceName, route: route, peer: peer, peerID: peerID,
+        previous: previous, owner: owner)
+    } catch {
+      // A peer that did not become the saved connection must not stay open.
+      if let peer, webRTC !== peer { peer.close() }
+      throw error
+    }
+  }
+  @MainActor private func completePairing(_ invitation: ComputerInvitation, deviceName: String, route: ComputerRoute,
+    peer: ComputerWebRTCTransport?, peerID: UUID, previous: ComputerCredential?, owner: UInt64) async throws {
     let (data, code) = try await send("POST", path: "/v1/computer/pair", route: route,
-      json: ["pairing_token": invitation.pairingToken, "device_name": deviceName], owner: owner)
+      json: ["pairing_token": invitation.pairingToken, "device_name": deviceName], owner: owner, via: peer)
     guard generation == owner else { throw CancellationError() }
     if code == 429, let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
       reply["error"] as? String == "device_limit" { throw ComputerFailure.deviceLimit }
@@ -159,6 +200,10 @@ final class ComputerConnection {
     textActions = .unavailable; outputPreferencesSupported = false; processingCapabilities = .unavailable
     remoteStatus = credential.routes.contains(where: { $0.hpkePublicKey != nil }) ? "registered" : "unavailable"
     webRTCStatus = nil
+    if let peer {
+      // Keep the peer that paired; the first status check can use it at once.
+      webRTC?.close(); webRTCIdentity = peerID; webRTC = peer
+    }
     if let previous, let previousRoute = previous.routes.first {
       Task { @MainActor in _ = try? await self.send("DELETE", path: "/v1/computer/session", route: previousRoute, token: previous.sessionToken, timeout: 2) }
     }
@@ -231,15 +276,19 @@ final class ComputerConnection {
     try save(updated); credential = updated; remoteStatus = "registered"
   }
   // The computer can be renamed after pairing. The validated status reply is the
-  // current label; the computer ID stays the identity. Run this after remote
-  // route updates, which compare the saved credential with the one they read.
-  @MainActor private func adoptComputerName(_ name: String, computerID: UUID, owner: UInt64) {
+  // current label; the computer ID stays the identity. A LAN status reply can
+  // also add the internet key when the computer signed in after pairing. Run
+  // this after remote route updates, which compare the saved credential with
+  // the one they read.
+  @MainActor private func adoptStatus(name: String, binding: ComputerWebRTCBinding?, computerID: UUID, owner: UInt64) {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard accepts(owner), let current = credential, current.computerID == computerID,
-      current.computerName != trimmed, ComputerInvitation.validName(trimmed) else { return }
+      ComputerInvitation.validName(trimmed) else { return }
+    let webrtc = current.webrtc ?? binding
+    guard current.computerName != trimmed || webrtc != current.webrtc else { return }
     var renamed = ComputerCredential(computerID: current.computerID, computerName: trimmed,
       deviceID: current.deviceID, sessionToken: current.sessionToken, routes: current.routes)
-    renamed.webrtc = current.webrtc
+    renamed.webrtc = webrtc
     // A label is not worth failing a good status check. Keep the old name if
     // Keychain refuses the update; the next check tries again.
     guard (try? save(renamed)) != nil else { return }
@@ -281,6 +330,16 @@ final class ComputerConnection {
     }
     guard accepts(owner) else { throw CancellationError() }
     if !refreshed { throw ComputerFailure.offline }
+  }
+  @MainActor static func openEngine(_ computerID: UUID, _ binding: ComputerWebRTCBinding,
+    _ onClose: @escaping () -> Void) async throws -> ComputerWebRTCTransport {
+    #if canImport(WebKit)
+    let engine = try ComputerWebRTCEngine(computerID: computerID, binding: binding, onClose: onClose)
+    do { try await engine.connect(forceRelay: false) } catch { engine.close(); throw error }
+    return engine
+    #else
+    throw ComputerFailure.offline
+    #endif
   }
   @MainActor private func connectWebRTC(_ credential: ComputerCredential, owner: UInt64, forceRelay: Bool) async throws {
     #if canImport(WebKit)
@@ -360,7 +419,15 @@ final class ComputerConnection {
             remoteStatus = "authorization_required"
           }
         }
-        adoptComputerName(reply.computer_name, computerID: credential.computerID, owner: owner)
+        // Only the pinned LAN route can add an internet key after pairing, and
+        // never replace one: the saved key is the pin for every later peer.
+        var binding: ComputerWebRTCBinding?
+        if route.isLAN, credential.webrtc == nil, let object = raw["webrtc"] as? [String: Any],
+          JSONSerialization.isValidJSONObject(object), let data = try? JSONSerialization.data(withJSONObject: object),
+          let candidate = try? JSONDecoder().decode(ComputerWebRTCBinding.self, from: data), (try? candidate.validate()) != nil {
+          binding = candidate
+        }
+        adoptStatus(name: reply.computer_name, binding: binding, computerID: credential.computerID, owner: owner)
         return true
       } catch ComputerFailure.offline {
         try Task.checkCancellation()

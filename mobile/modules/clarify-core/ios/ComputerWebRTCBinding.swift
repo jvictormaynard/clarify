@@ -4,8 +4,10 @@ import CryptoKit
 struct ComputerWebRTCBinding: Codable, Equatable {
   let signal_url: String
   let public_key: [String: String]
+  /// Tests set this in place of the app's Info.plist value. The app never sets it.
+  nonisolated(unsafe) static var configuredURLOverride: String?
   static var configuredURL: String? {
-    guard let raw = Bundle.main.object(forInfoDictionaryKey: "ClarifyWebRTCSignalURL") as? String,
+    guard let raw = configuredURLOverride ?? Bundle.main.object(forInfoDictionaryKey: "ClarifyWebRTCSignalURL") as? String,
       let url = URLComponents(string: raw), url.scheme == "https", url.host != nil,
       url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
       url.path == "/signal" else { return nil }

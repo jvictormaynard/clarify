@@ -394,7 +394,7 @@ struct ComputerInvitation: Decodable {
 }
 
 enum ComputerFailure: Error, LocalizedError, Equatable {
-  case invalidQR, expiredQR, deviceLimit, offline, authentication, invalidResponse, notReady, cancelled, cameraDenied, cameraUnavailable, busy, invalidAudio
+  case invalidQR, expiredQR, deviceLimit, offline, authentication, invalidResponse, notReady, cancelled, cameraDenied, cameraUnavailable, busy, invalidAudio, accountRequired
   var errorDescription: String? { L(message) }
   var message: String {
     switch self {
@@ -409,7 +409,8 @@ enum ComputerFailure: Error, LocalizedError, Equatable {
     case .cameraUnavailable: return "A câmera está indisponível. Tente novamente."
     case .busy: return "Aguarde a conexão com o computador."
     case .invalidAudio: return "Grave um áudio válido de até 5 minutos."
-    case .offline: return "Não foi possível acessar o computador. Verifique se ele está ligado e conectado à rede."
+    case .offline: return "Não foi possível acessar o computador. Verifique se ele está ligado e com o Clarify aberto."
+    case .accountRequired: return "Entre com a mesma conta Clarify do computador para conectar de qualquer lugar. Ou use a mesma rede Wi-Fi."
     }
   }
 }
