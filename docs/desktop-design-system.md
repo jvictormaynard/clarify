@@ -70,7 +70,7 @@ primitive utilities provide the final control states.
 | Geometry | 36 px inputs and normal buttons; 8 px controls; 12 px cards (`--radius-card`); 14 px content panel (`--radius-panel`); 16 px dialogs |
 | Window | 216 px sidebar, 256 px maximized, 60 px collapsed; 44 px header |
 | Content | Raised panel with `--shadow-panel`; padding 36/40 px; max content width max(800 px, 50vw) |
-| Forms | 14 px/600 section titles outside the card; 56 px minimum rows; 14 px/500 row labels; 13 px descriptions |
+| Forms | 14 px/600 section titles outside the card; 56 px minimum rows; 14 px/500 row labels; 13 px descriptions; free-text fields in a two-column row are at least 288 px wide |
 | Row descriptions | 18 px line height; balanced wrapping; 672 px maximum |
 | Navigation | 12 px outer inset; 34 px rows with 7/10 px padding and 2 px gap; 17 px icons; 14/20 type at weight 500 |
 | Menus | 28 px minimum row height from 640 px; 32 px below; 16/18 px icons |
@@ -207,7 +207,8 @@ Pages use the feature-facing facade in `components/ui.tsx`:
 - `Switch` and `Toggle`: labeled binary state, using the shared switch primitive.
 - `Section`: a quiet heading outside a grouped panel with internal dividers.
   Use `grouped={false}` for standalone multiline editors and their help or actions.
-  These fields align with the heading without an outer card. Keep the textarea's
+  These fields have no outer card. Their edges align with the edges of grouped
+  cards, and buttons in them keep their content width. Keep the textarea's
   own input border and focus state. `TextArea` also supports `unstyled` when a
   surrounding composer owns the field border and focus state.
   Use one level of grouping. Never put a `Section`, card or bordered list inside
@@ -226,7 +227,8 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   toggle the control. Do not use native `details` or separate disclosure buttons.
 - `Notice`: a status sentence with its optional next step inside a `Section`.
   It uses the row padding and divider. The text is on the left and the action
-  is on the right. Use it for missing setup, unavailable data and pending choices.
+  is on the right. Use it for missing setup, unavailable data, pending choices
+  and a one-sentence explanation of a command, such as Clear history.
   Use a `text` Button for navigation and an outline Button for a retry.
   Do not put a bare `div` with a hint and a button inside a section.
 - `EmptyState`: the shared empty, no-result and first-use state for lists and
@@ -241,7 +243,10 @@ Pages use the feature-facing facade in `components/ui.tsx`:
 ## Settings page composition
 
 Use `SettingsPage.Root` and `Body` when a settings page needs to keep controls
-outside the scrolling content. Keep the shell header and navigation. Use
+outside the scrolling content. `Body` and the `SettingsTabs` panel scroll by
+themselves. Their focus padding and scrollbar lane sit outside the column, so
+their cards align with the page heading and the tab rule. When the tabs do not
+fit, the edge that hides a tab fades; keyboard focus removes the fade. Keep the shell header and navigation. Use
 `Intro` for a brief instruction only when it helps users complete the task.
 The Models and services page uses `SettingsTabs` to separate services and local
 models from text processing profiles. Use the same segmented tabs for related
@@ -304,7 +309,9 @@ instead of starting another one. Rows are text first: the transcript leads, and 
 muted metadata line below it shows the time, then the device icon and name. The
 device is always visible. The transcript, metadata and expanded comparison share
 the same left edge. Rows tint on hover only on devices that can hover.
-Original text is muted; Result keeps the foreground color. Correction follows the
+Original text is muted; Result keeps the foreground color. A note above the
+comparison, such as "The original and the result are the same", has a 12 px gap
+before the Result heading. Correction follows the
 comparison as a secondary action. Copy and delete appear
 on hover or keyboard focus and remain visible for coarse pointers. Both icons
 share one toolbar and equal hit areas. Copy feedback changes the icon to a
@@ -325,23 +332,27 @@ compact windows retain the existing icon rail. Content has 48 px padding and
 scrolls separately from navigation. The footer appears only for unsaved Settings
 edits or an unresolved close request. With no pending edits, use the existing X
 or Escape to close; do not reserve a bottom bar for a Done button. General contains
-shortcuts, microphone/dictation configuration and output language. System owns
-startup and updates. Account and Data & Privacy retain their existing owners.
+shortcuts, microphone/dictation configuration, output language and the practice
+entry. System owns interface language, startup and updates; About owns the
+version. A section title does not repeat its page title or its only row label. Account and Data & Privacy retain their existing owners.
 Models and services and paired Devices remain as Clarify-specific sections.
 Legacy shortcut links open General, retaining their original behavior.
 
-Libraries share a title row with Info and a right-aligned Add button. Search and
+Libraries and Actions share a title row with Info and a right-aligned Add button. Search and
 an icon-only refresh button form the header bar of the list card, below the
 introduction card. Search sits on the left and refresh on the right. Refresh
 reloads stored rows and synchronizes account library changes without saving or
 discarding library drafts. Actions uses
-the existing catalog refresh. Libraries use compact lists and separate Add/Edit
+the existing catalog refresh and the same list card. A row whose name is a
+button keeps the name text on the list's 16 px edge. Libraries use compact lists and separate Add/Edit
 dialogs. Search starts as an
 icon, opens and focuses its field on click, and closes on an outside click or
 Escape. Closing clears the filter; outside dismissal preserves the clicked
 action, and Escape returns focus to the search icon. Keep one shared vertical
 gap between the list and its help disclosure. Dictionary dialogs
-use a 480 px inner content width; Snippets uses 640 px. Padding and borders
+use a 480 px inner content width; Snippets uses 640 px. Both use the dialog
+title style and a 24 px gap between fields. The description says that Apply puts
+the change in the list and the page Save keeps it. Padding and borders
 produce outer widths of 530 and 690 px. Keep them bounded
 inside compact windows. Validation keeps the editor open. Cancel has no write;
 confirmation uses the existing context and draft owners. A dirty library editor
