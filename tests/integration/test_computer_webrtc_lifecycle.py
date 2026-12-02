@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import sqlite3
 from pathlib import Path
 import tempfile
@@ -11,9 +12,27 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from clarify.desktop.computer_webrtc import ComputerWebRTC, WebRTCHost
+from clarify.desktop.computer_webrtc import ComputerWebRTC, WebRTCHost, configuration
+from cloud_defaults import DEFAULT_CLOUD_URL
 from connect.webrtc.control import Control, Rejected
 from tests.support.computer_host import ComputerHostFixture
+
+
+class SignalingConfigurationTests(unittest.TestCase):
+    def test_production_default_matches_ios_and_preserves_operator_control(self):
+        mobile_config = Path(__file__).resolve().parents[2] / "mobile" / "app.json"
+        production_url = json.loads(mobile_config.read_text(encoding="utf-8"))["expo"][
+            "ios"
+        ]["infoPlist"]["ClarifyWebRTCSignalURL"]
+        staging_account = "https://accounts.example"
+        staging_signal = "https://signaling.example/signal"
+        with patch.dict(os.environ, clear=True):
+            self.assertEqual(configuration(DEFAULT_CLOUD_URL), production_url)
+            self.assertIsNone(configuration(staging_account))
+            os.environ["CLARIFY_WEBRTC_SIGNAL_URL"] = staging_signal
+            self.assertEqual(configuration(staging_account), staging_signal)
+            os.environ["CLARIFY_WEBRTC_SIGNAL_URL"] = ""
+            self.assertIsNone(configuration(DEFAULT_CLOUD_URL))
 
 
 class EnrollmentTests(unittest.TestCase):
@@ -77,15 +96,16 @@ class EnrollmentTests(unittest.TestCase):
 class LifecycleTests(ComputerHostFixture, unittest.TestCase):
     def test_key_pairing_and_shutdown_cancel_active_private_pipe_work(self):
         _, session = self.pair()
-        account = SimpleNamespace(signed_in=True, context_stamp=lambda: (1,))
+        account = SimpleNamespace(
+            signed_in=True,
+            context_stamp=lambda: (1,),
+            snapshot=lambda: {"signedIn": True, "endpoint": DEFAULT_CLOUD_URL},
+        )
         remote = ComputerWebRTC(account)
         remote.signal = lambda *_: {"registered": True}
         owner = WebRTCHost(self.host, remote)
         try:
-            with patch(
-                "clarify.desktop.computer_webrtc.configuration",
-                return_value="https://signal.example/signal",
-            ):
+            with patch.dict(os.environ, clear=True):
                 owner.start()
                 first = json.loads(self.host.secret_store.get("clarify_computer"))[
                     "webrtc_private_jwk"
@@ -96,6 +116,7 @@ class LifecycleTests(ComputerHostFixture, unittest.TestCase):
                 payload = json.loads(
                     base64.urlsafe_b64decode(qr + "=" * (-len(qr) % 4))
                 )
+                self.assertEqual(payload["webrtc"]["signal_url"], remote.url)
                 self.assertEqual(payload["webrtc"]["public_key"]["x"], first["x"])
                 self.assertNotIn("d", payload["webrtc"]["public_key"])
                 remote.stop()

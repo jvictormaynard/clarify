@@ -80,10 +80,12 @@ New hosts use direct WebRTC data channels with TURN fallback. They do not create
 Cloudflare tunnels. The desktop remains opt-in, and LAN pairing remains available
 without an account. The computer must remain awake and run Clarify.
 
-Configure the exact HTTPS `/signal` URL through `CLARIFY_WEBRTC_SIGNAL_URL` on
-desktop and `ClarifyWebRTCSignalURL` in the iOS containing app. Without this
-configuration, internet access remains disabled. A verified account authorizes
-signaling and short-lived TURN access. Pairing pins the computer's P-256 public
+The desktop uses the production signaling service when signed in to the
+production account server. Other account servers need an explicit HTTPS
+`/signal` URL in `CLARIFY_WEBRTC_SIGNAL_URL`. Set that variable to an empty
+value for LAN-only access. The iOS app accepts the exact URL in its
+`ClarifyWebRTCSignalURL` build setting. A verified account authorizes signaling
+and short-lived TURN access. Pairing pins the computer's P-256 public
 key. The signed answer binds the ticket and SDP to that saved key; a discovered
 key cannot replace it. Each processing request still needs the paired device token.
 
