@@ -44,6 +44,16 @@
   overscroll-behavior: contain;
   padding: 24px;
 }
+.action-editor-recovery {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.action-editor-recovery > div { display: grid; gap: 4px; min-width: 0; }
+.action-editor-recovery p { margin: 0; }
+.action-editor-recovery > [data-slot="button"] { flex-shrink: 0; }
 .settings-dialog-label { padding: 8px 12px 12px; color: var(--muted-foreground); font-size: 13px; font-weight: 500; line-height: 20px; }
 .settings-dialog-section-title { margin: 0 0 24px; font-size: 16px; font-weight: 600; }
 .settings-dialog .page-content,
@@ -148,10 +158,22 @@
     justify-content: flex-end;
   }
 
+  /* Controls start at one shared width so the control column keeps one edge.
+     Without a fixed basis the grid track falls back to its 10rem minimum.
+     A long value, such as a model name, can grow to the text-field width. */
   .row-control > .control,
   .row-control > [data-slot="combobox-trigger"] {
-    flex: 0 1 224px;
+    flex: 0 0 224px;
     width: 224px;
+  }
+
+  /* The trigger's own min-w-0 utility wins over a minimum here, so the
+     minimum sits on the control area and the trigger fills it. */
+  .row-control:has(> [data-slot="combobox-trigger"]) { min-width: 224px; }
+
+  .row-control > [data-slot="combobox-trigger"] {
+    flex: 1 1 auto;
+    max-width: 288px;
   }
 
   /* Free text needs room for its placeholder and a typical value. The shell's

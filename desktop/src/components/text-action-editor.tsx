@@ -25,10 +25,15 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
           {!a.using && <DialogDescription>{t("Defina as instruções e, se quiser, um atalho para esta ação.")}</DialogDescription>}
         </DialogHeader>
         {editor && <div className="text-action-editor-content">
-          {(a.error || contextChanged) && <p className="error" role="alert">{t(a.error || "A conta ou o servidor mudou. Copie suas instruções antes de fechar este editor.")}</p>}
-          {!a.using && <div className="inline-actions"><Button disabled={a.saving || a.capturing || a.captureStarting || contextChanged} loading={a.refreshing}
-            onClick={() => void a.refresh()}>{t("Atualizar ações")}</Button></div>}
-          {c.state.textActionMutation?.restoreRequired && <p className="hint" role="status">{t("Atualize as ações para concluir a recuperação. Seu rascunho será mantido.")}</p>}
+          {/* Refresh is a recovery step. It appears only with the problem that it solves. */}
+          {(a.error || contextChanged || c.state.textActionMutation?.restoreRequired) && <div className="action-editor-recovery">
+            <div>
+              {(a.error || contextChanged) && <p className="error" role="alert">{t(a.error || "A conta ou o servidor mudou. Copie suas instruções antes de fechar este editor.")}</p>}
+              {c.state.textActionMutation?.restoreRequired && <p className="hint" role="status">{t("Atualize as ações para concluir a recuperação. Seu rascunho será mantido.")}</p>}
+            </div>
+            {!a.using && !contextChanged && <Button disabled={a.saving || a.capturing || a.captureStarting} loading={a.refreshing}
+              onClick={() => void a.refresh()}>{t("Atualizar ações")}</Button>}
+          </div>}
           <div className="page-content">
             {!a.using && <>
             {a.conflict && <Section title={t("A versão salva mudou")} grouped={false}>

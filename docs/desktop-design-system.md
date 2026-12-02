@@ -262,6 +262,17 @@ form can use `SettingsPage.Actions` outside `Body` for pending changes. Show it
 only while it has an action to offer. Do not repeat the current setup in a
 persistent footer.
 
+Controls in settings rows share one column edge. A dropdown is 224 px wide and
+grows to the 288 px text-field width only when its value needs the space, so
+model names do not truncate. Do not size a row control to its content.
+
+Show a recovery action, such as Refresh actions in the action editor, only with
+the problem it solves, next to the message that explains that problem. A
+recovery action that is always visible competes with the task.
+
+Help that belongs to one card stays inside that card behind a divider. Do not
+draw a second bordered box inside a card.
+
 Use the shared loading state for actions such as Refresh. Loading keeps
 keyboard focus on the control, exposes its busy state, and blocks repeat
 activation. Use native `disabled` when an action is unavailable. Verify the
