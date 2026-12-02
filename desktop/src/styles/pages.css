@@ -398,13 +398,15 @@
 
 .history-days { display: grid; gap: 24px; margin-top: 16px; min-width: 0; }
 .history-day { display: grid; gap: 8px; min-width: 0; }
-.history-date { margin: 0; padding: 0; background: var(--background); font-size: 18px; line-height: 26px; font-weight: 600; text-transform: none; letter-spacing: normal; }
+.history-date { margin: 0; padding: 0 2px; background: var(--background); font-size: 15px; line-height: 22px; font-weight: 600; text-transform: none; letter-spacing: normal; }
 .history-row { position: relative; grid-template-columns: minmax(0, 1fr); padding: 0; gap: 0; border-radius: 0; margin-bottom: 0; }
-.history-entry-content { display: grid; grid-template-columns: 98px minmax(0, 1fr); width: 100%; }
-.history-meta { min-width: 98px; padding: 16px; margin: 0; font-size: 12px; line-height: 20px; align-self: start; flex-direction: column; align-items: flex-start; gap: 4px; }
-.history-device { gap: 4px; font-size: 11px; line-height: 16px; white-space: nowrap; }
-.history-summary { align-self: start; min-width: 0; padding: 16px 88px 16px 16px; text-align: left; color: var(--foreground); background: transparent; border: 0; cursor: pointer; }
-.history-summary .history-text { font-size: 14px; line-height: 20px; }
+.history-entry-content { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+/* Text first: the transcript leads and one quiet metadata line follows it. */
+.history-meta { order: 2; min-width: 0; padding: 0 88px 14px 18px; margin: 0; font-size: 12px; line-height: 18px; flex-direction: row; align-items: center; gap: 10px; }
+.history-meta > time::after { content: "·"; margin-left: 10px; opacity: .5; }
+.history-device { gap: 5px; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.history-summary { order: 1; align-self: start; min-width: 0; padding: 14px 88px 4px 18px; text-align: left; color: var(--foreground); background: transparent; border: 0; cursor: pointer; }
+.history-summary .history-text { font-size: 14px; line-height: 22px; }
 .history-row-tools { position: absolute; right: 8px; top: 11px; display: flex; align-items: center; gap: 4px; opacity: 0; transition: opacity 120ms ease; }
 .history-row { transition: background-color var(--duration-hover) ease; }
 @media (hover: hover) { .history-row:hover { background: color-mix(in srgb, var(--accent) 60%, transparent); } }
@@ -415,9 +417,9 @@
 .history-row:hover .history-row-tools, .history-row:focus-within .history-row-tools, .history-row:has(.history-detail) .history-row-tools { opacity: 1; }
 .history-copy-glyph { animation: history-copy-feedback 180ms var(--ease-out); }
 @keyframes history-copy-feedback { from { opacity: 0; transform: scale(.8); filter: blur(2px); } to { opacity: 1; transform: scale(1); filter: blur(0); } }
-.history-entry-content > .hint, .history-entry-content > .error { grid-column: 2; padding: 0 16px 8px; margin: 0; }
-.history-detail-panel { grid-column: 2; min-width: 0; }
-.history-detail { padding: 0 16px 20px; }
+.history-entry-content > .hint, .history-entry-content > .error { order: 3; grid-column: 1; padding: 0 18px 8px; margin: 0; }
+.history-detail-panel { order: 4; grid-column: 1; min-width: 0; }
+.history-detail { padding: 4px 18px 20px; }
 .history-detail-footer { margin-top: 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .history-detail-footer:empty { display: none; }
 .history-detail-footer .text-button { font-size: 12px; color: var(--muted-foreground); }
@@ -425,7 +427,7 @@
 .history-summary:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 8px; }
 @media (pointer: coarse) { .history-row-tools { opacity: 1; top: 4px; } .history-row-tools .history-icon-action { width: 44px; height: 44px; min-height: 44px; } .history-summary { padding-right: 112px; min-height: 52px; } }
 @media (prefers-reduced-motion: reduce) { .history-row-tools { transition: none; } .history-copy-glyph { animation: none; } }
-@media (max-width: 767px) { .settings-dialog-content { padding: 24px; } .history-entry-content { grid-template-columns: 84px minmax(0,1fr); } .history-meta { min-width: 84px; padding-inline: 10px; } }
+@media (max-width: 767px) { .settings-dialog-content { padding: 24px; } }
 
 .history-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .history-toolbar .history-notice { margin: 0; }

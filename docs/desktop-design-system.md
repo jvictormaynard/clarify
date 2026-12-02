@@ -286,7 +286,7 @@ heading row. Clear history lives in Settings → Data & Privacy and retains its
 confirmation and account context. Each local calendar day has its own bordered list, with its date heading
 above it and space between days. Date labels reuse the mobile formatter: localized
 Today, then short month/day dates, with the year for older years. Use natural
-capitalization, 18 px type with a 26 px line height, and refresh Today at local midnight. Pagination extends the existing day list
+capitalization, 15 px semibold type with a 22 px line height, and refresh Today at local midnight. Pagination extends the existing day list
 instead of starting another one. Rows are text first: the transcript leads, and one
 muted metadata line below it shows the time, then the device icon and name. The
 device is always visible. The transcript, metadata and expanded comparison share
