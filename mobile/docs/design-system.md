@@ -104,6 +104,23 @@ as "Ou continue com seu e-mail", is a short line on each side of the text.
 Keep a multi-step form (email, then code) on its own screen. Another page shows
 the step it needs as one sentence and one button that opens that screen.
 
+### Large text
+
+Check every new or changed screen at the largest accessibility text size (AX5)
+as well as at the default size.
+
+- At the accessibility sizes, a row that puts text beside a control stacks
+  them. The text gets the full width and the control moves under it.
+  `useLargeText()` reports these sizes (multiplier `largeTextScale`, AX1 and
+  up). `ToggleRow`, `MicrophoneSwitch` and `HistoryItem` are the examples.
+- Never put padding on a `Text`. At large sizes React Native can measure padded
+  text narrower than it draws it, and the last line is clipped. Put the padding
+  on a wrapping `View`.
+- A badge or tile that holds text grows with its text (`minWidth` and
+  `minHeight`, not a fixed size) and stops at `titleMaxScale`.
+- Size a full-bleed image in points from `useWindowDimensions()`. A percentage
+  width can leave the image at its own pixel width.
+
 ## Navigation
 
 The tab bar has four tabs: Home, Library, Style and Actions. Library holds the

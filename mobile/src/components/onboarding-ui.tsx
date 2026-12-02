@@ -12,10 +12,11 @@ export const onboardingStyles = StyleSheet.create({
 
 export { Title as OnboardingTitle } from './ui';
 
-export function OnboardingHeader({ title, onBack, disabled = false, testID }: { title: string; onBack: () => void; disabled?: boolean; testID?: string }) {
+// The first step has nothing to go back to, so it shows Close instead of Back.
+export function OnboardingHeader({ title, onBack, disabled = false, testID, close = false }: { title: string; onBack: () => void; disabled?: boolean; testID?: string; close?: boolean }) {
   const c = usePalette();
   return <View style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-    <View style={{ marginLeft: -space.sm }}><IconButton testID={testID} icon="chevron.left" label={t('Voltar')} filled disabled={disabled} onPress={onBack} /></View>
+    <View style={{ marginLeft: -space.sm }}><IconButton testID={testID} icon={close ? 'xmark' : 'chevron.left'} label={t(close ? 'Fechar introdução' : 'Voltar')} filled disabled={disabled} onPress={onBack} /></View>
     <Text style={[type.headline, { flex: 1, textAlign: 'center', color: c.muted }]}>{title}</Text>
     <View style={{ width: 44 - space.sm }} />
   </View>;
@@ -35,11 +36,12 @@ const demos = {
   en: { animation: require('../../assets/onboarding/iphone-demo-en.gif'), still: require('../../assets/onboarding/iphone-demo-en.png') },
   es: { animation: require('../../assets/onboarding/iphone-demo-es.gif'), still: require('../../assets/onboarding/iphone-demo-es.png') },
 };
-export function OnboardingDemo() {
+// width is in points. A percentage width lets the image keep its own 393-point width.
+export function OnboardingDemo({ width }: { width: number }) {
   const reduced = useReducedMotion();
   const demo = demos[uiLanguage];
   return <Image source={reduced ? demo.still : demo.animation} resizeMode="cover" accessible={false}
-    style={{ width: '100%', aspectRatio: 393 / 150 }} />;
+    style={{ width, height: Math.round(width * 150 / 393) }} />;
 }
 
 export function WelcomeBenefits() {

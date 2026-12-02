@@ -6,7 +6,7 @@ import Core, { type HistoryEntry } from '../../modules/clarify-core';
 import { t, uiLanguage } from '../i18n';
 import { historyTime } from '../history';
 import { isBusy, report, useClarify } from '../state/clarify';
-import { TableRow, ui, usePalette } from './ui';
+import { TableRow, space, ui, useLargeText, usePalette } from './ui';
 
 type MenuAction = { id: string; title: string; systemImage: string; disabled: boolean; destructive?: boolean };
 const ContextMenu = requireNativeView<ViewProps & {
@@ -19,6 +19,7 @@ export function HistoryItem({ entry, first, last, onOpen, onDelete }: {
   entry: Item; first: boolean; last: boolean; onOpen: () => void; onDelete: () => void;
 }) {
   const c = usePalette();
+  const large = useLargeText();
   const { state, account, accountBusy, refresh } = useClarify();
   const [action, setAction] = useState('');
   const pending = useRef(false);
@@ -76,15 +77,16 @@ export function HistoryItem({ entry, first, last, onOpen, onDelete }: {
         <Pressable accessibilityRole={entry.audioOnly ? undefined : 'button'} accessibilityLabel={`${text}. ${historyTime(entry.createdAt, uiLanguage)}. ${source}`}
           accessibilityActions={actions.filter(item => !item.disabled).map(item => ({ name: item.id, label: item.title }))}
           onAccessibilityAction={event => choose(event.nativeEvent.actionName)}
-          onPress={entry.audioOnly ? undefined : onOpen} style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 14, opacity: pressed && !entry.audioOnly ? 0.6 : 1 })}>
-          <View style={{ alignItems: 'flex-start', gap: 4, width: 64, flexShrink: 0, paddingTop: 2 }}>
+          onPress={entry.audioOnly ? undefined : onOpen} style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: large ? 'column' : 'row', alignItems: 'flex-start', gap: large ? space.xxs : 14, opacity: pressed && !entry.audioOnly ? 0.6 : 1 })}>
+          {/* At accessibility sizes the time and source go above the text instead of in a narrow column. */}
+          <View style={large ? { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, rowGap: 2 } : { alignItems: 'flex-start', gap: 4, width: 64, flexShrink: 0, paddingTop: 2 }}>
             <Text style={[ui.small, { color: c.muted, fontVariant: ['tabular-nums'] }]}>{historyTime(entry.createdAt, uiLanguage)}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <SymbolView name={entry.sourceDevice === 'desktop' ? 'desktopcomputer' : 'iphone'} size={13} tintColor={c.muted} accessible={false} />
               <Text style={[ui.small, { color: c.muted }]}>{source}</Text>
             </View>
           </View>
-          <Text numberOfLines={4} style={[ui.body, { color: failed ? c.warning : entry.audioOnly ? c.muted : c.text, flex: 1, minWidth: 0 }]}>{text}</Text>
+          <Text numberOfLines={large ? 6 : 4} style={[ui.body, { color: failed ? c.warning : entry.audioOnly ? c.muted : c.text, flex: large ? undefined : 1, minWidth: 0, alignSelf: 'stretch' }]}>{text}</Text>
         </Pressable>
         {failed && <Pressable accessibilityRole="button" accessibilityLabel={t('Tentar transcrição novamente')}
           disabled={busy || !state.configured} onPress={retry}

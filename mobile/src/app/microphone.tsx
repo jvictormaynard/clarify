@@ -27,7 +27,7 @@ export default function Details() {
       <Button primary={!state.sessionActive} loading={activating || action === 'microphone'} disabled={busy || !state.configured} onPress={() => void perform('microphone', () => state.sessionActive ? Core.deactivate().then(refresh) : activate())}>{state.sessionActive ? t("Desativar microfone") : t("Ativar microfone")}</Button>
     </Card>
     <View style={{ gap: space.xs }}>
-      <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Teclado')}</Text>
+      <View style={{ paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{t('Teclado')}</Text></View>
       <Steps items={[t('Abra os Ajustes do iPhone.'), t('Toque em Geral › Teclado › Teclados › Adicionar Novo Teclado e escolha Clarify.'), t('Toque em Clarify e ative “Acesso Total”.'), t('Em qualquer app, toque no globo e escolha Clarify.')]} />
     </View>
     <Button onPress={() => void Linking.openSettings().catch(report)}>{t("Abrir Ajustes do iPhone")}</Button>

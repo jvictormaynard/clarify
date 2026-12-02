@@ -86,7 +86,7 @@ function Words() {
       keyExtractor={({ index }) => String(index)}
       ListHeaderComponent={<View style={{ gap: space.md, marginBottom: space.md }}>
         {/* One guiding sentence and the primary action, as on every library page. */}
-        <Text style={[ui.body, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Adicione nomes e termos que o Clarify deve reconhecer.')}</Text>
+        <View style={{ paddingHorizontal: space.xxs }}><Text style={[ui.body, { color: c.muted }]}>{t('Adicione nomes e termos que o Clarify deve reconhecer.')}</Text></View>
         <Button primary testID="dictionary.add" disabled={busy || !loaded || unavailable || entries.length >= 512} onPress={() => edit()}>{t("Adicionar palavra")}</Button>
         {computer && <ComputerLibraryLocation />}
         {computer && problem && <ComputerLibraryProblem problem={problem} disabled={loading || busy} onRetry={() => void reload(problem.kind === 'offline')} />}

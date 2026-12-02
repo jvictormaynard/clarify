@@ -66,7 +66,7 @@ export function ComputerText() {
   }
   return <View style={{ gap: space.lg }}>
     <View style={{ gap: space.xs }}>
-      <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Texto para processar')}</Text>
+      <View style={{ paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{t('Texto para processar')}</Text></View>
       <DraftTextInput testID="actions.text" accessibilityLabel={t('Texto para processar')} multiline initialValue={model.draft}
         onChangeText={value => session.setDraft(value)} maxLength={8000} selectionColor={c.text}
         placeholder={t('Cole ou escreva o texto')} placeholderTextColor={c.muted}

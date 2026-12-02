@@ -1,16 +1,16 @@
 // Clarify iOS components. Screens compose these parts instead of local styles.
 // Tokens live in design-system.ts; rules are in docs/design-system.md.
 import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from 'react';
-import { AccessibilityInfo, ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useColorScheme, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useColorScheme, useWindowDimensions, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '../i18n';
 import colors from '../../../shared/ui-colors.json';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { DraftTextInput } from './draft-text-input';
-import { cssEase, motion, radius, size, space, titleMaxScale, type } from './design-system';
+import { cssEase, largeTextScale, motion, radius, size, space, titleMaxScale, type } from './design-system';
 
-export { cssEase, motion, radius, size, space, titleMaxScale, type } from './design-system';
+export { cssEase, largeTextScale, motion, radius, size, space, titleMaxScale, type } from './design-system';
 type Symbol = SymbolViewProps['name'];
 
 export function usePalette() {
@@ -21,6 +21,12 @@ export function usePalette() {
     warning: palette.warning, warningSoft: palette.warningSurface,
     accent: palette.accent, accentSoft: palette.accentSurface, danger: palette.destructive,
     brand: palette.brand, success: palette.success };
+}
+
+// True at the accessibility text sizes (AX1 and larger). Rows that put text next to
+// controls stack them at these sizes so that the text keeps the full width.
+export function useLargeText() {
+  return useWindowDimensions().fontScale >= largeTextScale;
 }
 
 export function useReducedMotion() {
@@ -202,10 +208,11 @@ export function Group({ children, style }: { children: ReactNode; style?: StyleP
 
 export function Section({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
   const c = usePalette();
+  // Padding sits on a View, not on the Text: padded Text can clip its last line at large sizes.
   return <View style={{ gap: space.xs }}>
-    <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingHorizontal: space.xxs }]}>{title}</Text>
+    <View style={{ paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{title}</Text></View>
     <Group>{children}</Group>
-    {detail && <Text style={[ui.small, { color: c.muted, paddingHorizontal: space.xxs }]}>{detail}</Text>}
+    {detail && <View style={{ paddingHorizontal: space.xxs }}><Text style={[ui.small, { color: c.muted }]}>{detail}</Text></View>}
   </View>;
 }
 
@@ -253,15 +260,17 @@ export function ToggleRow({ title, detail, icon, value, onValueChange, disabled 
   title: string; detail?: string; icon?: Symbol; value: boolean; onValueChange: (value: boolean) => void; disabled?: boolean; testID?: string; accessibilityLabel?: string;
 }) {
   const c = usePalette();
-  return <View style={[rowFrame, { minHeight: size.row, paddingVertical: space.sm - space.xxs }]}>
+  const large = useLargeText();
+  const control = <Switch testID={testID} accessibilityLabel={accessibilityLabel ?? title} value={value} disabled={disabled} onValueChange={onValueChange} />;
+  // At accessibility sizes the switch moves under the text, so the text keeps the row width.
+  return <View style={[rowFrame, { minHeight: size.row, paddingVertical: space.sm - space.xxs, alignItems: large ? 'flex-start' : 'center' }]}>
     {icon && <IconTile icon={icon} />}
-    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: large ? space.xs : 2 }}>
       <Text style={[type.row, { color: c.text }]}>{title}</Text>
       {detail && <Text style={[ui.small, { color: c.muted }]}>{detail}</Text>}
+      {large && <View style={{ alignSelf: 'flex-start' }}>{control}</View>}
     </View>
-    <View style={{ alignSelf: 'center' }}>
-      <Switch testID={testID} accessibilityLabel={accessibilityLabel ?? title} value={value} disabled={disabled} onValueChange={onValueChange} />
-    </View>
+    {!large && <View style={{ alignSelf: 'center' }}>{control}</View>}
   </View>;
 }
 (ToggleRow as RowComponent).groupRow = true;
@@ -429,8 +438,9 @@ export function Steps({ items }: { items: string[] }) {
   const c = usePalette();
   return <View style={[ui.card, { backgroundColor: c.card, borderColor: c.line, gap: space.md, paddingVertical: space.lg }]}>
     {items.map((item, index) => <View key={index} accessible accessibilityLabel={`${index + 1}. ${item}`} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
-      <View style={{ width: 26, height: 26, borderRadius: radius.round, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center', marginTop: -2 }}>
-        <Text style={[type.label, { color: c.background, fontVariant: ['tabular-nums'] }]}>{index + 1}</Text>
+      {/* The badge grows with the number up to the title limit, so large text does not clip it. */}
+      <View style={{ minWidth: 26, minHeight: 26, paddingHorizontal: space.xxs, borderRadius: radius.round, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center', marginTop: -2 }}>
+        <Text maxFontSizeMultiplier={titleMaxScale} style={[type.label, { color: c.background, fontVariant: ['tabular-nums'] }]}>{index + 1}</Text>
       </View>
       <Text style={[ui.body, { color: c.text, flex: 1 }]}>{item}</Text>
     </View>)}

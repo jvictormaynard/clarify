@@ -9225,9 +9225,9 @@
     "es": "Términos de licencia de NVIDIA CUDA"
   },
   "setup_speech_hint": {
-    "pt": "A recomendação considera os recursos disponíveis neste computador.",
-    "en": "The recommendation uses the resources available on this computer.",
-    "es": "La recomendación usa los recursos disponibles en este equipo."
+    "pt": "Escolha os idiomas que você fala. O Clarify indica um modelo que funciona neste computador.",
+    "en": "Choose the languages you speak. Clarify suggests a model that runs on this computer.",
+    "es": "Elige los idiomas que hablas. Clarify te sugiere un modelo que funciona en este equipo."
   },
   "setup_text_hint": {
     "pt": "Opcional. Você pode configurar depois.",
@@ -9355,14 +9355,14 @@
     "es": "Verificar y probar"
   },
   "setup_phone_title": {
-    "pt": "Use os modelos do PC no iPhone",
-    "en": "Use your PC models on iPhone",
-    "es": "Usa los modelos del PC en iPhone"
+    "pt": "Use os modelos do computador no iPhone",
+    "en": "Use your computer's models on iPhone",
+    "es": "Usa los modelos del ordenador en el iPhone"
   },
   "setup_phone_hint": {
-    "pt": "Conecte o iPhone ao Clarify no seu computador. O PC processa o áudio e precisa ficar ligado. A conta só é necessária para autorizar acesso fora do Wi-Fi.",
-    "en": "Connect iPhone to Clarify on your computer. The PC processes audio and must stay on. An account is only needed to authorize access outside Wi-Fi.",
-    "es": "Conecta el iPhone a Clarify en tu equipo. El PC procesa el audio y debe estar encendido. Solo necesitas una cuenta para autorizar el acceso fuera del Wi-Fi."
+    "pt": "Conecte o iPhone ao Clarify no seu computador. O computador precisa ficar ligado e com o Clarify aberto.",
+    "en": "Connect iPhone to Clarify on your computer. The computer must stay on with Clarify open.",
+    "es": "Conecta el iPhone a Clarify en tu ordenador. El ordenador debe estar encendido y con Clarify abierto."
   },
   "setup_pair_phone": {
     "pt": "Conectar iPhone",
@@ -9370,9 +9370,9 @@
     "es": "Conectar iPhone"
   },
   "setup_mobile_privacy": {
-    "pt": "O áudio e o texto são processados no computador pareado. As chaves dos provedores ficam no PC.",
-    "en": "Audio and text are processed on your paired computer. Provider keys stay on the PC.",
-    "es": "El audio y el texto se procesan en tu equipo vinculado. Las claves de los proveedores quedan en el PC."
+    "pt": "O áudio e o texto são processados no computador pareado. As chaves dos provedores ficam no computador.",
+    "en": "Audio and text are processed on your paired computer. Provider keys stay on the computer.",
+    "es": "El audio y el texto se procesan en tu ordenador vinculado. Las claves de los proveedores se quedan en el ordenador."
   },
   "setup_account_library": {
     "pt": "A conta sincroniza seu dicionário, snippets e histórico. Os modelos e as chaves pessoais continuam sob seu controle.",
@@ -9400,9 +9400,9 @@
     "es": "Tus modelos en tu equipo"
   },
   "setup_mobile_computer_hint": {
-    "pt": "O iPhone usa um PC pareado com o Clarify aberto.",
-    "en": "iPhone uses a paired PC with Clarify open.",
-    "es": "El iPhone usa un PC vinculado con Clarify abierto."
+    "pt": "O iPhone usa um computador pareado com o Clarify aberto.",
+    "en": "iPhone uses a paired computer with Clarify open.",
+    "es": "El iPhone usa un ordenador vinculado con Clarify abierto."
   },
   "Transcrição ao vivo": {
     "pt": "Transcrição ao vivo",
@@ -10094,10 +10094,10 @@
     "en": "Works on any network when the computer uses the same Clarify account.",
     "es": "Funciona en cualquier red cuando el ordenador usa la misma cuenta de Clarify."
   },
-  "Na mesma rede Wi-Fi, nenhuma conta é necessária. Para conectar de qualquer rede, entre com a mesma conta Clarify do computador.": {
-    "pt": "Na mesma rede Wi-Fi, nenhuma conta é necessária. Para conectar de qualquer rede, entre com a mesma conta Clarify do computador.",
-    "en": "On the same Wi-Fi network, no account is needed. To connect from any network, sign in with the computer's Clarify account.",
-    "es": "En la misma red Wi-Fi no se necesita cuenta. Para conectarte desde cualquier red, inicia sesión con la cuenta de Clarify del ordenador."
+  "Entre com a mesma conta Clarify do computador para usar em qualquer rede. Sem conta, funciona só na mesma rede Wi-Fi.": {
+    "pt": "Entre com a mesma conta Clarify do computador para usar em qualquer rede. Sem conta, funciona só na mesma rede Wi-Fi.",
+    "en": "Sign in with the computer's Clarify account to use it on any network. Without an account, it works only on the same Wi-Fi network.",
+    "es": "Inicia sesión con la misma cuenta de Clarify del ordenador para usarlo en cualquier red. Sin cuenta, solo funciona en la misma red Wi-Fi."
   },
   "O áudio e o texto são processados no seu computador.": {
     "pt": "O áudio e o texto são processados no seu computador.",

@@ -27,6 +27,9 @@ export const type = StyleSheet.create({
 // Large titles stop growing at this Dynamic Type multiplier so that they wrap instead of truncating.
 export const titleMaxScale = 1.6;
 
+// Dynamic Type multiplier of the first accessibility size (AX1). See useLargeText().
+export const largeTextScale = 1.6;
+
 // Motion. Durations are in milliseconds. Never use ease-in on interface motion.
 const easeOut = [0.23, 1, 0.32, 1] as const;
 const easeInOut = [0.77, 0, 0.175, 1] as const;

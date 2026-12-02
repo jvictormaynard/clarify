@@ -25,7 +25,7 @@ export function WorkspaceHeader({ title, subtitle, accessory }: { title: string;
         {title === 'Clarify' && <ClarifyLogo size={30} />}
         <Text accessibilityRole="header" maxFontSizeMultiplier={titleMaxScale} style={[type.largeTitle, { color: c.text, flexShrink: 1 }]}>{title}</Text>
       </View>
-      {subtitle && <Text style={[ui.body, { color: c.muted, paddingHorizontal: space.sm, paddingTop: space.xs }]}>{subtitle}</Text>}
+      {subtitle && <View style={{ paddingHorizontal: space.sm, paddingTop: space.xs }}><Text style={[ui.body, { color: c.muted }]}>{subtitle}</Text></View>}
     </View>
     <WorkspaceMenu open={open} onClose={() => setOpen(false)} />
   </>;

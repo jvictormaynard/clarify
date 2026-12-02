@@ -81,9 +81,9 @@ export function DictationPolicyControls({ outputLanguage, tone, more }: { output
     {options.toneAllowed && tone}
     <TextButton testID="output.more" expanded={expanded} onPress={() => setExpanded(!expanded)}>{t('Mais opções')}</TextButton>
     {expanded && <>
-      <Text style={[ui.small, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Idioma e tom se aplicam à revisão e às ações de texto.')}</Text>
+      <View style={{ paddingHorizontal: space.xxs }}><Text style={[ui.small, { color: c.muted }]}>{t('Idioma e tom se aplicam à revisão e às ações de texto.')}</Text></View>
       {more}
-      <Text style={[ui.small, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Snippets isolados inserem o texto salvo exatamente. Outros snippets são expandidos uma vez antes da revisão.')}</Text>
+      <View style={{ paddingHorizontal: space.xxs }}><Text style={[ui.small, { color: c.muted }]}>{t('Snippets isolados inserem o texto salvo exatamente. Outros snippets são expandidos uma vez antes da revisão.')}</Text></View>
     </>}
     {pending && !picking && <ActivityIndicator />}
     {!!error && <Text accessibilityRole="alert" style={[ui.small, { color: c.danger }]}>{t(error)}</Text>}

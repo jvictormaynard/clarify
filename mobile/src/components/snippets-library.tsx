@@ -74,7 +74,7 @@ export function SnippetsLibrary() {
     <FlatList style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={[ui.content, { gap: 0 }]} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       data={visible} keyExtractor={({ index }) => String(index)}
       ListHeaderComponent={<View style={{ gap: space.md, marginBottom: space.md }}>
-        <Text style={[ui.body, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Diga uma frase para inserir um texto salvo. Use para assinaturas, endereços e respostas frequentes.')}</Text>
+        <View style={{ paddingHorizontal: space.xxs }}><Text style={[ui.body, { color: c.muted }]}>{t('Diga uma frase para inserir um texto salvo. Use para assinaturas, endereços e respostas frequentes.')}</Text></View>
         <Button primary testID="snippets.add" disabled={busy || !loaded || unavailable || entries.length >= 512} onPress={() => edit()}>{t('Adicionar snippet')}</Button>
         {computer && <ComputerLibraryLocation />}
         {computer && problem && <ComputerLibraryProblem problem={problem} disabled={loading || busy} onRetry={() => void reload(problem.kind === 'offline')} />}

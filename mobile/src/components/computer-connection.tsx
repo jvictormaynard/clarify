@@ -37,7 +37,7 @@ export function ComputerPairing() {
     <View style={{ gap: space.xs, paddingHorizontal: space.xxs }}>
       <Text style={[ui.small, { color: c.muted }]}>{t(account?.signedIn
         ? 'Funciona em qualquer rede quando o computador usa a mesma conta Clarify.'
-        : 'Na mesma rede Wi-Fi, nenhuma conta é necessária. Para conectar de qualquer rede, entre com a mesma conta Clarify do computador.')}</Text>
+        : 'Entre com a mesma conta Clarify do computador para usar em qualquer rede. Sem conta, funciona só na mesma rede Wi-Fi.')}</Text>
       <Text style={[ui.small, { color: c.muted }]}>{t('O áudio e o texto são processados no seu computador.')}</Text>
     </View>
   </View>;

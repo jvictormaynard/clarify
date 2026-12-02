@@ -288,8 +288,8 @@
     "ru": "Условия лицензии NVIDIA CUDA"
   },
   "setup_speech_hint": {
-    "de": "Die Empfehlung berücksichtigt die Ressourcen dieses Computers.",
-    "ru": "Рекомендация учитывает ресурсы этого компьютера."
+    "de": "Wählen Sie die Sprachen, die Sie sprechen. Clarify schlägt ein Modell vor, das auf diesem Computer läuft.",
+    "ru": "Выберите языки, на которых вы говорите. Clarify предложит модель, которая работает на этом компьютере."
   },
   "setup_languages": {
     "de": "Welche Sprachen sprechen Sie?",
@@ -464,12 +464,12 @@
     "ru": "Текст появится на этом экране. Clarify не скопирует и не вставит его автоматически. Для упражнения используются выбранные модели и сервисы."
   },
   "setup_phone_title": {
-    "de": "PC-Modelle auf dem iPhone verwenden",
-    "ru": "Используйте модели ПК на iPhone"
+    "de": "Die Modelle des Computers auf dem iPhone verwenden",
+    "ru": "Используйте модели компьютера на iPhone"
   },
   "setup_phone_hint": {
-    "de": "Verbinden Sie Ihr iPhone mit Clarify auf Ihrem Computer. Der Computer verarbeitet die Aufnahme und muss eingeschaltet bleiben. Ein Konto ist nur nötig, um den Zugriff außerhalb des WLANs zu erlauben.",
-    "ru": "Подключите iPhone к Clarify на компьютере. Компьютер обрабатывает звук и должен оставаться включённым. Аккаунт нужен только для разрешения доступа вне сети Wi-Fi."
+    "de": "Verbinden Sie Ihr iPhone mit Clarify auf Ihrem Computer. Der Computer muss eingeschaltet bleiben und Clarify geöffnet haben.",
+    "ru": "Подключите iPhone к Clarify на компьютере. Компьютер должен оставаться включённым, а Clarify — открытым."
   },
   "setup_pair_phone": {
     "de": "iPhone koppeln",

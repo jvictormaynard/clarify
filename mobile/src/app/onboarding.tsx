@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OnboardingDemo, OnboardingHeader, WelcomeBenefits, PrivacyNote, PrivacyLink, onboardingStyles, OnboardingTitle as Title } from '../components/onboarding-ui';
 import { QuickStartGuide } from '../components/quick-start-guide';
-import { Button, KeyboardPage, Notice, StepContent, TextButton, ui, usePalette } from '../components/ui';
+import { Button, KeyboardPage, Notice, StepContent, TextButton, size, space, ui, usePalette } from '../components/ui';
 import { t } from '../i18n';
 import { isBusy, report, useClarify } from '../state/clarify';
 
@@ -12,6 +12,7 @@ import { processingAvailable } from '../processing';
 
 export default function Onboarding() {
   const c = usePalette();
+  const window = useWindowDimensions();
   const { account, refreshAccount, markOnboardingPresented, dismissOnboarding, completeOnboarding, accountBusy, computerCommand, state } = useClarify();
   const [started, setStarted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -29,8 +30,9 @@ export default function Onboarding() {
       <View onLayout={() => void markOnboardingPresented().catch(report)} style={{ width: '100%', flexGrow: 1 }}>
         <StepContent step={step} style={{ flexGrow: 1 }}>
           {step === 'welcome' ? <View testID="onboarding.welcome" collapsable={false} style={{ flexGrow: 1, gap: 16 }}>
-            <OnboardingHeader testID="onboarding.skip" title="Clarify" onBack={() => void finish()} disabled={busy} />
-            <View style={{ marginHorizontal: -20, marginVertical: 4 }}><OnboardingDemo /></View>
+            <OnboardingHeader testID="onboarding.skip" title="Clarify" close onBack={() => void finish()} disabled={busy} />
+            {/* The hero bleeds past the page padding to both screen edges. */}
+            <View style={{ marginHorizontal: -space.lg, marginVertical: 4 }}><OnboardingDemo width={Math.min(window.width, size.contentMax)} /></View>
             <Title subtitle={t('Diga o que precisa. O Clarify cuida do texto.')}>{t('Boas-vindas ao Clarify')}</Title>
             <WelcomeBenefits />
             <PrivacyNote>{t('setup_mobile_privacy')}</PrivacyNote>

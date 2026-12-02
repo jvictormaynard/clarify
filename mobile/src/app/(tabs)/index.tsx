@@ -109,9 +109,9 @@ export default function Home() {
           </>}
         </Card>
         {state.phase === 'error' && !state.textOperation && state.message && <Notice tone="danger">{t(state.message)}</Notice>}
-        {sections.length > 0 && <Text accessibilityRole="header" style={[type.title, { color: c.text, paddingTop: space.md, paddingHorizontal: space.xxs }]}>{t('Histórico')}</Text>}
+        {sections.length > 0 && <View style={{ paddingTop: space.md, paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.title, { color: c.text }]}>{t('Histórico')}</Text></View>}
       </View>}
-      renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingTop: space.lg, paddingBottom: space.xs, paddingHorizontal: space.xxs }]}>{historyDayTitle(section.date, today, uiLanguage, t("Hoje"))}</Text>}
+      renderSectionHeader={({ section }) => <View style={{ paddingTop: space.lg, paddingBottom: space.xs, paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{historyDayTitle(section.date, today, uiLanguage, t("Hoje"))}</Text></View>}
       renderItem={({ item, index, section }) => <HistoryItem entry={item} first={index === 0} last={index === section.data.length - 1}
         onOpen={() => { setOriginal(false); setSelected(item); }} onDelete={() => remove(item)} />}
       ListEmptyComponent={!loading && !error ? <View style={{ paddingTop: space.xs }}><EmptyState icon="text.bubble" title={t('Seu histórico está vazio')}
