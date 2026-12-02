@@ -1,9 +1,5 @@
 .library-page { display: grid; gap: 24px; font-size: 14px; line-height: 20px; }
 .library-page > .hint { margin: 0; }
-.library-page > .library-page-header { padding-bottom: 0; margin-bottom: 8px; }
-.workspace-page-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.library-page-header { justify-content: space-between; }
-.library-page-header > .button { flex-shrink: 0; }
 .library-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 /* Directly above a list, the toolbar becomes the list card's header bar. */
 .library-toolbar:has(+ .library-list) { margin-bottom: -24px; padding: 6px; border: 1px solid var(--border); border-bottom-color: var(--border-subtle); border-radius: var(--radius-card) var(--radius-card) 0 0; background: var(--card); }

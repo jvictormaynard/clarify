@@ -1,7 +1,8 @@
 # Desktop design system
 
-The React/Electron desktop window follows the Wispr Flow Windows reference
-with Clarify branding and semantic colors. Shared React controls retain their
+The React/Electron desktop window uses Clarify's own black-and-white system:
+neutral grays, ink-colored primary actions and one Clarify blue for signals. It
+follows the system light or dark appearance. Shared React controls retain their
 existing focus, keyboard, bridge and lifecycle owners. Its workspace includes dictation, style, text actions, dictionary,
 snippets and history. Application preferences and account access use a Settings
 dialog. The dock and quick menus use their existing compact React styles. The native
@@ -31,21 +32,14 @@ focus and the native input ownership contracts.
 
 ## Source reference
 
-The visual reference is the official Wispr Flow Windows v1.6.1400 package,
-dated 5 November 2026. Its public [update metadata](https://dl.wisprflow.com/wispr-flow/win32/latest.json)
-identifies SHA-256 `5c72e904d45a5974dca0c48234a5f290a8201e858b5f8afed2716d17c29466b3`.
-Static package styles establish the dimensions below. Application source and
-extracted assets are not shipped with Clarify.
-
-Use the Home variant described in the [4 November navigation guide](https://docs.wisprflow.ai/articles/5096240724-navigating-the-wispr-flow-app-desktop-ios-and-android).
-The same package also contains an older Dictation variant. Account entitlements
-and runtime flags affect which features appear. Do not add unsupported meetings,
-insights, notes or team controls. Clarify text actions use an additional catalog
-entry. Native Windows captures are required before claiming pixel equivalence.
+Clarify's design system is its own. It no longer follows the Wispr Flow layout.
+The design method comes from Emil Kowalski's design-engineering skills in
+`.agents/skills/`: motion decided by frequency, strong ease-out curves, press
+feedback, origin-aware popovers and reduced motion.
 
 Base UI controls and the original T3-derived implementation retain their source
-notices. Inter uses the existing bundled variable font under the SIL Open Font
-License. Exact provenance is in
+notices. The system UI font is used first. The bundled Inter variable font, under the SIL
+Open Font License, is the fallback. Exact provenance is in
 `desktop/licenses/source-components.json`. No remote font is loaded.
 
 ## Tokens and typography
@@ -63,14 +57,16 @@ primitive utilities provide the final control states.
 
 | Role | Value or rule |
 | --- | --- |
-| Surfaces, back to front | Window chrome `#0a0a0b`; content panel `#101012`; group cards `#17171a`; popovers `#1d1d21` |
-| Main text | `#f5f5f5` |
+| Themes | Light by default; dark follows `prefers-color-scheme`; `data-theme` forces one (the dictation pill is always dark) |
+| Surfaces, back to front | Light: chrome `#f4f4f5`, panel and cards `#ffffff`, sunken `#f7f7f8`. Dark: chrome `#000000`, panel `#0c0c0d`, cards `#141416`, popovers `#1b1b1e` |
+| Main text | `#0a0a0a` light / `#fafafa` dark |
 | Muted text / placeholder | `#a3a3a3` |
-| Primary / primary text | `oklch(0.571 0.21 264)` / white |
-| Focus / error | Primary blue / `#f87171` |
+| Primary action | Ink: `--primary` is the text color (black in light, white in dark) |
+| Brand blue | `--brand` `oklch(0.571 0.21 264)` (0.65 lightness in dark) for focus, selected icons, switches that are on, links and the dictation card |
+| Focus / error | Brand blue / `#c9302c` light, `#f87171` dark |
 | Border / subtle divider / input border | White at 7% / 5% / 10% |
-| Sidebar / hover / selection | Window chrome / white at 4% / white at 7% with a 1 px top highlight |
-| Typography | Inter; body 14/20, metadata 13/20; page and Settings titles 24/32 at 600 with -0.025em tracking; dialog titles 22/28 at 600 |
+| Sidebar / hover / selection | Window chrome / ink at 5% / a raised panel-colored chip with `--shadow-selected` |
+| Typography | System UI (SF Pro on macOS, Segoe UI Variable on Windows, bundled Inter as fallback); body 14/20, metadata 13/20; page titles 30/36 at 700 with -0.025em tracking and a 15/22 muted subtitle; Settings titles 24/30 at 700; dialog titles 22/28 at 600 |
 | Geometry | 36 px inputs and normal buttons; 8 px controls; 12 px cards (`--radius-card`); 14 px content panel (`--radius-panel`); 16 px dialogs |
 | Window | 216 px sidebar, 256 px maximized, 60 px collapsed; 44 px header |
 | Content | Raised panel with `--shadow-panel`; padding 36/40 px; max content width max(800 px, 50vw) |
@@ -84,8 +80,8 @@ primitive utilities provide the final control states.
 | Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 240 ms; switches 100/150 ms; immediate page navigation |
 
 The root font size is 16 px so rem-based control geometry remains predictable.
-The body uses Inter 14/20. Main headings and Settings titles use
-Inter 24/32 at weight 600 with -0.025em tracking.
+The body uses the system UI font at 14/20. Page titles use 30/36 at weight
+700 with -0.025em tracking; Settings titles use 24/30 at 700.
 Use monospace for captured keybindings, versions and technical metadata. Error and warning
 states need text as well as color. Lucide supplies shared icons.
 
@@ -98,8 +94,8 @@ Use `--destructive` for destructive actions and errors, and `--success` for
 success feedback. Do not replace these roles with page-specific color values.
 Provider brand colors remain within their brand controls.
 
-Inter is an explicit Clarify exception to the reference typography. Preserve the
-current layout, sizes and spacing when changing the font.
+Use color sparingly. Black and white carry the hierarchy; blue marks only what
+is active, focused or on. Do not use blue for a primary button.
 
 ## Motion
 
@@ -274,8 +270,13 @@ existing minimize, maximize and close commands. Page geometry belongs in
 
 ## Settings organization
 
-Home, Dictionary, Snippets, Style and Actions are direct sidebar entries.
-Home retains the `history` PageId and the existing history owner. The logo sits above the sidebar entries. Settings stays below the main entries;
+The sidebar shows task groups from `getNavigationGroups()`: Home, Library
+(Dictionary and Snippets), Writing (Style and Actions) and Meetings. A group with
+several pages shows them as tabs under its page header, and the sidebar reopens
+the page last viewed in that group. Page IDs stay unchanged for preferences and
+commands. Home retains the `history` PageId and the existing history owner. The
+logo sits above a dictation card that shows the configured dictation shortcut and
+opens General to change it. Settings stays below the main entries;
 Account also opens from the top bar. The sidebar can collapse to a 60 px rail.
 
 Home shows date-grouped history without shortcut, practice, microphone setup or
@@ -386,8 +387,10 @@ actions to an account.
 
 ## Page titles and feature guides
 
-Main pages and Settings use Inter at 24 px, weight 600, 32 px line height
-and -0.025em tracking. The shared workspace header owns this title style.
+`WorkspaceHeader` owns every main page header: the group title, one sentence of
+guidance, the page's main action on the right and, for groups, the page tabs on a
+hairline with one sliding indicator. Home's guidance names the live dictation
+shortcut. Settings sections use their own 24/30 heading inside the dialog.
 Settings → About contains the Clarify name and the reported application version;
 the main sidebar has no product/version footer.
 
@@ -464,22 +467,22 @@ Compose a new screen from these parts, in this order. Each step names the owner.
 ## Action priority
 
 Choose the primary action from the next useful step in the current screen and
-state. Use at most one blue primary button in an action group. Secondary actions
+state. Use at most one ink primary button in an action group. Secondary actions
 use outline, ghost or inline variants according to the existing context. A
 button's label or command name alone does not determine its color.
 
 In `components/ui.tsx`, `Button` defaults to outline and `variant="primary"`
-selects blue. The lower-level button primitive uses `variant="default"` for
-blue; preserve this mapping when composing a menu trigger or another primitive.
+selects ink. The lower-level button primitive uses `variant="default"` for
+ink; preserve this mapping when composing a menu trigger or another primitive.
 
 | Context | Primary action | Secondary actions |
 | --- | --- | --- |
-| Initial sign-in method chooser | Blue Continue without an account | Provider and email choices retain their shared or brand styles |
-| Email form | Blue Continue or Confirm code | Outlined guest access when available; inline Back |
+| Initial sign-in method chooser | Ink Continue without an account | Provider and email choices retain their shared or brand styles |
+| Email form | Ink Continue or Confirm code | Outlined guest access when available; inline Back |
 | Account Settings sign-in chooser | No forced primary | Provider choices and outlined guest access |
-| ChatGPT disconnected | Blue Connect with the ChatGPT mark | No connected-account usage action or menu |
-| ChatGPT connected and authorized | Blue Manage usage | Outlined account-options menu |
-| ChatGPT needs reconnection | Blue Reconnect with the ChatGPT mark | Outlined Manage usage and account-options menu |
+| ChatGPT disconnected | Ink Connect with the ChatGPT mark | No connected-account usage action or menu |
+| ChatGPT connected and authorized | Ink Manage usage | Outlined account-options menu |
+| ChatGPT needs reconnection | Ink Reconnect with the ChatGPT mark | Outlined Manage usage and account-options menu |
 
 Keep add-account, reconnect and model-refresh options in the connected-account
 menu, with sign-out after a separator. Busy state keeps the existing Cancel
@@ -584,7 +587,7 @@ typed address and returns focus to the email choice. A centered 12 px muted text
 separator introduces access without an account in both the method chooser and
 email form, with a 12 px gap before the guest button.
 The initial sign-in screen places its controls directly below the welcome text
-without a surrounding card, border, background or shadow. It uses a blue Continue
+without a surrounding card, border, background or shadow. It uses an ink Continue
 without an account button in the method chooser.
 Authentication uses a centered 400 px column. Only the welcome screen shows
 its logo and product description. The next screen groups microphone selection

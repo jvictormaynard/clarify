@@ -51,7 +51,7 @@ export function DictionaryPage({ controller }: SettingsPageProps) {
   const visible = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) =>
     [entry.term, entry.pronunciation, ...entry.aliases].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <section className="library-page">
-    <LibraryPageHeader kind="dictionary" title={t("Dicionário")}>
+    <LibraryPageHeader kind="dictionary" onNavigate={controller.navigate}>
       <Button variant="primary" onClick={() => open()}><Plus size={16} />{t("Adicionar novo")}</Button>
     </LibraryPageHeader>
     <LibraryToolbar label={t("Buscar termos")} query={query} onQueryChange={setQuery}

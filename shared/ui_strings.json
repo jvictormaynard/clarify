@@ -9803,5 +9803,35 @@
     "pt": "Acessibilidade também permite usar atalhos.",
     "en": "Accessibility also allows shortcuts.",
     "es": "Accesibilidad también permite usar atajos."
+  },
+  "Escrita": {
+    "pt": "Escrita",
+    "en": "Writing",
+    "es": "Escritura"
+  },
+  "Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.": {
+    "pt": "Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.",
+    "en": "Use {shortcut} to dictate in any app. The text appears at your cursor.",
+    "es": "Usa {shortcut} para dictar en cualquier app. El texto aparece donde está el cursor."
+  },
+  "Palavras e atalhos de texto que o Clarify escreve do seu jeito.": {
+    "pt": "Palavras e atalhos de texto que o Clarify escreve do seu jeito.",
+    "en": "Words and text shortcuts that Clarify writes your way.",
+    "es": "Palabras y atajos de texto que Clarify escribe a tu manera."
+  },
+  "Escolha como o Clarify ajusta o texto depois que você fala.": {
+    "pt": "Escolha como o Clarify ajusta o texto depois que você fala.",
+    "en": "Choose how Clarify edits your text after you speak.",
+    "es": "Elige cómo Clarify ajusta el texto después de hablar."
+  },
+  "Grave reuniões e mantenha a transcrição e as notas em um só lugar.": {
+    "pt": "Grave reuniões e mantenha a transcrição e as notas em um só lugar.",
+    "en": "Record meetings and keep the transcript and notes in one place.",
+    "es": "Graba reuniones y guarda la transcripción y las notas en un solo lugar."
+  },
+  "Ditar com {shortcut}. Alterar atalho": {
+    "pt": "Ditar com {shortcut}. Alterar atalho",
+    "en": "Dictate with {shortcut}. Change shortcut",
+    "es": "Dictar con {shortcut}. Cambiar atajo"
   }
 }

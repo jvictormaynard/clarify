@@ -6,6 +6,7 @@ import { Button } from "./ui";
 import { Button as IconButton } from "./primitives/button";
 import { Dialog, DialogPopup, DialogTitle, DialogDescription } from "./primitives/dialog";
 import logo from "../../assets/clarify.png";
+import { ClarifyLogo } from "./clarify-logo";
 import "../styles/feature-guide.css";
 
 export type GuideKind = "snippets" | "dictionary" | "actions";
@@ -35,7 +36,7 @@ function GuideScene({ kind, step }: { kind: GuideKind; step: number }) {
   const result = kind === "snippets" ? signature : kind === "dictionary" ? "Clarify" : t("Olá! Você pode enviar o arquivo hoje?");
   return <div className="guide-scene" aria-hidden="true">
     {step === 0 ? <div className="guide-example guide-example-editor">
-      <div className="guide-example-brand"><img src={logo} alt="" /><span>{t(guides[kind].name)}</span></div>
+      <div className="guide-example-brand"><ClarifyLogo size={22} /><span>{t(guides[kind].name)}</span></div>
       <div className="guide-example-field"><span>{t(kind === "snippets" ? "Frase de ativação" : kind === "dictionary" ? "Termo" : "Nome da ação")}</span><div className="guide-reveal">{kind === "snippets" ? source : kind === "dictionary" ? "Clarify" : t("Mais claro")}</div></div>
       {kind !== "dictionary" && <div className="guide-example-field"><span>{t(kind === "snippets" ? "Texto a inserir" : "Instruções da ação")}</span><div className="guide-reveal guide-reveal-later">{kind === "snippets" ? signature : t("Reescreva com clareza.")}</div></div>}
       <span className="guide-save">{t("Salvar")}<Check size={14} /></span>

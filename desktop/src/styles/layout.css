@@ -130,21 +130,43 @@
   .button:active:not(:disabled):not([aria-haspopup]) { transform: none; scale: 1; }
 }
 
+/* Page header: title and guidance on the left, the main action on the right,
+   and group tabs underneath on a full-width hairline. */
 .workspace-page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-top: 0;
-  padding-bottom: 20px;
-  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 16px 24px;
+  margin-bottom: 28px;
 }
-.workspace-page-header > svg { display: none; }
-.workspace-page-header h1, .workspace-page-header h2 { margin: 0; font-family: var(--font-sans); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.025em; }
+.library-page > .workspace-page-header { margin-bottom: 4px; }
+.workspace-page-title { min-width: 0; }
+.workspace-page-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.workspace-page-header h1 { margin: 0; font-family: var(--font-sans); font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -.025em; }
+.workspace-page-subtitle { margin: 6px 0 0; max-width: 60ch; color: var(--muted-foreground); font-size: 15px; line-height: 22px; text-wrap: pretty; }
+.workspace-page-actions { display: flex; align-items: center; gap: 8px; }
+.page-tabs { position: relative; grid-column: 1 / -1; display: flex; gap: 24px; margin-top: 8px; border-bottom: 1px solid var(--border); }
+.page-tab { position: relative; padding: 10px 0 12px; color: var(--muted-foreground); font-size: 14px; font-weight: 550; line-height: 20px; transition: color var(--duration-hover) ease; }
+.page-tab:hover, .page-tab[aria-current] { color: var(--foreground); }
+.page-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+/* One indicator slides between tabs; the page itself changes at once. */
+.page-tabs-indicator { position: absolute; bottom: -1px; left: 0; height: 2px; width: var(--tab-width, 0); translate: var(--tab-left, 0) 0; border-radius: 2px; background: var(--foreground); transition: translate 220ms var(--ease-out), width 220ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .page-tabs-indicator { transition: none; } }
+@media (max-width: 639px) { .workspace-page-header { grid-template-columns: minmax(0, 1fr); } .workspace-page-actions { justify-content: flex-start; } }
+
 
 /* Dimensions verified against the Windows v1.6.1400 reference. */
 .settings-window { -webkit-font-smoothing: antialiased; }
 .sidebar-brand { display: flex; align-items: center; gap: 10px; height: 24px; margin: 4px 10px 20px; flex-shrink: 0; font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
-.sidebar-brand img { width: 22px; height: 22px; object-fit: contain; }
+.sidebar-brand svg { flex-shrink: 0; color: var(--foreground); }
+/* Dictation card: the one action Clarify exists for, with its live shortcut. */
+.sidebar-dictate { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 16px; padding: 8px 10px; border-radius: 12px; background: var(--surface-panel); box-shadow: var(--shadow-selected); color: var(--foreground); font-weight: 600; text-align: left; transition: scale var(--duration-press) var(--ease-out), box-shadow var(--duration-hover) ease; }
+.sidebar-dictate:active { scale: .98; }
+.sidebar-dictate:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.sidebar-dictate-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--brand); color: var(--brand-foreground); flex-shrink: 0; }
+.sidebar-dictate-label { flex: 1; min-width: 0; }
+.sidebar-dictate-keys { display: flex; gap: 3px; }
+.sidebar-dictate-keys kbd { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted-foreground); font: 500 11px/20px var(--font-sans); text-align: center; }
 .app > main { border: 1px solid var(--border); border-radius: var(--radius-panel); box-shadow: var(--shadow-panel); padding: 0; margin: 0 8px 8px 0; }
 .app > main > .scroll-area { padding: 36px 40px 0; }
 .app > main > .scroll-area::-webkit-scrollbar-track { margin-block: 24px 8px; }
@@ -178,3 +200,12 @@
 .titlebar > .button { margin-left: 8px; }
 
 .settings-window:has(.app > aside) > .titlebar { background: var(--sidebar); }
+
+/* The 60 px rail keeps the dictation card as its icon only. */
+.settings-window[data-sidebar-collapsed="true"] .sidebar-dictate { justify-content: center; padding: 8px; }
+.settings-window[data-sidebar-collapsed="true"] .sidebar-dictate-label,
+.settings-window[data-sidebar-collapsed="true"] .sidebar-dictate-keys { display: none; }
+
+/* Settings sections use the same title type as workspace pages. */
+.settings-page-header { margin-bottom: 24px; }
+.settings-page-header h2 { min-height: 0; margin: 0; font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -.025em; }

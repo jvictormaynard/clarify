@@ -374,5 +374,11 @@
   "setup_recommend_low_disk",
   "setup_cpu_device",
   "setup_cuda_unavailable",
-  "setup_cuda_license"
+  "setup_cuda_license",
+  "Escrita",
+  "Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.",
+  "Palavras e atalhos de texto que o Clarify escreve do seu jeito.",
+  "Escolha como o Clarify ajusta o texto depois que você fala.",
+  "Grave reuniões e mantenha a transcrição e as notas em um só lugar.",
+  "Ditar com {shortcut}. Alterar atalho"
 ]

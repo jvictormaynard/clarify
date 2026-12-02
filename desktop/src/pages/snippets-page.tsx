@@ -55,7 +55,7 @@ export function SnippetsPage({ controller }: SettingsPageProps) {
   const visible = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) =>
     `${entry.trigger} ${entry.replacement}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <section className="library-page">
-    <LibraryPageHeader kind="snippets" title={t("Snippets")}>
+    <LibraryPageHeader kind="snippets" onNavigate={controller.navigate}>
       <Button variant="primary" onClick={() => open()}><Plus size={16} />{t("Adicionar novo")}</Button>
     </LibraryPageHeader>
     <LibraryToolbar label={t("Buscar snippets")} query={query} onQueryChange={setQuery}

@@ -14,7 +14,7 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
   const visible = actions.filter(action => `${actionDisplayName(action)} ${action.prompt}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const busy = c.textActions.saving || c.textActions.refreshing || c.state.textActionMutation?.busy || c.state.textActionsBusy;
   return <section className="library-page">
-    <LibraryPageHeader kind="actions" title={t("Ações")}>
+    <LibraryPageHeader kind="actions" onNavigate={c.navigate}>
       <Button variant="primary" disabled={!c.state.textActionContext || busy}
         onClick={() => c.textActions.open()}><Plus size={16} />{t("Nova ação")}</Button>
     </LibraryPageHeader>

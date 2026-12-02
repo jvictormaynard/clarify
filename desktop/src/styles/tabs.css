@@ -13,51 +13,43 @@
   isolation: isolate;
   display: flex;
   flex-shrink: 0;
-  gap: var(--space-1);
+  gap: 24px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: var(--space-1);
-  background: var(--secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-bottom: 1px solid var(--border);
 }
 
 .segmented-tab {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   min-width: 0;
-  min-height: 36px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  padding: 10px 0 12px;
+  border: 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
-  font-weight: 500;
-  line-height: 1.4;
+  font-weight: 550;
+  line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
   transition: color var(--duration-hover) ease;
 }
 
-/* One indicator slides between tabs so the change reads as a single movement. */
+.segmented-tab:hover,
+.segmented-tab[data-active] { color: var(--foreground); }
+
+/* The same sliding underline as page tabs. */
 .segmented-tabs-indicator {
   position: absolute;
-  z-index: -1;
-  top: var(--active-tab-top);
+  bottom: -1px;
   left: var(--active-tab-left);
   width: var(--active-tab-width);
-  height: var(--active-tab-height);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--card);
-  box-shadow: var(--shadow-card);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--foreground);
   transition-property: left, width;
-  transition-duration: 240ms;
+  transition-duration: 220ms;
   transition-timing-function: var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) { .segmented-tabs-indicator { transition: none; } }
-
-.segmented-tab:hover,
-.segmented-tab[data-active] { color: var(--foreground); }
 .segmented-tab:focus-visible,
 .segmented-tabs-panel:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .segmented-tabs-panel[hidden] { display: none; }

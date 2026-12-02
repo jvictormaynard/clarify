@@ -21,7 +21,7 @@ function fitMeeting(area, bounds = meetingSize, alignRight = false) {
 }
 
 async function startHost(
-  {app, BrowserWindow, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor},
+  {app, BrowserWindow, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor, nativeTheme},
   input = process.stdin,
   output = process.stdout,
   passiveWindow = process.platform === 'win32' ? require('./passive_window.node') : null,
@@ -396,7 +396,7 @@ async function startHost(
       title, ...bounds,
       minWidth: Math.min(bounds.width, meeting ? meetingMinimum.width : pill ? 100 : 640),
       minHeight: Math.min(bounds.height, meeting ? meetingMinimum.height : pill ? 50 : 480),
-      show: false, frame: meeting, transparent: pill, backgroundColor: pill ? '#00000000' : '#000000',
+      show: false, frame: meeting, transparent: pill, backgroundColor: pill ? '#00000000' : nativeTheme?.shouldUseDarkColors ? '#000000' : '#f4f4f5',
       alwaysOnTop: pill, skipTaskbar: pill, focusable: !pill, resizable: !pill,
       thickFrame: !pill, hasShadow: !pill,
       icon,
