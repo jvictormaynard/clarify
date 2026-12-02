@@ -396,13 +396,16 @@ async function startHost(
       title, ...bounds,
       minWidth: Math.min(bounds.width, meeting ? meetingMinimum.width : pill ? 100 : 640),
       minHeight: Math.min(bounds.height, meeting ? meetingMinimum.height : pill ? 50 : 480),
-      show: false, frame: meeting, transparent: pill, backgroundColor: pill ? '#00000000' : nativeTheme?.shouldUseDarkColors ? '#000000' : '#f4f4f5',
+      show: false, frame: meeting || (isMac && !pill), transparent: pill, backgroundColor: pill || (isMac && !meeting) ? '#00000000' : nativeTheme?.shouldUseDarkColors ? '#000000' : '#f4f4f5',
       alwaysOnTop: pill, skipTaskbar: pill, focusable: !pill, resizable: !pill,
       thickFrame: !pill, hasShadow: !pill,
       icon,
       // A macOS panel can take key focus without activating the app. The
       // passive pill also needs to receive the first click while inactive.
       ...(isMac && pill ? {type: 'panel', acceptFirstMouse: true, enableLargerThanScreen: true} : {}),
+      // macOS keeps the system traffic lights at their default inset over a native
+      // sidebar material; the renderer draws window controls only on Windows and Linux.
+      ...(isMac && !pill && !meeting ? {titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', visualEffectState: 'followWindow'} : {}),
       webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, backgroundThrottling: false, devTools: false},
     });
     windows[surface] = win;

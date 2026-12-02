@@ -1,4 +1,4 @@
-import { electron, nativeWindow, windowAction } from "../platform";
+import { electron, nativeTrafficLights, nativeWindow, windowAction } from "../platform";
 import { t } from "../i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { Minus, Square, Copy, X } from "lucide-react";
@@ -21,6 +21,8 @@ export function Titlebar({
   navigation?: ReactNode;
 }) {
   const [maximized, setMaximized] = useState(false);
+  // macOS shows its native traffic lights; other platforms use the drawn controls.
+  const nativeControls = nativeTrafficLights();
   useEffect(() => {
     if (!nativeWindow()) return;
     let live = true;
@@ -49,7 +51,7 @@ export function Titlebar({
     }
   };
   return (
-    <div className={`titlebar${showBrand ? "" : " titlebar-standalone"}`} data-desktop-drag-region data-maximized={maximized}>
+    <div className={`titlebar${showBrand ? "" : " titlebar-standalone"}`} data-desktop-drag-region data-maximized={maximized} data-native-controls={nativeControls || undefined}>
       {navigation}
       {showBrand && <div className="titlebar-brand" data-desktop-drag-region><img
         className="titlebar-logo"
@@ -59,7 +61,7 @@ export function Titlebar({
       /><span data-desktop-drag-region>Clarify</span></div>}
       {pageLabel && <div className="titlebar-context" data-desktop-drag-region><span data-desktop-drag-region>{pageLabel}</span></div>}
       <div className="titlebar-actions">{actions}</div>
-      <div className="window-controls">
+      {!nativeControls && <div className="window-controls">
         <Button data-window-control="" variant="ghost" size="icon" className="h-full w-11.5 sm:h-full sm:w-11.5 rounded-none border-0 p-0 hover:bg-window-control-hover [&:active:not([aria-haspopup])]:scale-100" aria-label={t("Minimizar")} onClick={() => void action("minimize")}>
           <Minus className="size-3.5" size={14} />
         </Button>
@@ -77,7 +79,7 @@ export function Titlebar({
         >
           <X className="size-4" size={16} />
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }

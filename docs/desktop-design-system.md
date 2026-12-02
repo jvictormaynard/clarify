@@ -263,8 +263,15 @@ text save is pending. The sidebar starts with Home and uses direct task
 navigation without a global search or search shortcuts. Actions and libraries remain visible for managed accounts. Dropdowns and libraries keep their local filters.
 Dialogs and dropdowns retain their own keyboard handling.
 
-`components/titlebar.tsx` owns the native drag region, identity, page context and
-existing minimize, maximize and close commands. Page geometry belongs in
+`components/titlebar.tsx` owns the native drag region, identity and page context.
+On macOS the window uses the native traffic lights at the system's default inset
+(`titleBarStyle: hiddenInset`) and the native sidebar material (`vibrancy: sidebar`).
+The titlebar is 36 px so its controls center on the lights, with 78 px reserved at
+the left. The sidebar and titlebar stay transparent over the material; the content
+panel stays opaque. Windows and Linux use
+the drawn minimize, maximize and close controls. The Electron preload reports
+`nativeTrafficLights`; browser fixtures do not, so they keep the drawn controls on
+every host. Both close paths use the same unsaved-change guard. Page geometry belongs in
 `styles/pages.css` and `styles/libraries.css`; window geometry belongs in
 `styles/layout.css`. Reuse the facade instead of copying control styles.
 

@@ -7,6 +7,8 @@ const subscribe = (topic, listener) => {
 };
 contextBridge.exposeInMainWorld('clarifyDesktop', Object.freeze({
   separateMeetingWindow: process.platform === 'darwin' || process.platform === 'win32',
+  // macOS windows use the system traffic lights instead of drawn window controls.
+  nativeTrafficLights: process.platform === 'darwin',
   call: (channel, method, args) => ipcRenderer.invoke('clarify:call', channel, method, args),
   window: (method, value) => ipcRenderer.invoke('clarify:window', method, value),
   dragInstalledApp: () => ipcRenderer.send('clarify:drag-installed-app'),
