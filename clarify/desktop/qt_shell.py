@@ -409,6 +409,7 @@ class WindowsGlobalHotkeyBackend(QObject):
 
     triggered = Signal(str)
     restarted = Signal()
+    recordingShortcutReset = Signal()
     _inputEvent = Signal(object, int, str)
 
     def __init__(
@@ -556,6 +557,7 @@ class WindowsGlobalHotkeyBackend(QObject):
     ) -> set[int]:
         """Apply shortcuts, recovering a collision-failed startup if needed."""
 
+        self.recordingShortcutReset.emit()
         self._release_hold()
         selected = _supported_shell_hotkey_settings(settings)
         if not self.is_running:
@@ -613,6 +615,7 @@ class WindowsGlobalHotkeyBackend(QObject):
 
         self._active_window = None
         self._capture_window = None
+        self.recordingShortcutReset.emit()
         self._release_hold()
         self._stop_input_hook()
         event_filter = self._event_filter
@@ -660,14 +663,20 @@ class WindowsGlobalHotkeyBackend(QObject):
     def _handle_input_event(self, hook, identifier, phase):
         if hook is not self._input_hook or identifier not in self.registered_ids:
             return
-        if (
-            identifier == 0x5101
-            and self._settings.activation_mode.value == "push_to_talk"
-        ):
+        if identifier == 0x5101:
             if phase == "press":
-                self._handle_hotkey_id(identifier)
+                self._begin_hold(
+                    hotkey_physical_keys(
+                        self._settings.definition(HotkeyAction.RECORDING)
+                    ),
+                    poll_release=False,
+                )
             elif phase == "release":
                 self._release_hold()
+            elif phase in {"tap", "modifier_down", "modifier_cancel"}:
+                self.triggered.emit(f"recording_shortcut_{phase}")
+            elif phase == "escape":
+                self.triggered.emit("escape")
         elif phase in {"tap", "press"}:
             self._handle_hotkey_id(identifier)
 
@@ -691,10 +700,7 @@ class WindowsGlobalHotkeyBackend(QObject):
         if int(hotkey_id) not in self.registered_ids:
             return
         action = self._action_for_id(int(hotkey_id))
-        if (
-            action == "recording_hotkey"
-            and self._settings.activation_mode.value == "push_to_talk"
-        ):
+        if action == "recording_hotkey":
             self._begin_hold(
                 hotkey_physical_keys(self._settings.definition(HotkeyAction.RECORDING))
             )
@@ -702,10 +708,11 @@ class WindowsGlobalHotkeyBackend(QObject):
         if action is not None:
             self.triggered.emit(action)
 
-    def _begin_hold(self, keys):
+    def _begin_hold(self, keys, *, poll_release=True):
         if self._held_keys:
             return
         self._held_keys = tuple(keys)
+        self._poll_hold_release = poll_release
         self._hold_escape_sent = False
         self._release_timer.start()
         self.triggered.emit("recording_hold_press")
@@ -727,6 +734,8 @@ class WindowsGlobalHotkeyBackend(QObject):
             if not self._hold_escape_sent and physical_key_down(user32, 0x1B):
                 self._hold_escape_sent = True
                 self.triggered.emit("escape")
+            if not self._poll_hold_release:
+                return
             down = all(
                 (physical_key_down(user32, 0x5B) or physical_key_down(user32, 0x5C))
                 if key == 0x5B

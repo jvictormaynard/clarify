@@ -56,8 +56,6 @@
   "Gere um arquivo com versão, ambiente e erros técnicos. Revise antes de compartilhar. Nada é enviado automaticamente.",
   "practice_setup_hint",
   "practice_permissions",
-  "practice_shortcut_hold",
-  "practice_shortcut_toggle",
   "practice_read_instruction",
   "practice_subject_label",
   "practice_subject_text",
@@ -264,8 +262,6 @@
   "Experimente aqui. Este e-mail não será enviado.",
   "Teste local de até 30 segundos. O áudio não é enviado.",
   "Alterar atalho",
-  "Segure para falar. Solte para concluir.",
-  "Pressione para falar. Pressione novamente para concluir.",
   "E-mail de prática",
   "Assunto: uma conversa rápida",
   "Transcreva neste computador, sem conta nem chave de API. Você precisa configurar um modelo antes de ditar.",
@@ -390,5 +386,8 @@
   "A conexão pela internet não está disponível agora. Na mesma rede Wi-Fi, o iPhone continua conectando.",
   "Use a mesma conta Clarify no iPhone. A rede não importa.",
   "Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.",
-  "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la."
+  "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.",
+  "practice_shortcut",
+  "dictation_shortcut_hint",
+  "Controles de gravação"
 ]

@@ -62,8 +62,10 @@ fallback reason; reuse diagnostics report a bounded error class without private 
 
 Set repository variable `CLARIFY_IOS_RUNNER=bitrise` to use the existing
 `bitrise-runner-clarify-ios-validation` pool for canonical main pushes, same-repo
-PRs and manual iOS runs. Fork PRs and unrecognized events keep GitHub-hosted
-`macos-26`. Removing the variable restores that default.
+PRs and manual iOS runs. Fork PRs and unrecognized events use GitHub-hosted
+runners. Removing the variable restores the GitHub-hosted defaults. The unsigned
+iOS build uses `macos-26-intel`. The iOS tests and signed release use
+`macos-26`.
 
 The Bitrise pool uses Xcode 26.6 at
 `/Applications/Xcode-26.6.0.app/Contents/Developer`; GitHub uses

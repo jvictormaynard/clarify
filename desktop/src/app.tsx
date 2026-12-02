@@ -53,6 +53,18 @@ export function App() {
       });
     }
     if (event === "meeting-models") void currentController.current.navigate("models");
+    if (event === "recording-setup") {
+      const settings = currentController.current;
+      if (target?.startsWith("services:")) {
+        void settings.openModelServices(target.slice("services:".length));
+      } else if (target === "transcription" || target === "profiles" || target === "services") {
+        void settings.openModelsTab(target);
+      } else if (target === "refinement" || target === "local_asr_refinement") {
+        void settings.openModelsTab("review", target);
+      } else if (target === "account" || target === "style") {
+        void settings.navigate(target);
+      }
+    }
   }), []);
   const canOpenMeeting = !!controller.state && !controller.state.onboardingRequired && !controller.state.practiceState?.open;
   useEffect(() => {

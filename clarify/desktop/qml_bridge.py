@@ -69,6 +69,9 @@ class QmlWorkflowBridge(QObject):
 
     surfaceChanged = Signal()
     settingsRequested = Signal()
+    recordingSetupRequested = Signal(str)
+    recordingSetupChanged = Signal()
+    _recording_setup_blocked = Signal()
     statusChanged = Signal()
     resultChanged = Signal()
     busyChanged = Signal()
@@ -81,6 +84,7 @@ class QmlWorkflowBridge(QObject):
     copyCompleted = Signal(bool)
     resultRequested = Signal()
     quickPasteCompleted = Signal(str)
+    _shortcut_start_rejected = Signal(int)
 
     _TRANSLATION_OPTIONS = (
         {"code": "en", "label": "English"},
@@ -196,11 +200,19 @@ class QmlWorkflowBridge(QObject):
         target_provider: Callable[[], Any | None] | None = None,
         paste_runner: Callable | None = None,
         processing_allowed: Callable[[], bool] = lambda: True,
+        recording_setup: Callable[[], tuple[tuple[str, str] | None, Any]] = lambda: (
+            None,
+            None,
+        ),
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._workflow_service = workflow_service
         self._processing_allowed = processing_allowed
+        self._recording_setup = recording_setup
+        self._recording_problem = None
+        self._setup_feedback = None
+        self._recording_setup_blocked.connect(self._show_recording_setup_problem)
         self._starts_pending = 0
         self._dispatch_runner = dispatch_runner or (lambda callback: callback())
         default_copy_runner = getattr(workflow_service, "copy_result", None)
@@ -230,10 +242,10 @@ class QmlWorkflowBridge(QObject):
         self._finishing = False
         self._pending_workflow_action: Callable[[], None] | None = None
         self._cancel_requested = False
-        self._button_recording = False
+        self._recording_controls_visible = False
         self._hold_down = False
-        self._hold_start_pending = False
-        self._hold_cancel_pending = False
+        self._hold_start: int | None = None
+        self._hold_cancel_pending: bool | None = None
         self._hold_generation = 0
         self._stop_requested = False
         self._target_executable = ""
@@ -248,6 +260,7 @@ class QmlWorkflowBridge(QObject):
         self._language = self._normalize_language(
             getattr(ui_preferences, "language", "en")
         )
+        self._shortcut_start_rejected.connect(self._clear_rejected_shortcut_start)
         workflow_service.subscribe(self._on_workflow_state)
         if voice_translation_controller is not None:
             voice_translation_controller.stateChanged.connect(
@@ -332,6 +345,10 @@ class QmlWorkflowBridge(QObject):
             or self._voice_phase() is VoiceTranslationPhase.RECORDING
         )
 
+    @property
+    def holding_recording_shortcut(self) -> bool:
+        return self._hold_down
+
     @Property(str, notify=targetExecutableChanged)
     def targetExecutable(self) -> str:
         return self._target_executable
@@ -398,6 +415,8 @@ class QmlWorkflowBridge(QObject):
 
     @Property(bool, notify=surfaceChanged)
     def feedbackVisible(self) -> bool:
+        if self._setup_feedback is not None:
+            return not self.busy
         return (
             not self._settings_visible
             and not self._files_visible
@@ -427,6 +446,8 @@ class QmlWorkflowBridge(QObject):
 
     @Property(str, notify=statusChanged)
     def feedbackTitle(self) -> str:
+        if self._setup_feedback is not None:
+            return self._setup_feedback[0]
         if self.recoveryResultVisible:
             return (
                 "Texto recuperado" if self._language == "pt" else "Recovered text ready"
@@ -448,6 +469,7 @@ class QmlWorkflowBridge(QObject):
             return
         if self._quick_feedback and operation_id == self._quick_feedback_id:
             self._quick_feedback = ""
+            self._setup_feedback = None
             self._notify_all()
             return
         # An old animation/timer must never dismiss a newer operation or
@@ -588,20 +610,29 @@ class QmlWorkflowBridge(QObject):
         elif state.phase is not WorkflowPhase.READY:
             self._completion_id = ""
         if state.phase is WorkflowPhase.RECORDING:
-            if self._hold_cancel_pending:
-                self._hold_cancel_pending = False
-                self.cancelRecording()
-            elif self._hold_start_pending and not self._hold_down:
-                self._hold_start_pending = False
+            if self._hold_cancel_pending is not None:
+                retain_audio, self._hold_cancel_pending = (
+                    self._hold_cancel_pending,
+                    None,
+                )
+                self._cancel_recording(retain_audio=retain_audio)
+            elif self._hold_start is not None and not self._hold_down:
+                self._hold_start = None
                 self.stopRecording()
         else:
             self._stop_requested = False
-            if state.phase is not WorkflowPhase.READY:
-                self._hold_start_pending = False
-                self._hold_cancel_pending = False
+            if (
+                state.phase is not WorkflowPhase.READY
+                or previous.phase is WorkflowPhase.RECORDING
+            ):
+                self._hold_start = None
+                self._hold_cancel_pending = None
+                if self._pending_workflow_action is None:
+                    self._hold_down = False
         if state.phase is not WorkflowPhase.RECORDING:
             self._cancel_requested = False
         self._quick_feedback = ""
+        self._setup_feedback = None
         if (
             state.phase is WorkflowPhase.COMPLETED
             and state.kind == "dictation"
@@ -650,24 +681,40 @@ class QmlWorkflowBridge(QObject):
 
     def _dispatch_start(self, command) -> bool:
         # Recheck on the worker: another surface can open while dispatch waits.
-        return self._processing_allowed() and self._workflow_service.dispatch(command)
+        if isinstance(command, StartDictation) and self._recording_problem:
+            self._recording_setup_blocked.emit()
+            return False
+        if not self._processing_allowed():
+            return False
+        return self._workflow_service.dispatch(command)
 
     @property
     def start_pending(self) -> bool:
         return self._starts_pending > 0
 
-    def _submit_start(self, command) -> None:
+    def _submit_start(self, command, *, shortcut_generation: int | None = None) -> None:
         # Reserve before yielding to a worker so microphone tests and practice
         # cannot enter while this command is waiting for dispatch.
         self._starts_pending += 1
 
         def dispatch():
             try:
-                self._dispatch_start(command)
+                accepted = self._dispatch_start(command)
             finally:
                 self._starts_pending -= 1
+            if accepted is False and shortcut_generation is not None:
+                self._shortcut_start_rejected.emit(shortcut_generation)
 
         self._submit(dispatch)
+
+    @Slot(int)
+    def _clear_rejected_shortcut_start(self, generation: int) -> None:
+        if self._hold_start == generation:
+            self._hold_start = None
+            self._hold_cancel_pending = None
+            if self._hold_generation == generation:
+                self._hold_down = False
+            self._notify_all()
 
     def _run_when_ready(self, action: Callable[[], None]) -> bool:
         """Release a terminal result before starting the next workflow.
@@ -769,54 +816,145 @@ class QmlWorkflowBridge(QObject):
     def startRecording(self) -> None:
         self._start_recording(False)
 
+    @Property(str, notify=recordingSetupChanged)
+    def recordingSetupMessage(self) -> str:
+        return self._recording_problem[0] if self._recording_problem else ""
+
+    @Property(bool, notify=recordingSetupChanged)
+    def recordingSetupAvailable(self) -> bool:
+        return bool(self._recording_problem and self._recording_problem[1])
+
+    @Property(bool, notify=surfaceChanged)
+    def recordingSetupFeedback(self) -> bool:
+        return self._setup_feedback is not None
+
+    @Property(bool, notify=surfaceChanged)
+    def canOpenRecordingSetup(self) -> bool:
+        return bool(self._setup_feedback and self._setup_feedback[1])
+
+    @Slot()
+    def refreshRecordingSetup(self) -> None:
+        self._refresh_recording_setup()
+
+    def _refresh_recording_setup(self):
+        problem, snapshot = self._recording_setup()
+        if problem == self._recording_problem:
+            return snapshot
+        self._recording_problem = problem
+        if self._setup_feedback is not None:
+            self._setup_feedback = problem
+            self._quick_feedback = problem[0] if problem else ""
+            self._quick_feedback_id -= 1
+            self._notify_all()
+        self.recordingSetupChanged.emit()
+        return snapshot
+
+    @Slot(int)
+    def openRecordingSetup(self, operation_id: int) -> None:
+        if not self.canOpenRecordingSetup or operation_id != self._quick_feedback_id:
+            return
+        page = self._setup_feedback[1]
+        self.dismissFeedback(operation_id)
+        self._open_settings(page)
+
+    @Slot()
+    def resolveRecordingSetup(self) -> None:
+        self.refreshRecordingSetup()
+        if self.recordingSetupAvailable:
+            self._open_settings(self._recording_problem[1])
+
+    @Slot()
+    def _show_recording_setup_problem(self) -> None:
+        if self.busy or self._recording_problem is None:
+            return
+        self._setup_feedback = self._recording_problem
+        self._quick_feedback_id -= 1
+        self._quick_feedback = self._setup_feedback[0]
+        self._notify_all()
+
     @Slot()
     def startRecordingFromButton(self) -> None:
         self._start_recording(True)
 
     @Property(bool, notify=recordingChanged)
     def showRecordingStop(self) -> bool:
-        return self._button_recording and self.recording and not self._stop_requested
+        return (
+            self._recording_controls_visible
+            and self.recording
+            and not self._stop_requested
+        )
 
-    def _start_recording(self, from_button: bool) -> None:
-        if self.busy or not self._processing_allowed():
+    def _start_recording(
+        self, show_controls: bool, *, shortcut_generation: int | None = None
+    ) -> None:
+        if (
+            self.busy
+            or self.start_pending
+            or (shortcut_generation is None and self._hold_start is not None)
+        ):
+            if shortcut_generation is not None:
+                self._clear_rejected_shortcut_start(shortcut_generation)
+            return
+        snapshot = self._refresh_recording_setup()
+        if self._recording_problem:
+            self._show_recording_setup_problem()
+        if self._recording_problem or not self._processing_allowed():
+            if shortcut_generation is not None:
+                self._clear_rejected_shortcut_start(shortcut_generation)
             return
         if self._state.phase in (
             WorkflowPhase.COMPLETED,
             WorkflowPhase.FAILED,
             WorkflowPhase.CANCELLED,
         ):
-            self._run_when_ready(lambda: self._start_recording(from_button))
+            accepted = self._run_when_ready(
+                lambda: self._start_recording(
+                    show_controls, shortcut_generation=shortcut_generation
+                )
+            )
+            if not accepted and shortcut_generation is not None:
+                self._clear_rejected_shortcut_start(shortcut_generation)
             return
         if (
             self._state.phase is not WorkflowPhase.READY
             or not self._dismiss_files_before_workflow()
         ):
+            if shortcut_generation is not None:
+                self._clear_rejected_shortcut_start(shortcut_generation)
             return
         self._settings_visible = False
         self._result_visible = False
-        self._button_recording = from_button
+        self._recording_controls_visible = show_controls
         target = self._capture_target()
-        self._submit_start(StartDictation(target, self._mode, self._language))
+        self._submit_start(
+            StartDictation(target, self._mode, self._language, snapshot),
+            shortcut_generation=shortcut_generation,
+        )
 
     @Slot()
     def stopRecording(self) -> None:
         if self._state.phase is not WorkflowPhase.RECORDING or self._stop_requested:
             return
         self._stop_requested = True
-        self._hold_start_pending = False
+        self._hold_start = None
         self.recordingChanged.emit()
         self._submit(lambda: self._workflow_service.dispatch(StopDictation()))
 
     @Slot()
     def cancelRecording(self) -> None:
+        self._cancel_recording(retain_audio=True)
+
+    def _cancel_recording(self, *, retain_audio: bool) -> None:
         if self._state.phase is not WorkflowPhase.RECORDING or self._cancel_requested:
             return
         self._cancel_requested = True
         self._hold_down = False
-        self._hold_start_pending = False
+        self._hold_start = None
         self._hold_generation += 1
         self._submit(
-            lambda: self._workflow_service.dispatch(CancelDictation(retain_audio=True))
+            lambda: self._workflow_service.dispatch(
+                CancelDictation(retain_audio=retain_audio)
+            )
         )
 
     def _dismiss_files_before_workflow(self) -> bool:
@@ -841,24 +979,39 @@ class QmlWorkflowBridge(QObject):
             normalized
             in {"rewrite_hotkey", "translation_hotkey", "recording_hold_press"}
             and not self._processing_allowed()
+            and not (normalized == "recording_hold_press" and self._recording_problem)
         ):
             return False
-        if normalized == "escape" and self._hold_down:
+        if normalized in {"escape", "recording_hold_discard"} and self._hold_down:
             self._hold_down = False
             self._hold_generation += 1
-            if not self.recording:
-                self._hold_cancel_pending = self._hold_start_pending
-                return True
+            if self._hold_start is not None:
+                retain_audio = normalized == "escape"
+                if self.recording:
+                    self._cancel_recording(retain_audio=retain_audio)
+                else:
+                    self._hold_cancel_pending = retain_audio
+            return True
+        if normalized == "recording_hold_lock":
+            if self._hold_down:
+                self._recording_controls_visible = True
+                self.recordingChanged.emit()
+            return self._hold_down
         if normalized == "recording_hold_release":
             self._hold_down = False
-            if self._hold_start_pending and self.recording:
+            if self._hold_start is not None and self.recording:
                 self.stopRecording()
             return True
         if normalized == "recording_hold_press":
             if self._hold_down:
                 return True
-            if self.busy and not self._cancel_requested:
+            if self.start_pending or (self.busy and not self._cancel_requested):
                 return False
+            if not self.busy:
+                self.refreshRecordingSetup()
+                if self._recording_problem:
+                    self._show_recording_setup_problem()
+                    return False
             if not self._dismiss_files_before_workflow():
                 return False
             self._hold_down = True
@@ -868,14 +1021,20 @@ class QmlWorkflowBridge(QObject):
             def begin_hold():
                 if not self._hold_down or generation != self._hold_generation:
                     return
-                self._hold_start_pending = True
-                self.startRecording()
+                self._hold_start = generation
+                self._start_recording(
+                    self._recording_controls_visible, shortcut_generation=generation
+                )
 
+            self._recording_controls_visible = False
             if self._cancel_requested:
                 self._pending_workflow_action = begin_hold
                 self._notify_all()
                 return True
-            return self._run_when_ready(begin_hold)
+            accepted = self._run_when_ready(begin_hold)
+            if not accepted:
+                self._hold_down = False
+            return self._hold_down
         if self._cancel_requested and self._state.phase is WorkflowPhase.RECORDING:
             if normalized == "escape":
                 return True
@@ -919,14 +1078,11 @@ class QmlWorkflowBridge(QObject):
             if self.busy:
                 return False
             if self._state.phase in (
+                WorkflowPhase.READY,
                 WorkflowPhase.COMPLETED,
                 WorkflowPhase.FAILED,
                 WorkflowPhase.CANCELLED,
             ):
-                return self._run_when_ready(self.startRecording)
-            if self._state.phase is WorkflowPhase.READY:
-                if not self._dismiss_files_before_workflow():
-                    return False
                 self.startRecording()
                 return True
             return False
@@ -973,6 +1129,9 @@ class QmlWorkflowBridge(QObject):
                 return True
             if self._state.phase is WorkflowPhase.TRANSLATION_PICKER:
                 return self.cancelTranslation()
+            if self._setup_feedback is not None:
+                self.dismissFeedback(self._quick_feedback_id)
+                return True
         return False
 
     @Slot(str, result=bool)
@@ -1083,6 +1242,9 @@ class QmlWorkflowBridge(QObject):
 
     @Slot()
     def openSettings(self) -> None:
+        self._open_settings()
+
+    def _open_settings(self, setup_page: str = "") -> None:
         if self.busy:
             return
 
@@ -1092,8 +1254,12 @@ class QmlWorkflowBridge(QObject):
             self._result_visible = False
             self._notify_all()
             self.settingsRequested.emit()
+            if setup_page:
+                self.recordingSetupRequested.emit(setup_page)
 
-        if self._state.phase in (WorkflowPhase.FAILED, WorkflowPhase.CANCELLED):
+        if self._state.phase in (WorkflowPhase.FAILED, WorkflowPhase.CANCELLED) or (
+            setup_page and self._state.phase is WorkflowPhase.MICROPHONE_UNAVAILABLE
+        ):
             # Editing settings must not discard retained audio or undo state.
             show_settings()
         else:
@@ -1126,13 +1292,18 @@ class QmlWorkflowBridge(QObject):
 
     @Property(bool, notify=surfaceChanged)
     def canPasteLastTranscription(self) -> bool:
-        return bool(self._last_transcription and self._paste_runner and not self.busy)
+        return bool(
+            self._last_transcription
+            and self._paste_runner
+            and not (self.busy or self.start_pending or self._hold_start is not None)
+        )
 
     @Slot(result=bool)
     def pasteLastTranscription(self) -> bool:
         if not self.canPasteLastTranscription:
             return False
         self._quick_feedback = ""
+        self._setup_feedback = None
         self._quick_paste_busy = True
         self._notify_all()
         try:
@@ -1143,6 +1314,7 @@ class QmlWorkflowBridge(QObject):
 
     @Slot(str)
     def showQuickNotice(self, text: str) -> None:
+        self._setup_feedback = None
         self._quick_feedback_id -= 1
         self._quick_feedback = text
         self._notify_all()
@@ -1150,6 +1322,7 @@ class QmlWorkflowBridge(QObject):
     @Slot(str)
     def _finish_quick_paste(self, result: str) -> None:
         self._quick_paste_busy = False
+        self._setup_feedback = None
         if result != "pasted":
             self._quick_feedback_id -= 1
             if result == "copied":

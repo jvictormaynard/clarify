@@ -120,6 +120,33 @@ class HistoryClear(models.Model):
         ]
 
 
+class MeetingSyncState(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True
+    )
+    revision = models.PositiveBigIntegerField(default=0)
+
+
+class MeetingRecord(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    record_id = models.UUIDField()
+    revision = models.PositiveBigIntegerField()
+    # A compressed meeting document. NULL is a tombstone that tells other
+    # devices to remove their copy; a later upload of the same ID revives it.
+    document = models.TextField(null=True)
+    byte_size = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "record_id"], name="one_account_meeting_record"
+            )
+        ]
+        indexes = [
+            models.Index(fields=["user", "revision"], name="meeting_user_revision")
+        ]
+
+
 class Allowance(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     month = models.DateField()

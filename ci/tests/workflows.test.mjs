@@ -366,7 +366,8 @@ test('optional Bitrise iOS routing isolates forks and selects the matching Xcode
       [context('push'), '', false],
       [context('push'), 'unknown', false],
     ]) {
-      assert.equal(value(job['runs-on'], github, setting), bitrise ? 'bitrise-runner-clarify-ios-validation' : 'macos-26');
+      const githubRunner = job === validation.jobs.build ? 'macos-26-intel' : 'macos-26';
+      assert.equal(value(job['runs-on'], github, setting), bitrise ? 'bitrise-runner-clarify-ios-validation' : githubRunner);
       assert.equal(value(job.env.DEVELOPER_DIR, github, setting), bitrise ? '/Applications/Xcode-26.6.0.app/Contents/Developer' : '/Applications/Xcode_26.6.app/Contents/Developer');
       if (job === validation.jobs.app) assert.equal(value(job['timeout-minutes'], github, setting), bitrise ? 60 : 90);
     }

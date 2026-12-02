@@ -57,3 +57,4 @@ server/.development.sqlite3*
 *.wav
 !assets/sounds/dictation-start.wav
 !assets/sounds/dictation-stop.wav
+!assets/sounds/dictation-lock.wav

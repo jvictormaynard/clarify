@@ -13,7 +13,8 @@ import { electron, isMacDesktop } from "../platform";
 import {
   meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingCopyMcpSetup, meetingNameSpeaker,
   meetingList, meetingPause, meetingResume, meetingSave, meetingStart, meetingStop, meetingSummarize,
-  LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState, type TranscriptTurn,
+  LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState,
+  type TranscriptTurn,
 } from "../meetings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { meetingError, meetingText as m } from "./meetings-copy";
@@ -409,6 +410,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   const generating = state?.generating;
   const summaryRevision = state?.summaryRevision;
   const libraryRevision = separateEditor ? state?.libraryRevision : undefined;
+  const syncRevision = state?.syncRevision;
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -433,7 +435,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   useEffect(() => {
     if (ready) void load(query);
     return () => { request.current++; };
-  }, [load, query, ready, activeId, activeStatus, generating, summaryRevision, libraryRevision]);
+  }, [load, query, ready, activeId, activeStatus, generating, summaryRevision, libraryRevision, syncRevision]);
 
   useLayoutEffect(() => {
     if (!selected && returnFocus.current !== null) {

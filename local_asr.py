@@ -523,6 +523,25 @@ class LocalASRInstaller:
                 ) from error
             yield self.install_dir / relative, size, source_digest
 
+    def installed_file_stamp(self):
+        """Track changes to verified assets without hashing model files."""
+        stamps = []
+        for path, _size, _digest in self._expected_installed_files():
+            try:
+                status = path.stat()
+            except OSError:
+                stamps.append(None)
+            else:
+                stamps.append(
+                    (
+                        status.st_ino,
+                        status.st_size,
+                        status.st_mtime_ns,
+                        status.st_ctime_ns,
+                    )
+                )
+        return tuple(stamps)
+
     def verify(self, cancel_check: Callable[[], bool] | None = None) -> Path:
         if not self.install_dir.is_dir():
             raise LocalASRInstallRequiredError(

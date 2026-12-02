@@ -187,8 +187,6 @@ export interface Settings {
     key?: string;
     definition: { display: string };
   }[];
-  hotkeyActivationMode: string;
-  hotkeyPushToTalkSupported: boolean;
 }
 
 // Argument tuples keep every frontend call checked without changing the pipe protocol.
@@ -259,7 +257,6 @@ export type SettingsArguments = {
   inputMonitoringCommand: [action: "check" | "request" | "open"];
   beginHotkeyCapture: [action: string];
   cancelHotkeyCapture: [];
-  setHotkeyActivationMode: [value: string];
   resetHotkey: [action: string];
   resetAllHotkeys: [];
   clearProvider: [];
@@ -279,7 +276,7 @@ export const preferenceMethods = [
   "setMode", "setLanguage", "setAutostart", "setHistoryEnabled", "setAutomaticUpdates",
   "selectMicrophone", "setRouteProviderId", "setRouteModelId", "setRouteEnabled",
   "setOpenCodeRouteModel",
-  "setLocalStreaming", "setLocalAsrCloudRefinement", "setHotkey", "setHotkeyActivationMode",
+  "setLocalStreaming", "setLocalAsrCloudRefinement", "setHotkey",
   "resetHotkey", "resetAllHotkeys", "useLocalAsr", "setRecordingVadEnabled",
 ] as const;
 export type PreferenceMethod = typeof preferenceMethods[number];

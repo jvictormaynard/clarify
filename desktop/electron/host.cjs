@@ -166,7 +166,10 @@ async function startHost(
     hitTimer = setInterval(hitTest, 25); hitTimer.unref();
   };
   const syncPillFocus = () => {
-    const panel = !meetingState?.active && ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState?.surface);
+    const panel = !meetingState?.active && (
+      ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState?.surface)
+      || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
+    );
     if (panel !== pillFocusable) {
       // Hide the active panel before removing its ability to take focus.
       if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
@@ -284,6 +287,10 @@ async function startHost(
       return;
     }
     if (message.window) { applyWindow(message.window); return; }
+    if (message.event === 'recording-setup') {
+      emit(windows.settings, 'clarify:window-event', 'recording-setup', message.page);
+      return;
+    }
     if (message.event === 'meetings' && message.state && typeof message.state === 'object') {
       const previous = meetingIndicator();
       const wasActive = !!meetingState?.active;
