@@ -47,7 +47,6 @@ from history_corrections import (
 )
 
 from hotkey_config import (
-    ActivationMode,
     HotkeyAction,
     HotkeyDefinition,
     HotkeySettings,
@@ -93,7 +92,6 @@ from workflow_config import (
     WorkflowRoute,
     WorkflowScope,
 )
-from windows_hotkeys import supports_qt_push_to_talk as supports_push_to_talk
 from text_action_service import TextActionService, TextActionMutation
 from text_actions import settings_for, native_bindings, validate_input
 
@@ -796,7 +794,6 @@ class QmlSettingsController(QObject):
         )
         self._hotkey_settings_controller = HotkeySettingsController(
             self._config.hotkeys,
-            push_to_talk_supported=sys.platform == "darwin" or supports_push_to_talk(),
         )
         self._hotkey_capture_action = ""
         self._native_hotkey_capture: dict[str, Any] = {}
@@ -1966,18 +1963,6 @@ class QmlSettingsController(QObject):
             for action in _HOTKEY_ACTION_ORDER
         }
 
-    @Property("QStringList", constant=True)
-    def hotkeyActivationModes(self) -> list[str]:
-        return [mode.value for mode in ActivationMode]
-
-    @Property(str, notify=hotkeyChanged)
-    def hotkeyActivationMode(self) -> str:
-        return self._hotkey_settings_controller.settings.activation_mode.value
-
-    @Property(bool, constant=True)
-    def hotkeyPushToTalkSupported(self) -> bool:
-        return self._hotkey_settings_controller.push_to_talk_supported
-
     @Property("QStringList", notify=hotkeyChanged)
     def hotkeyUnavailable(self) -> list[str]:
         return list(self._unavailable_hotkeys)
@@ -3113,21 +3098,10 @@ class QmlSettingsController(QObject):
 
     @Slot(result=bool)
     def resetAllHotkeys(self) -> bool:
-        """Restore every action and the recording activation mode."""
+        """Restore every shortcut binding."""
 
         settings = self._hotkey_settings_controller.replace(self._default_hotkeys)
         self.cancelHotkeyCapture()
-        return self._update_config(replace(self._config, hotkeys=settings))
-
-    @Slot(str, result=bool)
-    def setHotkeyActivationMode(self, mode: str) -> bool:
-        """Stage the recording activation mode using shared validation."""
-
-        try:
-            settings = self._hotkey_settings_controller.set_activation_mode(mode)
-        except (HotkeyValidationError, TypeError, ValueError) as error:
-            self._set_error(error)
-            return False
         return self._update_config(replace(self._config, hotkeys=settings))
 
     @Slot("QVariant", result=bool)
@@ -5411,7 +5385,6 @@ class QmlSettingsController(QObject):
                 return False
             hotkey_method = method in {
                 "setHotkey",
-                "setHotkeyActivationMode",
                 "resetHotkey",
                 "resetAllHotkeys",
             }
@@ -5494,7 +5467,6 @@ class QmlSettingsController(QObject):
             "setLanguage",
             "setRouteProviderId",
             "setRouteModelId",
-            "setHotkeyActivationMode",
             "resetHotkey",
         }
         if not isinstance(method, str) or not isinstance(args, list):
@@ -5587,7 +5559,6 @@ class QmlSettingsController(QObject):
             "setHotkey",
             "resetHotkey",
             "resetAllHotkeys",
-            "setHotkeyActivationMode",
         }:
             if method in {"setHotkey", "resetHotkey"}:
                 try:
@@ -5609,37 +5580,24 @@ class QmlSettingsController(QObject):
                 return lambda config: replace(
                     config, hotkeys=config.hotkeys.with_hotkey(action, definition)
                 )
-            if method == "resetAllHotkeys":
 
-                def reset_app_hotkeys(config):
-                    app_actions = (
-                        HotkeyAction.RECORDING,
-                        HotkeyAction.VOICE_TRANSLATION,
-                        HotkeyAction.VISIBILITY,
-                    )
-                    bindings = {
-                        **config.hotkeys.hotkeys,
-                        **{
-                            action: self._default_hotkeys.definition(action)
-                            for action in app_actions
-                        },
-                    }
-                    hotkeys = replace(
-                        config.hotkeys,
-                        hotkeys=bindings,
-                        activation_mode=self._default_hotkeys.activation_mode,
-                    )
-                    return replace(config, hotkeys=hotkeys)
+            def reset_app_hotkeys(config):
+                app_actions = (
+                    HotkeyAction.RECORDING,
+                    HotkeyAction.VOICE_TRANSLATION,
+                    HotkeyAction.VISIBILITY,
+                )
+                bindings = {
+                    **config.hotkeys.hotkeys,
+                    **{
+                        action: self._default_hotkeys.definition(action)
+                        for action in app_actions
+                    },
+                }
+                hotkeys = replace(config.hotkeys, hotkeys=bindings)
+                return replace(config, hotkeys=hotkeys)
 
-                return reset_app_hotkeys
-            return lambda config: replace(
-                config,
-                hotkeys=config.hotkeys.with_activation_mode(
-                    args[0],
-                    push_to_talk_supported=self._hotkey_settings_controller.push_to_talk_supported,
-                ),
-            )
-
+            return reset_app_hotkeys
         scope = self._selected_scope
         if method == "setOpenCodeRouteModel":
             scope, model = args

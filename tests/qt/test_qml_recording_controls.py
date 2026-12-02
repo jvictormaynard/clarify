@@ -6,6 +6,7 @@ from unittest.mock import patch
 from PySide6.QtWidgets import QApplication
 from clarify.desktop.qml_bridge import QmlWorkflowBridge
 from clarify.desktop.qt_shell import WindowsGlobalHotkeyBackend
+from clarify.desktop.recording_shortcut import RecordingShortcut
 from workflows import (
     CancelDictation,
     WorkflowPhase,
@@ -33,6 +34,11 @@ class RecordingControlsTests(unittest.TestCase):
             dispatch_runner=self.queue.append,
             recording_setup=lambda: (self.problem, None),
         )
+        self.now = 0.0
+        self.shortcut = RecordingShortcut(
+            self.bridge.handleHotkey, clock=lambda: self.now
+        )
+        self.addCleanup(self.shortcut.reset)
 
     def test_setup_block_stops_button_toggle_and_hold_before_dispatch(self):
         self.problem = ("recording_speech_install", "services")
@@ -71,6 +77,76 @@ class RecordingControlsTests(unittest.TestCase):
         self.bridge.handleHotkey("recording_hold_release")
         self.assertEqual(self.queue, [])
 
+    def test_double_tap_keeps_the_same_start_and_third_press_stops_it(self):
+        locked = []
+        self.shortcut.locked.connect(lambda: locked.append(self.now))
+        self.shortcut.handle("recording_hold_press")
+        self.now = 0.1
+        self.shortcut.handle("recording_hold_release")
+        self.now = 0.3
+        self.shortcut.handle("recording_hold_press")
+        self.shortcut.handle("recording_hold_release")
+
+        self.assertEqual(locked, [0.3])
+        self.assertEqual(len(self.queue), 1)
+        self.queue.pop(0)()
+        self.service.publish(WorkflowPhase.RECORDING)
+        self.assertTrue(self.bridge.showRecordingStop)
+        self.assertEqual(self.queue, [])
+
+        self.now = 1.0
+        self.shortcut.handle("recording_hold_press")
+        self.shortcut.handle("recording_hold_release")
+        self.assertEqual(locked, [0.3])
+        self.assertEqual(len(self.queue), 1)
+        self.queue.pop(0)()
+        self.assertEqual(
+            [type(command) for command in self.service.commands],
+            [StartDictation, StopDictation],
+        )
+
+    def test_modifier_debounce_does_not_shorten_double_tap_window(self):
+        self.shortcut.handle("recording_shortcut_modifier_down")
+        self.now = 0.1
+        self.shortcut.handle("recording_shortcut_tap")
+        self.now = 0.45
+        self.shortcut.handle("recording_shortcut_modifier_down")
+        self.now = 0.5
+        self.shortcut.expire()
+        self.now = 0.65
+        self.shortcut.handle("recording_hold_press")
+        self.shortcut.handle("recording_hold_release")
+
+        self.assertEqual(len(self.queue), 1)
+        self.queue.pop(0)()
+        self.service.publish(WorkflowPhase.RECORDING)
+        self.assertTrue(self.bridge.showRecordingStop)
+        self.assertEqual(self.queue, [])
+
+    def test_rejected_shortcut_start_leaves_the_next_hold_available(self):
+        self.service.publish(WorkflowPhase.MICROPHONE_UNAVAILABLE)
+        self.shortcut.handle("recording_hold_press")
+        self.shortcut.handle("recording_hold_release")
+        self.service.publish(WorkflowPhase.READY)
+        self.shortcut.handle("recording_hold_press")
+        self.assertEqual(len(self.queue), 1)
+        with patch.object(self.service, "dispatch", return_value=False):
+            self.queue.pop(0)()
+        self.shortcut.reset()
+        self.shortcut.handle("recording_hold_press")
+        self.assertEqual(len(self.queue), 1)
+
+    def test_single_short_tap_discards_capture_even_during_startup(self):
+        self.shortcut.handle("recording_hold_press")
+        self.now = 0.1
+        self.shortcut.handle("recording_hold_release")
+        self.now = 0.5
+        self.shortcut.expire()
+        self.queue.pop(0)()
+        self.service.publish(WorkflowPhase.RECORDING)
+        self.queue.pop(0)()
+        self.assertEqual(self.service.commands[-1], CancelDictation(retain_audio=False))
+
     def test_mouse_start_has_stop_and_release_does_not_stop_it(self):
         self.bridge.startRecordingFromButton()
         self.queue.pop(0)()
@@ -86,10 +162,12 @@ class RecordingControlsTests(unittest.TestCase):
         self.assertIsInstance(self.service.commands[-1], StopDictation)
 
     def test_release_before_recording_notification_stops_once(self):
-        self.bridge.handleHotkey("recording_hold_press")
-        self.bridge.handleHotkey("recording_hold_press")
+        self.shortcut.handle("recording_hold_press")
+        self.shortcut.handle("recording_hold_press")
+        self.bridge.startRecordingFromButton()
         self.assertEqual(len(self.queue), 1)
-        self.bridge.handleHotkey("recording_hold_release")
+        self.now = 0.5
+        self.shortcut.handle("recording_hold_release")
         self.queue.pop(0)()
         self.service.publish(WorkflowPhase.RECORDING)
         self.assertFalse(self.bridge.showRecordingStop)

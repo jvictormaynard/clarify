@@ -904,15 +904,10 @@
     "en": "Check your settings, then try your voice.",
     "es": "Revisa los ajustes y prueba tu voz."
   },
-  "practice_shortcut_hold": {
-    "pt": "Segure {shortcut} para começar. Leia o texto que aparecer e solte para concluir.",
-    "en": "Hold {shortcut} to start. Read the text that appears, then release to finish.",
-    "es": "Mantén {shortcut} para empezar. Lee el texto que aparece y suelta para terminar."
-  },
-  "practice_shortcut_toggle": {
-    "pt": "Pressione {shortcut} para começar. Leia o texto e pressione novamente para concluir.",
-    "en": "Press {shortcut} to start. Read the text, then press it again to finish.",
-    "es": "Pulsa {shortcut} para empezar. Lee el texto y vuelve a pulsarlo para terminar."
+  "practice_shortcut": {
+    "pt": "Segure {shortcut} para ditar e solte para concluir. Ou pressione duas vezes rapidamente e mais uma vez para concluir.",
+    "en": "Hold {shortcut} to dictate and release to finish. Or press twice quickly, then press again to finish.",
+    "es": "Mantén {shortcut} para dictar y suelta para terminar. O pulsa dos veces rápido y vuelve a pulsar para terminar."
   },
   "practice_read_instruction": {
     "pt": "Leia o texto abaixo em voz alta.",
@@ -8424,15 +8419,10 @@
     "en": "Change shortcut",
     "es": "Cambiar atajo"
   },
-  "Segure para falar. Solte para concluir.": {
-    "pt": "Segure para falar. Solte para concluir.",
-    "en": "Hold to speak. Release to finish.",
-    "es": "Mantén pulsado para hablar. Suelta para terminar."
-  },
-  "Pressione para falar. Pressione novamente para concluir.": {
-    "pt": "Pressione para falar. Pressione novamente para concluir.",
-    "en": "Press to speak. Press again to finish.",
-    "es": "Pulsa para hablar. Pulsa otra vez para terminar."
+  "dictation_shortcut_hint": {
+    "pt": "Segure para ditar e solte para concluir. Ou pressione duas vezes rapidamente para ditar sem segurar e mais uma vez para concluir.",
+    "en": "Hold to dictate and release to finish. Or press twice quickly for hands-free dictation, then press again to finish.",
+    "es": "Mantén pulsado para dictar y suelta para terminar. O pulsa dos veces rápido para dictar sin mantener pulsado y vuelve a pulsar para terminar."
   },
   "E-mail de prática": {
     "pt": "E-mail de prática",
@@ -9803,5 +9793,10 @@
     "pt": "Acessibilidade também permite usar atalhos.",
     "en": "Accessibility also allows shortcuts.",
     "es": "Accesibilidad también permite usar atajos."
+  },
+  "Controles de gravação": {
+    "pt": "Controles de gravação",
+    "en": "Recording controls",
+    "es": "Controles de grabación"
   }
 }

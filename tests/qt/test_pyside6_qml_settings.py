@@ -146,7 +146,7 @@ class QmlSettingsControllerTests(unittest.TestCase):
         self.addCleanup(controller.shutdown)
         return controller
 
-    def test_preference_hotkeys_persist_only_the_requested_binding_or_mode(self):
+    def test_preference_hotkeys_persist_only_the_requested_binding(self):
         with TemporaryDirectory() as directory:
             applied = []
             controller = self._preference_controller(
@@ -178,19 +178,6 @@ class QmlSettingsControllerTests(unittest.TestCase):
                 applied[-1], native_bindings(saved, settings_for(saved).actions)
             )
 
-            with patch.object(
-                controller._hotkey_settings_controller, "push_to_talk_supported", True
-            ):
-                self.assertTrue(
-                    controller.savePreference(
-                        "setHotkeyActivationMode", ["push_to_talk"]
-                    )
-                )
-            self.assertEqual(repo.load().hotkeys.activation_mode.value, "push_to_talk")
-            self.assertEqual(
-                repo.load().hotkeys.definition(HotkeyAction.REWRITE),
-                original.definition(HotkeyAction.REWRITE),
-            )
             self.assertTrue(
                 controller.savePreference("resetHotkey", ["recording_hotkey"])
             )
@@ -209,7 +196,6 @@ class QmlSettingsControllerTests(unittest.TestCase):
             )
             self.assertFalse(controller.dirty)
             self.assertTrue(controller.load())
-            self.assertEqual(controller.hotkeyActivationMode, "toggle")
 
     def test_library_context_slots_keep_legacy_save_order_and_accept_context(self):
         with TemporaryDirectory() as directory:
@@ -1265,11 +1251,6 @@ class QmlSettingsControllerTests(unittest.TestCase):
                     ],
                     "Not configured",
                 )
-                self.assertEqual(
-                    controller.hotkeyActivationModes,
-                    ["toggle", "push_to_talk"],
-                )
-                self.assertEqual(controller.hotkeyActivationMode, "toggle")
             finally:
                 controller.shutdown()
 
