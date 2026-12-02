@@ -4,7 +4,7 @@ import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-la
 import { LoaderCircle, MoreHorizontal, Plus, Copy, SearchX, Sparkles, Trash2 } from "lucide-react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
-import { Button, EmptyState, Section } from "../components/ui";
+import { Button, EmptyState } from "../components/ui";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../components/primitives/menu";
 import { actionDisplayName } from "../settings/display-labels";
 
@@ -22,7 +22,7 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
       refreshLabel={t("Atualizar ações")} busy={busy} onRefresh={() => c.textActions.refresh()} />
 
     {c.state.textActionsError && <p className="error" role="alert">{t(c.state.textActionsError)}</p>}
-    <Section title={t("Minhas ações")}>
+    <div className="library-list" role="group" aria-label={t("Minhas ações")}>
       {!actions.length && <EmptyState icon={c.state.textActionsBusy ? LoaderCircle : Sparkles}>{c.state.textActionsBusy ? t("Carregando…") : t("Crie uma ação para usar suas instruções em outros aplicativos.")}</EmptyState>}
       {actions.length > 0 && !visible.length && <EmptyState icon={SearchX}>{t("Nenhum resultado encontrado.")}</EmptyState>}
       {visible.map(action => {
@@ -44,6 +44,6 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
           </div>
         </div>;
       })}
-    </Section>
+    </div>
   </section>;
 }

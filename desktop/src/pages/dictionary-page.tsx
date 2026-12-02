@@ -60,7 +60,7 @@ export function DictionaryPage({ controller }: SettingsPageProps) {
     <div className="library-list">
       {visible.map(({ entry, index }) => <div className="library-entry" key={index}>
         <div className="library-entry-copy"><span className="library-entry-name">{entry.term}</span>
-          <p className="library-entry-detail">{[entry.pronunciation, entry.aliases.join(", ")].filter(Boolean).join(" · ")}</p>
+          <p className="library-entry-detail">{[entry.pronunciation, entry.aliases.map(alias => alias.trim()).filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="library-entry-actions">
           <Switch label={t("Usar termo {v0}", { v0: index + 1 })} checked={entry.enabled}

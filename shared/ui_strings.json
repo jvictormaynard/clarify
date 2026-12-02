@@ -10123,5 +10123,10 @@
     "pt": "Entre com a mesma conta Clarify aqui e no computador. Depois, o iPhone conecta por qualquer rede.",
     "en": "Sign in with the same Clarify account here and on the computer. Then the iPhone connects over any network.",
     "es": "Inicia sesión con la misma cuenta de Clarify aquí y en el ordenador. Después, el iPhone se conecta por cualquier red."
+  },
+  "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.": {
+    "pt": "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.",
+    "en": "Apply puts the change in the list. Then select Save to keep it.",
+    "es": "Aplicar pone el cambio en la lista. Después, selecciona Guardar para conservarlo."
   }
 }
