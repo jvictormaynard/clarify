@@ -227,11 +227,13 @@ export function NavigationRow({ title, detail, icon, onPress, testID, disabled =
 (NavigationRow as RowComponent).groupRow = true;
 (NavigationRow as RowComponent).inset = () => rowIndent;
 
-export function ChoiceRow({ title, detail, selected, disabled = false, onPress, testID }: {
-  title: string; detail?: string; selected: boolean; disabled?: boolean; onPress: () => void; testID?: string;
+// opens: the choice needs a value from a list. The row shows a chevron and opens a picker
+// sheet; the choice is saved only when the user picks a value there.
+export function ChoiceRow({ title, detail, selected, disabled = false, onPress, testID, opens, hint }: {
+  title: string; detail?: string; selected: boolean; disabled?: boolean; onPress: () => void; testID?: string; opens?: boolean; hint?: string;
 }) {
   const c = usePalette();
-  return <RowPressable testID={testID} accessibilityRole="radio" accessibilityLabel={title}
+  return <RowPressable testID={testID} accessibilityRole="radio" accessibilityLabel={[title, detail].filter(Boolean).join(', ')} accessibilityHint={hint}
     accessibilityState={{ selected, checked: selected, disabled }} disabled={disabled} onPress={onPress}
     style={[rowFrame, { minHeight: 48, paddingVertical: space.sm - space.xxs, opacity: disabled ? 0.45 : 1 }]}>
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -241,6 +243,7 @@ export function ChoiceRow({ title, detail, selected, disabled = false, onPress, 
     <View style={{ width: 22, alignItems: 'center' }}>
       {selected && <SymbolView name="checkmark" tintColor={c.brand} size={17} weight="semibold" accessible={false} />}
     </View>
+    {opens && <SymbolView name="chevron.right" size={13} weight="semibold" tintColor={c.muted} accessible={false} />}
   </RowPressable>;
 }
 (ChoiceRow as RowComponent).groupRow = true;

@@ -109,7 +109,9 @@ export function ComputerText() {
       {sheet === 'language' ? <Group>{[{ value: 'auto' as const, label: t('Idioma original') }, ...targetLanguages].map(item => <ChoiceRow key={item.value} testID={`actions.target.${item.value}`} title={item.label} selected={model.language === item.value}
         disabled={busy} onPress={() => { void session.saveLanguage(item.value).then(saved => { if (saved) setSheet(null); }); }} />)}</Group>
         : <>
-          {!!catalogMessage && <Notice>{t(catalogMessage)}</Notice>}
+          {!!catalogMessage && <Notice action={!choices.length && catalog?.textActionsStatus === 'ready' && account?.mode !== 'computer'
+            ? { testID: 'actions.empty-manage', label: t('Gerenciar ações'), onPress: () => { setSheet(null); router.push('/text-actions'); } } : undefined}>
+            {t(catalogMessage)}</Notice>}
           {choices.length > 0 && <Group>{choices.map(item => <ChoiceRow key={item.key} testID={`actions.option.${item.key}`} title={item.saved ? item.name : t(item.name)} selected={model.selected === item.key}
             detail={!item.enabled ? t('Esta ação está desativada.') : !item.ready ? t('Esta ação não está pronta neste destino.') : undefined}
             disabled={!item.enabled || !item.ready} onPress={() => { session.select(item.key); setSheet(null); }} />)}</Group>}

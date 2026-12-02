@@ -73,7 +73,7 @@ computer. Do not use either color for a button background or a large surface.
 | `Group` | An inset grouped list. It draws separators between rows and pads other content. |
 | `Section` | A `type.label` heading above a `Group`, with an optional footnote below it. |
 | `NavigationRow` | Opens another screen. Icon tile, title, optional detail, chevron. |
-| `ChoiceRow` | One choice in a list. A checkmark shows the selected value. |
+| `ChoiceRow` | One choice in a list. A checkmark shows the selected value. Set `opens` when the choice needs a value from a list (see [choices that need a value](#choices-that-need-a-value)). |
 | `ToggleRow` | A setting with a native iOS switch. |
 | `ActionRow` | A text action in a group, such as Copy or Delete. Set `destructive` for deletion. |
 | `Button` | Primary (filled foreground) or quiet (filled `accentSoft`) action. `destructive` colors the label. |
@@ -131,6 +131,25 @@ hide connection actions behind an expand toggle.
    `accessibilityLabel`. Keep test IDs stable.
 7. Check the screen in light and dark mode, with the largest text size, with
    long translated text, and with empty, loading and error data.
+
+## Choices that need a value
+
+Some choices need a second value, such as "Aplicar ação de texto", which needs
+an action. Use one picker pattern for them:
+
+1. Put the choice in the same group as the other choices, as a `ChoiceRow` with
+   `opens` and an accessibility `hint`. The row shows a chevron. When the choice
+   is saved, its `detail` shows the selected value.
+2. A tap on the row opens a `NativeSheet`. Do not expand a nested list in the page.
+   The sheet lists the values as `ChoiceRow`s and the saved value has the checkmark.
+3. A tap on a value saves at once and closes the sheet. Closing the sheet without
+   a choice changes nothing. Never show the choice as selected before the save.
+   While the save runs, the tapped value shows the checkmark and the rows are disabled.
+4. An unavailable value stays in the list, disabled, with a short reason in its
+   `detail`. An empty list shows an `EmptyState` with the one action that creates
+   values. A failed load shows a `Notice` with a retry action, not the empty state.
+5. If the saved value is no longer in the list, show a `Notice` below the group
+   with an action that opens the sheet.
 
 ## Motion
 
