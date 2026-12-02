@@ -3,6 +3,7 @@
 import sys
 import threading
 import wave
+from functools import partial
 from pathlib import Path
 
 
@@ -13,6 +14,9 @@ class DictationCuePlayer:
         self._stream = None
         self._device = None
         self._samples: dict[bool, bytes] = {}
+        self._use_callback = sys.platform == "darwin"
+        self._pending = memoryview(b"")
+        self._finished = threading.Event()
 
     def _open(self) -> None:
         import sounddevice
@@ -47,14 +51,44 @@ class DictationCuePlayer:
         rate, channels, _ = formats[0]
         # Opening the Windows output can take seconds. Keep it open, but stop
         # between cues so idle playback cannot underflow or record silence.
+        playback = {}
+        if self._use_callback:
+            playback = {
+                "callback": partial(self._fill_buffer, sounddevice.CallbackStop),
+                "finished_callback": self._finished.set,
+            }
         self._stream = sounddevice.RawOutputStream(
             samplerate=rate,
             channels=channels,
             dtype="int16",
             device=device,
             latency="low",
+            **playback,
         )
         self._device = device
+
+    def _fill_buffer(self, callback_stop, output, _frames, _time, _status) -> None:
+        size = min(len(output), len(self._pending))
+        output[:size] = self._pending[:size]
+        self._pending = self._pending[size:]
+        if size < len(output):
+            output[size:] = bytes(len(output) - size)
+        # CoreAudio can stop its audio unit during the final callback.
+        # Submit all cue samples before the callback that stops it.
+        if not size:
+            raise callback_stop
+
+    def _play_callback(self, samples: bytes) -> None:
+        stream = self._stream
+        bytes_per_second = stream.samplesize * stream.channels * stream.samplerate
+        duration = len(samples) / bytes_per_second
+        # CoreAudio can request output as soon as the stream starts.
+        self._pending = memoryview(samples)
+        self._finished.clear()
+        stream.start()
+        if not self._finished.wait(duration + stream.latency + 1):
+            raise TimeoutError("Dictation cue output did not finish")
+        stream.stop(ignore_errors=False)
 
     def prepare(self) -> None:
         """Open output on a startup worker; sound failure must not block startup."""
@@ -72,6 +106,9 @@ class DictationCuePlayer:
                 return
             try:
                 self._open()
+                if self._use_callback:
+                    self._play_callback(self._samples[starting])
+                    return
                 self._stream.start()
                 self._stream.write(self._samples[starting])
                 # stop drains queued frames. close/abort would cut off the tail.
