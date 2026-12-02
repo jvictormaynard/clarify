@@ -9833,5 +9833,80 @@
     "pt": "Ditar com {shortcut}. Alterar atalho",
     "en": "Dictate with {shortcut}. Change shortcut",
     "es": "Dictar con {shortcut}. Cambiar atajo"
+  },
+  "O iPhone usa o Clarify do seu computador para transcrever e revisar seus textos.": {
+    "pt": "O iPhone usa o Clarify do seu computador para transcrever e revisar seus textos.",
+    "en": "Your iPhone uses Clarify on your computer to transcribe and edit your text.",
+    "es": "El iPhone usa Clarify en tu computadora para transcribir y revisar tus textos."
+  },
+  "Abra o Clarify no computador.": {
+    "pt": "Abra o Clarify no computador.",
+    "en": "Open Clarify on your computer.",
+    "es": "Abre Clarify en tu computadora."
+  },
+  "Leia o QR com este iPhone.": {
+    "pt": "Leia o QR com este iPhone.",
+    "en": "Scan the QR code with this iPhone.",
+    "es": "Escanea el código QR con este iPhone."
+  },
+  "O áudio e o texto são processados no seu computador. Nenhuma conta é necessária no Wi-Fi.": {
+    "pt": "O áudio e o texto são processados no seu computador. Nenhuma conta é necessária no Wi-Fi.",
+    "en": "Audio and text are processed on your computer. No account is needed on Wi-Fi.",
+    "es": "El audio y el texto se procesan en tu computadora. No se necesita una cuenta en Wi-Fi."
+  },
+  "Disponível": {
+    "pt": "Disponível",
+    "en": "Available",
+    "es": "Disponible"
+  },
+  "Indisponível": {
+    "pt": "Indisponível",
+    "en": "Unavailable",
+    "es": "No disponible"
+  },
+  "Pendente": {
+    "pt": "Pendente",
+    "en": "Pending",
+    "es": "Pendiente"
+  },
+  "Sua biblioteca fica no computador.": {
+    "pt": "Sua biblioteca fica no computador.",
+    "en": "Your library lives on your computer.",
+    "es": "Tu biblioteca está en tu computadora."
+  },
+  "Abra os Ajustes do iPhone.": {
+    "pt": "Abra os Ajustes do iPhone.",
+    "en": "Open iPhone Settings.",
+    "es": "Abre Ajustes del iPhone."
+  },
+  "Toque em Geral › Teclado › Teclados › Adicionar Novo Teclado e escolha Clarify.": {
+    "pt": "Toque em Geral › Teclado › Teclados › Adicionar Novo Teclado e escolha Clarify.",
+    "en": "Tap General › Keyboard › Keyboards › Add New Keyboard and choose Clarify.",
+    "es": "Toca General › Teclado › Teclados › Añadir teclado nuevo y elige Clarify."
+  },
+  "Toque em Clarify e ative “Acesso Total”.": {
+    "pt": "Toque em Clarify e ative “Acesso Total”.",
+    "en": "Tap Clarify and turn on “Allow Full Access”.",
+    "es": "Toca Clarify y activa “Permitir acceso total”."
+  },
+  "Em qualquer app, toque no globo e escolha Clarify.": {
+    "pt": "Em qualquer app, toque no globo e escolha Clarify.",
+    "en": "In any app, tap the globe and choose Clarify.",
+    "es": "En cualquier app, toca el globo y elige Clarify."
+  },
+  "Ativo": {
+    "pt": "Ativo",
+    "en": "On",
+    "es": "Activo"
+  },
+  "Desativado": {
+    "pt": "Desativado",
+    "en": "Off",
+    "es": "Desactivado"
+  },
+  "Não desliga por inatividade. Cada gravação pode durar até 5 minutos.": {
+    "pt": "Não desliga por inatividade. Cada gravação pode durar até 5 minutos.",
+    "en": "It does not turn off when idle. Each recording can last up to 5 minutes.",
+    "es": "No se apaga por inactividad. Cada grabación puede durar hasta 5 minutos."
   }
 }

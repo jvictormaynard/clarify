@@ -14,8 +14,10 @@ export default function SignIn() {
   const busy = isBusy(state) || accountBusy || !!account?.busy;
   return <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}><KeyboardPage contentContainerStyle={{ justifyContent: 'center' }}>
     <View style={{ gap: space.lg, width: '100%', maxWidth: 520, alignSelf: 'center' }}>
-      <ClarifyLogo size={44} /><Title>{t('Escolha como usar o Clarify')}</Title>
-      {account?.mode !== 'computer' && <Text style={[ui.body, { color: c.muted }]}>{t("O Clarify processa áudio, texto e palavras ativas do dicionário.")}</Text>}
+      <ClarifyLogo size={36} />
+      {account?.mode === 'computer'
+        ? <Title subtitle={t('O iPhone usa o Clarify do seu computador para transcrever e revisar seus textos.')}>{t('Conecte seu computador')}</Title>
+        : <><Title>{t('Escolha como usar o Clarify')}</Title><Text style={[ui.body, { color: c.muted }]}>{t("O Clarify processa áudio, texto e palavras ativas do dicionário.")}</Text></>}
       <View style={{ gap: 16 }}>{!account ? <><ActivityIndicator /><Button onPress={() => void refreshAccount().catch(report)}>{t("Tentar carregar novamente")}</Button></> : <>
         <ProcessingChoice />
         {account.mode === 'computer' ? <ComputerConnectionCard /> : <AccountSignIn account={account} busy={busy} command={accountCommand} />}

@@ -74,10 +74,9 @@ export function AccountTextActions() {
   const latest = editing?.base.actions.find(row => row.id === editing.originalID);
   const canSave = editing && (!editing.originalID || latest) && editorOwned && !!editing.value.name.trim() && !!editing.value.prompt.trim();
   return <>
-    <Card>
+    {computer ? <EmptyState icon="wand.and.stars" title={t('Gerencie estas ações no computador pareado.')} detail={t('Crie e edite suas instruções de texto.')} /> : <Card>
       <Text style={[ui.body, { color: c.muted }]}>{t('Crie e edite suas instruções de texto.')}</Text>
-      {computer ? <Text style={[ui.body, { color: c.muted }]}>{t('Gerencie estas ações no computador pareado.')}</Text>
-        : !signedIn ? <Text style={[ui.body, { color: c.muted }]}>{t('Entre na sua conta primeiro.')}</Text> : <>
+      {!signedIn ? <Text style={[ui.body, { color: c.muted }]}>{t('Entre na sua conta primeiro.')}</Text> : <>
           {failed && <Text accessibilityRole="alert" style={[ui.body, { color: c.text }]}>{t('Não foi possível salvar ou carregar as ações. Seu rascunho foi mantido.')}</Text>}
           <Button disabled={busy} onPress={() => void reload()}>{t('Atualizar lista')}</Button>
           <Button primary disabled={busy || !ready || library.actions.length >= 64} onPress={() => edit()}>{t('Adicionar ação')}</Button>
@@ -85,7 +84,7 @@ export function AccountTextActions() {
           {ready && library.actions.map(row => <NavigationRow key={row.id} title={row.name}
             detail={row.enabled ? t('Ativa') : t('Desativada')} icon="wand.and.stars" disabled={busy} onPress={() => edit(row)} />)}
         </>}
-    </Card>
+    </Card>}
     <NativeSheet visible={editing !== null} title={t('Editar ação')} onClose={() => { if (!working) setEditing(null); }}>
       {editing && <>
         {editing.rebased && latest && <Card>

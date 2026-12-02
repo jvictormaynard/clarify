@@ -8,10 +8,11 @@ import { useClarify } from '../state/clarify';
 import { t } from '../i18n';
 import colors from '../../../shared/ui-colors.json';
 import { ClarifyLogo } from './clarify-logo';
-import { Group, IconButton, IconTile, NavigationRow, motion, space, titleMaxScale, type, ui, usePalette, useReducedMotion } from './ui';
+import { Group, IconButton, IconTile, NavigationRow, PressableScale, StatusPill, motion, space, titleMaxScale, type, ui, usePalette, useReducedMotion } from './ui';
+import { SymbolView } from 'expo-symbols';
 
 // Tab page header: a menu control and an optional accessory, then the page title.
-export function WorkspaceHeader({ title, accessory }: { title: string; accessory?: ReactNode }) {
+export function WorkspaceHeader({ title, subtitle, accessory }: { title: string; subtitle?: string; accessory?: ReactNode }) {
   const c = usePalette();
   const [open, setOpen] = useState(false);
   return <>
@@ -24,6 +25,7 @@ export function WorkspaceHeader({ title, accessory }: { title: string; accessory
         {title === 'Clarify' && <ClarifyLogo size={30} />}
         <Text accessibilityRole="header" maxFontSizeMultiplier={titleMaxScale} style={[type.largeTitle, { color: c.text, flexShrink: 1 }]}>{title}</Text>
       </View>
+      {subtitle && <Text style={[ui.body, { color: c.muted, paddingHorizontal: space.sm, paddingTop: space.xs }]}>{subtitle}</Text>}
     </View>
     <WorkspaceMenu open={open} onClose={() => setOpen(false)} />
   </>;
@@ -69,16 +71,19 @@ function WorkspaceMenu({ open, onClose }: { open: boolean; onClose: () => void }
             <ClarifyLogo size={28} />
             <IconButton icon="xmark" label={t('Fechar')} filled onPress={onClose} />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.xxs }}>
-            <IconTile icon={account?.signedIn ? 'person.fill' : 'desktopcomputer'} size={44} />
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text maxFontSizeMultiplier={titleMaxScale} style={[type.headline, { color: c.text }]}>{t('Conta Clarify')}</Text>
-              <Text numberOfLines={account?.signedIn ? 1 : undefined} ellipsizeMode="middle" style={[ui.small, { color: c.muted }]}>{account?.signedIn ? account.email : t('Meu computador')}</Text>
+          {/* The paired computer is what the iPhone depends on, so it leads the menu. */}
+          <PressableScale testID="menu.processing" accessibilityRole="button" onPress={() => navigate('/processing')}
+            style={[ui.card, { backgroundColor: c.card, borderColor: c.line, flexDirection: 'row', alignItems: 'center', gap: space.sm }]}>
+            <IconTile icon="desktopcomputer" size={44} tint={c.text} />
+            <View style={{ flex: 1, minWidth: 0, gap: space.xxs }}>
+              <Text numberOfLines={1} maxFontSizeMultiplier={titleMaxScale} style={[type.headline, { color: c.text }]}>{account?.computer?.paired ? account.computer.computerName || t('Meu computador') : t('Conecte seu computador')}</Text>
+              <StatusPill tone={account?.computer?.paired && account.computer.status === 'ready' ? 'ok' : account?.computer?.paired ? 'idle' : 'warning'}
+                label={t(account?.computer?.paired ? (account.computer.status === 'ready' ? 'Disponível' : account.computer.status === 'offline' ? 'Indisponível' : 'Pendente') : 'Pendente')} />
             </View>
-          </View>
+            <SymbolView name="chevron.right" size={13} weight="semibold" tintColor={c.muted} accessible={false} />
+          </PressableScale>
           <Group>
             <NavigationRow testID="menu.actions" title={t('Gerenciar ações')} icon="wand.and.stars" onPress={() => navigate('/text-actions')} />
-            <NavigationRow testID="menu.processing" title={t('Processamento')} icon="desktopcomputer" onPress={() => navigate('/processing')} />
           </Group>
           <View style={{ flex: 1 }} />
           <Group>

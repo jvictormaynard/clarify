@@ -19,7 +19,8 @@ export function usePalette() {
   return { dark, background: palette.background, card: palette.surface,
     text: palette.foreground, muted: palette.mutedForeground, line: palette.border, controlBorder: palette.controlBorder,
     warning: palette.warning, warningSoft: palette.warningSurface,
-    accent: palette.accent, accentSoft: palette.accentSurface, danger: palette.destructive };
+    accent: palette.accent, accentSoft: palette.accentSurface, danger: palette.destructive,
+    brand: palette.brand, success: palette.success };
 }
 
 export function useReducedMotion() {
@@ -238,7 +239,7 @@ export function ChoiceRow({ title, detail, selected, disabled = false, onPress, 
       {detail && <Text style={[ui.small, { color: c.muted }]}>{detail}</Text>}
     </View>
     <View style={{ width: 22, alignItems: 'center' }}>
-      {selected && <SymbolView name="checkmark" tintColor={c.accent} size={17} weight="semibold" accessible={false} />}
+      {selected && <SymbolView name="checkmark" tintColor={c.brand} size={17} weight="semibold" accessible={false} />}
     </View>
   </RowPressable>;
 }
@@ -396,4 +397,28 @@ export function EditorSheet({ visible, onRequestClose, header, children }: { vis
 export function Divider({ inset = 0 }: { inset?: number } = {}) {
   const c = usePalette();
   return <View style={{ height: StyleSheet.hairlineWidth, marginLeft: inset, backgroundColor: c.line }} />;
+}
+
+// A short state label with a colored dot. Color is a signal; the text carries the meaning.
+export function StatusPill({ tone, label, testID, align = 'flex-start' }: { tone: 'ok' | 'idle' | 'warning' | 'danger'; label: string; testID?: string; align?: 'flex-start' | 'center' }) {
+  const c = usePalette();
+  const dot = tone === 'ok' ? c.success : tone === 'warning' ? c.warning : tone === 'danger' ? c.danger : c.muted;
+  return <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', alignSelf: align, gap: 6,
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.round, backgroundColor: c.accentSoft }}>
+    <View style={{ width: 7, height: 7, borderRadius: radius.round, backgroundColor: dot }} />
+    <Text testID={testID} style={[type.label, { color: c.text }]}>{label}</Text>
+  </View>;
+}
+
+// Numbered steps for a short setup task. Each step is one sentence.
+export function Steps({ items }: { items: string[] }) {
+  const c = usePalette();
+  return <View style={[ui.card, { backgroundColor: c.card, borderColor: c.line, gap: space.md, paddingVertical: space.lg }]}>
+    {items.map((item, index) => <View key={index} accessible accessibilityLabel={`${index + 1}. ${item}`} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
+      <View style={{ width: 26, height: 26, borderRadius: radius.round, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center', marginTop: -2 }}>
+        <Text style={[type.label, { color: c.background, fontVariant: ['tabular-nums'] }]}>{index + 1}</Text>
+      </View>
+      <Text style={[ui.body, { color: c.text, flex: 1 }]}>{item}</Text>
+    </View>)}
+  </View>;
 }

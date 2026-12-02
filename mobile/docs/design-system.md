@@ -57,6 +57,12 @@ only for errors and destructive actions. Use `c.warning` and `c.warningSoft`
 only for warnings. `c.accentSoft` fills quiet buttons, icon tiles, search
 fields, notices and the pressed row highlight.
 
+The palette is black and white, like the desktop app. Primary actions use the
+text color (black in light mode, white in dark mode). `c.brand` is the Clarify
+blue from `shared/ui-colors.json`; use it only as a signal, such as the selected
+checkmark. `c.success` marks a working connection, such as the dot of a ready
+computer. Do not use either color for a button background or a large surface.
+
 ## Components
 
 | Component | Use |
@@ -81,13 +87,31 @@ fields, notices and the pressed row highlight.
 | `EditorSheet`, `ModalHeader` | A page sheet for an editor, with Cancel and Save in the header. |
 | `TableRow` | One item in a long, virtualized list (history, dictionary, snippets). |
 | `StepContent` | Animates the change between onboarding and guide steps. |
-| `NatureCard` | The image card at the top of a feature page. One per page. |
+| `StatusPill` | A short state label with a colored dot: `ok`, `idle`, `warning` or `danger`. The text carries the meaning; the dot is a signal. |
+| `Steps` | Numbered steps for a short setup task, one sentence each. Use it instead of a long path written in one paragraph. |
+| `NatureCard` | The image card for onboarding and guides. Do not use it as a page introduction; tab pages use the `WorkspaceHeader` subtitle. |
+
+## Navigation
+
+The tab bar has four tabs: Home, Library, Style and Actions. Library holds the
+dictionary, snippets and saved actions in one place. In computer mode the
+computer owns the library, so Library says so once. The side menu leads with the
+paired computer and its state, then Manage actions; How to use, Settings and
+Account sit at the bottom. Home shows the paired computer as a chip in its header.
+
+Pairing (first run and Processing) uses one picture of the iPhone and the
+computer, three `Steps` and one primary Scan action. A paired computer shows the
+same picture, its name and a `StatusPill`. Check connection and Connect another
+computer are rows; Disconnect is a destructive row in its own group. An offline
+computer makes Check connection the primary button in the status card. Do not
+hide connection actions behind an expand toggle.
 
 ## Compose a new screen
 
 1. Start from the closest existing screen and its parts. Put the primary action
-   where the user expects it: in the image card, at the bottom of a flow, or in
-   the sheet header.
+   where the user expects it: in the status card, at the bottom of a flow, or in
+   the sheet header. Give a tab page a `WorkspaceHeader` title and one subtitle
+   sentence instead of an image card.
 2. Put a list of choices, settings or links in a `Section` or `Group`, not in
    separate cards. Put rows next to each other so that `Group` draws the
    separators. Do not add `Divider` between rows by hand.

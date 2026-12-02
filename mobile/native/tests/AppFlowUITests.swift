@@ -216,7 +216,7 @@ final class AppFlowUITests: XCTestCase {
     enter("cancel", in: text, name: "composer")
     capture("actions-draft-keyboard")
     chooseRewrite()
-    tab("Dicionário"); tab("Ações")
+    tab("Biblioteca"); tab("Ações")
     XCTAssertEqual(text.value as? String, "cancel", "Tab navigation keeps the mounted draft")
     refreshActions()
     XCTAssertEqual(text.value as? String, "cancel")
@@ -318,7 +318,7 @@ final class AppFlowUITests: XCTestCase {
       diagnose("pairing-home-missing"); XCTFail("Pairing did not open Home"); return
     }
     tab("Início")
-    XCTAssertEqual(app.tabBars.buttons.count, 5)
+    XCTAssertEqual(app.tabBars.buttons.count, 4)
     verifyLibraryIsolation()
     tab("Ajustes"); press("settings.account")
     XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout: 15))
@@ -355,7 +355,7 @@ final class AppFlowUITests: XCTestCase {
     capture("login-code-keyboard-visible")
     pressWithKeyboard("account.verifyCode", field: app.textFields["account.code"], value: "123456")
     back(); tab("Início")
-    XCTAssertEqual(app.tabBars.buttons.count, 5)
+    XCTAssertEqual(app.tabBars.buttons.count, 4)
   }
   func verifyLibraryIsolation() {
     for label in ["Dicionário", "Snippets"] {
@@ -370,7 +370,7 @@ final class AppFlowUITests: XCTestCase {
     press("account.logout")
     XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout: 15))
     back(); tab("Início")
-    XCTAssertEqual(app.tabBars.buttons.count, 5, "Account logout must keep LAN pairing")
+    XCTAssertEqual(app.tabBars.buttons.count, 4, "Account logout must keep LAN pairing")
     app.terminate(); app.launch()
     tab("Início")
     XCTAssertFalse(app.descendants(matching: .any)["onboarding.welcome"].firstMatch.exists)
@@ -380,7 +380,7 @@ final class AppFlowUITests: XCTestCase {
     capture("account-logout-keeps-computer")
     back(); press("settings.processing")
     XCTAssertTrue(app.staticTexts["computer.status"].waitForExistence(timeout: 15))
-    press("computer.manage"); press("computer.disconnect")
+    press("computer.disconnect")
     let alert = app.alerts.firstMatch
     XCTAssertTrue(alert.waitForExistence(timeout: 15)); alert.buttons["Desconectar"].tap()
     XCTAssertTrue(app.buttons["computer.scan"].waitForExistence(timeout: 15))
@@ -438,7 +438,7 @@ final class AppFlowUITests: XCTestCase {
     let text = app.textViews["actions.text"], draft = "a\nb\nc"
     enter(draft, in: text, name: "compact-composer")
     chooseRewrite()
-    tab("Dicionário"); tab("Ações")
+    tab("Biblioteca"); tab("Ações")
     XCTAssertEqual(text.value as? String, draft)
     let previousPosts = (fixture("/__fixture/state")["processing"] as? [Any])?.count
     _ = fixture("/__fixture/control", values: ["catalog": "slow"])

@@ -3,11 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Alert, SectionList, Text, View } from 'react-native';
 import Core, { type HistoryEntry, type RecoveryRecording } from '../../../modules/clarify-core';
-import { ActionRow, Button, Card, EditorSheet, EmptyState, Group, IconButton, Notice, space, type, ui, usePalette } from '../../components/ui';
+import { ActionRow, Button, Card, Divider, EditorSheet, EmptyState, Group, IconButton, Notice, space, type, ui, usePalette } from '../../components/ui';
+import { ComputerChip } from '../../components/computer-connection';
 import { report, useClarify } from '../../state/clarify';
 import { MicrophoneSwitch } from '../../components/microphone-switch';
 import { WorkspaceHeader } from '../../components/workspace-header';
-import { NatureCard } from '../../components/nature-card';
 
 import { groupHistory, historyDayTitle } from '../../history';
 
@@ -96,18 +96,22 @@ export default function Home() {
       sections={sections} stickySectionHeadersEnabled={false} keyExtractor={(entry) => `${entry.localOnly ? 'local' : 'account'}:${entry.id}`}
       onEndReached={() => { if (cursor) void load(cursor, true); }} onEndReachedThreshold={0.4}
       ListHeaderComponent={<View testID="app.home" collapsable={false} style={{ gap: space.md }}>
-        <WorkspaceHeader title="Clarify" />
-        <MicrophoneSwitch />
-        {account?.mode === 'computer' && <Card style={{ alignItems: 'center', paddingVertical: space.xl }}>
-          <RecordButton />
-          <Text style={[ui.small, { color: c.muted, textAlign: 'center' }]}>{t('Segure para falar. Deslize para cima para travar.')}</Text>
-        </Card>}
+        <WorkspaceHeader title="Clarify" accessory={<ComputerChip />} />
+        {/* One dictation card: the keyboard switch, then the hold-to-talk control. */}
+        <Card style={{ padding: 0, gap: 0 }}>
+          <View style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}><MicrophoneSwitch bare /></View>
+          {account?.mode === 'computer' && <>
+            <Divider />
+            <View style={{ alignItems: 'center', gap: space.sm, paddingTop: space.xl, paddingBottom: space.lg, paddingHorizontal: space.md }}>
+              <RecordButton />
+              <Text style={[ui.small, { color: c.muted, textAlign: 'center' }]}>{t('Segure para falar. Deslize para cima para travar.')}</Text>
+            </View>
+          </>}
+        </Card>
         {state.phase === 'error' && !state.textOperation && state.message && <Notice tone="danger">{t(state.message)}</Notice>}
-        <NatureCard kind="actions" title={t('Seu texto, do seu jeito.')} detail={t('Escolha a edição, o tom e o idioma dos seus ditados.')}>
-          <Button primary onPress={() => router.navigate('/(tabs)/style')}>{t('Estilo do ditado')}</Button>
-        </NatureCard>
+        {sections.length > 0 && <Text accessibilityRole="header" style={[type.title, { color: c.text, paddingTop: space.md, paddingHorizontal: space.xxs }]}>{t('Histórico')}</Text>}
       </View>}
-      renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingTop: space.xl + space.xxs, paddingBottom: space.xs, paddingHorizontal: space.xxs }]}>{historyDayTitle(section.date, today, uiLanguage, t("Hoje"))}</Text>}
+      renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingTop: space.lg, paddingBottom: space.xs, paddingHorizontal: space.xxs }]}>{historyDayTitle(section.date, today, uiLanguage, t("Hoje"))}</Text>}
       renderItem={({ item, index, section }) => <HistoryItem entry={item} first={index === 0} last={index === section.data.length - 1}
         onOpen={() => { setOriginal(false); setSelected(item); }} onDelete={() => remove(item)} />}
       ListEmptyComponent={!loading && !error ? <View style={{ paddingTop: space.xs }}><EmptyState icon="text.bubble" title={t('Seu histórico está vazio')}

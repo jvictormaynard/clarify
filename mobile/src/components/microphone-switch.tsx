@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { isBusy, report, useClarify } from '../state/clarify';
 import { Card, IconTile, space, type, ui, usePalette } from './ui';
 
-export function MicrophoneSwitch({ compact = false }: { compact?: boolean } = {}) {
+export function MicrophoneSwitch({ compact = false, bare = false }: { compact?: boolean; bare?: boolean } = {}) {
   const c = usePalette();
   const { state, account, accountBusy, activate, activating, refresh } = useClarify();
   const pending = useRef(false);
@@ -28,8 +28,7 @@ export function MicrophoneSwitch({ compact = false }: { compact?: boolean } = {}
         disabled={blocked} onValueChange={value => void change(value)}
         style={{ alignSelf: 'center' }} />;
   if (compact) return toggle;
-  return <Card style={{ paddingVertical: space.sm }}>
-    <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+  const row = <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
       <IconTile icon={enabled ? 'mic.fill' : 'mic.slash'} size={40} tint={enabled ? c.background : c.muted} background={enabled ? c.text : c.accentSoft} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={[type.headline, { color: c.text }]}>{(enabled ? t('Microfone ativo') : t('Ativar Clarify'))}</Text>
@@ -37,6 +36,6 @@ export function MicrophoneSwitch({ compact = false }: { compact?: boolean } = {}
       </View>
       {changing && <ActivityIndicator size="small" color={c.accent} />}
       {toggle}
-    </View>
-  </Card>;
+    </View>;
+  return bare ? row : <Card style={{ paddingVertical: space.sm }}>{row}</Card>;
 }

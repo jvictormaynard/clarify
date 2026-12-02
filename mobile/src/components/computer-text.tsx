@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, Text, View } from 'react-native';
-import { NatureCard } from './nature-card';
 import { DraftTextInput } from './draft-text-input';
 import { router, useFocusEffect } from 'expo-router';
 import Core from '../../modules/clarify-core';
@@ -66,10 +65,10 @@ export function ComputerText() {
     } catch (error) { setNotice(errorMessage(error)); }
   }
   return <View style={{ gap: space.lg }}>
-    <NatureCard kind="actions" title={t('Reescreva ou traduza um texto.')} detail={t('Execute a ação. Revise o resultado e copie quando quiser.')}>
-      <Button onPress={() => router.push('/text-actions')}>{t('Gerenciar ações')}</Button>
-    </NatureCard>
-    <Group><NavigationRow testID="actions.destination" title={t(destinationLabel(account))} icon={account?.mode === 'computer' ? 'desktopcomputer' : 'cloud'} onPress={() => router.push('/processing')} /></Group>
+    <Group>
+      <NavigationRow testID="actions.destination" title={t(destinationLabel(account))} icon={account?.mode === 'computer' ? 'desktopcomputer' : 'cloud'} onPress={() => router.push('/processing')} />
+      <NavigationRow testID="actions.manage" title={t('Gerenciar ações')} icon="wand.and.stars" onPress={() => router.push('/text-actions')} />
+    </Group>
     <View style={{ gap: space.xs }}>
       <Text accessibilityRole="header" style={[type.label, { color: c.muted, paddingHorizontal: space.xxs }]}>{t('Texto para processar')}</Text>
       <DraftTextInput testID="actions.text" accessibilityLabel={t('Texto para processar')} multiline initialValue={model.draft}

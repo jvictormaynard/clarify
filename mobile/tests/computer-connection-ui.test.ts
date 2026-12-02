@@ -9,7 +9,7 @@ const code = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
 } }).outputText;
 
-function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, managing = false, refreshing = false } = {}) {
+function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, refreshing = false } = {}) {
   const commands = [];
   const alerts = [];
   const account = { signedIn, busy: false, mode: 'computer', computer: {
@@ -18,14 +18,17 @@ function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready
   const signIn = function AccountSignIn() {};
   const jsx = (type, props) => ({ type, props: props ?? {} });
   const exports = {};
-  const state = [managing, refreshing];
+  const state = [refreshing];
   const sandbox = { exports, module: { exports }, require(name) {
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
     if (name === 'react') return { useState: initial => [state.shift() ?? initial, () => {}] };
     if (name === 'react-native') return { Text: 'Text', View: 'View', ActivityIndicator: 'ActivityIndicator',
       Alert: { alert: (...args) => alerts.push(args) } };
-    if (name === './ui') return { Button: 'Button', TextButton: 'TextButton', Card: 'Card',
+    if (name === './ui') return { Button: 'Button', TextButton: 'TextButton', Card: 'Card', ActionRow: 'ActionRow', Group: 'Group',
+      IconTile: 'IconTile', PressableScale: 'PressableScale', Section: 'Section', StatusPill: 'StatusPill', Steps: 'Steps',
+      radius: { round: 999 }, space: { xxs: 4, xs: 8, sm: 12, md: 16, lg: 20, xl: 24 }, type: { title: {}, label: {} },
       ui: { section: {}, body: {}, small: {} }, usePalette: () => ({ text: '#fff', muted: '#aaa' }) };
+    if (name === 'expo-router') return { router: { push() {} } };
     if (name === '../i18n') return { t: text => text };
     if (name === '../state/clarify') return { useClarify: () => ({ account, accountBusy: busy,
       accountCommand: async (...args) => { commands.push(['account', ...args]); },
@@ -68,7 +71,8 @@ test('internet activation is primary only while authorization is needed and LAN 
   const f = fixture('authorization_required');
   assert.ok(f.find('computer.authorize-remote')?.props.primary);
   assert.equal(f.find('computer.scan'), undefined);
-  assert.equal(f.find('computer.disconnect'), undefined);
+  assert.equal(f.find('computer.disconnect').props.destructive, true);
+  assert.equal(f.find('computer.disconnect').props.primary, undefined);
   const offline = fixture('authorization_required', { status: 'offline' });
   assert.equal(offline.find('computer.authorize-remote'), undefined);
   assert.ok(offline.find('computer.refresh').props.primary);
@@ -131,10 +135,10 @@ test('account entry is confined to remote authorization and in-flight activation
   assert.ok(pending.find('computer.remote-status'));
 });
 
-test('disconnect stays in management and requires a separate destructive confirmation', async () => {
-  const f = fixture('registered', { managing: true });
-  assert.equal(f.find('computer.manage').props.expanded, true);
-  assert.ok(f.find('computer.scan'));
+test('disconnect is its own destructive row and requires a separate confirmation', async () => {
+  const f = fixture('registered');
+  assert.ok(f.find('computer.replace'));
+  assert.equal(f.find('computer.disconnect').props.destructive, true);
   f.find('computer.disconnect').props.onPress();
   assert.deepEqual(f.commands, []);
   const choices = f.alerts[0][2];
@@ -146,9 +150,8 @@ test('disconnect stays in management and requires a separate destructive confirm
 });
 
 test('a paired offline computer keeps read-only recovery and explicit connection management', async () => {
-  const f = fixture('registered', { status: 'offline', managing: true });
-  assert.equal(f.find('computer.manage').props.disabled, false);
-  assert.equal(f.find('computer.scan').props.disabled, false);
+  const f = fixture('registered', { status: 'offline' });
+  assert.equal(f.find('computer.replace').props.disabled, false);
   assert.equal(f.find('computer.disconnect').props.disabled, false);
   assert.equal(f.find('computer.authorize-remote'), undefined);
   await f.find('computer.refresh').props.onPress();
