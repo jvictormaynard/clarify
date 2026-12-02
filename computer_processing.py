@@ -16,6 +16,7 @@ from typing import Any, cast
 import unicodedata
 
 from apple_clarity_provider import PROVIDER_ID as APPLE_CLARITY_PROVIDER_ID
+from computer_library import ComputerLibraryOwner, DirectComputerLibrary
 from dictionary_snippets import (
     DictionarySnippetService,
     InMemoryDictionarySnippetsRepository,
@@ -150,6 +151,11 @@ class ComputerProcessor:
     ):
         self.config = config
         self.dictionary_service = dictionary_service
+        # The desktop replaces this owner so a device write also rebases
+        # Settings drafts and starts the existing account sync.
+        self.library_owner: ComputerLibraryOwner = DirectComputerLibrary(
+            dictionary_service
+        )
         self.registry = registry if registry is not None else PROVIDER_REGISTRY
         self._live_lock = threading.RLock()
         self._live_signature = None
@@ -338,6 +344,12 @@ class ComputerProcessor:
             raise ComputerActionNotReady("Computer action is not configured")
         token.raise_if_cancelled()
         return self._workflow_service(config.value, self._dictionary(), token)
+
+    def read_library(self, section: str | None = None) -> dict:
+        return self.library_owner.read_library(section)
+
+    def write_library(self, section: str, request: dict) -> dict:
+        return self.library_owner.write_library(section, request)
 
     def _dictionary(self) -> DictionarySnippetService:
         return DictionarySnippetService(

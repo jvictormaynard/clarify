@@ -1,8 +1,8 @@
 import { t } from "../i18n";
 import { useEffect, useRef, useState } from 'react';
-import { Text, type TextInput } from 'react-native';
+import { Text, View, type TextInput } from 'react-native';
 import { DraftTextInput } from './draft-text-input';
-import { Button, TextButton, ui, usePalette } from './ui';
+import { Button, TextButton, space, ui, usePalette } from './ui';
 import type { AccountSnapshot } from '../../modules/clarify-core';
 import { report } from '../state/clarify';
 import { AccountEndpointRecovery } from './account-endpoint-recovery';
@@ -77,21 +77,28 @@ export function AccountSignIn({ account, busy, command }: {
     { id: 'microsoft', label: t("Continuar com Microsoft") },
     { id: 'github', label: t("Continuar com GitHub") },
   ].filter(({ id }) => providers.includes(id));
-  return account.pending ? <>
+  // The form owns its spacing. A Section or Group spaces only its direct
+  // children, so a bare fragment here collapsed every field onto the next.
+  const stack = { gap: space.sm, alignSelf: 'stretch' as const };
+  return account.pending ? <View style={stack}>
     <Text style={[ui.small, { color: c.muted }]}>{t("Digite o código enviado para {v0}. O código vale por 10 minutos.", { v0: account.email })}</Text>
     <DraftTextInput inputRef={codeInput} selectionColor={c.text} testID="account.code" accessibilityLabel={t("Código da conta Clarify")} initialValue={code} onChangeText={changeCode} editable={!busy} textContentType="oneTimeCode" keyboardType="number-pad" maxLength={16} placeholder={t("Código")} placeholderTextColor={c.muted} style={[ui.input, input]} />
     <Button primary testID="account.verifyCode" loading={busy} disabled={!code.trim()} onPress={confirm}>{t("Confirmar código")}</Button>
     <TextButton testID="account.backToEmail" disabled={busy} onPress={() => run('logout')}>{t("Voltar")}</TextButton>
-  </> : <>
+  </View> : <View style={stack}>
     {socialButtons.map(({ id, label }) =>
       <Button key={id} testID={`account.social.${id}`} loading={social === id} disabled={blocked} onPress={() => signIn(id)}>{label}</Button>)}
     {social && <>
       <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.muted }]}>{t("Conclua a entrada na página do provedor.")}</Text>
       <TextButton disabled={cancelling} onPress={cancel}>{t("Cancelar")}</TextButton>
     </>}
-    {socialButtons.length > 0 && <Text style={[ui.small, { color: c.muted, textAlign: 'center' }]}>{t("Ou continue com seu e-mail")}</Text>}
+    {socialButtons.length > 0 && <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.xxs }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: c.line }} />
+      <Text style={[ui.small, { color: c.muted }]}>{t("Ou continue com seu e-mail")}</Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: c.line }} />
+    </View>}
     <DraftTextInput selectionColor={c.text} testID="account.email" accessibilityLabel={t("E-mail da conta Clarify")} initialValue={emailSeed} onChangeText={changeEmail} editable={!blocked} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" returnKeyType="go" onSubmitEditing={event => send(event.nativeEvent.text)} maxLength={254} placeholder={t("E-mail")} placeholderTextColor={c.muted} style={[ui.input, input]} />
     <Button primary testID="account.requestCode" loading={busy && !social} disabled={blocked || !hasEmail || !account.endpoint} onPress={() => send()}>{t("Continuar")}</Button>
     <Text style={[ui.small, { color: c.muted }]}>{t("Enviaremos um código para entrar ou criar sua conta. Você não precisa de senha.")}</Text>
-  </>;
+  </View>;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Check, GripVertical, Keyboard, Mic, Type, X } from "lucide-react";
 import logo from "../../assets/clarify.png";
+import { ClarifyLogo } from "./clarify-logo";
 import { t, uiLanguage } from "../i18n";
 import { electron } from "../platform";
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -112,7 +113,7 @@ export function DictationPermissions({ controller, progress, onContinue, onSkip 
     <div className="onboarding-content">
       {progress}
       <div className="onboarding-heading">
-        <img className="permission-brand" src={logo} alt="Clarify" />
+        <span className="permission-brand" role="img" aria-label="Clarify"><ClarifyLogo size={48} /></span>
         <h1 ref={heading} tabIndex={-1}>{t("Permissões para ditar")}</h1>
         <p className="hint">{t("Permita o microfone para testar o ditado. Os outros acessos são opcionais.")}</p>
       </div>

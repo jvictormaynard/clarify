@@ -13,12 +13,18 @@ from connect.webrtc.account import NoRedirect
 from connect.webrtc.bridge import ComputerBridge
 
 
+# The production signaling service. The iPhone app uses the same URL
+# (ClarifyWebRTCSignalURL in mobile/app.json); a contract test keeps them equal.
+DEFAULT_SIGNAL_URL = "https://clarify-signaling-production.up.railway.app/signal"
+
+
 def configuration():
-    # Source and packaged builds are disabled until the operator supplies this
-    # exact HTTPS endpoint. Invitations cannot override this trust boundary.
+    # Internet access is the standard path. CLARIFY_WEBRTC_SIGNAL_URL replaces
+    # the endpoint for a test or private deployment; an empty value disables it.
+    # Invitations cannot override this trust boundary.
     import os
 
-    url = os.environ.get("CLARIFY_WEBRTC_SIGNAL_URL", "")
+    url = os.environ.get("CLARIFY_WEBRTC_SIGNAL_URL", DEFAULT_SIGNAL_URL)
     if not url:
         return None
     parsed = urlsplit(url)
@@ -52,6 +58,33 @@ class ComputerWebRTC:
         self.connected = False
         self.epoch = 0
         self.recognition_factory = None
+        self.failed = False
+
+    def status(self):
+        """One word for Settings: how a phone reaches this computer off the LAN.
+
+        ready: signaling is live, so a signed-in phone connects from anywhere.
+        sign_in: no account session, so only the local network works.
+        connecting, failed, disabled: internet access is not available yet.
+        """
+        try:
+            url = configuration()
+        except ValueError:
+            url = None
+        if not url:
+            return "disabled"
+        if self.account is None or not self.account.signed_in:
+            return "sign_in"
+        with self.lock:
+            if self.failed:
+                return "failed"
+            if (
+                self.config
+                and self.connected
+                and time.monotonic() - self.last_signal <= 10
+            ):
+                return "ready"
+            return "connecting"
 
     def start(self, host):
         url = configuration()
@@ -252,17 +285,25 @@ class WebRTCHost:
 
     def __init__(self, host, remote):
         self.host, self.remote = host, remote
+        host.webrtc_binding = remote.binding
 
     def __getattr__(self, name):
         return getattr(self.host, name)
 
     def start(self):
         self.host.start()
+        self.remote.failed = False
         try:
             self.remote.start(self.host)
         except Exception:
             # A remote setup failure cannot disable the existing LAN route.
             self.remote.stop()
+            self.remote.failed = True
+
+    def snapshot(self):
+        status = self.host.snapshot()
+        status["internet"] = self.remote.status() if status.get("enabled") else ""
+        return status
 
     def stop(self):
         self.remote.stop()

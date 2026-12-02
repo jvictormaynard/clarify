@@ -30,6 +30,8 @@ from history_store import HistoryStore
 from recording_recovery import RecordingRecovery
 from clarify.desktop.history_view import HistoryView
 from cloud_defaults import DEFAULT_CLOUD_URL
+import computer_library
+from computer_library import ComputerLibraryError
 from dictionary_snippets import (
     DictionaryEntry,
     DictionarySnippets,
@@ -2914,6 +2916,71 @@ class QmlSettingsController(QObject):
         if self._library_sync_pending:
             self._retry_library_preference_sync()
 
+    def _remote_library_context(self):
+        """Call under the account-before-library guard; map draft owner state."""
+        if self._account_shutdown:
+            raise ComputerLibraryError("library_unavailable")
+        if self._account_busy and self._library_sync_context is None:
+            raise ComputerLibraryError("library_busy")
+        context = self.snippetContext
+        if context != self._snippet_draft_context:
+            raise ComputerLibraryError("library_busy")
+        return context
+
+    def read_remote_library(self, section):
+        """Persisted rows for a paired device. Qt thread only; never drafts."""
+        try:
+            with self._dictionary_service.transaction():
+                context = self._remote_library_context()
+                # Same draft-preserving reload as refreshLibrary.
+                persisted = self._dictionary_service.reload()
+                self._reconcile_library_draft(persisted)
+        except ComputerLibraryError:
+            raise
+        except ValueError:
+            raise ComputerLibraryError("library_draft_conflict") from None
+        except Exception:
+            raise ComputerLibraryError("library_unavailable") from None
+        self.dirtyChanged.emit()
+        if section is None:
+            return computer_library.summary(persisted, context)
+        return computer_library.section(persisted, section, context)
+
+    def write_remote_library(self, section, request):
+        """Replace one persisted section for a paired device. Qt thread only.
+
+        Like saveLibraryPreference, this never saves draft text or other
+        settings. Unsaved desktop edits are rebased on the new rows.
+        """
+        try:
+            with self._dictionary_service.transaction():
+                context = self._remote_library_context()
+                persisted = self._dictionary_service.reload()
+                candidate = computer_library.candidate(
+                    persisted,
+                    section,
+                    context,
+                    request,
+                    account_scope=bool(self._account.scope),
+                )
+                try:
+                    self._reconcile_library_draft(persisted)
+                    rebased = self._reconciled_library_draft(candidate)
+                except ValueError:
+                    raise ComputerLibraryError("library_draft_conflict") from None
+                stored = self._dictionary_service.replace(
+                    candidate, expected_context=context
+                )
+                self._dictionary_draft = rebased
+                self._dictionary_baseline = stored
+        except ComputerLibraryError:
+            raise
+        except Exception:
+            raise ComputerLibraryError("library_unavailable") from None
+        self.dirtyChanged.emit()
+        self._sync_library_preferences()
+        return computer_library.section(stored, section, context)
+
     @Property(str, notify=errorChanged)
     def lastError(self) -> str:
         return self._last_error
@@ -4232,6 +4299,9 @@ class QmlSettingsController(QObject):
 
     def bindComputer(self, controller):
         self._computer = controller
+        bind_library = getattr(controller, "bind_library", None)
+        if callable(bind_library):
+            bind_library(self)
         controller.changed.connect(self.computerStateChanged)
         self.accountStateChanged.connect(controller.refresh)
         self.computerStateChanged.emit()

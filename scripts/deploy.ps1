@@ -283,6 +283,7 @@ foreach ($backendModule in @(
     "clarify_account.py",
     "cloud_defaults.py",
     "computer_host.py",
+    "computer_library.py",
     "computer_live.py",
     "computer_cloudflare.py",
     "computer_processing.py",

@@ -1,3 +1,4 @@
+import { RotateCcw } from "lucide-react";
 import { ShortcutButton } from "../components/shortcut-button";
 import { electron } from "../platform";
 import { t } from "../i18n";
@@ -20,10 +21,12 @@ export function ShortcutsPage({ controller }: SettingsPageProps) {
             <ShortcutButton label={t(item.label)} display={item.display || item.definition?.display}
               onClick={event => setCapture(item.id, event.currentTarget)} />
             <Button
-              variant="ghost"
+              variant="quiet"
+              size="icon"
               aria-label={t("Restaurar {name}", { name: item.label })}
+              title={t("Restaurar")}
               onClick={() => void run("resetHotkey", item.id)}
-            >{t("Restaurar")}</Button>
+            ><RotateCcw aria-hidden="true" /></Button>
           </div>
         </Row>
       ))}

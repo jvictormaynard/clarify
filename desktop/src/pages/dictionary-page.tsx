@@ -1,9 +1,9 @@
 import { t } from "../i18n";
 import { useEffect, useState } from "react";
-import { Plus, Pencil, X } from "lucide-react";
+import { Plus, Pencil, X, BookOpen, SearchX } from "lucide-react";
 import type { DictionaryEntry } from "../settings/bridge";
 import { dictionaryIdentity } from "../settings/dictionary-identity";
-import { Button, Input, Switch } from "../components/ui";
+import { Button, Input, Switch, EmptyState } from "../components/ui";
 import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
 import { LibraryEditor } from "../components/library-editor";
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -51,7 +51,7 @@ export function DictionaryPage({ controller }: SettingsPageProps) {
   const visible = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) =>
     [entry.term, entry.pronunciation, ...entry.aliases].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <section className="library-page">
-    <LibraryPageHeader kind="dictionary" title={t("Dicionário")}>
+    <LibraryPageHeader kind="dictionary" onNavigate={controller.navigate}>
       <Button variant="primary" onClick={() => open()}><Plus size={16} />{t("Adicionar novo")}</Button>
     </LibraryPageHeader>
     <LibraryToolbar label={t("Buscar termos")} query={query} onQueryChange={setQuery}
@@ -60,17 +60,17 @@ export function DictionaryPage({ controller }: SettingsPageProps) {
     <div className="library-list">
       {visible.map(({ entry, index }) => <div className="library-entry" key={index}>
         <div className="library-entry-copy"><span className="library-entry-name">{entry.term}</span>
-          <p className="library-entry-detail">{[entry.pronunciation, entry.aliases.join(", ")].filter(Boolean).join(" · ")}</p>
+          <p className="library-entry-detail">{[entry.pronunciation, entry.aliases.map(alias => alias.trim()).filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="library-entry-actions">
           <Switch label={t("Usar termo {v0}", { v0: index + 1 })} checked={entry.enabled}
             onChange={enabled => void controller.setLibraryPreference("dictionary", index, "enabled", enabled)} />
-          <Button variant="ghost" aria-label={t("Editar termo {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
-          <Button variant="ghost" aria-label={t("Remover termo {v0}", { v0: index + 1 })}
+          <Button variant="quiet" size="icon" aria-label={t("Editar termo {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
+          <Button variant="quiet" size="icon" aria-label={t("Remover termo {v0}", { v0: index + 1 })}
             onClick={() => controller.setDictionary(entries.filter((_, row) => row !== index))}><X size={16} /></Button>
         </div>
       </div>)}
-      {!visible.length && <p className="library-empty hint">{entries.length ? t("Nenhum termo encontrado.") : t("Adicione seu primeiro termo.")}</p>}
+      {!visible.length && <EmptyState icon={entries.length ? SearchX : BookOpen}>{entries.length ? t("Nenhum termo encontrado.") : t("Adicione seu primeiro termo.")}</EmptyState>}
     </div>
     <LibraryEditor registerCloseGuard={controller.registerLibraryCloseGuard}
       dirty={!!editor && JSON.stringify(editor.value) !== JSON.stringify(editor.original ?? { term: "", pronunciation: "", aliases: [], enabled: true })} open={!!editor} snippet={false} title={editor?.original ? t("Editar termo") : t("Adicionar termo")}

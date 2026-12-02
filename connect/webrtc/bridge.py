@@ -43,9 +43,10 @@ class ComputerBridge:
         token, body = value.get("authorization", ""), value.get("body")
         if not isinstance(token, str) or not isinstance(path, str):
             return {"status": 400, "body": {"error": "invalid_request"}}
-        # Pairing stays explicit on the existing local pairing surface. WebRTC
-        # tickets alone never create or grant a computer processing credential.
-        if path == "/v1/computer/pair" or path == "/v1/computer/remote":
+        # A WebRTC ticket alone never grants a processing credential. Pairing
+        # still needs the one-use QR token, and the phone has already checked
+        # the signed answer against the computer key in that same QR code.
+        if path == "/v1/computer/remote":
             return {"status": 403, "body": {"error": "local_pairing_required"}}
         key = None
         with self.lock:

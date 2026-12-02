@@ -2,7 +2,9 @@
   display: block;
   container: settings-row / inline-size;
   min-width: 0;
+  min-height: 56px;
   padding: 12px var(--space-4);
+  align-content: center;
 }
 
 .settings-dialog,
@@ -42,14 +44,26 @@
   overscroll-behavior: contain;
   padding: 24px;
 }
-.settings-dialog-label { padding: 10px 12px 8px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.action-editor-recovery {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.action-editor-recovery > div { display: grid; gap: 4px; min-width: 0; }
+.action-editor-recovery p { margin: 0; }
+.action-editor-recovery > [data-slot="button"] { flex-shrink: 0; }
+.settings-dialog-label { padding: 8px 12px 12px; color: var(--muted-foreground); font-size: 13px; font-weight: 500; line-height: 20px; }
 .settings-dialog-section-title { margin: 0 0 24px; font-size: 16px; font-weight: 600; }
 .settings-dialog .page-content,
 .text-action-editor .page-content { gap: 24px; }
 .settings-dialog-unsaved { margin-right: auto; color: var(--muted-foreground); font-size: 12px; }
 .page-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .page-description { flex: 1; min-width: min(240px, 100%); margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.625; }
-.text-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; min-width: 0; padding: 12px 16px; }
+/* The action name is a ghost button with 8 px padding; the row inset puts its text on the list's 16 px edge. */
+.text-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; min-width: 0; min-height: 60px; padding: 12px 12px 12px 8px; }
+.library-list > * + .text-action-row { border-top: 1px solid var(--border-subtle); }
 .text-action-summary { flex: 1; min-width: min(200px, 100%); overflow-wrap: anywhere; }
 .text-action-summary h3,
 .text-action-preview h3 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; }
@@ -65,7 +79,6 @@
   .settings-dialog-navigation .navigation-item { width: 40px; justify-content: center; padding: 6px; }
   .settings-dialog-navigation .navigation-item > span,
   .settings-dialog-label { display: none; }
-  .settings-dialog-content,
   .text-action-editor-content { padding: 16px; }
   .settings-dialog,
   .text-action-editor,
@@ -145,10 +158,28 @@
     justify-content: flex-end;
   }
 
+  /* Controls start at one shared width so the control column keeps one edge.
+     Without a fixed basis the grid track falls back to its 10rem minimum.
+     A long value, such as a model name, can grow to the text-field width. */
   .row-control > .control,
   .row-control > [data-slot="combobox-trigger"] {
-    flex: 0 1 224px;
+    flex: 0 0 224px;
     width: 224px;
+  }
+
+  /* The trigger's own min-w-0 utility wins over a minimum here, so the
+     minimum sits on the control area and the trigger fills it. */
+  .row-control:has(> [data-slot="combobox-trigger"]) { min-width: 224px; }
+
+  .row-control > [data-slot="combobox-trigger"] {
+    flex: 1 1 auto;
+    max-width: 288px;
+  }
+
+  /* Free text needs room for its placeholder and a typical value. The shell's
+     own w-full utility follows the track, so a minimum sets the track width. */
+  .row-control > .control:has(> input:not([type="number"])) {
+    min-width: 288px;
   }
 }
 
@@ -306,16 +337,26 @@
 .settings-section:last-child { margin-bottom: 0; }
 
 .settings-section > h2 {
+  min-height: 24px;
+  margin-bottom: 10px;
+  padding: 0 var(--space-1);
   color: var(--foreground);
-  padding: 0 var(--space-4);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -.005em;
 }
 
+/* Ungrouped fields share the column edge with grouped cards. */
 .section-fields {
   display: grid;
   gap: 12px;
   min-width: 0;
-  margin-inline: var(--space-4);
 }
+
+/* A grid would stretch a button to the column width; keep its content width. */
+.section-fields > .button,
+.section-fields > .text-button { justify-self: start; }
 
 .section-fields > .hint,
 .section-fields > p,
@@ -327,15 +368,16 @@
   position: relative;
   overflow: visible;
   color: var(--foreground);
-  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--card) 40%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
   min-width: 0;
   box-shadow: var(--shadow-card);
 }
 
+.section-content > * + .row,
 .section-content > .row + .row {
-  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .section-content > .hint {
@@ -348,6 +390,17 @@
   max-width: calc(100% - 32px);
 }
 
+/* A section-level text action is secondary to the rows above it. */
+.section-content > .text-button {
+  justify-self: start;
+  border-top: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+.section-content > .text-button:hover,
+.section-content > .text-button:focus-visible { color: var(--foreground); }
+
 .section-content > [data-slot="textarea-control"],
 .section-content > progress {
   width: calc(100% - 32px);
@@ -355,12 +408,69 @@
   margin-inline: var(--space-4);
 }
 
+.section-content > .error {
+  margin: 12px var(--space-4);
+}
+
 .section-content > div:not([class]) {
   margin: 12px var(--space-4);
 }
 
+/* Notice: a status sentence with its recovery action, laid out like a row. */
+.section-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  min-width: 0;
+  padding: 12px var(--space-4);
+}
+.section-content > * + .section-notice { border-top: 1px solid var(--border-subtle); }
+.section-notice > .hint { flex: 1 1 240px; margin: 0; }
+.section-notice > .text-button { font-size: 13px; font-weight: 500; }
+.section-fields > .section-notice { padding-inline: 0; }
+@media (max-width: 639px) { .section-notice { padding-inline: 12px; } }
+
+/* EmptyState: one icon tile, an optional title and one sentence of guidance. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 184px;
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.empty-state[data-bordered] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.empty-state-title { color: var(--foreground); font-size: 15px; font-weight: 550; line-height: 22px; }
+.empty-state > .hint { max-width: 36ch; margin: 0; font-size: 13px; line-height: 20px; text-wrap: balance; }
+
+.section-content > .row + .hint,
+.section-content > .row + p.hint {
+  margin: 0;
+  padding: 0 var(--space-4) 12px;
+}
+
 .section-content > * + .settings-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .settings-disclosure-content {
@@ -396,7 +506,6 @@
 
 @media (max-width: 639px) {
   .settings-section > h2 { padding-inline: 12px; }
-  .section-fields { margin-inline: 12px; }
 }
 
 .auth-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }

@@ -3,7 +3,7 @@ import {
   ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Circle, Copy, Download, MoreHorizontal,
   Pause, Pencil, Play, Plug, Plus, Search, Square, Trash2, X,
 } from "lucide-react";
-import { Button, Confirm, Input, TextArea } from "../components/ui";
+import { Button, Confirm, EmptyState, Input, TextArea } from "../components/ui";
 import {
   Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle,
 } from "../components/primitives/dialog";
@@ -554,7 +554,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
           })}
         </ul>}
         {listBusy && !visible.length && <p className="meeting-hint" role="status">{m("loading")}</p>}
-        {!listBusy && !listError && !visible.length && <p className="meeting-hint">{m(query ? "noResults" : "empty")}</p>}
+        {!listBusy && !listError && !visible.length && (query || separateEditor || needsSetup) && <p className="meeting-hint">{m(query ? "noResults" : "empty")}</p>}
         {listError && <div className="meeting-list-message">
           <p className="error" role="alert">{m("listError")}</p>
           <Button variant="text" onClick={() => void load(query)}>{m("retry")}</Button>
@@ -569,11 +569,9 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
           setIndex(previous => ({ ...previous, rows: previous.rows.filter(row => row.id !== id) }));
           void load(queryRef.current);
         }} activeLink={activeLink} openSetup={() => setupPanel.current?.focus()} openModels={() => void controller.navigate("models")} />
-        : !separateEditor && !needsSetup && <div className="meeting-placeholder">
-          <CalendarDays size={22} aria-hidden="true" />
-          <strong>{m(visible.length ? "select" : "empty")}</strong>
-          <p className="meeting-hint">{m(visible.length ? "selectHint" : "emptyHint")}</p>
-        </div>}
+        : !separateEditor && !needsSetup && (visible.length > 0 || (!listBusy && !listError && !query)) && <EmptyState bordered icon={CalendarDays} title={m(visible.length ? "select" : "empty")}>
+          {m(visible.length ? "selectHint" : "emptyHint")}
+        </EmptyState>}
     </div>
   </div>;
 }

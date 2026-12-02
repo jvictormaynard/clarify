@@ -6,8 +6,13 @@ function Root(props: Omit<ComponentProps<typeof BaseTabs.Root>, "className">) {
   return <BaseTabs.Root {...props} className="segmented-tabs" />;
 }
 
-function List(props: Omit<ComponentProps<typeof BaseTabs.List>, "className" | "activateOnFocus">) {
-  return <BaseTabs.List {...props} activateOnFocus className="segmented-tabs-list" />;
+function List({ children, ...props }: Omit<ComponentProps<typeof BaseTabs.List>, "className" | "activateOnFocus">) {
+  return (
+    <BaseTabs.List {...props} activateOnFocus className="segmented-tabs-list">
+      <BaseTabs.Indicator className="segmented-tabs-indicator" renderBeforeHydration />
+      {children}
+    </BaseTabs.List>
+  );
 }
 
 function Tab(props: Omit<ComponentProps<typeof BaseTabs.Tab>, "className">) {

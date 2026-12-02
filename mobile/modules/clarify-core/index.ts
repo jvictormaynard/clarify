@@ -123,6 +123,8 @@ export default requireNativeModule<{
   getSnippets(): Promise<Snippet[]>;
   saveSnippets(entries: Snippet[], base: Snippet[], context: string): Promise<void>;
   getDictionary(): Promise<VocabularyEntry[]>;
+  // Computer mode only: entry counts without reading the rows.
+  getLibrarySummary(): Promise<{ dictionary: number; snippets: number }>;
   saveDictionary(entries: VocabularyEntry[], base: VocabularyEntry[]): Promise<void>;
 }>('ClarifyCore');
 

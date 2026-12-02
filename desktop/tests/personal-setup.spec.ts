@@ -153,7 +153,7 @@ test("personal setup preserves choices, verifies assets, practices and offers ph
   await expect(page.getByRole("heading", { name: "Your dictation is ready" })).toBeVisible();
   await page.screenshot({ animations: "disabled", path: `${evidence}/practice.png` });
   await advance(page);
-  await expect(page.getByRole("heading", { name: "Use your PC models on iPhone" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Use your computer's models on iPhone" })).toBeVisible();
   await page.screenshot({ animations: "disabled", path: `${evidence}/phone.png` });
   await page.getByRole("button", { name: "Skip practice", exact: true }).click();
   await navigate(page, "System");

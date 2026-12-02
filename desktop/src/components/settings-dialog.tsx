@@ -44,10 +44,10 @@ export function SettingsDialog({ controller: c, returnFocus }: SettingsPageProps
             </button>)}
         </nav>
         <div className="settings-dialog-content" ref={content}>
-          <header className="workspace-page-header settings-page-header"><info.icon size={24} aria-hidden /><h2>{info.label}</h2></header>
+          <header className="settings-page-header"><h2>{info.label}</h2></header>
           {c.error && <div role="alert" className="error settings-error"><AlertCircle size={17} /><span>{t(c.error)}</span></div>}
           <div className="page-content"><Page controller={c} />
-            {(section === "general" || section === "dictation") && <PracticeEntry controller={c} />}
+            {section === "dictation" && <PracticeEntry controller={c} />}
           </div>
         </div>
       </div>

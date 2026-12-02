@@ -1,7 +1,7 @@
 import type { Page, Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { test, expect, settingsScenario } from "./settings-fixture";
-import { navigate, openSettings, closeSettings, openReviewSettings, openTranscriptionSettings, settingsDialog, openDisclosure, settingsSectionLabel } from "./settings-navigation";
+import { navigate, openSettings, closeSettings, openReviewSettings, openTranscriptionSettings, settingsDialog, openDisclosure, settingsSectionLabel, workspaceGroupFor, workspaceTitle } from "./settings-navigation";
 import type { Meeting, MeetingState } from "../src/meetings/bridge";
 
 settingsScenario({ locale: "en" }, () => {
@@ -406,7 +406,7 @@ test("settings organization: tasks and action editors replace workflow destinati
   await closeSettings(page);
   const navigation = page.locator("aside nav");
   expect(await navigation.getByRole("button").evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label")))).toEqual([
-    "Início", "Reuniões", "Dicionário", "Snippets", "Estilo", "Ações", "Configurações",
+    "Início", "Biblioteca", "Escrita", "Reuniões", "Configurações",
   ]);
   await openSettings(page, "Ditado");
   await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeVisible();
@@ -1023,7 +1023,7 @@ test("manual update is available in System and explains the pending restart", as
 
 test("integrated titlebar stays compact and close preserves unsaved changes", async ({ page }) => {
   await expect(page.locator(".sidebar-brand")).toContainText("Clarify");
-  await expect(page.locator(".sidebar-brand img")).toHaveCount(1);
+  await expect(page.locator(".sidebar-brand svg")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Minimizar", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Maximizar", exact: true })).toBeVisible();
   expect(await page.locator(".titlebar").evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await page.locator(".settings-window").evaluate(el => getComputedStyle(el).backgroundColor));
@@ -1045,11 +1045,11 @@ test("page context stays in the header while tasks and Settings sections scroll"
   await page.setViewportSize({ width: 640, height: 520 });
   for (const name of ["Início", "Estilo", "Ações", "Dicionário", "Snippets"]) {
       await navigate(page, name);
-      const heading = page.getByRole("heading", { level: 1, name: name === "Início" ? "Bem-vindo de volta" : name, exact: true });
+      const heading = page.getByRole("heading", { level: 1, name: workspaceTitle(name), exact: true });
       const scroll = page.locator(".scroll-area");
       await expect(heading).toBeVisible();
       expect(await heading.evaluate(el => !!el.closest(".scroll-area"))).toBe(true);
-      const context = page.locator("aside nav").getByRole("button", { name, exact: true });
+      const context = page.locator("aside nav").getByRole("button", { name: workspaceGroupFor(name) ?? name, exact: true });
       await expect(context).toHaveAttribute("aria-current", "page");
       const top = (await context.boundingBox())!.y;
       await scroll.evaluate(el => { el.scrollTop = 100; });
@@ -1187,7 +1187,7 @@ test("microphone preview stops on navigation and all pages fit", async ({ page }
       for (const name of ["Ditado", "Estilo", "Ações", "Dicionário", "Snippets", "Início", "Geral", "Atalhos", "Modelos e serviços", "Privacidade", "Conta Clarify"]) {
             await navigate(page, name);
             const inSettings = await settingsDialog(page).isVisible();
-            await expect((inSettings ? settingsDialog(page) : page).getByRole("heading", { level: inSettings ? 2 : 1, name: inSettings ? settingsSectionLabel(name) : name === "Início" ? "Bem-vindo de volta" : name, exact: true })).toBeVisible();
+            await expect((inSettings ? settingsDialog(page) : page).getByRole("heading", { level: inSettings ? 2 : 1, name: inSettings ? settingsSectionLabel(name) : workspaceTitle(name), exact: true })).toBeVisible();
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
             if (inSettings) {
               const bounds = (await settingsDialog(page).boundingBox())!;
@@ -1223,7 +1223,7 @@ test("navigation preserves the page container, brightness and horizontal geometr
   });
   for (const name of ["Estilo", "Dicionário", "Snippets", "Início", "Estilo"]) {
       await navigate(page, name);
-      await expect(page.getByRole("heading", { level: 1, name: name === "Início" ? "Bem-vindo de volta" : name })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: workspaceTitle(name) })).toBeVisible();
       await expect(page.locator(".page")).toBeVisible();
     }
 
@@ -1604,7 +1604,7 @@ for (const dictionary of [true, false]) {
     await expect(search).toBeFocused();
     await search.fill("absent");
     await expect(page.getByText(dictionary ? "Nenhum termo encontrado." : "Nenhum snippet encontrado.", { exact: true })).toBeVisible();
-    await page.getByRole("heading", { level: 1, name: dictionary ? "Dicionário" : "Snippets", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: "Biblioteca", exact: true }).click();
     await expect(search).toHaveCount(0);
     await expect(page.getByText("Signature", { exact: true })).toBeVisible();
     await searchToggle.click();

@@ -37,6 +37,11 @@ class FakeHost:
             }
         ]
         self.calls = []
+        self.computer_name = ""
+
+    def rename(self, name):
+        self.calls.append(("rename", name))
+        self.computer_name = name
 
     @property
     def ready(self):
@@ -89,6 +94,7 @@ class ComputerControllerTests(unittest.TestCase):
         self.controller = self.make_controller()
 
     def make_controller(self, path=None, **options):
+        options.setdefault("system_name", lambda: "Fixture Mac")
         controller = QmlComputerController(
             path or Path(self.directory.name) / "computer.sqlite3",
             self.factory,
@@ -189,6 +195,65 @@ class ComputerControllerTests(unittest.TestCase):
         self.assertIs(
             host.call_args.kwargs["address_provider"], qml_computer.computer_addresses
         )
+        # The phone shows the device name people know from AirDrop and Settings.
+        self.assertEqual(
+            host.call_args.kwargs["computer_name"],
+            qml_computer.system_computer_name() or qml_computer.DEFAULT_COMPUTER_NAME,
+        )
+
+    def test_computer_name_fits_the_host_and_iphone_limits(self):
+        clean = qml_computer.clean_computer_name
+        self.assertEqual(clean("  João's\u0000 MacBook\n Pro  "), "João's MacBook Pro")
+        self.assertEqual(clean(None), "")
+        self.assertEqual(len(clean("a" * 140)), 100)
+        self.assertLessEqual(len(clean("ã" * 100).encode("utf-8")), 128)
+        self.assertLessEqual(len(clean("💻" * 40).encode("utf-8")), 128)
+
+        def scutil(stdout, code=0):
+            return Mock(return_value=Mock(returncode=code, stdout=stdout))
+
+        name = qml_computer.system_computer_name
+        self.assertEqual(
+            name(scutil("João's MacBook Pro\n"), "darwin"), "João's MacBook Pro"
+        )
+        with patch.object(
+            qml_computer.socket, "gethostname", return_value="studio.local"
+        ):
+            self.assertEqual(name(scutil("", 1), "darwin"), "studio")
+            self.assertEqual(name(scutil("ignored"), "linux"), "studio")
+        with patch.object(qml_computer.socket, "gethostname", return_value=""):
+            self.assertEqual(name(Mock(side_effect=OSError), "darwin"), "")
+
+    def test_custom_name_persists_renames_the_running_host_and_resets(self):
+        self.controller.initialize()
+        self.wait()
+        self.assertEqual(self.controller.snapshot()["computerName"], "Fixture Mac")
+        self.assertFalse(self.controller.command("name", "Bad\nName"))
+        self.assertFalse(self.controller.command("name", "x" * 101))
+        self.enable()
+        self.assertTrue(self.controller.command("name", " Studio "))
+        self.wait()
+        state = self.controller.snapshot()
+        self.assertEqual(
+            (
+                state["computerName"],
+                state["customComputerName"],
+                state["systemComputerName"],
+            ),
+            ("Studio", "Studio", "Fixture Mac"),
+        )
+        self.assertEqual(self.host.computer_name, "Studio")
+        self.assertEqual(self.controller.computer_name(), "Studio")
+        self.controller.shutdown()
+        restored = self.make_controller()
+        restored.initialize()
+        self.wait(restored)
+        self.assertEqual(restored.snapshot()["computerName"], "Studio")
+        self.assertTrue(restored.command("name", ""))
+        self.wait(restored)
+        self.assertEqual(restored.snapshot()["computerName"], "Fixture Mac")
+        self.assertEqual(restored.snapshot()["customComputerName"], "")
+        self.assertFalse(restored._name_path.exists())
 
     def test_default_off_and_profile_local_explicit_restart_consent(self):
         self.controller.initialize()
@@ -401,6 +466,49 @@ class ComputerControllerTests(unittest.TestCase):
         self.assertFalse(self.controller.snapshot()["running"])
         self.assertEqual(self.controller.snapshot()["error"], "failed")
 
+    def test_library_calls_run_on_qt_thread_and_never_after_a_reported_timeout(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        from computer_library import ComputerLibraryError
+
+        threads = []
+        owner = Mock()
+        owner.read_remote_library.side_effect = lambda section: (
+            threads.append(threading.get_ident()) or {"section": section}
+        )
+        self.controller.bind_library(owner)
+        self.controller._owner_calls._timeout = 0.2
+
+        def code(future):
+            with self.assertRaises(ComputerLibraryError) as error:
+                future.result(3)
+            return error.exception.code
+
+        with ThreadPoolExecutor(max_workers=1) as host:
+            pending = host.submit(self.controller.read_library, "dictionary")
+            deadline = time.monotonic() + 3
+            while not pending.done() and time.monotonic() < deadline:
+                self.app.processEvents()
+            self.assertEqual(pending.result(), {"section": "dictionary"})
+            self.assertEqual(threads, [threading.get_ident()])
+
+            # The Qt thread is blocked: the host reports busy, so the queued
+            # write must not run later.
+            late = host.submit(self.controller.write_library, "snippets", {})
+            self.assertEqual(code(late), "library_busy")
+            self.app.processEvents()
+            owner.write_remote_library.assert_not_called()
+
+            self.controller._owner_calls._timeout = 5
+            waiting = host.submit(self.controller.read_library, None)
+            while not self.controller._owner_calls._jobs:
+                time.sleep(0.001)
+            started = time.monotonic()
+            self.controller.shutdown()
+            self.assertEqual(code(waiting), "library_unavailable")
+            self.assertLess(time.monotonic() - started, 2)
+            self.assertEqual(len(threads), 1)
+
     def test_shutdown_drains_mobile_work_before_shared_provider_shutdown(self):
         from clarify.desktop.qml_runtime import QtWorkflowRuntime
 
@@ -456,6 +564,39 @@ class ComputerControllerTests(unittest.TestCase):
         self.wait()
         self.assertFalse(self.host.ready)
         self.assertNotIn("start", [name for name, _ in self.host.calls])
+
+    def test_account_change_pauses_access_and_restarts_it_with_consent_kept(self):
+        # Internet access needs the new account session, so a sign-in restarts
+        # the host. It must not turn access off or forget the start preference.
+        self.enable()
+        self.assertTrue(self.controller.command("durable", "true"))
+        self.wait()
+        barrier = self.controller.prepare_account_change()
+        self.assertNotIn("error", barrier.result(timeout=2))
+        self.wait()
+        self.assertFalse(self.host.enabled)
+        self.assertTrue(self.controller._read_durable())
+        self.controller.finish_account_change()
+        self.wait()
+        state = self.controller.snapshot()
+        self.assertTrue(state["running"])
+        self.assertTrue(state["durable"])
+        # An explicit stop during the change wins over the restart.
+        self.controller.prepare_account_change()
+        self.wait()
+        self.controller.command("stop")
+        self.wait()
+        self.controller.finish_account_change()
+        self.wait()
+        self.assertFalse(self.controller.snapshot()["enabled"])
+        self.assertFalse(self.controller.snapshot()["durable"])
+
+    def test_account_change_does_not_start_access_that_was_off(self):
+        self.controller.prepare_account_change()
+        self.wait()
+        self.controller.finish_account_change()
+        self.wait()
+        self.factory.assert_not_called()
 
     def test_account_worker_waits_for_personal_host_to_stop(self):
         self.enable()

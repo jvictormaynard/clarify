@@ -57,16 +57,19 @@ There is no provider API, recorder, or inference implementation here.
    `qml_computer` wraps the personal host with `WebRTCHost`; `qml_electron`
    drains its private-pipe messages after the computer controller is bound.
    `host.cjs` creates and stops the hidden peer through `webrtc-main.cjs`.
-   Set `CLARIFY_WEBRTC_SIGNAL_URL` to the exact HTTPS `/signal` URL to enable
-   remote setup. No default endpoint exists. A signed-in account is required
-   for this remote setup; LAN pairing still works without an account.
+   The desktop uses the production `/signal` URL by default, the same URL as
+   the iOS app. Set `CLARIFY_WEBRTC_SIGNAL_URL` to another exact HTTPS `/signal`
+   URL to replace it, or to an empty value to disable internet access. A
+   signed-in account is required for internet access; LAN pairing still works
+   without an account.
    The private JWK extends the existing protected `clarify_computer` identity.
    The explicit QR includes only its public key and the configured signal URL.
    New hosts do not start a Cloudflare tunnel.
 4. For normal RPC, `dispatch` calls `ComputerBridge.request(value)`.
    The envelope is `{method,path,authorization,body}`. The response is
-   `{status,body}`. Pairing and remote-registration requests are forbidden on
-   this transport. Every processing call rechecks the existing device token.
+   `{status,body}`. Pairing is allowed on this transport: the phone has
+   checked the signed answer against the key in the QR code, and the one-use
+   QR token still authorizes the device. Remote registration is forbidden. Every processing call rechecks the existing device token.
    Cancellation uses the existing DELETE operations route and UUID, including
    cancellation before admission. No new operation ID is created by transport.
 5. For recognition sessions, dispatch envelopes with `recognition` to

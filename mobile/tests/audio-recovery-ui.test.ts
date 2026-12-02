@@ -37,7 +37,7 @@ test('history hides controls, exposes failed retry and keeps actions in the nati
       if (name === '../i18n') return { t: (value, values = {}) => value.replace(/\{(\w+)\}/g, (_, key) => values[key]), uiLanguage: 'en' };
       if (name === '../history') return { historyTime: () => '9:41' };
       if (name === '../state/clarify') return { useClarify: () => state, isBusy: s => s.phase === 'transcribing', report: error => { throw error; } };
-      if (name === './ui') return { TableRow: 'TableRow', ui: {}, usePalette: () => ({}) };
+      if (name === './ui') return { TableRow: 'TableRow', space: {}, ui: {}, useLargeText: () => false, usePalette: () => ({}) };
       throw new Error(name);
     },
   });

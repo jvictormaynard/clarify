@@ -31,6 +31,6 @@ export function MobileAppCard({ paired }: { paired: boolean }) {
       <p>{t("Dite onde estiver, em qualquer app no seu iPhone.")}</p>
       <MobileAppDownload compact />
     </div>
-    <IconButton size="icon" variant="ghost" className="absolute end-2 top-2" onClick={dismiss} aria-label={t("Fechar sugestão do aplicativo")}><X aria-hidden /></IconButton>
+    <div className="mobile-app-close absolute end-2 top-2"><IconButton size="icon" variant="ghost" onClick={dismiss} aria-label={t("Fechar sugestão do aplicativo")}><X aria-hidden /></IconButton></div>
   </aside>;
 }

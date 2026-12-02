@@ -13,21 +13,23 @@ test("workspace: navigation presents tasks and keeps keyboard focus at every wid
     await page.setViewportSize({ width, height: 760 });
     const navigation = page.locator("aside nav");
     expect(await navigation.getByRole("button").evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label")))).toEqual([
-      "Início", "Reuniões", "Dicionário", "Snippets", "Estilo", "Ações", "Configurações",
+      "Início", "Biblioteca", "Escrita", "Reuniões", "Configurações",
     ]);
     await expect(navigation.getByRole("combobox")).toHaveCount(0);
     await navigation.getByRole("button", { name: "Início", exact: true }).focus();
     await page.keyboard.press("Tab");
-    await expect(navigation.getByRole("button", { name: "Reuniões", exact: true })).toBeFocused();
+    await expect(navigation.getByRole("button", { name: "Biblioteca", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(navigation.getByRole("button", { name: "Dicionário", exact: true })).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(navigation.getByRole("button", { name: "Snippets", exact: true })).toBeFocused();
+    await expect(navigation.getByRole("button", { name: "Escrita", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "Snippets", exact: true })).toBeVisible();
-    await navigation.getByRole("button", { name: "Estilo", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Estilo", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Escrita", exact: true })).toBeVisible();
+    await expect(page.locator(".page-tabs").getByRole("button", { name: "Estilo", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("combobox", { name: "Após o ditado", exact: true })).toBeVisible();
+    await navigation.getByRole("button", { name: "Biblioteca", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Biblioteca", exact: true })).toBeVisible();
+    await page.locator(".page-tabs").getByRole("button", { name: "Snippets", exact: true }).click();
+    await expect(page.locator(".page-tabs").getByRole("button", { name: "Snippets", exact: true })).toHaveAttribute("aria-current", "page");
+    await navigation.getByRole("button", { name: "Escrita", exact: true }).click();
     await expect(navigation.getByRole("button", { name: "Configurações", exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.screenshot({ path: testInfo.outputPath(`style-${width}.png`) });
@@ -142,7 +144,7 @@ test("after dictation: basic processing stays available without an action catalo
 test("text actions: saved preview uses the latest sample and the shared output language", async ({ page, settingsFixture }, testInfo) => {
   await settingsFixture.rpc("savePreference", "setLanguage", ["auto"]);
   await page.reload();
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   await page.locator("#text-action-rewrite").getByRole("button", { name: "Editar ação", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Editar ação", exact: true });
   const sample = dialog.getByRole("textbox", { name: "Texto de exemplo", exact: true });
@@ -190,7 +192,7 @@ test("settings dialog: unsaved privacy changes stay local and the task remains s
   await dialog.getByRole("button", { name: "Fechar", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "Configurações", exact: true })).toBeFocused();
-  await expect(page.getByRole("heading", { level: 1, name: "Estilo", exact: true })).toBeVisible();
+  await expect(page.locator(".page-tabs").getByRole("button", { name: "Estilo", exact: true })).toHaveAttribute("aria-current", "page");
   await page.reload();
   const reopened = await openSettings(page, "Privacidade");
   await expect(reopened.getByRole("spinbutton", { name: "Retenção do histórico", exact: true })).toHaveValue("31");
@@ -199,7 +201,7 @@ test("settings dialog: unsaved privacy changes stay local and the task remains s
 
 
 test("text actions: prompt and shortcut remain drafts until Save", async ({ page, settingsFixture }, testInfo) => {
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   const before = (await settingsFixture.rpc("snapshot")).textActions;
   await page.getByRole("button", { name: "Nova ação", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Nova ação", exact: true });
@@ -227,12 +229,12 @@ test("text actions: prompt and shortcut remain drafts until Save", async ({ page
   expect(saved?.prompt).toBe("Resuma o texto em três tópicos.");
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   await expect(page.getByRole("heading", { name: "Resumo de teste", exact: true })).toBeVisible();
 });
 
 test("text actions: duplicate has a new ID and no shortcut; disable and delete persist", async ({ page, settingsFixture }) => {
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   const original = (await settingsFixture.rpc("snapshot")).textActions!.find(action => action.id === "rewrite")!;
   expect(original.shortcut).not.toBeNull();
   const row = page.locator("#text-action-rewrite");
@@ -258,7 +260,7 @@ test("text actions: duplicate has a new ID and no shortcut; disable and delete p
   await expect(row).toContainText("Desativada");
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   await expect(row).toContainText("Desativada");
   const copyRow = page.locator(`#text-action-${copy.id}`);
   await copyRow.getByRole("button", { name: "Mais opções de Cópia de teste", exact: true }).click();
@@ -272,13 +274,13 @@ test("text actions: duplicate has a new ID and no shortcut; disable and delete p
   await expect(copyRow).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   await expect(copyRow).toHaveCount(0);
   expect((await settingsFixture.rpc("snapshot")).textActions!.map(action => action.id)).toEqual(["rewrite", "translation"]);
 });
 
 test("text actions: stale CAS rejects Save without losing the editor draft or the newer saved action", async ({ page, settingsFixture }) => {
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   const before = await settingsFixture.rpc("snapshot");
   const { revision: _revision, ...action } = before.textActions!.find(action => action.id === "rewrite")!;
   await page.locator("#text-action-rewrite").getByRole("button", { name: "Editar ação", exact: true }).click();
@@ -311,7 +313,7 @@ test("text actions: stale CAS rejects Save without losing the editor draft or th
 });
 
 test("text actions: shortcut input receives focus only after the controller accepts capture", async ({ page, settingsFixture }) => {
-  await page.getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   await page.getByRole("button", { name: "Nova ação", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Nova ação", exact: true });
   const begin = editor.getByRole("button", { name: "Definir atalho", exact: true });
@@ -354,7 +356,7 @@ test.describe("hosted text actions", () => {
   test.use({ signedIn: true });
   test("an incomplete hosted write can be refreshed without losing the open draft", async ({ page, settingsFixture }) => {
     await expect.poll(async () => (await settingsFixture.rpc("snapshot")).textActionRefresh?.status).toBe("succeeded");
-    await page.getByRole("button", { name: "Ações", exact: true }).click();
+    await navigate(page, "Ações");
     await page.getByRole("button", { name: "Nova ação", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Nova ação", exact: true });
     const name = editor.getByRole("textbox", { name: "Nome da ação", exact: true });
@@ -371,7 +373,7 @@ test.describe("hosted text actions", () => {
   });
 
   test("Save waits for the final job and a failed delete keeps its confirmation open", async ({ page, settingsFixture }) => {
-    await page.getByRole("button", { name: "Ações", exact: true }).click();
+    await navigate(page, "Ações");
     await page.getByRole("button", { name: "Nova ação", exact: true }).click();
     const draft = page.getByRole("dialog", { name: "Nova ação", exact: true });
     await draft.getByRole("textbox", { name: "Nome da ação", exact: true }).fill("Ação da conta");
@@ -419,7 +421,7 @@ test("after dictation: custom saved names stay literal in the automatic action p
   state = await settingsFixture.rpc("snapshot");
   await settingsFixture.rpc("setDictationPostProcessing", "action", "11111111-1111-4111-8111-111111111111", "auto", state.textActionContext, state.textActionsRevision);
   await expect.poll(async () => (await settingsFixture.rpc("snapshot")).textActionMutation?.status).toBe("succeeded");
-  await page.reload(); await page.getByRole("button", { name: "Estilo", exact: true }).click();
+  await page.reload(); await navigate(page, "Estilo");
   await expect(page.getByRole("combobox", { name: "Ação de texto", exact: true })).toContainText("Rewrite");
 });
 
@@ -429,7 +431,7 @@ test("after dictation: removing a legacy saved action selects clarity without en
   await settingsFixture.rpc("setAfterDictationTextAction", "translation", "de", before.textActionContext, before.textActionsRevision);
   await settingsFixture.rpc("selectWorkflow", "refinement");
   await settingsFixture.rpc("savePreference", "setRouteEnabled", [false]);
-  await page.reload(); await page.getByRole("button", { name: "Estilo", exact: true }).click();
+  await page.reload(); await navigate(page, "Estilo");
   const editing = page.getByRole("combobox", { name: "Após o ditado", exact: true });
   await expect(page.getByRole("combobox", { name: "Ação de texto", exact: true })).toContainText("Tradução");
   await expect(page.getByRole("combobox", { name: "Idioma de saída", exact: true })).toBeVisible();
@@ -448,12 +450,12 @@ test("after dictation: removing a legacy saved action selects clarity without en
   await expect(page.getByRole("option", { name: "Instruções atuais", exact: true })).toHaveCount(0);
   await expect(page.getByRole("option", { name: "Ajustes mínimos", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape"); await expect(editing).toBeFocused();
-  await page.reload(); await page.getByRole("button", { name: "Estilo", exact: true }).click();
+  await page.reload(); await navigate(page, "Estilo");
   await expect(editing).toContainText("Melhorar a clareza");
 });
 
 test("after dictation: an outdated action choice fails and changing the account clears the pending choice", async ({ page, settingsFixture }) => {
-  await page.getByRole("button", { name: "Estilo", exact: true }).click();
+  await navigate(page, "Estilo");
   await page.getByRole("combobox", { name: "Após o ditado", exact: true }).click();
   await page.getByRole("option", { name: "Aplicar uma ação salva", exact: true }).click();
   const select = page.getByRole("combobox", { name: "Ação de texto", exact: true });
@@ -482,7 +484,7 @@ test("after dictation: an outdated action choice fails and changing the account 
 });
 
 test("text tools: use a saved action without editing and reject stale output", async ({ page, settingsFixture }) => {
-  await page.locator("aside nav").getByRole("button", { name: "Ações", exact: true }).click();
+  await navigate(page, "Ações");
   await page.getByRole("button", { name: "Buscar ações", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Buscar ações", exact: true });
   await expect(search).toBeFocused();

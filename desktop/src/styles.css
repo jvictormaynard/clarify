@@ -8,7 +8,12 @@
 @import "./styles/primitives.css";
 @import "./styles/provider-brands.css";
 
-@custom-variant dark (&:where(:root, :root *));
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) { @slot; }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+}
 
 @layer base {
   * { border-color: var(--border); }
@@ -32,6 +37,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-placeholder: var(--placeholder);

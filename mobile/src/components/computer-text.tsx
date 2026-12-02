@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, Text, View } from 'react-native';
-import { NatureCard } from './nature-card';
 import { DraftTextInput } from './draft-text-input';
 import { router, useFocusEffect } from 'expo-router';
 import Core from '../../modules/clarify-core';
@@ -9,7 +8,7 @@ import { isBusy, report, useClarify } from '../state/clarify';
 import { actionChoices, composerResult, ownsTextOperation, targetLanguages, TextComposerSession } from '../text-actions';
 import { errorMessage } from '../errors';
 import { destinationLabel } from '../processing';
-import { Button, Card, ChoiceRow, NativeSheet, NavigationRow, TextButton, Divider, ui, usePalette } from './ui';
+import { Button, Card, ChoiceRow, Group, NativeSheet, NavigationRow, Notice, TextButton, radius, space, type, ui, usePalette } from './ui';
 
 export function ComputerText() {
   const c = usePalette();
@@ -65,26 +64,21 @@ export function ComputerText() {
       else await refresh();
     } catch (error) { setNotice(errorMessage(error)); }
   }
-  return <View style={{ gap: 20 }}>
-    <NatureCard kind="actions" title={t('Reescreva ou traduza um texto.')} detail={t('Execute a ação. Revise o resultado e copie quando quiser.')}>
-      <Button onPress={() => router.push('/text-actions')}>{t('Gerenciar ações')}</Button>
-    </NatureCard>
-    <Card style={{ paddingVertical: 4 }}><NavigationRow testID="actions.destination" title={t(destinationLabel(account))} icon={account?.mode === 'computer' ? 'desktopcomputer' : 'cloud'} onPress={() => router.push('/processing')} /></Card>
-    <View style={{ gap: 8 }}>
-    <Text accessibilityRole="header" style={[ui.section, { color: c.text }]}>{t('Texto para processar')}</Text>
-    <DraftTextInput testID="actions.text" accessibilityLabel={t('Texto para processar')} multiline initialValue={model.draft}
-      onChangeText={value => session.setDraft(value)} maxLength={8000} selectionColor={c.text}
-      placeholder={t('Cole ou escreva o texto')} placeholderTextColor={c.muted}
-      style={[ui.input, { color: c.text, borderColor: c.controlBorder, backgroundColor: c.card, minHeight: 192, textAlignVertical: 'top' }]} />
+  return <View style={{ gap: space.lg }}>
+    <View style={{ gap: space.xs }}>
+      <View style={{ paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{t('Texto para processar')}</Text></View>
+      <DraftTextInput testID="actions.text" accessibilityLabel={t('Texto para processar')} multiline initialValue={model.draft}
+        onChangeText={value => session.setDraft(value)} maxLength={8000} selectionColor={c.text}
+        placeholder={t('Cole ou escreva o texto')} placeholderTextColor={c.muted}
+        style={[ui.input, { color: c.text, borderColor: c.line, backgroundColor: c.card, borderRadius: radius.card, minHeight: 168, paddingTop: 14, textAlignVertical: 'top' }]} />
     </View>
-    <Card style={{ gap: 4 }}>
+    <Group>
       <NavigationRow testID="actions.choose" title={running ? runningTitle : choiceTitle} icon="wand.and.stars" onPress={() => setSheet('actions')} />
-      <Divider />
       <NavigationRow testID="actions.language" title={t('Idioma de saída')}
         detail={model.language === 'auto' ? t('Idioma original') : targetLanguages.find(item => item.value === model.language)?.label} icon="globe" onPress={() => setSheet('language')} />
       {!running && choice && (!choice.enabled || !choice.ready) && <Text style={[ui.small, { color: c.muted }]}>{t(!choice.enabled ? 'Esta ação está desativada.' : 'Esta ação não está pronta neste destino.')}</Text>}
       {!running && !!catalogMessage && <Text testID="actions.catalog-status" accessibilityLiveRegion="polite" style={[ui.small, { color: c.muted }]}>{t(catalogMessage)}</Text>}
-    </Card>
+    </Group>
     {running
       ? <Button testID="actions.cancel" loading={model.cancelling} onPress={() => void session.cancel().then(refresh).catch(report)}>{t('Cancelar')}</Button>
       : <Button testID="actions.run" primary disabled={busy || refreshing || accountBusy || !choice?.enabled || !choice?.ready || !model.draft.trim() || !context}
@@ -93,26 +87,37 @@ export function ComputerText() {
             setNotice(''); setRunningTitle(choiceTitle);
             void session.start(choice).then(refresh).catch(report);
           }}>{t('Executar ação')}</Button>}
-    {running && <View style={{ gap: 12 }}>
-      <ActivityIndicator accessibilityLabel={t('Processando texto…')} color={c.text} />
+    {running && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs }}>
+      <ActivityIndicator accessibilityLabel={t('Processando texto…')} color={c.muted} />
       <Text testID={`actions.operation.${model.operation?.id ?? 'starting'}`} accessibilityLiveRegion="polite" style={[ui.body, { color: c.muted }]}>{t('Processando texto…')}</Text>
     </View>}
-    {!!(model.error || (own && state.phase === 'error' && state.message)) && <Text testID="actions.error" accessibilityRole="alert" style={[ui.body, { color: c.danger }]}>{t(model.error || state.message!)}</Text>}
-    {own && state.phase === 'error' && state.errorRecovery === 'refresh_actions' && <Button
-      testID="actions.recover-refresh" disabled={refreshing || accountBusy || busy} onPress={() => void reload()}>{t('Atualizar ações')}</Button>}
-    {result !== null && <Card><Text accessibilityRole="header" style={[ui.section, { color: c.text }]}>{t('Resultado')}</Text>
-      <Text testID="actions.result" selectable style={[ui.body, { color: c.text }]}>{result}</Text>
+    {!!(model.error || (own && state.phase === 'error' && state.message)) && <Notice testID="actions.error" tone="danger"
+      action={own && state.phase === 'error' && state.errorRecovery === 'refresh_actions'
+        ? { testID: 'actions.recover-refresh', label: t('Atualizar ações'), disabled: refreshing || accountBusy || busy, onPress: () => void reload() } : undefined}>
+      {t(model.error || state.message!)}</Notice>}
+    {result !== null && <Card style={{ gap: space.md }}>
+      <Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{t('Resultado')}</Text>
+      <Text testID="actions.result" selectable style={[ui.body, { color: c.text, lineHeight: 24 }]}>{result}</Text>
       <Button testID="actions.copy" onPress={() => void copy()}>{t('Copiar texto')}</Button>
     </Card>}
-    {!!notice && <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.muted }]}>{t(notice)}</Text>}
+    {!!notice && <Notice icon={notice === t('Texto copiado.') ? 'checkmark.circle' : undefined}>{t(notice)}</Notice>}
+    {/* The task comes first. Where it runs and action management follow it. */}
+    <Group>
+      <NavigationRow testID="actions.destination" title={t(destinationLabel(account))} icon={account?.mode === 'computer' ? 'desktopcomputer' : 'cloud'} onPress={() => router.push('/processing')} />
+      <NavigationRow testID="actions.manage" title={t('Gerenciar ações')} icon="wand.and.stars" onPress={() => router.push('/text-actions')} />
+    </Group>
     <NativeSheet visible={sheet !== null} title={t(sheet === 'language' ? 'Idioma de saída' : 'Escolher ação')} onClose={() => setSheet(null)}>
-      {sheet === 'language' ? [{ value: 'auto' as const, label: t('Idioma original') }, ...targetLanguages].map(item => <ChoiceRow key={item.value} testID={`actions.target.${item.value}`} title={item.label} selected={model.language === item.value}
-        disabled={busy} onPress={() => { void session.saveLanguage(item.value).then(saved => { if (saved) setSheet(null); }); }} />)
-        : <><TextButton testID="actions.refresh" disabled={refreshing || accountBusy || model.starting || isBusy(state)} onPress={() => void reload()}>{t('Atualizar ações')}</TextButton>
-          {!!catalogMessage && <Text style={[ui.body, { color: c.muted }]}>{t(catalogMessage)}</Text>}
-          {choices.map(item => <ChoiceRow key={item.key} testID={`actions.option.${item.key}`} title={item.saved ? item.name : t(item.name)} selected={model.selected === item.key}
+      {sheet === 'language' ? <Group>{[{ value: 'auto' as const, label: t('Idioma original') }, ...targetLanguages].map(item => <ChoiceRow key={item.value} testID={`actions.target.${item.value}`} title={item.label} selected={model.language === item.value}
+        disabled={busy} onPress={() => { void session.saveLanguage(item.value).then(saved => { if (saved) setSheet(null); }); }} />)}</Group>
+        : <>
+          {!!catalogMessage && <Notice action={!choices.length && catalog?.textActionsStatus === 'ready' && account?.mode !== 'computer'
+            ? { testID: 'actions.empty-manage', label: t('Gerenciar ações'), onPress: () => { setSheet(null); router.push('/text-actions'); } } : undefined}>
+            {t(catalogMessage)}</Notice>}
+          {choices.length > 0 && <Group>{choices.map(item => <ChoiceRow key={item.key} testID={`actions.option.${item.key}`} title={item.saved ? item.name : t(item.name)} selected={model.selected === item.key}
             detail={!item.enabled ? t('Esta ação está desativada.') : !item.ready ? t('Esta ação não está pronta neste destino.') : undefined}
-            disabled={!item.enabled || !item.ready} onPress={() => { session.select(item.key); setSheet(null); }} />)}</>}
+            disabled={!item.enabled || !item.ready} onPress={() => { session.select(item.key); setSheet(null); }} />)}</Group>}
+          <TextButton testID="actions.refresh" disabled={refreshing || accountBusy || model.starting || isBusy(state)} onPress={() => void reload()}>{t('Atualizar ações')}</TextButton>
+        </>}
     </NativeSheet>
   </View>;
 }

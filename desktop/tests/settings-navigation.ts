@@ -43,8 +43,29 @@ export async function navigate(page: Page, destination: string) {
     await openSettings(page, destination);
   } else {
     await closeSettings(page);
-    await page.locator("aside nav").getByRole("button", { name: destination === "Histórico" ? "Início" : destination === "History" ? "Home" : destination, exact: true }).click();
+    const name = destination === "Histórico" ? "Início" : destination === "History" ? "Home" : destination;
+    const language = await page.evaluate(() => document.documentElement.lang) as "pt" | "en" | "es";
+    const group = workspaceGroupFor(name, language);
+    await page.locator("aside nav").getByRole("button", { name: group ?? name, exact: true }).click();
+    if (group) {
+      const tab = page.locator(".page-tabs").getByRole("button", { name, exact: true });
+      if (await tab.getAttribute("aria-current") !== "page") await tab.click();
+      await expect(tab).toHaveAttribute("aria-current", "page");
+    }
   }
+}
+
+// Workspace pages that live as tabs inside a sidebar group, in each interface language.
+const workspaceGroups: Record<string, string> = {
+  Dicionário: "Biblioteca", Snippets: "Biblioteca", Estilo: "Escrita", Ações: "Escrita",
+  Dictionary: "Library", Style: "Writing", Actions: "Writing",
+  Diccionario: "Biblioteca", Acciones: "Escritura",
+};
+// "Snippets" and "Estilo" share a spelling across languages, so the locale resolves their group.
+export function workspaceGroupFor(name: string, language: "pt" | "en" | "es" = "pt") {
+  if (name === "Snippets") return language === "en" ? "Library" : "Biblioteca";
+  if (name === "Estilo") return language === "es" ? "Escritura" : "Escrita";
+  return workspaceGroups[name];
 }
 
 export async function openModelsPanel(page: Page, tab: string, language = "pt") {
@@ -67,4 +88,10 @@ export async function openReviewSettings(page: Page, language = "pt") {
 
 export async function openTranscriptionSettings(page: Page, language = "pt") {
   return openModelsPanel(page, language === "en" ? "Audio transcription" : "Transcrição de áudio", language);
+}
+
+/** The level-one title a workspace page shows: its group for grouped pages. */
+export function workspaceTitle(name: string, language: "pt" | "en" | "es" = "pt") {
+  if (name === "Início" || name === "Home" || name === "Inicio") return language === "en" ? "Welcome back" : language === "es" ? "Bienvenido de nuevo" : "Bem-vindo de volta";
+  return workspaceGroupFor(name, language) ?? name;
 }

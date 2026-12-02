@@ -1344,10 +1344,84 @@ class ComputerHostTests(ComputerHostFixture, unittest.TestCase):
         snapshot = self.host.snapshot()
         self.assertEqual(snapshot["devices"][0]["device_id"], session["device_id"])
         self.assertNotIn(session["session_token"], json.dumps(snapshot))
+        # A rename reaches paired phones on their next status check.
+        self.host.rename(" Studio ")
+        response = self.request("GET", path, token=session["session_token"])
+        self.assertEqual(response[1]["computer_name"], "Studio")
+        self.assertEqual(response[1]["computer_id"], session["computer_id"])
+        with self.assertRaises(Exception):
+            self.host.rename("Bad\nName")
+        self.assertEqual(self.host.computer_name, "Studio")
         self.host.revoke_device(session["device_id"])
         self.assertEqual(
             self.request("GET", path, token=session["session_token"])[0], 401
         )
+
+    def test_library_routes_share_auth_and_compare_and_swap_on_persisted_rows(self):
+        service = DictionarySnippetService(
+            InMemoryDictionarySnippetsRepository(DictionarySnippets())
+        )
+        processor = ComputerProcessor(AppConfig(), service)
+        self.processor.read_library = processor.read_library
+        self.processor.write_library = processor.write_library
+        _, session = self.pair()
+        token = session["session_token"]
+        path = "/v1/computer/library/dictionary"
+        self.assertEqual(self.request("GET", path), (401, {"error": "unauthorized"}))
+        self.assertEqual(
+            self.request("GET", "/v1/computer/library/history", token=token)[0], 404
+        )
+        self.assertEqual(
+            self.request("PUT", "/v1/computer/library", {}, token=token)[0], 405
+        )
+        summary = self.request("GET", "/v1/computer/library", token=token)[1]
+        self.assertEqual(summary["dictionary"]["count"], 0)
+        status, current = self.request("GET", path, token=token)
+        self.assertEqual((status, current["entries"]), (200, []))
+        self.assertEqual(current["revision"], summary["dictionary"]["revision"])
+
+        def write(entries, base=current["revision"], **extra):
+            body = {"context": current["context"], "base_revision": base}
+            return self.request(
+                "PUT", path, {**body, "entries": entries, **extra}, token=token
+            )
+
+        status, saved = write([{"term": "Clarify"}])
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["entries"][0]["term"], "Clarify")
+        self.assertEqual(service.state.dictionary[0].term, "Clarify")
+        state = service.state
+        for reply, expected in (
+            (write([{"term": "Stale"}]), (409, {"error": "library_changed"})),
+            (
+                write([{"term": "x"}] * 2, saved["revision"]),
+                (400, {"error": "invalid_library"}),
+            ),
+            (
+                write([{"term": "x"}], saved["revision"], extra=1),
+                (400, {"error": "invalid_library"}),
+            ),
+            (
+                write(
+                    [{"term": f"t{index}"} for index in range(513)], saved["revision"]
+                ),
+                (400, {"error": "invalid_library"}),
+            ),
+        ):
+            self.assertEqual(reply, expected)
+        self.assertEqual(service.state, state)
+        # The data-channel bridge shares routing, authentication and errors.
+        reply = self.host.webrtc_request(
+            "PUT",
+            path,
+            "Bearer " + token,
+            {"context": "0" * 64, "base_revision": saved["revision"], "entries": []},
+        )
+        self.assertEqual(
+            reply, {"status": 409, "body": {"error": "library_context_changed"}}
+        )
+        del self.processor.read_library, self.processor.write_library
+        self.assertEqual(self.request("GET", path, token=token)[0], 404)
 
     def test_identity_session_and_operation_survive_restart_without_secrets_or_text_in_db(
         self,

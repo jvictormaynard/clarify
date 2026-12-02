@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import type { Settings } from "../settings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { actionDisplayName } from "../settings/display-labels";
-import { Button, Picker, Row } from "./ui";
+import { Button, Notice, Picker, Row } from "./ui";
 
 export const textActionLanguages = [{ id: "pt", label: "Português" }, { id: "en", label: "English" },
   { id: "es", label: "Español" }, { id: "de", label: "Deutsch" }, { id: "ru", label: "Русский" }];
@@ -93,10 +93,7 @@ export function TextEditing({ controller: c }: SettingsPageProps) {
           } finally { setSaving(false); }
         }} />
     </Row>
-    {issue && <div>
-      <p className="hint" role="status">{t(reviewMessages[issue])}</p>
-      {!state.accountState?.managed && <Button variant="text" onClick={() => void c.openModelsTab("review")}>{t("Configurar revisão")}</Button>}
-    </div>}
+    {issue && <Notice action={!state.accountState?.managed && <Button variant="text" onClick={() => void c.openModelsTab("review")}>{t("Configurar revisão")}</Button>}>{t(reviewMessages[issue])}</Notice>}
     {state.afterDictationActionPaused && <p className="hint" role="status">{t("apple_clarity_actions_paused")}</p>}
     {showActions && <>
       <Row title={t("Ação de texto")}>
@@ -106,23 +103,11 @@ export function TextEditing({ controller: c }: SettingsPageProps) {
       </Row>
       {needsOutputLanguage && actions.some(item => item.kind === "translation") &&
         <p className="hint" role="status">{t("Para traduzir, escolha um idioma de saída.")}</p>}
-      {!state.textActionContext ? <div>
-        <p className="hint" role="status">{t("Não foi possível carregar as ações. Atualize para tentar novamente.")}</p>
-        <Button disabled={disabled} onClick={() => void c.run("refreshTextActions")}>{t("Atualizar ações")}</Button>
-      </div> : !actions.length && <div>
-        <p className="hint" role="status">{t("Nenhuma ação salva. Crie uma em Ações de texto.")}</p>
-        <Button variant="text" onClick={() => void c.navigate("actions")}>{t("Abrir Ações")}</Button>
-      </div>}
+      {!state.textActionContext ? <Notice action={<Button disabled={disabled} onClick={() => void c.run("refreshTextActions")}>{t("Atualizar ações")}</Button>}>{t("Não foi possível carregar as ações. Atualize para tentar novamente.")}</Notice> : !actions.length && <Notice action={<Button variant="text" onClick={() => void c.navigate("actions")}>{t("Abrir Ações")}</Button>}>{t("Nenhuma ação salva. Crie uma em Ações de texto.")}</Notice>}
       {active && !action && <p className="hint" role="status">{t("A ação selecionada está indisponível. Escolha outra ação.")}</p>}
-      {active && !issue && profile?.available === false && <div>
-        <p className="hint" role="status">{t("Configure o modelo usado por esta ação.")}</p>
-        <Button variant="text" onClick={() => void (profile.sourceScope === "refinement"
-          ? c.openModelsTab("review", "refinement") : c.openModelsTab("profiles"))}>{t("Configurar modelo")}</Button>
-      </div>}
-      {choosing && !active && <div>
-        <p className="hint" role="status">{t("Escolha uma ação para salvar. Até lá, a configuração anterior continua ativa.")}</p>
-        <Button variant="text" disabled={disabled} onClick={() => { setChoosing(false); modeTrigger.current?.focus(); }}>{t("Cancelar")}</Button>
-      </div>}
+      {active && !issue && profile?.available === false && <Notice action={<Button variant="text" onClick={() => void (profile.sourceScope === "refinement"
+          ? c.openModelsTab("review", "refinement") : c.openModelsTab("profiles"))}>{t("Configurar modelo")}</Button>}>{t("Configure o modelo usado por esta ação.")}</Notice>}
+      {choosing && !active && <Notice action={<Button variant="text" disabled={disabled} onClick={() => { setChoosing(false); modeTrigger.current?.focus(); }}>{t("Cancelar")}</Button>}>{t("Escolha uma ação para salvar. Até lá, a configuração anterior continua ativa.")}</Notice>}
     </>}
   </>;
 }

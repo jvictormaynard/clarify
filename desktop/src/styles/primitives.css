@@ -24,3 +24,16 @@
     background: var(--popover) !important;
   }
 }
+
+/* Anchored popups grow from their trigger. Entry uses a strong ease-out so the
+   first frame already moves; exit is shorter so dismissal never blocks the user. */
+@utility popover-motion {
+  transform-origin: var(--transform-origin);
+  transition-property: opacity, scale;
+  transition-duration: var(--duration-popover);
+  transition-timing-function: var(--ease-out);
+  &[data-starting-style],
+  &[data-ending-style] { opacity: 0; scale: 0.96; }
+  &[data-ending-style] { transition-duration: 110ms; }
+  &[data-instant] { transition-duration: 0ms; }
+}

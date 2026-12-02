@@ -328,17 +328,38 @@ public class ClarifyCoreModule: Module {
       ClarifyAudioSession.shared.libraryChanged()
       ClarifyAudioSession.shared.syncHistory(force: true)
     }.runOnQueue(.main)
-    AsyncFunction("getDictionary") { () -> [[String: Any]] in
-      if ProcessingDestination.shared.computerMode { return [] }
-      try? ClarifyAudioSession.shared.importKeyboardVocabulary()
-      try CloudAccount.shared.prepareLibrary(ClarifyAudioSession.shared.library())
-      let entries = try ClarifyAudioSession.shared.library().dictionary(scope: CloudAccount.shared.scope)
-      return try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries)) as? [[String: Any]] ?? []
+    AsyncFunction("getDictionary") { (promise: Promise) in
+      Task { @MainActor in
+        do {
+          if ProcessingDestination.shared.computerMode {
+            promise.resolve(try Self.json(try await ComputerLibrary.shared.load("dictionary", as: VocabularyEntry.self))); return
+          }
+          try? ClarifyAudioSession.shared.importKeyboardVocabulary()
+          try CloudAccount.shared.prepareLibrary(ClarifyAudioSession.shared.library())
+          promise.resolve(try Self.json(try ClarifyAudioSession.shared.library().dictionary(scope: CloudAccount.shared.scope)))
+        } catch { Self.rejectLibrary(promise, error, fallback: "DICTIONARY_ERROR") }
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("getLibrarySummary") { (promise: Promise) in
+      Task { @MainActor in
+        guard ProcessingDestination.shared.computerMode else { promise.reject("COMPUTER_LIBRARY", L("Conecte seu computador")); return }
+        do { promise.resolve(try await ComputerLibrary.shared.counts()) }
+        catch { Self.rejectLibrary(promise, error, fallback: "COMPUTER_LIBRARY") }
+      }
     }.runOnQueue(.main)
     AsyncFunction("saveDictionary") { (values: [[String: Any]], base: [[String: Any]], promise: Promise) in
       Task { @MainActor in
-        guard !ProcessingDestination.shared.computerMode else { promise.reject("COMPUTER_LIBRARY", L("Use o dicionário e os snippets configurados no computador.")); return }
         guard !ClarifyAudioSession.shared.state.phase.busy, !CloudAccount.shared.isBusy else { promise.reject("ACCOUNT_BUSY", L("Finalize a operação antes de alterar o dicionário.")); return }
+        if ProcessingDestination.shared.computerMode {
+          do {
+            let entries = try VocabularyEntry.validate(JSONDecoder().decode([VocabularyEntry].self, from: JSONSerialization.data(withJSONObject: values)))
+            let original = try JSONDecoder().decode([VocabularyEntry].self, from: JSONSerialization.data(withJSONObject: base))
+            _ = try await ComputerLibrary.shared.save("dictionary", entries: entries, base: original)
+            ClarifyAudioSession.shared.libraryChanged()
+            promise.resolve(nil)
+          } catch { Self.rejectLibrary(promise, error, fallback: "DICTIONARY_ERROR") }
+          return
+        }
         do {
           let entries = try JSONDecoder().decode([VocabularyEntry].self, from: JSONSerialization.data(withJSONObject: values))
           let original = try JSONDecoder().decode([VocabularyEntry].self, from: JSONSerialization.data(withJSONObject: base))
@@ -351,16 +372,31 @@ public class ClarifyCoreModule: Module {
         } catch { promise.reject("DICTIONARY_ERROR", error.localizedDescription) }
       }
     }.runOnQueue(.main)
-    AsyncFunction("getSnippets") { () -> [[String: Any]] in
-      if ProcessingDestination.shared.computerMode { return [] }
-      guard !CloudAccount.shared.managed || CloudAccount.shared.snippetScope != nil else { throw ClarifyError(L("Entre na conta novamente.")) }
-      let entries = try ClarifyAudioSession.shared.library().snippets(scope: CloudAccount.shared.snippetScope)
-      return try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries)) as? [[String: Any]] ?? []
+    AsyncFunction("getSnippets") { (promise: Promise) in
+      Task { @MainActor in
+        do {
+          if ProcessingDestination.shared.computerMode {
+            promise.resolve(try Self.json(try await ComputerLibrary.shared.load("snippets", as: Snippet.self))); return
+          }
+          guard !CloudAccount.shared.managed || CloudAccount.shared.snippetScope != nil else { throw ClarifyError(L("Entre na conta novamente.")) }
+          promise.resolve(try Self.json(try ClarifyAudioSession.shared.library().snippets(scope: CloudAccount.shared.snippetScope)))
+        } catch { Self.rejectLibrary(promise, error, fallback: "SNIPPET_ERROR") }
+      }
     }.runOnQueue(.main)
     AsyncFunction("saveSnippets") { (values: [[String: Any]], base: [[String: Any]], context: String, promise: Promise) in
       Task { @MainActor in
-        guard !ProcessingDestination.shared.computerMode else { promise.reject("COMPUTER_LIBRARY", L("Use o dicionário e os snippets configurados no computador.")); return }
         guard !ClarifyAudioSession.shared.state.phase.busy, !CloudAccount.shared.isBusy else { promise.reject("ACCOUNT_BUSY", L("Aguarde a operação da conta.")); return }
+        if ProcessingDestination.shared.computerMode {
+          do {
+            guard context == ProcessingDestination.shared.historyContext else { throw CancellationError() }
+            let entries = try Snippet.validate(JSONDecoder().decode([Snippet].self, from: JSONSerialization.data(withJSONObject: values)))
+            let original = try JSONDecoder().decode([Snippet].self, from: JSONSerialization.data(withJSONObject: base))
+            _ = try await ComputerLibrary.shared.save("snippets", entries: entries, base: original)
+            ClarifyAudioSession.shared.libraryChanged()
+            promise.resolve(nil)
+          } catch { Self.rejectLibrary(promise, error, fallback: "SNIPPET_ERROR") }
+          return
+        }
         do {
           let entries = try JSONDecoder().decode([Snippet].self, from: JSONSerialization.data(withJSONObject: values))
           let original = try JSONDecoder().decode([Snippet].self, from: JSONSerialization.data(withJSONObject: base))
@@ -373,5 +409,21 @@ public class ClarifyCoreModule: Module {
         } catch { promise.reject("SNIPPET_ERROR", error.localizedDescription) }
       }
     }.runOnQueue(.main)
+  }
+
+  private static func json<Entry: Encodable>(_ entries: [Entry]) throws -> [[String: Any]] {
+    try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries)) as? [[String: Any]] ?? []
+  }
+  // Stable codes let the library screens offer the matching recovery.
+  private static func rejectLibrary(_ promise: Promise, _ error: Error, fallback: String) {
+    let code: String
+    switch error {
+    case ComputerFailure.offline: code = "COMPUTER_OFFLINE"
+    case let failure as ComputerLibraryFailure where failure.conflict: code = "COMPUTER_LIBRARY_CONFLICT"
+    case ComputerLibraryFailure.unsupported: code = "COMPUTER_LIBRARY_UNSUPPORTED"
+    case is ComputerLibraryFailure, is ComputerFailure: code = "COMPUTER_LIBRARY"
+    default: code = fallback
+    }
+    promise.reject(code, error.localizedDescription)
   }
 }

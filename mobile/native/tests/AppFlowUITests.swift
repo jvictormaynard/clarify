@@ -216,7 +216,7 @@ final class AppFlowUITests: XCTestCase {
     enter("cancel", in: text, name: "composer")
     capture("actions-draft-keyboard")
     chooseRewrite()
-    tab("Dicionário"); tab("Ações")
+    tab("Biblioteca"); tab("Ações")
     XCTAssertEqual(text.value as? String, "cancel", "Tab navigation keeps the mounted draft")
     refreshActions()
     XCTAssertEqual(text.value as? String, "cancel")
@@ -318,8 +318,8 @@ final class AppFlowUITests: XCTestCase {
       diagnose("pairing-home-missing"); XCTFail("Pairing did not open Home"); return
     }
     tab("Início")
-    XCTAssertEqual(app.tabBars.buttons.count, 5)
-    verifyLibraryIsolation()
+    XCTAssertEqual(app.tabBars.buttons.count, 4)
+    verifyComputerLibrary()
     tab("Ajustes"); press("settings.account")
     XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout: 15))
     for provider in ["google", "microsoft", "github"] {
@@ -355,32 +355,49 @@ final class AppFlowUITests: XCTestCase {
     capture("login-code-keyboard-visible")
     pressWithKeyboard("account.verifyCode", field: app.textFields["account.code"], value: "123456")
     back(); tab("Início")
-    XCTAssertEqual(app.tabBars.buttons.count, 5)
+    XCTAssertEqual(app.tabBars.buttons.count, 4)
   }
-  func verifyLibraryIsolation() {
-    for label in ["Dicionário", "Snippets"] {
-      tab(label)
-      XCTAssertTrue(app.staticTexts["Use o dicionário e os snippets configurados no computador."].firstMatch.waitForExistence(timeout: 15))
-      XCTAssertFalse(app.buttons["Adicionar palavra"].exists)
-      XCTAssertFalse(app.buttons["Adicionar snippet"].exists)
-      capture("computer-library-\(label)")
+  // A pressable row is one button, so VoiceOver reads its texts as one label
+  // (for example "Fixture term, Ativa, Avançar"). Match the text inside that label.
+  func element(labelContaining text: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+  }
+  // The paired computer owns the library. The iPhone lists its rows and edits them there.
+  func verifyComputerLibrary(edit: Bool = false) {
+    tab("Biblioteca")
+    for (row, seeded) in [("library.dictionary", "Fixture term"), ("library.snippets", "fixture signature")] {
+      press(row)
+      XCTAssertTrue(app.descendants(matching: .any)["library.location"].firstMatch.waitForExistence(timeout: 15))
+      XCTAssertTrue(element(labelContaining: seeded).waitForExistence(timeout: 15))
+      capture("computer-\(row)")
+      back()
     }
+    guard edit else { return }
+    press("library.dictionary"); press("dictionary.add")
+    enter("iPhone term", in: app.textFields["Palavra"], name: "computer-term")
+    press("Salvar")
+    XCTAssertTrue(element(labelContaining: "iPhone term").waitForExistence(timeout: 15))
+    let library = fixture("/__fixture/state")["library"] as? [String: Any]
+    let terms = (library?["dictionary"] as? [[String: Any]])?.compactMap { $0["term"] as? String }
+    XCTAssertEqual(terms, ["Fixture term", "iPhone term"], "The save replaces the computer's list")
+    capture("computer-library-added")
+    back()
   }
   func signOutKeepingComputer() {
     press("account.logout")
     XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout: 15))
     back(); tab("Início")
-    XCTAssertEqual(app.tabBars.buttons.count, 5, "Account logout must keep LAN pairing")
+    XCTAssertEqual(app.tabBars.buttons.count, 4, "Account logout must keep LAN pairing")
     app.terminate(); app.launch()
     tab("Início")
     XCTAssertFalse(app.descendants(matching: .any)["onboarding.welcome"].firstMatch.exists)
-    verifyLibraryIsolation()
+    verifyComputerLibrary()
     tab("Ajustes"); press("settings.account")
     XCTAssertTrue(app.textFields["account.email"].waitForExistence(timeout: 15))
     capture("account-logout-keeps-computer")
     back(); press("settings.processing")
     XCTAssertTrue(app.staticTexts["computer.status"].waitForExistence(timeout: 15))
-    press("computer.manage"); press("computer.disconnect")
+    press("computer.disconnect")
     let alert = app.alerts.firstMatch
     XCTAssertTrue(alert.waitForExistence(timeout: 15)); alert.buttons["Desconectar"].tap()
     XCTAssertTrue(app.buttons["computer.scan"].waitForExistence(timeout: 15))
@@ -390,7 +407,7 @@ final class AppFlowUITests: XCTestCase {
     signIn(checkPersistence: true)
     XCTAssertFalse(app.buttons["home.account"].exists)
     capture("dictation")
-    verifyLibraryIsolation()
+    verifyComputerLibrary(edit: true)
     tab("Ajustes"); capture("settings")
     press("settings.account")
     XCTAssertTrue(app.descendants(matching: .any)["app.account"].firstMatch.waitForExistence(timeout: 15))
@@ -425,7 +442,7 @@ final class AppFlowUITests: XCTestCase {
   func testCompactKeyboardAndActionLayout() {
     signIn(checkPersistence: false)
     capture("compact-dictation")
-    verifyLibraryIsolation()
+    verifyComputerLibrary()
     tab("Ajustes"); capture("compact-settings")
     press("settings.account")
     XCTAssertTrue(app.staticTexts["clarify-e2e@example.test"].firstMatch.waitForExistence(timeout: 15))
@@ -438,7 +455,7 @@ final class AppFlowUITests: XCTestCase {
     let text = app.textViews["actions.text"], draft = "a\nb\nc"
     enter(draft, in: text, name: "compact-composer")
     chooseRewrite()
-    tab("Dicionário"); tab("Ações")
+    tab("Biblioteca"); tab("Ações")
     XCTAssertEqual(text.value as? String, draft)
     let previousPosts = (fixture("/__fixture/state")["processing"] as? [Any])?.count
     _ = fixture("/__fixture/control", values: ["catalog": "slow"])
