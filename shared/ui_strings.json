@@ -10003,5 +10003,20 @@
     "pt": "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.",
     "en": "Paired phones stop using this computer until you turn access on again.",
     "es": "Los móviles emparejados dejan de usar este ordenador hasta que vuelvas a activar el acceso."
+  },
+  "Abre a lista de ações.": {
+    "pt": "Abre a lista de ações.",
+    "en": "Opens the list of actions.",
+    "es": "Abre la lista de acciones."
+  },
+  "Escolha a ação que o Clarify aplica depois de cada ditado.": {
+    "pt": "Escolha a ação que o Clarify aplica depois de cada ditado.",
+    "en": "Choose the action that Clarify applies after each dictation.",
+    "es": "Elige la acción que Clarify aplica después de cada dictado."
+  },
+  "Adicione uma ação para aplicar depois de cada ditado.": {
+    "pt": "Adicione uma ação para aplicar depois de cada ditado.",
+    "en": "Add an action to apply after each dictation.",
+    "es": "Añade una acción para aplicar después de cada dictado."
   }
 }

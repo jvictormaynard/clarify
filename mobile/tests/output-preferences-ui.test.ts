@@ -8,13 +8,13 @@ import { outputStyleLabel, outputStyles } from '../src/output-preferences.ts';
 import { dictationPolicyOptions } from '../src/dictation-policy.ts';
 import { targetLanguages } from '../src/text-actions.ts';
 
-function fixture(preferences, { supported = true, fail = false, mode = 'hosted', freshSupport = supported, refreshFails = false, busy = false, policyOnly = false, processingContract, policyMode = 'legacy', textActions = [], actionID = '', actionRevision = '' } = {}) {
+function fixture(preferences, { supported = true, fail = false, mode = 'hosted', freshSupport = supported, refreshFails = false, busy = false, policyOnly = false, processingContract, policyMode = 'legacy', textActions = [], actionID = '', actionRevision = '', textActionsStatus = 'ready' } = {}) {
   const source = fs.readFileSync(new URL(policyOnly ? '../src/components/dictation-policy.tsx' : '../src/app/output.tsx', import.meta.url), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  const slots = [], refs = [], memos = [], calls = [], refreshes = [];
+  const slots = [], refs = [], memos = [], calls = [], refreshes = [], pushes = [];
   let index = 0, refIndex = 0, memoIndex = 0, focused, cleanup;
-  const account = { mode, outputPreferencesSupported: supported, historyContext: 'fixture', textActions, processingContract,
-    computer: { textActions, processingContract } };
+  const account = { mode, outputPreferencesSupported: supported, historyContext: 'fixture', textActions, textActionsStatus, processingContract,
+    computer: { textActions, textActionsStatus, processingContract } };
   const state = { phase: busy ? 'recording' : 'idle' };
   const refresh = async destination => {
     refreshes.push(destination);
@@ -38,9 +38,10 @@ function fixture(preferences, { supported = true, fail = false, mode = 'hosted',
         return memos[i].fn;
       },
     };
-    if (name === 'expo-router') return { router: { back() {} }, useFocusEffect(fn) { if (focused !== fn) { cleanup?.(); focused = fn; cleanup = fn(); } } };
-    if (name === 'react-native') return { ActivityIndicator: 'ActivityIndicator', ScrollView: 'ScrollView', Text: 'Text' };
-    if (name === '../components/ui' || name === './ui') return { Button: 'Button', TextButton: 'TextButton', ChoiceRow: 'ChoiceRow', Section: 'Section', ui: {}, usePalette: () => ({}) };
+    if (name === 'expo-router') return { router: { back() {}, push(path) { pushes.push(path); } }, useFocusEffect(fn) { if (focused !== fn) { cleanup?.(); focused = fn; cleanup = fn(); } } };
+    if (name === 'react-native') return { ActivityIndicator: 'ActivityIndicator', ScrollView: 'ScrollView', Text: 'Text', View: 'View' };
+    if (name === '../components/ui' || name === './ui') return { Button: 'Button', TextButton: 'TextButton', ChoiceRow: 'ChoiceRow', Section: 'Section', Group: 'Group', Notice: 'Notice',
+      NativeSheet: 'NativeSheet', EmptyState: 'EmptyState', space: {}, ui: {}, usePalette: () => ({}) };
     if (name === '../state/clarify') return { isBusy: state => state.phase === 'recording', useClarify: () => ({ account, state, accountBusy: false, accountCommand, computerCommand }) };
     if (name === '../errors') return { errorMessage: error => error.message };
     if (name === '../dictation-policy') return { dictationPolicyOptions };
@@ -73,7 +74,8 @@ function fixture(preferences, { supported = true, fail = false, mode = 'hosted',
   const find = id => render().find(node => node.props?.testID === id);
   const flush = () => new Promise(resolve => setImmediate(resolve));
   render();
-  return { find, render, flush, calls, refreshes, allowRefresh: () => { refreshFails = false; }, idle: () => { state.phase = 'idle'; } };
+  const sheet = () => render().find(node => node.type === 'NativeSheet');
+  return { find, render, flush, sheet, calls, refreshes, pushes, allowRefresh: () => { refreshFails = false; }, idle: () => { state.phase = 'idle'; } };
 }
 
 test('dictation policies keep old destinations usable without detailed capabilities', async () => {
@@ -205,28 +207,119 @@ test('paired tone uses advertised editing readiness instead of recognition readi
   }
 });
 
+const actionContract = { explicit_dictation_policy: true, cleanup_levels: ['clarity', 'preserve'], dictation_actions: true };
+
 test('automatic actions omit translation without replacing an existing selection', async () => {
   const action = { id: 'saved', revision: '2', name: 'Saved', kind: 'custom', enabled: true, ready: true };
   const translation = { id: 'translation', revision: '3', name: 'Translate', kind: 'translation', enabled: true, ready: true };
   for (const selected of [action, translation]) {
     const f = fixture({ language: 'es', style: 'organized' }, { policyOnly: true, policyMode: 'action',
-      actionID: selected.id, actionRevision: selected.revision, textActions: [action, translation],
-      processingContract: { explicit_dictation_policy: true, cleanup_levels: ['clarity', 'preserve'], dictation_actions: true } });
+      actionID: selected.id, actionRevision: selected.revision, textActions: [action, translation], processingContract: actionContract });
     await f.flush();
     assert.deepEqual(f.calls, []);
-    assert.equal(f.find('output.policy.compatibility').props.disabled, true);
-    f.find('output.more').props.onPress();
+    assert.equal(f.find('output.policy.compatibility'), undefined, 'Action is a current choice, not a compatibility row');
+    assert.equal(f.find('output.policy.action').props.selected, true);
+    assert.equal(f.find('output.policy.action').props.detail, selected.name);
+    f.find('output.policy.action').props.onPress();
+    assert.equal(f.sheet().props.visible, true);
     assert.equal(f.find('output.policy.action.translation'), undefined);
     assert.equal(f.find('output.policy.action.saved').props.selected, selected === action);
     if (selected === translation) {
       assert.equal(f.find('output.policy.action.retired-translation').props.disabled, true);
       assert.equal(f.find('output.policy.action.retired-translation').props.selected, true);
     }
-    f.find('output.policy.action.off').props.onPress(); await f.flush();
+    f.sheet().props.onClose();
+    f.find('output.policy.clarity').props.onPress(); await f.flush();
     assert.deepEqual(f.calls, [['clarity', '', '', 'auto', 'fixture']]);
     assert.equal(f.find('output.policy.clarity').props.selected, true);
-    assert.equal(f.find('output.policy.compatibility'), undefined);
+    assert.equal(f.find('output.policy.action').props.selected, false);
+    assert.equal(f.find('output.policy.action').props.detail, undefined);
   }
+});
+
+test('the action picker has no intermediate state: a choice saves at once and closing changes nothing', async () => {
+  const saved = { id: 'saved', revision: '2', name: 'Saved', kind: 'custom', enabled: true, ready: true };
+  const other = { id: 'other', revision: '1', name: 'Other', kind: 'rewrite', enabled: true, ready: true };
+  const waiting = { id: 'waiting', revision: '1', name: 'Waiting', kind: 'custom', enabled: true, ready: false };
+  const off = { id: 'off', revision: '1', name: 'Off', kind: 'custom', enabled: false, ready: true };
+  const f = fixture({ language: 'es', style: 'default' }, { policyOnly: true, policyMode: 'clarity',
+    textActions: [saved, other, waiting, off], processingContract: actionContract });
+  await f.flush();
+  assert.equal(f.sheet().props.visible, false);
+  f.find('output.policy.action').props.onPress();
+  assert.equal(f.sheet().props.visible, true);
+  assert.equal(f.find('output.policy.action').props.selected, false, 'Opening the picker does not select the mode');
+  assert.equal(f.find('output.policy.clarity').props.selected, true);
+  assert.equal(f.find('output.policy.action.waiting').props.disabled, true);
+  assert.ok(f.find('output.policy.action.waiting').props.detail, 'An unready action says why it is unavailable');
+  assert.equal(f.find('output.policy.action.off'), undefined);
+  for (const item of [saved, other]) assert.equal(f.find(`output.policy.action.${item.id}`).props.selected, false);
+
+  f.sheet().props.onClose();
+  assert.equal(f.sheet().props.visible, false);
+  await f.flush();
+  assert.deepEqual(f.calls, [], 'Closing the picker keeps the saved policy');
+  assert.equal(f.find('output.policy.clarity').props.selected, true);
+
+  f.find('output.policy.action').props.onPress();
+  f.find('output.policy.action.saved').props.onPress();
+  f.find('output.policy.action.other').props.onPress();
+  assert.equal(f.find('output.policy.action.saved').props.selected, true, 'The chosen row shows its checkmark while it saves');
+  await f.flush();
+  assert.deepEqual(f.calls, [['action', 'saved', '2', 'es', 'fixture']], 'A second tap during the save is ignored');
+  assert.equal(f.sheet().props.visible, false);
+  assert.equal(f.find('output.policy.action').props.selected, true);
+  assert.equal(f.find('output.policy.action').props.detail, 'Saved');
+  assert.equal(f.find('output.policy.clarity').props.selected, false);
+
+  f.find('output.policy.action').props.onPress();
+  assert.equal(f.find('output.policy.action.saved').props.selected, true);
+  f.find('output.policy.action.saved').props.onPress(); await f.flush();
+  assert.equal(f.calls.length, 1, 'Choosing the saved action again only closes the picker');
+  assert.equal(f.sheet().props.visible, false);
+});
+
+test('a changed action asks for a new choice from the current list', async () => {
+  const saved = { id: 'saved', revision: '2', name: 'Saved', kind: 'custom', enabled: true, ready: true };
+  const f = fixture({ language: 'auto', style: 'default' }, { policyOnly: true, policyMode: 'action',
+    actionID: 'saved', actionRevision: '1', textActions: [saved], processingContract: actionContract });
+  await f.flush();
+  assert.equal(f.find('output.policy.action').props.selected, true);
+  assert.equal(f.find('output.policy.action').props.detail, undefined);
+  f.find('output.policy.action.stale').props.action.onPress();
+  assert.equal(f.sheet().props.visible, true);
+  assert.equal(f.find('output.policy.action.saved').props.selected, false);
+  f.find('output.policy.action.saved').props.onPress(); await f.flush();
+  assert.deepEqual(f.calls, [['action', 'saved', '2', 'auto', 'fixture']]);
+  assert.equal(f.find('output.policy.action.stale'), undefined);
+});
+
+test('an empty action picker leads to the place where actions are created', async () => {
+  const hosted = fixture({ language: 'auto', style: 'default' }, { policyOnly: true, policyMode: 'clarity', processingContract: actionContract });
+  await hosted.flush();
+  assert.equal(hosted.find('output.policy.action').props.disabled, false, 'The empty picker stays reachable');
+  hosted.find('output.policy.action').props.onPress();
+  assert.ok(hosted.render().some(node => node.type === 'EmptyState'));
+  hosted.find('output.policy.action.manage').props.onPress(); await hosted.flush();
+  assert.deepEqual(hosted.pushes, ['/text-actions']);
+  assert.equal(hosted.sheet().props.visible, false);
+  assert.deepEqual(hosted.calls, []);
+
+  const computer = fixture({ language: 'auto', style: 'default' }, { policyOnly: true, policyMode: 'clarity', mode: 'computer', processingContract: actionContract });
+  await computer.flush();
+  computer.find('output.policy.action').props.onPress();
+  assert.ok(computer.render().some(node => node.type === 'EmptyState'));
+  assert.equal(computer.find('output.policy.action.manage'), undefined, 'The paired computer owns its actions');
+  computer.find('output.policy.action.refresh').props.onPress(); await computer.flush();
+  assert.deepEqual(computer.refreshes, ['computer']);
+  assert.deepEqual(computer.calls, []);
+
+  const unavailable = fixture({ language: 'auto', style: 'default' }, { policyOnly: true, policyMode: 'clarity', textActionsStatus: 'unavailable', processingContract: actionContract });
+  await unavailable.flush();
+  unavailable.find('output.policy.action').props.onPress();
+  assert.equal(unavailable.render().some(node => node.type === 'EmptyState'), false, 'A failed load is not reported as an empty list');
+  unavailable.find('output.policy.action.unavailable').props.action.onPress(); await unavailable.flush();
+  assert.deepEqual(unavailable.refreshes, ['hosted']);
 });
 
 test('old modes remain read-only until an explicit modern choice', async () => {
