@@ -54,7 +54,7 @@ export function Button({
       size={size === "icon" ? "icon" : undefined}
       className={cn("button", variant !== "default" && variant,
         size === "history-icon" && "history-icon-action h-[30px] w-[30px] p-0 pointer-coarse:h-11 pointer-coarse:w-11",
-        size === "multiline" && "h-auto sm:h-auto max-w-full justify-start whitespace-normal px-2 py-1 text-left",
+        size === "multiline" && "multiline h-auto sm:h-auto max-w-full justify-start whitespace-normal px-2 py-1 text-left",
         className)}
     >{content}</ButtonControl>
   );

@@ -271,15 +271,20 @@
   background: var(--card);
 }
 
+/* The white mark sits on a brand tile so it stays visible in light and dark. */
 .permission-drag-icon {
   flex-shrink: 0;
   width: 48px;
   height: 48px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--brand);
   cursor: grab;
   user-select: none;
 }
 
 .permission-drag-icon:active { cursor: grabbing; }
+.permission-drag-inline { flex-shrink: 0; line-height: 0; }
 
 .permission-drag-hint {
   display: flex;
@@ -324,7 +329,7 @@
 
 .permission-guide-drag:hover { background: var(--accent); }
 .permission-guide-drag:active { cursor: grabbing; }
-.permission-guide-drag .permission-drag-icon { width: 36px; height: 36px; pointer-events: none; }
+.permission-guide-drag .permission-drag-icon { width: 36px; height: 36px; padding: 7px; border-radius: 8px; pointer-events: none; }
 .permission-guide-drag span { flex: 1; font-weight: 600; }
 
 .permission-guide-drag svg {

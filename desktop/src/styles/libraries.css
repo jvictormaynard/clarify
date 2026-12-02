@@ -5,7 +5,7 @@
 .library-toolbar:has(+ .library-list) { margin-bottom: -24px; padding: 6px; border: 1px solid var(--border); border-bottom-color: var(--border-subtle); border-radius: var(--radius-card) var(--radius-card) 0 0; background: var(--card); }
 .library-toolbar + .library-list { border-top: 0; border-radius: 0 0 var(--radius-card) var(--radius-card); }
 .library-page .library-refresh.button { width: 36px; height: 36px; padding: 8px; flex-shrink: 0; }
-.library-page .button:not(.quiet), .library-editor .button { min-height: 36px; height: auto; padding: 8px 16px; border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 550; }
+.library-page .button:not(.quiet, .multiline), .library-editor .button { min-height: 36px; height: auto; padding: 8px 16px; border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 550; }
 .library-page input, .library-editor input { height: 36px; line-height: 24px; font-size: 16px; }
 .library-list { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); margin-bottom: 0; overflow: hidden; background: var(--card); box-shadow: var(--shadow-card); }
 .library-entry { display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--border-subtle); transition: background-color var(--duration-hover) ease; }
@@ -23,7 +23,6 @@
 .library-editor-title[data-slot="dialog-title"] { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.02em; }
 .library-editor-description { margin: 12px 0 0; }
 .library-editor-fields { display: grid; gap: 24px; }
-.library-editor-snippet .library-editor-fields { gap: 12px; }
 .library-field { display: grid; gap: 8px; min-width: 0; }
 .library-field label { font-size: 14px; line-height: 20px; font-weight: 550; }
 .library-field [data-slot="input-control"], .library-field [data-slot="textarea-control"] { border-radius: 8px; }
@@ -40,4 +39,3 @@
 .library-field [data-slot="input-control"] { height: 36px; }
 .library-field input { height: 34px; }
 
-.library-editor-snippet .library-editor-title[data-slot="dialog-title"] { font-family: var(--font-sans); font-size: 18px; line-height: 28px; font-weight: 600; letter-spacing: normal; }

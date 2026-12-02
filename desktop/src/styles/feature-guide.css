@@ -85,5 +85,5 @@
 .guide-card-frame { position: absolute; width: 400px; height: 300px; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.6); }
 .guide-card-scene { height: 100%; animation: guide-step-next 220ms var(--interaction-spring-ease); }
 .guide-card-frame .guide-scene { padding: 24px; }
-@media(max-width:900px) { .feature-guide-card { grid-template-columns: minmax(0, 1fr) 220px; height: 184px; } .guide-card-copy { padding: 20px; } .guide-card-frame { transform: translate(-50%, -50%) scale(.5); } .guide-card-text h3 { font-size: 18px; } }
+@media(max-width:900px) { .feature-guide-card { grid-template-columns: minmax(0, 1fr) 220px; height: 184px; } .guide-card-copy { padding: 20px; } .guide-card-frame { top: calc(50% + 20px); transform: translate(-50%, -50%) scale(.46); } .guide-card-text h3 { font-size: 18px; } }
 @media(prefers-reduced-motion:reduce) { .feature-guide-card * { animation: none !important; transition: none !important; } }

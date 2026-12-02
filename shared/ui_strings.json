@@ -10168,5 +10168,10 @@
     "pt": "Pronta",
     "en": "Ready",
     "es": "Lista"
+  },
+  "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.": {
+    "pt": "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.",
+    "en": "Apply puts the change in the list. Then select Save to keep it.",
+    "es": "Aplicar pone el cambio en la lista. Después, selecciona Guardar para conservarlo."
   }
 }

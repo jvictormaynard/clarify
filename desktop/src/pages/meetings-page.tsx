@@ -552,7 +552,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
           })}
         </ul>}
         {listBusy && !visible.length && <p className="meeting-hint" role="status">{m("loading")}</p>}
-        {!listBusy && !listError && !visible.length && <p className="meeting-hint">{m(query ? "noResults" : "empty")}</p>}
+        {!listBusy && !listError && !visible.length && (query || separateEditor || needsSetup) && <p className="meeting-hint">{m(query ? "noResults" : "empty")}</p>}
         {listError && <div className="meeting-list-message">
           <p className="error" role="alert">{m("listError")}</p>
           <Button variant="text" onClick={() => void load(query)}>{m("retry")}</Button>
@@ -567,7 +567,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
           setIndex(previous => ({ ...previous, rows: previous.rows.filter(row => row.id !== id) }));
           void load(queryRef.current);
         }} activeLink={activeLink} openSetup={() => setupPanel.current?.focus()} openModels={() => void controller.navigate("models")} />
-        : !separateEditor && !needsSetup && <EmptyState bordered icon={CalendarDays} title={m(visible.length ? "select" : "empty")}>
+        : !separateEditor && !needsSetup && (visible.length > 0 || (!listBusy && !listError && !query)) && <EmptyState bordered icon={CalendarDays} title={m(visible.length ? "select" : "empty")}>
           {m(visible.length ? "selectHint" : "emptyHint")}
         </EmptyState>}
     </div>

@@ -25,6 +25,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 2px;
+  margin-inline: -2px calc(-2px - var(--app-scrollbar-width));
   scrollbar-gutter: stable;
 }
 .settings-page-body > .settings-section { margin: 0; }

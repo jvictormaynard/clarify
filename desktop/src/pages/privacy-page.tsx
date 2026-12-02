@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
-import { Button, Confirm, Field, Section, TextArea, Toggle } from "../components/ui";
+import { Button, Confirm, Field, Notice, Section, TextArea, Toggle } from "../components/ui";
 import { getDiagnostics } from "../settings/bridge";
 
 function Diagnostics() {
@@ -27,9 +27,10 @@ function Diagnostics() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  return <Section title={t("Diagnóstico")} grouped={false}>
-    <p className="hint">{t("Gere um arquivo com versão, ambiente e erros técnicos. Revise antes de compartilhar. Nada é enviado automaticamente.")}</p>
-    <Button loading={busy} onClick={() => void generate()}>{t("Gerar diagnóstico")}</Button>
+  return <Section title={t("Diagnóstico")}>
+    <Notice action={<Button loading={busy} onClick={() => void generate()}>{t("Gerar diagnóstico")}</Button>}>
+      {t("Gere um arquivo com versão, ambiente e erros técnicos. Revise antes de compartilhar. Nada é enviado automaticamente.")}
+    </Notice>
     {error && <p role="alert" className="error">{error}</p>}
     {report && <>
       <TextArea aria-label={t("Conteúdo do diagnóstico")} readOnly rows={8} value={report} />
@@ -54,18 +55,18 @@ export function PrivacyPage({ controller }: SettingsPageProps) {
   };
   const managed = !!(state.accountState?.managed || state.accountState?.signedIn);
   return <><Section title={t("Histórico")}>
-    {managed ? <>
-      <p className="hint">{t("O histórico está vinculado à sua conta.")}</p>
-      <Button variant="text" onClick={() => void navigate("history")}>{t("Abrir histórico")}</Button>
-    </> : <>
+    {managed ? <Notice action={<Button variant="text" onClick={() => void navigate("history")}>{t("Abrir histórico")}</Button>}>
+      {t("O histórico está vinculado à sua conta.")}
+    </Notice> : <>
       <Toggle title={t("Salvar histórico")} hint={t("Mantenha suas transcrições neste computador.")}
         checked={state.historyEnabled} onChange={value => void run("setHistoryEnabled", value)} />
       {state.historyEnabled && <Field title={t("Retenção do histórico")}
         hint={t("Em dias. Deixe vazio para não definir um prazo.")} type="number" min="0" max="3650"
         value={retention} onChange={event => setRetention(event.target.value)} />}
     </>}
-    <p className="hint">{t("Limpar histórico remove os textos. Os áudios restantes continuam como itens no histórico até você excluir.")}</p>
-    <div className="privacy-history-actions"><Button variant="destructive" disabled={!context || deleting} onClick={() => setConfirmation(context)}>{t("Limpar histórico")}</Button></div>
+    <Notice action={<Button variant="destructive" disabled={!context || deleting} onClick={() => setConfirmation(context)}>{t("Limpar histórico")}</Button>}>
+      {t("Limpar histórico remove os textos. Os áudios restantes continuam como itens no histórico até você excluir.")}
+    </Notice>
     <Confirm open={confirmation !== null && confirmation === context} onOpenChange={open => { if (!open && !pending.current) setConfirmation(null); }}
       title={t("Limpar histórico")} description={t(managed
         ? "A exclusão das transcrições da conta será sincronizada nos seus dispositivos. Os registros locais serão removidos apenas deste computador."

@@ -47,7 +47,7 @@ export function SettingsDialog({ controller: c, returnFocus }: SettingsPageProps
           <header className="settings-page-header"><h2>{info.label}</h2></header>
           {c.error && <div role="alert" className="error settings-error"><AlertCircle size={17} /><span>{t(c.error)}</span></div>}
           <div className="page-content"><Page controller={c} />
-            {(section === "general" || section === "dictation") && <PracticeEntry controller={c} />}
+            {section === "dictation" && <PracticeEntry controller={c} />}
           </div>
         </div>
       </div>
