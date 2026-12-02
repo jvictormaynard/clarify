@@ -129,12 +129,6 @@ function RemoteAccess({ account, busy, accountCommand, refresh, refreshInternet,
   </Section>;
 }
 
-export function ComputerLibraryNotice() {
-  const c = usePalette();
-  return <Card><Text style={[ui.body, { color: c.text }]}>{t('Use o dicionário e os snippets configurados no computador.')}</Text>
-    <Text style={[ui.small, { color: c.muted }]}>{t('Esta conexão não envia o dicionário, os snippets ou o histórico do iPhone para uma conta Clarify.')}</Text></Card>;
-}
-
 /** The paired computer and its state, for a page header. Opens Processing. */
 export function ComputerChip() {
   const { account } = useClarify();

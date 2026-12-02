@@ -389,6 +389,7 @@ final class ComputerTests: XCTestCase {
     var remoteData: Data?
     var remoteFailure: Error?
     var failRemoteSave = false
+    var library: ((URLRequest) -> (Int, [String: Any]))?
     lazy var connection = ComputerConnection(read: { self.saved }, save: {
       if self.failRemoteSave, $0?.routes.contains(where: { $0.hpkePublicKey != nil }) == true { throw ComputerFailure.authentication }
       self.saved = $0
@@ -421,6 +422,9 @@ final class ComputerTests: XCTestCase {
           if let actions = self.actionReadiness { json["action_readiness"] = actions }
           if let registration = self.statusRemoteRegistration { json["remote_registration"] = registration }
           if let route = self.statusRemoteRoute { json["remote_route"] = route }
+        } else if path.hasPrefix("/v1/computer/library"), let library = self.library {
+          let (code, reply) = library(request)
+          return (try JSONSerialization.data(withJSONObject: reply), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
         } else if path.hasSuffix("/remote") {
           if self.pauseRemote { await withCheckedContinuation { self.suspended = $0; self.onRemote?() } }
           if let failure = self.remoteFailure { throw failure }
@@ -463,6 +467,51 @@ final class ComputerTests: XCTestCase {
         return json["operation_id"] as! String
       }
     }
+  }
+  @MainActor func testLibrarySaveReplacesOnlyTheReadRevisionAndReloadsAfterConflict() async throws {
+    let f = Fixture(paired: true)
+    let context = String(repeating: "c", count: 64)
+    var rows: [[String: Any]] = [["term": "Clarify", "pronunciation": "", "aliases": [], "enabled": true]]
+    var revision = 1
+    var puts: [[String: Any]] = []
+    f.library = { request in
+      if request.httpMethod == "PUT" {
+        let body = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+        puts.append(body)
+        guard body["base_revision"] as? String == String(format: "%064d", revision) else { return (409, ["error": "library_changed"]) }
+        rows = body["entries"] as! [[String: Any]]; revision += 1
+      }
+      return (200, ["schema_version": 1, "section": "dictionary", "context": context,
+        "revision": String(format: "%064d", revision), "entries": rows])
+    }
+    let library = ComputerLibrary(connection: f.connection)
+    let first = try await library.load("dictionary", as: VocabularyEntry.self)
+    XCTAssertEqual(f.requests.map(\.url!.path), ["/v1/computer/status", "/v1/computer/library/dictionary"])
+    let added = first + [VocabularyEntry(term: "iPhone")]
+    let saved = try await library.save("dictionary", entries: added, base: first)
+    XCTAssertEqual(saved, added)
+    XCTAssertEqual(puts.last?["context"] as? String, context)
+    XCTAssertEqual(f.requests.last?.httpMethod, "PUT")
+    // A stale base never reaches the computer.
+    await XCTAssertThrowsAsync(try await library.save("dictionary", entries: [], base: first), ComputerLibraryFailure.changed)
+    XCTAssertEqual(puts.count, 1)
+    revision += 1  // Another device saved after this read.
+    await XCTAssertThrowsAsync(try await library.save("dictionary", entries: [], base: saved), ComputerLibraryFailure.changed)
+    XCTAssertEqual(puts.count, 2)
+    XCTAssertEqual(rows.count, 2)
+    let reloaded = try await library.load("dictionary", as: VocabularyEntry.self)
+    _ = try await library.save("dictionary", entries: [], base: reloaded)
+    XCTAssertEqual(rows.count, 0)
+    f.library = { _ in (404, ["error": "not_found"]) }
+    await XCTAssertThrowsAsync(try await library.load("dictionary", as: VocabularyEntry.self), ComputerLibraryFailure.unsupported)
+    f.failure = ComputerFailure.offline
+    await XCTAssertThrowsAsync(try await library.load("dictionary", as: VocabularyEntry.self), ComputerFailure.offline)
+    XCTAssertEqual(f.connection.snapshot()["status"] as? String, "offline")
+  }
+  @MainActor private func XCTAssertThrowsAsync<E: Error & Equatable>(_ expression: @autoclosure () async throws -> some Any, _ expected: E,
+    file: StaticString = #filePath, line: UInt = #line) async {
+    do { _ = try await expression(); XCTFail("No error", file: file, line: line) }
+    catch { XCTAssertEqual(error as? E, expected, file: file, line: line) }
   }
   @MainActor func testPairStoresOnlyDeviceCredentialAndVerifiesComputerIdentity() async throws {
     let f = Fixture(paired: false)

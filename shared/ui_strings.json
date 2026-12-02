@@ -9908,5 +9908,85 @@
     "pt": "Não desliga por inatividade. Cada gravação pode durar até 5 minutos.",
     "en": "It does not turn off when idle. Each recording can last up to 5 minutes.",
     "es": "No se apaga por inactividad. Cada grabación puede durar hasta 5 minutos."
+  },
+  "A lista mudou no computador. Revise a lista atualizada e salve novamente.": {
+    "pt": "A lista mudou no computador. Revise a lista atualizada e salve novamente.",
+    "en": "The list changed on the computer. Review the updated list and save again.",
+    "es": "La lista cambió en el ordenador. Revisa la lista actualizada y guarda de nuevo."
+  },
+  "A conta do computador mudou. Revise a lista atualizada e salve novamente.": {
+    "pt": "A conta do computador mudou. Revise a lista atualizada e salve novamente.",
+    "en": "The computer's account changed. Review the updated list and save again.",
+    "es": "La cuenta del ordenador cambió. Revisa la lista actualizada y guarda de nuevo."
+  },
+  "O computador tem alterações não salvas nesta lista. Salve ou descarte essas alterações no computador e tente novamente.": {
+    "pt": "O computador tem alterações não salvas nesta lista. Salve ou descarte essas alterações no computador e tente novamente.",
+    "en": "The computer has unsaved changes to this list. Save or discard them on the computer and try again.",
+    "es": "El ordenador tiene cambios sin guardar en esta lista. Guárdalos o descártalos en el ordenador e inténtalo de nuevo."
+  },
+  "O computador recusou estas entradas. Use itens únicos de até 256 caracteres e textos de até 4096 caracteres.": {
+    "pt": "O computador recusou estas entradas. Use itens únicos de até 256 caracteres e textos de até 4096 caracteres.",
+    "en": "The computer rejected these entries. Use unique items of up to 256 characters and text of up to 4096 characters.",
+    "es": "El ordenador rechazó estas entradas. Usa elementos únicos de hasta 256 caracteres y textos de hasta 4096 caracteres."
+  },
+  "Esta lista é grande demais para editar no iPhone. Edite no computador.": {
+    "pt": "Esta lista é grande demais para editar no iPhone. Edite no computador.",
+    "en": "This list is too large to edit on iPhone. Edit it on the computer.",
+    "es": "Esta lista es demasiado grande para editarla en el iPhone. Edítala en el ordenador."
+  },
+  "O computador está ocupado. Tente novamente em instantes.": {
+    "pt": "O computador está ocupado. Tente novamente em instantes.",
+    "en": "The computer is busy. Try again in a moment.",
+    "es": "El ordenador está ocupado. Inténtalo de nuevo en unos instantes."
+  },
+  "Não foi possível acessar a biblioteca do computador. Tente novamente.": {
+    "pt": "Não foi possível acessar a biblioteca do computador. Tente novamente.",
+    "en": "Could not open the computer's library. Try again.",
+    "es": "No se pudo abrir la biblioteca del ordenador. Inténtalo de nuevo."
+  },
+  "Atualize o Clarify no computador para editar a biblioteca pelo iPhone.": {
+    "pt": "Atualize o Clarify no computador para editar a biblioteca pelo iPhone.",
+    "en": "Update Clarify on the computer to edit the library from iPhone.",
+    "es": "Actualiza Clarify en el ordenador para editar la biblioteca desde el iPhone."
+  },
+  "Salvo em {computer}. O ditado no iPhone e no computador usa esta lista.": {
+    "pt": "Salvo em {computer}. O ditado no iPhone e no computador usa esta lista.",
+    "en": "Saved on {computer}. Dictation on iPhone and on the computer uses this list.",
+    "es": "Guardado en {computer}. El dictado en el iPhone y en el ordenador usa esta lista."
+  },
+  "Não foi possível acessar {computer}. Verifique se ele está ligado e com o Clarify aberto.": {
+    "pt": "Não foi possível acessar {computer}. Verifique se ele está ligado e com o Clarify aberto.",
+    "en": "Could not reach {computer}. Check that it is on and that Clarify is open.",
+    "es": "No se pudo acceder a {computer}. Comprueba que esté encendido y con Clarify abierto."
+  },
+  "No modo computador, esta lista fica no computador pareado. As alterações feitas aqui valem para o ditado no iPhone e no computador.": {
+    "pt": "No modo computador, esta lista fica no computador pareado. As alterações feitas aqui valem para o ditado no iPhone e no computador.",
+    "en": "In computer mode, this list is stored on the paired computer. Changes you make here apply to dictation on iPhone and on the computer.",
+    "es": "En el modo ordenador, esta lista se guarda en el ordenador vinculado. Los cambios que hagas aquí se aplican al dictado en el iPhone y en el ordenador."
+  },
+  "O dicionário e os snippets ficam em {computer}. As alterações feitas aqui valem para o ditado no iPhone e no computador.": {
+    "pt": "O dicionário e os snippets ficam em {computer}. As alterações feitas aqui valem para o ditado no iPhone e no computador.",
+    "en": "The dictionary and snippets are stored on {computer}. Changes you make here apply to dictation on iPhone and on the computer.",
+    "es": "El diccionario y los snippets se guardan en {computer}. Los cambios que hagas aquí se aplican al dictado en el iPhone y en el ordenador."
+  },
+  "1 palavra": {
+    "pt": "1 palavra",
+    "en": "1 word",
+    "es": "1 palabra"
+  },
+  "{count} palavras": {
+    "pt": "{count} palavras",
+    "en": "{count} words",
+    "es": "{count} palabras"
+  },
+  "1 snippet": {
+    "pt": "1 snippet",
+    "en": "1 snippet",
+    "es": "1 snippet"
+  },
+  "{count} snippets": {
+    "pt": "{count} snippets",
+    "en": "{count} snippets",
+    "es": "{count} snippets"
   }
 }

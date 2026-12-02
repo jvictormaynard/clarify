@@ -33,8 +33,8 @@ export function FeatureInfo({ kind }: { kind: FeatureKind }) {
   return <>
     <IconButton testID={`workspace.info.${kind}`} icon="info.circle" label={t('Como usar')} expanded={open} tint={c.muted} onPress={() => setOpen(true)} />
     <NativeSheet visible={open} title={t(detail.title)} onClose={() => setOpen(false)}>
-      {computerLibrary ? <Text style={[ui.body, { color: c.text }]}>{t('Use o dicionário e os snippets configurados no computador.')}</Text>
-        : detail.paragraphs.map((paragraph, index) => <Text key={paragraph} style={[ui.body, { color: index === 0 ? c.text : c.muted, lineHeight: 24 }]}>{t(paragraph)}</Text>)}
+      {detail.paragraphs.map((paragraph, index) => <Text key={paragraph} style={[ui.body, { color: index === 0 ? c.text : c.muted, lineHeight: 24 }]}>{t(paragraph)}</Text>)}
+      {computerLibrary && <Text style={[ui.body, { color: c.muted, lineHeight: 24 }]}>{t('No modo computador, esta lista fica no computador pareado. As alterações feitas aqui valem para o ditado no iPhone e no computador.')}</Text>}
     </NativeSheet>
   </>;
 }

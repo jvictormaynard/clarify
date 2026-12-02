@@ -116,7 +116,7 @@ async function main() {
     ].filter(scenario => profiles.includes(scenario.profile))) {
       const device = scenario.device;
       scenarios.push({ ...scenario, device: device?.name });
-      await fetch(endpoint + '/__fixture/control', { method: 'POST', body: JSON.stringify({ catalog: 'ready', revision: 1, release: true }) });
+      await fetch(endpoint + '/__fixture/control', { method: 'POST', body: JSON.stringify({ catalog: 'ready', revision: 1, release: true, resetLibrary: true }) });
       if (!runtime || !device) throw new Error('Matching iPhone simulator is unavailable.');
       simulator = run('xcrun', ['simctl', 'create', `Clarify App UI ${process.pid}`, device.identifier, runtime.identifier], { encoding: 'utf8', stdio: 'pipe' }).trim();
       run('xcrun', ['simctl', 'bootstatus', simulator, '-b']);
