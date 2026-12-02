@@ -826,6 +826,7 @@ def main(argv: list[str] | None = None) -> int:
         summary_provider=meeting_summary_provider,
         before_capture=settings.stopPlaybackBeforeRecording,
         copy=runtime.copy_result,
+        account=runtime.account,
     )
     web_settings = ElectronDesktopProcess(
         settings, bridge, status_pill, desktop_unavailable, app, app, meetings=meetings

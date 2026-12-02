@@ -277,6 +277,7 @@ class AccountService:
         self._dictionary_conflict = False
         self._sync_error = ""
         self.history = None
+        self.meeting_sync = None
         try:
             endpoint(self._state.get("endpoint", self.default_endpoint))
             if self._state.get("user_id"):
@@ -780,6 +781,8 @@ class AccountService:
                 self.text_actions_path(history_owner).unlink(missing_ok=True)
             if self.history is not None:
                 self.history.remove_account(history_owner)
+            if self.meeting_sync is not None and history_owner is not None:
+                self.meeting_sync.remove_account(history_owner)
             target = self.directory / "account-data" / str(uuid.UUID(scope))
             # Remove only this account's cache, never the local profile.
             for name in ("dictionary.json", "sync.json", "snippets-sync.json"):

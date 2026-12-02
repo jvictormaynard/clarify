@@ -14,6 +14,58 @@ COLUMNS = """id, title, created_at AS createdAt, updated_at AS updatedAt,
     started_at AS startedAt, duration, status, source, error, summary <> '' AS hasSummary,
     EXISTS (SELECT 1 FROM meeting_segments s WHERE s.meeting_id = meetings.id)
         AS hasTranscript"""
+# A synchronized copy from another device is visible only to the account that
+# received it. The desktop records the signed-in account in the database, so
+# the separate MCP reader applies the same rule without account access.
+SYNC_ACCOUNT = "(SELECT owner FROM meeting_sync_account WHERE id = 1)"
+# Synced means that sync is on for this account here. A selection kept while
+# sync is off does not reach the account until sync is on again.
+SYNC_COLUMNS = f""", origin = 'remote' AS remote,
+    sync_owner <> '' AND sync_owner IS {SYNC_ACCOUNT} AND EXISTS (
+        SELECT 1 FROM meeting_sync_cursor c
+        WHERE c.owner = meetings.sync_owner AND c.enabled = 1
+    ) AS synced"""
+VISIBLE = f"(meetings.origin = 'local' OR meetings.sync_owner IS {SYNC_ACCOUNT})"
+SYNC_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS meeting_sync_account (
+        id INTEGER PRIMARY KEY CHECK (id = 1), owner TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS meeting_sync_deletes (
+        meeting_id TEXT NOT NULL, owner TEXT NOT NULL,
+        PRIMARY KEY (meeting_id, owner)
+    );
+    CREATE TABLE IF NOT EXISTS meeting_sync_cursor (
+        owner TEXT PRIMARY KEY, format INTEGER NOT NULL, generation INTEGER,
+        cursor INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX IF NOT EXISTS meetings_sync ON meetings(sync_owner, status);
+    CREATE TRIGGER IF NOT EXISTS meeting_sync_edit
+    AFTER UPDATE OF title, notes, summary, started_at, duration, status, error, source
+    ON meetings BEGIN
+        UPDATE meetings SET content_version = content_version + 1 WHERE id = NEW.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS meeting_sync_delete AFTER DELETE ON meetings
+    WHEN OLD.sync_owner <> '' BEGIN
+        INSERT OR IGNORE INTO meeting_sync_deletes(meeting_id, owner)
+        VALUES (OLD.id, OLD.sync_owner);
+    END;
+""" + "".join(
+    f"""
+    CREATE TRIGGER IF NOT EXISTS meeting_sync_{table}_{event.lower()}
+    AFTER {event} ON {table} BEGIN
+        UPDATE meetings SET content_version = content_version + 1
+        WHERE id = {row}.meeting_id;
+    END;"""
+    for table in ("meeting_segments", "meeting_speakers", "meeting_overlap_recovery")
+    for event, row in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD"))
+)
+SYNC_FIELDS = {
+    "origin": "TEXT NOT NULL DEFAULT 'local'",
+    "sync_owner": "TEXT NOT NULL DEFAULT ''",
+    "content_version": "INTEGER NOT NULL DEFAULT 0",
+    "synced_version": "INTEGER",
+    "sync_digest": "TEXT NOT NULL DEFAULT ''",
+}
 
 
 def now_ms():
@@ -38,6 +90,20 @@ class MeetingReader:
 
     def __init__(self, path: Path):
         self.path = path
+        self._sync_schema = False
+
+    def _visibility(self, db):
+        """Return extra columns and the visibility rule for this schema."""
+        # Check again until the desktop migrates the database. A long-running
+        # MCP reader must then apply the account visibility rule.
+        if not self._sync_schema:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(meetings)")}
+            self._sync_schema = "sync_owner" in columns and bool(
+                db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name = 'meeting_sync_account'"
+                ).fetchone()
+            )
+        return (SYNC_COLUMNS, VISIBLE) if self._sync_schema else ("", "1")
 
     def _connect(self):
         db = sqlite3.connect(
@@ -54,11 +120,14 @@ class MeetingReader:
     def entry(row):
         if row is None:
             return None
-        return {
+        entry = {
             **dict(row),
             "hasSummary": bool(row["hasSummary"]),
             "hasTranscript": bool(row["hasTranscript"]),
         }
+        for key in ("remote", "synced"):
+            entry[key] = bool(entry.get(key))
+        return entry
 
     def list(self, query, offset, *, limit=50, since=None, until=None, recent=False):
         # The desktop orders by edits. MCP uses meeting time for date questions.
@@ -85,8 +154,9 @@ class MeetingReader:
             )""")
             params.extend([query.casefold()] * 5)
 
-        where = "WHERE " + " AND ".join(conditions) if conditions else ""
         with closing(self._connect()) as db:
+            extra, visible = self._visibility(db)
+            where = "WHERE " + " AND ".join([visible, *conditions])
             if query:
                 db.create_function(
                     "contains_text",
@@ -94,7 +164,7 @@ class MeetingReader:
                     lambda value, term: term in (value or "").casefold(),
                 )
             rows = db.execute(
-                f"""SELECT {COLUMNS} FROM meetings
+                f"""SELECT {COLUMNS}{extra} FROM meetings
                 {where} ORDER BY {order} DESC, id LIMIT ? OFFSET ?""",
                 (*params, limit, offset),
             )
@@ -109,13 +179,15 @@ class MeetingReader:
         overlap=None,
         include_transcript=True,
     ):
-        columns = COLUMNS + (", notes, summary" if detail else "")
         with closing(self._connect()) as db:
+            extra, visible = self._visibility(db)
+            columns = COLUMNS + extra + (", notes, summary" if detail else "")
             # Read the metadata and segment set from the same transaction.
             db.execute("BEGIN")
             row = self.entry(
                 db.execute(
-                    f"SELECT {columns} FROM meetings WHERE id = ?", (meeting_id,)
+                    f"SELECT {columns} FROM meetings WHERE id = ? AND {visible}",
+                    (meeting_id,),
                 ).fetchone()
             )
             if row is None or not detail or not include_transcript:
@@ -198,6 +270,11 @@ class MeetingStore(MeetingReader):
                 db.execute(
                     "ALTER TABLE meeting_segments ADD COLUMN speaker_turns TEXT NOT NULL DEFAULT ''"
                 )
+            present = {row[1] for row in db.execute("PRAGMA table_info(meetings)")}
+            for name, definition in SYNC_FIELDS.items():
+                if name not in present:
+                    db.execute(f"ALTER TABLE meetings ADD COLUMN {name} {definition}")
+            db.executescript(SYNC_SCHEMA)
             db.execute(
                 "UPDATE meetings SET status = 'interrupted', error = 'capture_interrupted' "
                 "WHERE status IN (?, ?, ?, ?)",
@@ -214,13 +291,14 @@ class MeetingStore(MeetingReader):
     def _connect(self):
         return self.connect()
 
-    def create(self):
+    def create(self, sync_owner=""):
         meeting_id = str(uuid.uuid4())
         stamp = now_ms()
         with closing(self.connect()) as db, db:
             db.execute(
-                "INSERT INTO meetings(id, created_at, updated_at) VALUES (?, ?, ?)",
-                (meeting_id, stamp, stamp),
+                """INSERT INTO meetings(id, created_at, updated_at, sync_owner)
+                   VALUES (?, ?, ?, ?)""",
+                (meeting_id, stamp, stamp, sync_owner),
             )
         return self.get(meeting_id)
 
@@ -230,7 +308,8 @@ class MeetingStore(MeetingReader):
         with closing(self.connect()) as db, db:
             return (
                 db.execute(
-                    f"UPDATE meetings SET {fields}, updated_at = ? WHERE id = ?",
+                    f"""UPDATE meetings SET {fields}, updated_at = ?
+                        WHERE id = ? AND {VISIBLE}""",
                     (*patch.values(), now_ms(), meeting_id),
                 ).rowcount
                 == 1
@@ -364,4 +443,361 @@ class MeetingStore(MeetingReader):
 
     def delete(self, meeting_id):
         with closing(self.connect()) as db, db:
-            db.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
+            # A received copy of a signed-out account is not this user's to edit.
+            db.execute(
+                f"DELETE FROM meetings WHERE id = ? AND {VISIBLE}", (meeting_id,)
+            )
+
+    # Synchronization. The sync engine owns documents and network effects;
+    # these statements keep local edits, remote copies and deletions atomic.
+
+    def set_sync_account(self, owner):
+        with closing(self.connect()) as db, db:
+            saved = db.execute(
+                "SELECT owner FROM meeting_sync_account WHERE id = 1"
+            ).fetchone()
+            if (saved["owner"] if saved else None) == owner:
+                return False
+            if owner:
+                db.execute(
+                    """INSERT INTO meeting_sync_account(id, owner) VALUES (1, ?)
+                       ON CONFLICT(id) DO UPDATE SET owner = excluded.owner""",
+                    (owner,),
+                )
+            else:
+                db.execute("DELETE FROM meeting_sync_account")
+            return True
+
+    # A cursor row means that sync is on for this account on this device.
+
+    # Sync is on by default for a signed-in account. A row records the cursor,
+    # or enabled = 0 when the user turned sync off on this computer.
+
+    def sync_choice(self, owner):
+        """Return None before the first choice, else whether sync is on."""
+        with closing(self.connect()) as db:
+            row = db.execute(
+                "SELECT enabled FROM meeting_sync_cursor WHERE owner = ?", (owner,)
+            ).fetchone()
+        return None if row is None else bool(row["enabled"])
+
+    def enable_sync(self, owner, document_format):
+        # Start from the beginning: turning sync off removed received copies.
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """INSERT INTO meeting_sync_cursor(owner, format, generation, cursor,
+                       enabled) VALUES (?, ?, NULL, 0, 1)
+                   ON CONFLICT(owner) DO UPDATE SET format = excluded.format,
+                       generation = NULL, cursor = 0, enabled = 1
+                   WHERE meeting_sync_cursor.enabled = 0""",
+                (owner, document_format),
+            )
+
+    def disable_sync(self, owner, document_format):
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """INSERT INTO meeting_sync_cursor(owner, format, generation, cursor,
+                       enabled) VALUES (?, ?, NULL, 0, 0)
+                   ON CONFLICT(owner) DO UPDATE SET generation = NULL, cursor = 0,
+                       enabled = 0""",
+                (owner, document_format),
+            )
+
+    def sync_cursor(self, owner, document_format):
+        """Return (generation, cursor), or None when sync is off here.
+
+        The generation is None until the first round adopts the account's.
+        A newer document format reads the account again from the start, so
+        records that an older version skipped become available.
+        """
+        with closing(self.connect()) as db:
+            row = db.execute(
+                """SELECT format, generation, cursor FROM meeting_sync_cursor
+                   WHERE owner = ? AND enabled = 1""",
+                (owner,),
+            ).fetchone()
+        if row is None:
+            return None
+        cursor = row["cursor"] if row["format"] == document_format else 0
+        return row["generation"], cursor
+
+    def set_sync_cursor(self, owner, document_format, generation, cursor):
+        # Update only: a round that ends after sync was turned off must not
+        # turn it on again.
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """UPDATE meeting_sync_cursor SET format = ?, generation = ?,
+                   cursor = ? WHERE owner = ? AND enabled = 1""",
+                (document_format, generation, cursor, owner),
+            )
+
+    def select_for_sync(self, meeting_id, owner, enabled):
+        """Add a local meeting to the account, or remove only its account copy."""
+        with closing(self.connect()) as db, db:
+            if enabled:
+                changed = db.execute(
+                    """UPDATE meetings SET sync_owner = ?, synced_version = NULL,
+                       sync_digest = '' WHERE id = ? AND origin = 'local'
+                       AND sync_owner IN ('', ?)""",
+                    (owner, meeting_id, owner),
+                ).rowcount
+                db.execute(
+                    "DELETE FROM meeting_sync_deletes WHERE meeting_id = ? AND owner = ?",
+                    (meeting_id, owner),
+                )
+            else:
+                changed = db.execute(
+                    """UPDATE meetings SET sync_owner = '', synced_version = NULL,
+                       sync_digest = '' WHERE id = ? AND origin = 'local'
+                       AND sync_owner = ?""",
+                    (meeting_id, owner),
+                ).rowcount
+                if changed:
+                    db.execute(
+                        """INSERT OR IGNORE INTO meeting_sync_deletes(meeting_id, owner)
+                           VALUES (?, ?)""",
+                        (meeting_id, owner),
+                    )
+            return changed == 1
+
+    def sync_candidates(self, owner, limit):
+        with closing(self.connect()) as db:
+            uploads = [
+                row["id"]
+                for row in db.execute(
+                    f"""SELECT id FROM meetings WHERE sync_owner = ?
+                        AND status NOT IN ({",".join("?" * len(ACTIVE))})
+                        AND synced_version IS NOT content_version
+                        ORDER BY updated_at LIMIT ?""",
+                    (owner, *ACTIVE, limit),
+                )
+            ]
+            deletes = [
+                row["meeting_id"]
+                for row in db.execute(
+                    """SELECT meeting_id FROM meeting_sync_deletes WHERE owner = ?
+                       ORDER BY meeting_id LIMIT 100""",
+                    (owner,),
+                )
+            ]
+        return uploads, deletes
+
+    def sync_document(self, meeting_id, owner):
+        """Read one consistent synchronized snapshot and its content version."""
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            row = db.execute(
+                f"""SELECT * FROM meetings WHERE id = ? AND sync_owner = ?
+                    AND status NOT IN ({",".join("?" * len(ACTIVE))})""",
+                (meeting_id, owner, *ACTIVE),
+            ).fetchone()
+            if row is None:
+                return None, None
+            segments = db.execute(
+                """SELECT start, end, text, speaker_turns FROM meeting_segments
+                   WHERE meeting_id = ? ORDER BY start""",
+                (meeting_id,),
+            ).fetchall()
+            speakers = db.execute(
+                "SELECT speaker, name FROM meeting_speakers WHERE meeting_id = ?",
+                (meeting_id,),
+            ).fetchall()
+            overlap = db.execute(
+                "SELECT view FROM meeting_overlap_recovery WHERE meeting_id = ?",
+                (meeting_id,),
+            ).fetchone()
+        document = {
+            "v": 1,
+            "title": row["title"],
+            "notes": row["notes"],
+            "summary": row["summary"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+            "startedAt": row["started_at"],
+            "duration": row["duration"],
+            "status": row["status"],
+            "source": row["source"],
+            "error": row["error"],
+            "segments": [
+                {
+                    "start": item["start"],
+                    "end": item["end"],
+                    "text": item["text"],
+                    "speakerTurns": item["speaker_turns"],
+                }
+                for item in segments
+            ],
+            "speakers": {str(item["speaker"]): item["name"] for item in speakers},
+            "overlap": json.loads(overlap["view"]) if overlap else None,
+        }
+        return row["content_version"], document
+
+    def sync_uploaded(self, meeting_id, owner, version, digest):
+        # A later local edit keeps a newer content version and uploads again.
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """UPDATE meetings SET synced_version = ?, sync_digest = ?
+                   WHERE id = ? AND sync_owner = ?""",
+                (version, digest, meeting_id, owner),
+            )
+
+    def sync_deleted(self, owner, meeting_ids):
+        with closing(self.connect()) as db, db:
+            db.executemany(
+                "DELETE FROM meeting_sync_deletes WHERE meeting_id = ? AND owner = ?",
+                [(meeting_id, owner) for meeting_id in meeting_ids],
+            )
+
+    def apply_remote(self, owner, meeting_id, document, digest):
+        """Store an account change unless a local edit or deletion is pending."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            # Account removal clears the signed-in account first. A page that
+            # was already in flight cannot restore deleted copies.
+            current = db.execute(
+                "SELECT owner FROM meeting_sync_account WHERE id = 1"
+            ).fetchone()
+            if current is None or current["owner"] != owner:
+                return False
+            row = db.execute(
+                """SELECT sync_owner, status, content_version, synced_version,
+                   sync_digest FROM meetings WHERE id = ?""",
+                (meeting_id,),
+            ).fetchone()
+            if row is not None and (
+                row["sync_owner"] != owner
+                or row["sync_digest"] == digest
+                or row["synced_version"] != row["content_version"]
+                or row["status"] in ACTIVE
+            ):
+                return False
+            if db.execute(
+                "SELECT 1 FROM meeting_sync_deletes WHERE meeting_id = ? AND owner = ?",
+                (meeting_id, owner),
+            ).fetchone():
+                return False
+            db.execute(
+                """INSERT INTO meetings(id, title, notes, summary, created_at,
+                       updated_at, started_at, duration, status, source, error,
+                       origin, sync_owner)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'remote', ?)
+                   ON CONFLICT(id) DO UPDATE SET title = excluded.title,
+                       notes = excluded.notes, summary = excluded.summary,
+                       created_at = excluded.created_at,
+                       updated_at = excluded.updated_at,
+                       started_at = excluded.started_at,
+                       duration = excluded.duration, status = excluded.status,
+                       source = excluded.source, error = excluded.error""",
+                (
+                    meeting_id,
+                    document["title"],
+                    document["notes"],
+                    document["summary"],
+                    document["createdAt"],
+                    document["updatedAt"],
+                    document["startedAt"],
+                    document["duration"],
+                    document["status"],
+                    document["source"],
+                    document["error"],
+                    owner,
+                ),
+            )
+            for table in (
+                "meeting_segments",
+                "meeting_speakers",
+                "meeting_overlap_recovery",
+            ):
+                db.execute(f"DELETE FROM {table} WHERE meeting_id = ?", (meeting_id,))
+            db.executemany(
+                """INSERT INTO meeting_segments(meeting_id, start, end, text, speaker_turns)
+                   VALUES (?, ?, ?, ?, ?)""",
+                [
+                    (
+                        meeting_id,
+                        item["start"],
+                        item["end"],
+                        item["text"],
+                        item["speakerTurns"],
+                    )
+                    for item in document["segments"]
+                ],
+            )
+            db.executemany(
+                "INSERT INTO meeting_speakers(meeting_id, speaker, name) VALUES (?, ?, ?)",
+                [
+                    (meeting_id, int(key), name)
+                    for key, name in document["speakers"].items()
+                ],
+            )
+            if document["overlap"] is not None:
+                db.execute(
+                    "INSERT INTO meeting_overlap_recovery(meeting_id, view) VALUES (?, ?)",
+                    (meeting_id, json.dumps(document["overlap"], ensure_ascii=False)),
+                )
+            db.execute(
+                """UPDATE meetings SET synced_version = content_version, sync_digest = ?
+                   WHERE id = ?""",
+                (digest, meeting_id),
+            )
+            return True
+
+    def apply_remote_delete(self, owner, meeting_id):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            # A received copy with a pending edit stays. Its upload restores
+            # the account copy, as a pending edit wins in apply_remote.
+            removed = db.execute(
+                f"""DELETE FROM meetings WHERE id = ? AND sync_owner = ?
+                    AND origin = 'remote'
+                    AND synced_version IS content_version
+                    AND status NOT IN ({",".join("?" * len(ACTIVE))})""",
+                (meeting_id, owner, *ACTIVE),
+            ).rowcount
+            # The computer that recorded a meeting keeps it as a local meeting.
+            # Only its account copy was deleted.
+            removed += db.execute(
+                """UPDATE meetings SET sync_owner = '', synced_version = NULL,
+                   sync_digest = '' WHERE id = ? AND sync_owner = ?
+                   AND origin = 'local'""",
+                (meeting_id, owner),
+            ).rowcount
+            # The deletion trigger queued an echo. The account already has it.
+            db.execute(
+                "DELETE FROM meeting_sync_deletes WHERE meeting_id = ? AND owner = ?",
+                (meeting_id, owner),
+            )
+            return removed == 1
+
+    def forget_sync(self, owner, *, keep_selection=False):
+        """Remove received copies from this device and keep local meetings.
+
+        With keep_selection, the account still has its copies. Local meetings
+        stay selected, and their edits and deletions upload after unlock.
+        """
+        with closing(self.connect()) as db, db:
+            received = [
+                row["id"]
+                for row in db.execute(
+                    "SELECT id FROM meetings WHERE origin = 'remote' AND sync_owner = ?",
+                    (owner,),
+                )
+            ]
+            db.executemany(
+                "DELETE FROM meetings WHERE id = ?", [(i,) for i in received]
+            )
+            # Removing received copies is local cleanup. The deletion trigger
+            # queued them, but the account must keep them.
+            db.executemany(
+                "DELETE FROM meeting_sync_deletes WHERE meeting_id = ? AND owner = ?",
+                [(meeting_id, owner) for meeting_id in received],
+            )
+            if not keep_selection:
+                db.execute(
+                    """UPDATE meetings SET sync_owner = '', synced_version = NULL,
+                       sync_digest = '' WHERE sync_owner = ?""",
+                    (owner,),
+                )
+                db.execute("DELETE FROM meeting_sync_deletes WHERE owner = ?", (owner,))
+            db.execute("DELETE FROM meeting_sync_cursor WHERE owner = ?", (owner,))
+            return len(received)

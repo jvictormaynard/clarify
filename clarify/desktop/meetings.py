@@ -49,6 +49,7 @@ from workflows import SelectionDisposition
 try:
     from . import meeting_overlap
     from .meeting_store import MeetingStore
+    from .meeting_sync import MeetingSync, SyncFailure
     from .macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from .meeting_source_labels import (
         BIN_MS,
@@ -70,6 +71,7 @@ try:
 except ImportError:
     import meeting_overlap
     from meeting_store import MeetingStore
+    from meeting_sync import MeetingSync, SyncFailure
     from macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from meeting_source_labels import (
         BIN_MS,
@@ -319,6 +321,8 @@ class Meetings:
         installer=None,
         loopback=None,
         before_capture: Callable[[threading.Event], None] | None = None,
+        account=None,
+        sync=None,
     ):
         self.path = path
         self.backend = backend
@@ -379,6 +383,31 @@ class Meetings:
         self.error = ""
         self.interrupted_id = None
         self.pending_recovery = {}
+        self.sync = sync
+        self.sync_revision = 0
+        if self.sync is None and account is not None:
+            self.sync = MeetingSync(
+                self._sync_store, account, changed=self._sync_changed
+            )
+            # Account deletion removes this device's synchronized copies.
+            account.meeting_sync = self.sync
+        if self.sync is not None:
+            self.sync.start()
+
+    def _sync_store(self):
+        # The first access creates and migrates the store; serialize it with
+        # the Qt thread so the worker cannot run a second initialization.
+        with self.lock:
+            return self.store
+
+    def _sync_changed(self):
+        with self.lock:
+            self.library_revision += 1
+            self.sync_revision += 1
+
+    def _sync_kick(self):
+        if self.sync is not None:
+            self.sync.kick()
 
     @property
     def store(self):
@@ -445,6 +474,9 @@ class Meetings:
                 else 0,
                 "interruptedId": self.interrupted_id,
                 "releasing": bool(self.media_lease and not self.capture),
+                "sync": {**self.sync.state(), "revision": self.sync_revision}
+                if self.sync is not None
+                else None,
             }
 
     def list(self, query, offset):
@@ -509,7 +541,7 @@ class Meetings:
 
     def create(self):
         with self.lock:
-            meeting = self.store.create()
+            meeting = self.store.create(self.sync.owner() if self.sync else "")
             self.library_revision += 1
             return meeting
 
@@ -527,6 +559,7 @@ class Meetings:
             if not self.store.save(meeting_id, patch):
                 raise MeetingError("meeting_missing")
             self.library_revision += 1
+            self._sync_kick()
             return self.get(meeting_id)
 
     def delete(self, meeting_id):
@@ -541,6 +574,7 @@ class Meetings:
             self.pending_recovery.pop(meeting_id, None)
             if self.interrupted_id == meeting_id:
                 self.interrupted_id = None
+            self._sync_kick()
 
     def speakers_ready(self):
         return (
@@ -747,6 +781,7 @@ class Meetings:
             ):
                 raise MeetingError("speaker_missing")
             self.store.name_speaker(meeting_id, speaker, name)
+            self._sync_kick()
             return self.get(meeting_id)
 
     def _install_speech(self, cancel, progress):
@@ -1948,6 +1983,7 @@ class Meetings:
                     self.interrupted_id = capture.meeting_id
             if outcome == "completed" and capture.summary:
                 self._summarize_saved_capture(capture.meeting_id, *capture.summary)
+            self._sync_kick()
 
     def generate(self, meeting_id, template):
         with self.lock:
@@ -2009,6 +2045,7 @@ class Meetings:
                 if not cancel.cancelled:
                     if self.store.store_summary(meeting, summary):
                         self.summary_revision += 1
+                        self._sync_kick()
                     else:
                         error = "summary_changed"
         except MeetingError as failure:
@@ -2035,6 +2072,8 @@ class Meetings:
             )
 
     def shutdown(self):
+        if self.sync is not None:
+            self.sync.stop()
         self.cancel_install()
         self.interrupt()
         with self.lock:
@@ -2069,6 +2108,8 @@ class Meetings:
             "summarize": (self.generate, (str, str)),
             "copy": (self.copy_text, (str,)),
             "copyMcpSetup": (self.copy_mcp_setup, (str,)),
+            "syncCommand": (self.sync_command, (str,)),
+            "syncMeeting": (self.sync_meeting, (str, bool)),
         }
         method, args = request.get("method"), request.get("args")
         if (
@@ -2102,6 +2143,31 @@ class Meetings:
         with self.lock:
             if self.capture and self.capture.lease_id == lease_id:
                 self.interrupt(meeting_id, reason)
+
+    def _require_sync(self):
+        if self.sync is None:
+            raise MeetingError("sync_unavailable")
+        return self.sync
+
+    def sync_command(self, name):
+        try:
+            self._require_sync().command(name)
+        except SyncFailure as failure:
+            raise MeetingError(failure.code) from None
+        except ValueError:
+            raise MeetingError("invalid_meeting") from None
+
+    def sync_meeting(self, meeting_id, enabled):
+        sync = self._require_sync()
+        with self.lock:
+            try:
+                changed = sync.select(meeting_id, enabled)
+            except SyncFailure as failure:
+                raise MeetingError(failure.code) from None
+            if changed:
+                self.library_revision += 1
+                self.sync_revision += 1
+            return changed
 
     def copy_mcp_setup(self, target):
         if target not in ("codexCommand", "config"):

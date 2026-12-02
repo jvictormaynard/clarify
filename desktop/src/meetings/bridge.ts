@@ -13,6 +13,10 @@ export type MeetingEntry = {
   source: "mic" | "system";
   error: string;
   hasSummary: boolean;
+  /** Stored in the signed-in account and synced to its other computers. */
+  synced?: boolean;
+  /** Received from another device through account sync. */
+  remote?: boolean;
   systemAudio?: boolean;
   lightMode?: boolean;
   speakerLabels?: boolean;
@@ -31,6 +35,17 @@ export type Meeting = MeetingEntry & {
   originalSegments?: TranscriptTurn[];
   overlapRevision?: number;
   speakers?: Record<number, string>;
+};
+export type MeetingSyncStatus = "signedOut" | "off" | "on";
+export type MeetingSyncCommand = "enable" | "disable" | "reset" | "syncNow";
+export type MeetingSyncState = {
+  status: MeetingSyncStatus;
+  busy: MeetingSyncCommand | null;
+  error: string;
+  lastSync: number | null;
+  tooLarge: number;
+  result: { command: MeetingSyncCommand; error: string; serial: number } | null;
+  revision: number;
 };
 export type MeetingState = {
   supported: boolean;
@@ -55,6 +70,7 @@ export type MeetingState = {
   captureId?: string | null;
   interruptedId?: string | null;
   releasing?: boolean;
+  sync?: MeetingSyncState | null;
 };
 type CaptureAdmission = {
   captureId: string;
@@ -125,6 +141,8 @@ export const meetingCancelInstall = () => call<void>("cancelInstall");
 export const meetingSummarize = (id: string, template: Template) => call<void>("summarize", id, template);
 export const meetingCopyMcpSetup = (target: "codexCommand" | "config") => call<void>("copyMcpSetup", target);
 export const meetingCopy = (text: string) => call<void>("copy", text);
+export const meetingSyncCommand = (command: MeetingSyncCommand) => call<void>("syncCommand", command);
+export const meetingSyncMeeting = (id: string, enabled: boolean) => call<boolean>("syncMeeting", id, enabled);
 
 let capture: MeetingCapture | null = null;
 let finishing = false;

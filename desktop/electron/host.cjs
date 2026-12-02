@@ -6,6 +6,8 @@ const {Bridge, validateRequest} = require('./bridge.cjs');
 
 const meetingSize = {width: 540, height: 820};
 const meetingMinimum = {width: 440, height: 480};
+// Account sync is managed from the Meetings page, not a meeting window.
+const meetingSyncMethods = ['syncCommand', 'syncMeeting'];
 
 // Electron work areas and window bounds both use device-independent pixels.
 function fitMeeting(area, bounds = meetingSize, alignRight = false) {
@@ -495,8 +497,8 @@ async function startHost(
     if (!pillPreference && (surface === 'pill') !== (channel === 'workflow')) throw new Error('Invalid renderer channel');
     if (surface === 'meeting' && channel !== 'meetings') throw new Error('Invalid renderer channel');
     if (channel === 'meetings' && (
-      (surface === 'meeting' && ['install', 'cancelInstall', 'copyMcpSetup'].includes(method))
-      || (separateMeeting && surface === 'settings' && !['state', 'list', 'create', 'install', 'cancelInstall', 'copyMcpSetup'].includes(method))
+      (surface === 'meeting' && ['install', 'cancelInstall', 'copyMcpSetup', ...meetingSyncMethods].includes(method))
+      || (separateMeeting && surface === 'settings' && !['state', 'list', 'create', 'install', 'cancelInstall', 'copyMcpSetup', ...meetingSyncMethods].includes(method))
     )) {
       throw new Error('Invalid renderer channel');
     }
