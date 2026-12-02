@@ -246,6 +246,7 @@ test.describe("personal text catalogs", () => {
     await page.getByRole("button", { name: "Continue with ChatGPT", exact: true }).click();
     await page.getByRole("button", { name: "Got it", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(0);
     const model = page.getByRole("combobox", { name: "Rewriting model", exact: true });
     await model.click();
     await expect(page.getByRole("option", { name: "First account model", exact: true })).toBeVisible();
