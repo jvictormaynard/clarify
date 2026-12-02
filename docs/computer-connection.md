@@ -120,6 +120,9 @@ processing retain the endpoints below.
 | `POST /v1/computer/text` | Legacy `{operation_id, action, text, language}`; action is `rewrite` or `translate`. Saved actions also require `action_id` and `action_revision`, with `action="text_action"` |
 | `DELETE /v1/computer/operations/<UUID>` | Cancels the caller's operation |
 | `DELETE /v1/computer/session` | Revokes the caller's credential |
+| `GET /v1/computer/library` | Returns `{schema_version, context}` and `{revision, count}` for `dictionary` and `snippets` |
+| `GET /v1/computer/library/<section>` | Returns `{schema_version, context, section, revision, entries}` for `dictionary` or `snippets` |
+| `PUT /v1/computer/library/<section>` | `{context, base_revision, entries}`; replaces that section and returns it like `GET` |
 
 All routes except pairing require `Authorization: Bearer <session_token>`.
 Dictation and text return
@@ -226,6 +229,36 @@ destinations invalidates old operations and recording ownership. An unavailable
 computer cannot silently select hosted processing. The computer identity owns
 its iPhone history independently of network addresses. Pairing the same computer
 after an address change preserves access to its existing records and deletion.
+
+## Library API
+
+The computer's dictionary and snippets are the only copy. They are the lists
+that the computer applies to iPhone dictation. The library routes read and
+replace persisted rows; they never return or save unsaved desktop Settings
+drafts. A `revision` is a hash of one section's rows. `context` is an opaque
+token for the computer's library owner: guest or the signed-in account.
+
+A `PUT` replaces one section only if `context` and `base_revision` still match.
+The desktop applies its Settings limits: at most 512 entries, unique terms or
+triggers, single-line text of up to 256 characters, snippet text of up to 4,096
+characters, and the 256 KiB account snippet limit. A section response must fit
+in 448 KiB, below the 512 KiB mobile response limit. A section that cannot be
+returned is not accepted for writing.
+
+| Error | Meaning and recovery |
+| --- | --- |
+| `409 library_changed` | The section changed after the read. Read it again; the app keeps the open edit. |
+| `409 library_context_changed` | The computer changed accounts after the read. Read it again. |
+| `409 library_draft_conflict` | The new rows cannot merge with unsaved desktop edits. Save or discard them on the computer. |
+| `400 invalid_library` | The rows exceed a limit or repeat a term or trigger. |
+| `413 library_too_large` | The section is too large for the mobile response limit. Edit it on the computer. |
+| `503 library_busy` | An account change or the desktop thread is busy. Try again. |
+| `503 library_unavailable` | The library owner is closed or the file cannot be read. |
+
+An older host returns `404 not_found`; the app asks the user to update the
+computer. A write rebases unsaved desktop edits on the new rows. When the desktop
+is signed in, the existing account library sync then sends the change to the
+server. The phone never writes to the account library directly.
 
 ## Delivery evidence
 

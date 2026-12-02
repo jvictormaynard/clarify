@@ -378,7 +378,14 @@ Keychain credentials and scoped HTTPS or WebRTC transport. `ProcessingDestinatio
 requires that paired computer. The existing recorder and keyboard bridge remain
 authoritative. The keyboard receives no connection credential. Computer history
 stays in its own scope on the iPhone; it does not enter account synchronization.
-Computer dictation uses the computer's dictionary and snippets.
+Computer dictation uses the computer's dictionary and snippets. The iPhone can
+read and edit them through the host library routes; the computer remains the
+only copy. `computer_library.py` owns the wire contract. The desktop Settings
+controller owns each write on the Qt thread: it checks the persisted revision
+under the account/library guard, saves only that section, rebases unsaved
+Settings drafts and starts the existing account library sync. Host request
+threads wait a bounded time for that owner and report `library_busy` instead of
+writing late. The phone has no direct account-library route in computer mode.
 
 `clarify/desktop/computer_webrtc.py` owns the opt-in WebRTC lifecycle and bounded
 per-peer workers. Electron main owns the hidden data-channel renderer. The exact
