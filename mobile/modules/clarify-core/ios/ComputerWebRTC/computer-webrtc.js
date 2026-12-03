@@ -121,7 +121,8 @@ class ComputerChannel {
   }
 }
 
-const signedPayload = (ticket, host, sdp) => bytes({ticket, host, sdp});
+// Match the existing RTCSessionDescription wire order across native bridges.
+const signedPayload = (ticket, host, {type, sdp}) => bytes({ticket, host, sdp: {type, sdp}});
 async function hostAnswer({ ticket, host, offer, privateKey, iceServers = [], relay = false, dispatch, onClose }) {
   const pc = new RTCPeerConnection({iceServers, iceTransportPolicy: relay ? 'relay' : 'all'});
   pc.ondatachannel = ({channel}) => {
