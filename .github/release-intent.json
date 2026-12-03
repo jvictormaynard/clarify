@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.17.4",
-  "base_sha": "e5774776209b820f25431f9a6494b486d8a513dc",
-  "notes": "Internal TestFlight build for diagnosing the paired computer connection on iPhone. Use Check computer over internet with Wi-Fi off and capture the ComputerInternet category in macOS Console.",
+  "base_sha": "272fb21370aeb1652154765ab57bf4dbc6e35d82",
+  "notes": "Internal TestFlight build to verify remote connection on iPhone. Verify Check Connection over cellular using the existing pairing.",
   "evidence": {
-    "build": "100",
-    "highest_build": "99",
+    "build": "101",
+    "highest_build": "100",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-03T07:40:52Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/47059906041",
+    "checked_at": "2026-12-03T15:18:03Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/47136837665",
     "internal_testing": true
   }
 }
