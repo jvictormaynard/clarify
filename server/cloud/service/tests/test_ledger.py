@@ -136,12 +136,19 @@ class LedgerTests(TransactionTestCase):
 
     @override_settings(CLARIFY_MONTHLY_BUDGET_USD="0.02")
     def test_running_old_month_reservation_counts_against_the_new_month_cap(self):
-        from datetime import datetime
-        from datetime import timezone as dt_timezone
         from unittest.mock import patch
 
-        before = datetime(2026, 10, 31, 23, 59, 50, tzinfo=dt_timezone.utc)
-        after = before + timedelta(seconds=20)
+        # Use the same timeline as setUp's funded accounts and contribution.
+        now = timezone.now()
+        next_month = (now.replace(day=1) + timedelta(days=32)).replace(
+            day=1, hour=0, minute=0, second=0, microsecond=0
+        )
+        before = next_month - timedelta(seconds=10)
+        after = next_month + timedelta(seconds=10)
+        # Both accounts are still active at the simulated rollover.
+        type(self.a).objects.filter(pk__in=[self.a.pk, self.b.pk]).update(
+            hosted_last_active_at=before - timedelta(days=1)
+        )
         with patch("django.utils.timezone.now", return_value=before):
             first, _ = self.reserve()
             ledger.authorize(first, Decimal("0.001"))
