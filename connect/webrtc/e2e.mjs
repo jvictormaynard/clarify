@@ -86,6 +86,9 @@ try {
         await signal('answer',{ticket,payload:host.answer});
         answer=(await signal('poll',{ticket})).answer;
       }
+      // Native bridges can return the SDP object with its keys in either order.
+      const {type, sdp} = answer.sdp;
+      answer = {...answer, sdp: {sdp, type}};
       await client.accept({ticket,host:fixture.host,answer,pinnedPublicKey:publicKey});
       const setup=performance.now()-started;
       if (!relay && i === 0) {
