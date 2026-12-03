@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.17.4",
-  "base_sha": "68259fb167b77e4c70ca14fc7d80868bdb3a3713",
-  "notes": "Internal TestFlight build for WebKit TURN gathering recovery. Build 98 was reserved in main and was not uploaded. Verify Check internet connection and dictation on iPhone using cellular data.",
+  "base_sha": "e5774776209b820f25431f9a6494b486d8a513dc",
+  "notes": "Internal TestFlight build for diagnosing the paired computer connection on iPhone. Use Check computer over internet with Wi-Fi off and capture the ComputerInternet category in macOS Console.",
   "evidence": {
-    "build": "99",
-    "highest_build": "98",
+    "build": "100",
+    "highest_build": "99",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-02T01:40:46Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/46789053673",
+    "checked_at": "2026-12-03T07:40:52Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/47059906041",
     "internal_testing": true
   }
 }
