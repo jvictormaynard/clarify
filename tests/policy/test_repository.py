@@ -76,6 +76,16 @@ class RepositorySafetyTests(unittest.TestCase):
             if name.startswith(reserved) or generated.intersection(Path(name).parts)
         ]
         self.assertEqual(rejected, [], "Keep validation output outside Git")
+        ignored = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "-ci", "--exclude-standard"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.split()
+        self.assertEqual(
+            ignored, [], "Ignored files (profiles, keys, recordings) were force-added"
+        )
 
     def test_dependabot_uses_versioning_strategy_only_where_supported(self):
         config = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")

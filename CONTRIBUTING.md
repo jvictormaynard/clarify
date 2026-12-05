@@ -88,19 +88,16 @@ criteria](docs/release-readiness.md).
 
 ## Making a change
 
-For agent implementation, read [AGENTS.md](AGENTS.md) and the
-[project workflow](docs/agents/workflow.md). Use a linked worktree from freshly
-fetched `origin/main`. Independent writers use separate worktrees; follow the
-[parallel-work rules](docs/agents/workflow.md#worktrees-and-parallel-work) for setup
-and integration.
+Agents also follow [AGENTS.md](AGENTS.md). Independent writers use separate
+worktrees from freshly fetched `origin/main`.
 
 1. Fork the repository and create a focused branch from the default branch.
 2. Keep unrelated refactors out of the same pull request.
 3. Check the changed behavior. Retain only necessary regression coverage and
-   extend existing cases first; follow [test selection](docs/agents/workflow.md#tests-worth-retaining).
-4. Update user docs when how to use the product changes. Follow
-   [documentation rules](docs/agents/workflow.md#documentation-that-lasts); a cosmetic edit
-   or implementation detail does not automatically need a new test or document.
+   extend existing cases first. A new test must fail before the fix.
+4. Update user docs when how to use the product changes. Put durable facts in
+   the existing owner; a cosmetic edit or implementation detail does not need a
+   new test or document.
 5. Use focused quick local checks and inspect the full affected validation plan.
    Run complete affected validation in remote CI; do not duplicate that full
    selection locally before pushing. See the validation policy below.
@@ -119,9 +116,8 @@ matrix and quick-mode limits. The normal plan and command keep all affected CI
 obligations and report unexecuted gates explicitly.
 
 Use focused checks while editing and remote CI for complete affected validation.
-Keep targeted reproductions and direct rendered proof for UI changes. Follow the
-[workflow](docs/agents/workflow.md#validation-by-affected-contract) for check
-repetition and unavailable gates.
+Keep targeted reproductions and direct rendered proof for UI changes. Report
+unavailable gates as unexecuted.
 
 PR CI selects checks from the complete diff. Main pushes select affected tasks
 and consumers, with authenticated exact-source PR evidence reuse where supported.
@@ -142,12 +138,11 @@ migration. Unknown inputs select full validation. Manual CI runs remain availabl
 for a complete diagnostic. Native builds use public tools on GitHub-hosted
 runners; fork PRs receive no publication credentials.
 
-Dependency intent is kept in `requirements.txt` and `requirements-dev.txt`;
-the generated platform locks (`requirements-lock-linux.txt` and
-`requirements-lock-windows.txt`) are the shared inputs for setup, CI, packaging,
-and releases. If intent changes, regenerate each lock on its matching runner
-with `python -m piptools compile --strip-extras --output-file=...` and include
-both resulting diffs. Do not add an audit exception without a reviewed rationale
+Dependency intent is kept in the `requirements*.txt` files; the generated
+`requirements-lock-*.txt` files are the shared inputs for setup, CI, packaging,
+and releases. If intent changes, regenerate each affected lock on its matching
+platform with the command recorded in its header. CI rejects a lock that does
+not match its intent. Do not add an audit exception without a reviewed rationale
 in `dependency-audit.json`.
 
 Commit `desktop/package-lock.json` when changing desktop dependencies.
@@ -172,7 +167,7 @@ A useful pull request:
 - contains no secrets or personal user data;
 - keeps generated executables, `.env`, and local config files out of Git;
 - keeps PR-only evidence, diagnostic scripts, runtime state, and planning drafts
-  outside the committed change; see [file retention](docs/agents/workflow.md#files-and-evidence).
+  outside the committed change.
 
 Upload visual evidence as PR attachments. If upload is unavailable, retain the
 local captures and state that limit. Do not commit them as a fallback. Shipped
@@ -191,13 +186,10 @@ this single-maintainer repository; this does not replace the release gates.
 
 ## Translations
 
-When adding a new interface language:
-
-1. Add the language and accessible labels in the QML surface under `clarify/desktop/qml/`.
-2. Translate every key in the interface catalog.
-3. Add tests showing that the catalog is complete and the flag renders.
-4. Check controls at normal and scaled DPI because translated labels vary in
-   length.
+Follow [localization](docs/development.md#interface-localization). Translations live in
+`shared/ui_strings.json`; `python scripts/sync_locales.py --check` and the
+localization contract tests check completeness and placeholders. Check controls
+at normal and scaled DPI because translated labels vary in length.
 
 ## Licensing
 

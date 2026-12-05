@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check project-local skill metadata, references, and pinned upstream inventory."""
+"""Check agent guidance: skill metadata and inventory, and every local Markdown link,
+anchor, and AGENTS.md path reference in the repository."""
 
 from __future__ import annotations
 
@@ -14,6 +15,10 @@ from urllib.parse import unquote, urlsplit
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 LINK = re.compile(r"\[[^\]\n]+\]\(([^)\n]+)\)")
+FENCE = re.compile(r"(?ms)^\x60\x60\x60[^\n]*\n.*?^\x60\x60\x60\s*$")
+CODE_PATH = re.compile(
+    r"\x60([\w.@-]+(?:/[\w.@-]*)+|[\w-]+\.(?:py|md|json|toml|ya?ml|tsx?|mjs|cjs))\x60"
+)
 
 
 def scalar(value: str) -> str | bool:
@@ -48,16 +53,25 @@ def frontmatter(path: Path) -> dict[str, str | bool]:
     return fields
 
 
+def anchors(path: Path) -> set[str]:
+    """GitHub heading slugs and explicit HTML anchors of a Markdown file."""
+    text = FENCE.sub("", path.read_text(encoding="utf-8"))
+    found = set(re.findall(r'<a (?:id|name)="([^"]+)"', text))
+    counts: dict[str, int] = {}
+    for heading in re.findall(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", text, re.M):
+        slug = re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+        count = counts.get(slug, 0)
+        counts[slug] = count + 1
+        found.add(slug if count == 0 else f"{slug}-{count}")
+    return found
+
+
 def local_links(path: Path, repo: Path) -> list[str]:
     errors = []
     # Examples in code fences are not navigable document references.
-    text = re.sub(
-        r"(?ms)^\x60\x60\x60[^\n]*\n.*?^\x60\x60\x60\s*$",
-        "",
-        path.read_text(encoding="utf-8"),
-    )
+    text = FENCE.sub("", path.read_text(encoding="utf-8"))
     for match in LINK.finditer(text):
-        target = match.group(1).strip().strip("<>")
+        target = match.group(1).strip().strip("<>").split(" ", 1)[0]
         parsed = urlsplit(target)
         if parsed.scheme in ("http", "https", "mailto", "codex") or parsed.netloc:
             continue
@@ -66,15 +80,62 @@ def local_links(path: Path, repo: Path) -> list[str]:
                 f"{path.relative_to(repo)}: unsupported local reference: {target}"
             )
             continue
-        if not parsed.path:
-            continue
-        resolved = (path.parent / unquote(parsed.path)).resolve()
+        resolved = (
+            (path.parent / unquote(parsed.path)).resolve() if parsed.path else path
+        )
         if not resolved.is_relative_to(repo):
             errors.append(
                 f"{path.relative_to(repo)}: reference escapes project: {target}"
             )
         elif not resolved.exists():
             errors.append(f"{path.relative_to(repo)}: missing reference: {target}")
+        elif (
+            parsed.fragment
+            and resolved.suffix == ".md"
+            and unquote(parsed.fragment).lower() not in anchors(resolved)
+        ):
+            errors.append(f"{path.relative_to(repo)}: missing anchor: {target}")
+    return errors
+
+
+def named_paths(path: Path, repo: Path) -> list[str]:
+    """Code-formatted repository paths in an AGENTS.md file must exist."""
+    text = FENCE.sub("", path.read_text(encoding="utf-8"))
+    bases = (path.parent, repo)
+    return [
+        f"{path.relative_to(repo)}: missing path: {name}"
+        for name in dict.fromkeys(CODE_PATH.findall(text))
+        # Git refs such as origin/main are not paths: require a known first part.
+        if any((base / name.split("/")[0]).exists() for base in bases)
+        and not any((base / name).exists() for base in bases)
+    ]
+
+
+def markdown_files(repo: Path) -> list[Path]:
+    listed = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "-z", "--", "*.md"],
+        check=False,
+        capture_output=True,
+    )
+    if listed.returncode == 0:
+        names = listed.stdout.decode("utf-8").split("\0")
+        return [repo / name for name in names if name]
+    return [
+        path
+        for path in repo.rglob("*.md")
+        if not {"node_modules", ".git"} & set(path.relative_to(repo).parts)
+    ]
+
+
+def guidance_errors(repo: Path) -> list[str]:
+    errors = []
+    skills = repo / ".agents" / "skills"
+    for path in markdown_files(repo):
+        if path.is_relative_to(skills) or not path.is_file():
+            continue
+        errors.extend(local_links(path, repo))
+        if path.name == "AGENTS.md":
+            errors.extend(named_paths(path, repo))
     return errors
 
 
@@ -262,7 +323,7 @@ def check(repo: Path, upstream: Path | None = None) -> list[str]:
             folder = upstream / entry["source_path"]
             if file_hashes(folder) != entry["source_files"]:
                 errors.append(f"upstream source digest mismatch: {entry['name']}")
-    return errors
+    return errors + guidance_errors(repo)
 
 
 def main() -> int:
@@ -281,7 +342,7 @@ def main() -> int:
         for error in errors:
             print(error)
         return 1
-    print("Project skills: metadata, references, scope, license, and inventory passed.")
+    print("Agent guidance: skills, links, anchors, and AGENTS.md paths passed.")
     return 0
 
 
