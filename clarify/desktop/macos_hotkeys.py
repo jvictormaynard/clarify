@@ -14,6 +14,7 @@ if __package__:
         KEY_DOWN,
         KEY_UP,
         TAP_DISABLED,
+        InputMonitoringRequired,
         open_keyboard_listener,
     )
 else:
@@ -22,6 +23,7 @@ else:
         KEY_DOWN,
         KEY_UP,
         TAP_DISABLED,
+        InputMonitoringRequired,
         open_keyboard_listener,
     )
 
@@ -396,6 +398,8 @@ class MacGlobalHotkeyBackend(QObject):
                     if combo in optional:
                         unavailable.append(label)
                         continue
+                    if isinstance(error, InputMonitoringRequired):
+                        raise
                     raise OSError(f"Could not register {label}. {error}") from None
                 additions[combo] = (number, handle)
         except Exception:

@@ -1,13 +1,14 @@
 import { stopRecordingPlayback } from "./settings/recording-playback";
 import { t } from "./i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, LoaderCircle, UserRound, PanelLeft } from "lucide-react";
+import { LoaderCircle, UserRound, PanelLeft } from "lucide-react";
 import { Titlebar } from "./components/titlebar";
 import { Button } from "./components/ui";
 import { SettingsNavigation, shortcutKeys } from "./components/settings-navigation";
 import { WorkspaceHeader } from "./components/workspace-header";
 import { ClarifyLogo } from "./components/clarify-logo";
 import { SettingsDialog } from "./components/settings-dialog";
+import { SettingsError } from "./components/settings-error";
 import { TextActionEditor } from "./components/text-action-editor";
 import { TextProfileEditor } from "./components/text-profile-editor";
 import { HomePage } from "./pages/home-page";
@@ -94,7 +95,7 @@ export function App() {
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
-  const { state, mainPage, settingsOpen, error, saved, saving, discardingDrafts } = controller;
+  const { state, mainPage, settingsOpen, saved, saving, discardingDrafts } = controller;
   useEffect(() => {
     if (state?.audioPlaybackStopRequest) void stopRecordingPlayback(state.audioPlaybackStopRequest).catch(() => {});
   }, [state?.audioPlaybackStopRequest]);
@@ -138,12 +139,7 @@ export function App() {
               {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate}
                 title={mainPage === "history" ? t("Bem-vindo de volta") : undefined}
                 subtitle={mainPage === "history" ? t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut: shortcutKeys(dictationShortcut).join(" + ") || t("Atalho de ditado") }) : undefined} />}
-              {error && (
-                <div role="alert" className="error settings-error">
-                  <AlertCircle size={17} />
-                  <span>{t(error)}</span>
-                </div>
-              )}
+              <SettingsError controller={controller} />
               {!pageState ? (
                 <div className="connection" role="status">
                   <LoaderCircle className="spin" size={22} />{t("Conectando ao Clarify…")}</div>
