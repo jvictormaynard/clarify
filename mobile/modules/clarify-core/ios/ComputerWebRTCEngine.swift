@@ -1,4 +1,5 @@
 #if canImport(WebKit)
+import CoreFoundation
 import Foundation
 import OSLog
 import WebKit
@@ -136,6 +137,13 @@ import WebKit
       close(); throw error
     }
   }
+  static func responseStatus(_ value: Any?) -> Int? {
+    // WebKit can bridge a JavaScript integer as a double-backed NSNumber.
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+      let code = Int(exactly: number.doubleValue), (200...599).contains(code) else { return nil }
+    return code
+  }
+
   func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
     guard !closed, view != nil, let url = request.url, url.path.hasPrefix("/v1/computer/"),
       !["/v1/computer/pair", "/v1/computer/remote"].contains(url.path),
@@ -158,8 +166,8 @@ import WebKit
     // A transport error retires the connection; it never replays this request.
     let timeout = Int(max(1, min(120000, request.timeoutInterval * 1000)))
     let raw = try await invoke(value, timeout: timeout)
-    guard !closed, let reply = raw as? [String: Any], let code = ComputerJSON.integer(reply["status"]),
-      (200...599).contains(code), let body = reply["body"],
+    guard !closed, let reply = raw as? [String: Any], let code = Self.responseStatus(reply["status"]),
+      let body = reply["body"],
       let data = try? JSONSerialization.data(withJSONObject: body), data.count <= ComputerProtocolLimits.maximumResponseBytes,
       let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: [:]) else { throw ComputerFailure.invalidResponse }
     statusCode = code
@@ -172,8 +180,8 @@ import WebKit
       "authorization": "Bearer " + token, "body": body]
     guard try JSONSerialization.data(withJSONObject: value).count <= (action == "feed" ? 32768 : 8192) else { throw ComputerFailure.invalidResponse }
     let raw = try await invoke(value, timeout: action == "finish" ? 100000 : 15000)
-    guard !closed, let reply = raw as? [String: Any], let code = ComputerJSON.integer(reply["status"]),
-      (200...599).contains(code), let body = reply["body"] else { throw ComputerFailure.invalidResponse }
+    guard !closed, let reply = raw as? [String: Any], let code = Self.responseStatus(reply["status"]),
+      let body = reply["body"] else { throw ComputerFailure.invalidResponse }
     let data = try JSONSerialization.data(withJSONObject: body)
     _ = try ComputerJSON.object(data, maximum: ComputerProtocolLimits.maximumResponseBytes)
     return (data, code)
