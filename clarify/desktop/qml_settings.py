@@ -2088,7 +2088,11 @@ class QmlSettingsController(QObject):
             request=action == "request" and previous == "request",
             retry_unavailable=action == "check",
         )
-        if action == "open" and self._input_monitoring_status != "allowed":
+        # Accessibility can report access while the event tap still needs Input
+        # Monitoring. An explicit request from that state still opens the pane.
+        if action == "open" and (
+            self._input_monitoring_status != "allowed" or previous == "allowed"
+        ):
             return self._open_privacy_settings("Privacy_ListenEvent")
         return True
 

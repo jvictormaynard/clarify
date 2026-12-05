@@ -22,6 +22,15 @@ _ACCESS_GRANTED = 0  # kIOHIDAccessTypeGranted
 _EVENT_MASK = sum(1 << kind for kind in (KEY_DOWN, KEY_UP, FLAGS_CHANGED, *MOUSE_DOWN))
 
 
+class InputMonitoringRequired(OSError):
+    """Settings show this source text translated, with a button to allow access."""
+
+    def __init__(self):
+        super().__init__(
+            "O macOS precisa da sua autorização para atalhos com Fn ou só modificadores."
+        )
+
+
 @cache
 def _quartz():
     return ct.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
@@ -59,9 +68,9 @@ def open_keyboard_listener(receive):
     if macos_clipboard.accessibility_allowed():
         try:
             return _AppKitKeyboardListener(receive)
-        except OSError:
+        except OSError as error:
             if not input_monitoring_allowed():
-                raise
+                raise InputMonitoringRequired() from error
     return _QuartzKeyboardListener(receive)
 
 
@@ -124,9 +133,7 @@ class _QuartzKeyboardListener:
             return function
 
         if not input_monitoring_allowed():
-            raise OSError(
-                "Allow Clarify in macOS Settings > Privacy & Security > Input Monitoring."
-            )
+            raise InputMonitoringRequired()
 
         ptr, uint, mask = ct.c_void_p, ct.c_uint32, ct.c_uint64
         create = bind(

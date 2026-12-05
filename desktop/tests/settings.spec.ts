@@ -209,6 +209,78 @@ settingsScenario({ locale: "en" }, () => {
     await expect(page.getByRole("heading", { name: "Decisions" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("generated.png") });
   });
+
+  test("a missing Input Monitoring permission shows a translated error with its fix", async ({ page }, testInfo) => {
+    await page.evaluate(() => {
+      const testWindow = window as any;
+      const settings = testWindow.__testSettings;
+      const call = window.clarifyDesktop!.call.bind(window.clarifyDesktop!);
+      testWindow.__inputMonitoring = { status: "request", requests: [] as string[] };
+      const withStatus = (value: any) => value && typeof value === "object" && !Array.isArray(value)
+        ? { ...value, inputMonitoringStatus: testWindow.__inputMonitoring.status } : value;
+      testWindow.__testSettings = async (request: { method: string; args: unknown[] }) => {
+        if (request.method !== "inputMonitoringCommand") return withStatus(await settings(request));
+        testWindow.__inputMonitoring.requests.push(request.args[0]);
+        // macOS shows no prompt after an earlier denial; only System Settings can allow access.
+        if (request.args[0] === "request") testWindow.__inputMonitoring.status = "settings";
+        if (request.args[0] === "open" && testWindow.__inputMonitoring.grantOnOpen) testWindow.__inputMonitoring.status = "allowed";
+        return withStatus(await settings({ method: "snapshot", args: [] }));
+      };
+      window.clarifyDesktop!.call = async (channel, method, args) => {
+        if (channel === "settings" && (method === "savePreference" || method === "saveTextAction") && testWindow.__inputMonitoring.status !== "allowed") {
+          // Electron adds this prefix to every rejected IPC call.
+          throw new Error("Error invoking remote method 'clarify:call': Error: O macOS precisa da sua autorização para atalhos com Fn ou só modificadores.");
+        }
+        return call(channel, method, args);
+      };
+    });
+    await navigate(page, "Style");
+    await page.getByRole("combobox", { name: "Output language", exact: true }).click();
+    await page.getByRole("option", { name: "Español", exact: true }).click();
+    const alert = page.getByRole("alert");
+    const message = "macOS needs your permission for shortcuts that use Fn or only modifier keys.";
+    await expect(alert).toContainText(message);
+    await alert.getByRole("button", { name: "Allow global shortcuts" }).click();
+    // The notice stays until access is allowed, and the next step opens System Settings.
+    const open = alert.getByRole("button", { name: "Open Input Monitoring" });
+    await expect(open).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-error.png") });
+    await page.setViewportSize({ width: 640, height: 760 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-error-compact.png") });
+    await open.click();
+    await expect(open).toBeEnabled();
+    expect(await page.evaluate(() => (window as any).__inputMonitoring.requests)).toEqual(["request", "open"]);
+    await page.evaluate(() => { (window as any).__inputMonitoring.status = "allowed"; });
+    await expect(alert).toHaveCount(0);
+    // The failed change was not saved. The confirmation tells the user to make it again.
+    const allowed = page.locator(".settings-notice");
+    await expect(allowed).toHaveText("macOS allowed access. Make the change again.");
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-allowed-compact.png") });
+    await page.setViewportSize({ width: 1040, height: 760 });
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-allowed.png") });
+    await page.getByRole("combobox", { name: "Output language", exact: true }).click();
+    await page.getByRole("option", { name: "Español", exact: true }).click();
+    await expect(allowed).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Output language", exact: true })).toContainText("Español");
+
+    await page.evaluate(() => { (window as any).__inputMonitoring.status = "settings"; });
+    await navigate(page, "Actions");
+    await page.getByRole("button", { name: "New action", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New action", exact: true });
+    await editor.getByRole("textbox", { name: "Action name", exact: true }).fill("Summary");
+    await editor.getByRole("textbox", { name: "Action instructions", exact: true }).fill("Summarize the text.");
+    await editor.getByRole("button", { name: "Save action", exact: true }).click();
+    await expect(editor.getByRole("alert")).toContainText(message);
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-editor.png") });
+    // Access can be allowed before the click finishes. The confirmation must still appear.
+    await page.evaluate(() => { (window as any).__inputMonitoring.grantOnOpen = true; });
+    await editor.getByRole("button", { name: "Open Input Monitoring" }).click();
+    await expect(editor.locator(".settings-notice")).toHaveText("macOS allowed access. Make the change again.");
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-editor-allowed.png") });
+    await editor.getByRole("button", { name: "Save action", exact: true }).click();
+    await expect(editor.locator(".settings-notice")).toHaveCount(0);
+  });
 });
 
 test("diagnostics are generated on request, reviewed and saved locally", async ({ page }, testInfo) => {

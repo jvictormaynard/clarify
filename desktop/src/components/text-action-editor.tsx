@@ -1,6 +1,7 @@
 import { InputMonitoringButton } from "./input-monitoring-button";
 import { ShortcutButton } from "./shortcut-button";
 import { useId } from "react";
+import { ErrorBanner, SettingsNotice, inputMonitoringRequired, useInputMonitoringFix } from "./settings-error";
 import { t } from "../i18n";
 import { isMacDesktop } from "../platform";
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -18,6 +19,13 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
   const profile = profiles.find(item => item.id === editor?.action.processingProfileId);
   const unavailable = !profile || !profile.enabled || !profile.available || !editor?.action.enabled;
   const contextChanged = !!editor && editor.context !== c.state.textActionContext;
+  const permission = useInputMonitoringFix(c);
+  const restoreRequired = c.state.textActionMutation?.restoreRequired;
+  // Every later operation clears the notice, so it is newer than the save error that it replaces.
+  const notice = !contextChanged && c.notice;
+  const restoreHint = t("Atualize as ações para concluir a recuperação. Seu rascunho será mantido.");
+  const refreshButton = !a.using && !contextChanged && <Button disabled={a.saving || a.capturing || a.captureStarting} loading={a.refreshing}
+    onClick={() => void a.refresh()}>{t("Atualizar ações")}</Button>;
   return <>
     <Dialog open={!!editor} onOpenChange={open => { if (!open) void a.close(); }}>
       <DialogPopup className="text-action-editor max-w-4xl" bottomStickOnMobile={false} finalFocus={a.opener}>
@@ -26,14 +34,13 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
         </DialogHeader>
         {editor && <div className="text-action-editor-content">
           {/* Refresh is a recovery step. It appears only with the problem that it solves. */}
-          {(a.error || contextChanged || c.state.textActionMutation?.restoreRequired) && <div className="action-editor-recovery">
-            <div>
-              {(a.error || contextChanged) && <p className="error" role="alert">{t(a.error || "A conta ou o servidor mudou. Copie suas instruções antes de fechar este editor.")}</p>}
-              {c.state.textActionMutation?.restoreRequired && <p className="hint" role="status">{t("Atualize as ações para concluir a recuperação. Seu rascunho será mantido.")}</p>}
-            </div>
-            {!a.using && !contextChanged && <Button disabled={a.saving || a.capturing || a.captureStarting} loading={a.refreshing}
-              onClick={() => void a.refresh()}>{t("Atualizar ações")}</Button>}
-          </div>}
+          {permission.active ? <ErrorBanner message={inputMonitoringRequired}>{permission.button}</ErrorBanner>
+            : notice ? <SettingsNotice message={notice} />
+            : (a.error || contextChanged) ? <ErrorBanner message={a.error || "A conta ou o servidor mudou. Copie suas instruções antes de fechar este editor."}>{refreshButton}</ErrorBanner>
+            : restoreRequired && <div className="action-editor-recovery">
+              <p className="hint" role="status">{restoreHint}</p>{refreshButton}
+            </div>}
+          {!permission.active && !notice && (a.error || contextChanged) && restoreRequired && <p className="hint action-editor-restore" role="status">{restoreHint}</p>}
           <div className="page-content">
             {!a.using && <>
             {a.conflict && <Section title={t("A versão salva mudou")} grouped={false}>
