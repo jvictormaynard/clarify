@@ -9,7 +9,7 @@
 ## Validation
 
 <!-- List commands and results. Mark unavailable or irrelevant native checks
-     below. Small design PRs do not need Rust, an EXE, MSI or an Apple account.
+     below. Small design PRs do not need an EXE, MSI or an Apple account.
      CI selects checks from the changed files; see CONTRIBUTING.md. -->
 
 - Checks run:

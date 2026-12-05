@@ -172,7 +172,7 @@ an EXE build. Documentation needs repository checks. Python behavior needs the
 Python suite. Native integration and release candidates still need Windows acceptance.
 See [CI selection](ci-delivery.md) and [Contributing](../CONTRIBUTING.md).
 
-Repository-specific tests live in `tests/unit/test_repositories.py` and
+Repository-specific tests live in
 `tests/compatibility/test_workflow_config.py` and `tests/contract/test_workflow_config.py`. They cover legacy file loading, the ordered
 flat-to-workflow migration, independent routes, canonical model IDs,
 capability/custom-endpoint validation, future/unknown fields, atomic writes,
@@ -202,25 +202,20 @@ restores the provider's canonical default model and prompt for that scope.
 Provider API keys remain resolved through the secure `SecretStore` and are not
 part of a workflow route or its diagnostics.
 
-After a Windows package is built, the executable can validate its actual
-credential backend without touching the developer profile:
+The legacy `app.py` CLI provides `secret-store-self-test`. CI runs it from
+source on Windows to check the real credential backend without touching the
+developer profile:
 
 ```powershell
-.\dist\Clarify.exe secret-store-self-test
+python -c "import sys; sys.argv = ['app.py', 'secret-store-self-test']; import app; raise SystemExit(app._run_cli(['secret-store-self-test']))"
 ```
 
-The command writes non-production markers to a temporary directory through the
-same `LocalConfigRepository` used by the UI, creates a fresh repository/store
-instance to verify restart reads, constructs the provider connections used by
-the adapters, and then deletes every entry. It also verifies that neither the
-marker values nor `gemini_api_key`, `openai_api_key`, or `groq_api_key` are
-present in the temporary `config.json`. It prints only safe booleans, a success
-flag, and provider names when stdout is available.
-Because the release executable is a `--windowed` PyInstaller package, CI uses
-`secret-store-self-test --result-file <runner-temp-file>` and validates that
-file plus the exit code. A non-zero exit means the packaged backend is
-unavailable or failed its config-isolation, read-back, provider-use, or
-delete checks.
+It writes non-production markers to a temporary directory through the same
+`LocalConfigRepository` used by the UI, reads them back from a fresh store,
+constructs the provider connections, and deletes every entry. It also verifies
+that no marker or provider key is present in the temporary `config.json`. A
+non-zero exit means the backend failed one of these checks. The packaged
+`Clarify.exe` does not include this command.
 
 ### Manual provider-key acceptance
 

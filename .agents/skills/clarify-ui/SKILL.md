@@ -5,7 +5,6 @@ description: "Design, implement, or review Clarify desktop and mobile UI with sh
 
 Read the [desktop design system](../../../docs/desktop-design-system.md) for
 desktop work or the [mobile guide](../../../mobile/AGENTS.md) for mobile work.
-Follow the [delivery workflow](../../../docs/agents/workflow.md) for validation.
 
 ## Emil workflows
 
@@ -23,7 +22,6 @@ when no more specific skill applies.
   frontend dependency. Check the existing stack first.
 - Use [`animate`](../animate/SKILL.md) for web motion, [`choreograph`](../choreograph/SKILL.md)
   for coordinated motion, and [`gestures`](../gestures/SKILL.md) for web gestures.
-  Read the [Clarify motion notes](references/motion.md) for shell-specific checks.
 - Use [`animate-expo`](../animate-expo/SKILL.md) for React Native motion and
   gestures. Use [`mobile-native`](../mobile-native/SKILL.md) for mobile web.
 - Use [`break-ui`](../break-ui/SKILL.md) to stress-test applicable data and states.
@@ -35,26 +33,7 @@ when no more specific skill applies.
 
 Apply the upstream method in Clarify's existing components and platform.
 The desktop design system and mobile guide govern shared tokens, dependencies,
-and native behavior. If the user made design corrections during the session,
+and native behavior. Keep capture, progress and completion feedback immediate;
+check interruption and reduced motion in the real shell, and say which platform
+you could verify. If the user made design corrections during the session,
 follow [`learn-taste`](../learn-taste/SKILL.md) at the close of the UI workflow.
-Use the existing design system or mobile guide for approved project rules.
-Follow the delivery workflow for worktree isolation, test data, evidence,
-and which actions the request authorizes.
-
-## Clarify UI checks
-
-1. Name the user's task, the next action, and how they can recover. Start with
-   the shortest supported path. Show detailed choices and setup instructions
-   where the user needs them. Keep errors beside their controls.
-2. Find the closest existing screen and its shared controls. Compose those
-   controls with semantic colors and tokens. Keep the primary action easy to
-   find. Use a short label that describes its effect. Use borders, icons, and
-   motion only when they clarify an action, state, or relationship.
-3. Check the flow in its actual shell. Use keyboard or touch as applicable.
-   Cover relevant empty, loading, failure, and retry states. Check focus,
-   long text, compact windows, and reduced motion. Tell the user which platform
-   you could verify.
-
-Read [interaction checks](references/interaction.md) when layout, focus, or
-state transitions change. See the [source audit](../../../docs/agents/skill-audit.md)
-for source pins and licenses.

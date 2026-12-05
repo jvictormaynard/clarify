@@ -10,8 +10,7 @@ metadata:
 
 Use this skill whenever you write, edit, translate, or review project prose,
 including short interface text and project communications, in every language.
-Follow the [project workflow](../../../docs/agents/workflow.md) and the language
-rules in [AGENTS.md](../../../AGENTS.md). Use simple, controlled English with
+Follow the language rules in [AGENTS.md](../../../AGENTS.md). Use simple, controlled English with
 João Victor, or simple, controlled Portuguese when he writes in Portuguese.
 
 ## Preserve meaning and evidence
