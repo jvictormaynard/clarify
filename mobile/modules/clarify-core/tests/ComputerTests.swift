@@ -83,6 +83,15 @@ final class ComputerTests: XCTestCase {
     XCTAssertEqual(f.requests.map { $0.httpMethod }, ["GET"])
     XCTAssertEqual(f.requests.first?.url?.absoluteString, Self.route.url + "/v1/computer/status")
   }
+  @MainActor func testWebKitNumericResponseStatus() {
+    // WKWebView bridges JavaScript numbers as double-backed NSNumbers.
+    XCTAssertEqual(ComputerWebRTCEngine.responseStatus(NSNumber(value: 200.0)), 200)
+    XCTAssertEqual(ComputerWebRTCEngine.responseStatus(NSNumber(value: 502.0)), 502)
+    for invalid: Any in [199.0, 600.0, 200.5, Double.infinity, true, "200"] {
+      XCTAssertNil(ComputerWebRTCEngine.responseStatus(invalid), "\(invalid)")
+    }
+  }
+
   @MainActor func testLiveUsesOneClaimAndFinalWithoutWAVUpload() async throws {
     let f = Fixture(paired: true), peer = RTCPeer()
     peer.live = true
