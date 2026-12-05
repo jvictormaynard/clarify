@@ -711,6 +711,12 @@ class QmlSettingsControllerTests(unittest.TestCase):
                     )
                     permission.return_value = True
                     self.assertEqual(command("check"), "allowed")
+                    # A listener failure can still need the pane after access is reported.
+                    open_url.reset_mock()
+                    self.assertEqual(command("open"), "allowed")
+                    self.assertEqual(
+                        open_url.call_args.args[0].query(), "Privacy_ListenEvent"
+                    )
                     apply_hotkeys.assert_not_called()
                     can_change.return_value = True
                     controller.refresh_input_monitoring()

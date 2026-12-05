@@ -430,6 +430,38 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
         finally:
             backend.stop()
 
+    def test_missing_input_monitoring_keeps_its_translatable_error(self):
+        import json
+
+        from clarify.desktop.macos_keyboard import InputMonitoringRequired
+
+        native = SimpleNamespace(
+            register=lambda combo, number: combo, unregister=Mock(), close=Mock()
+        )
+
+        def open_keyboard(_receive):
+            raise InputMonitoringRequired()
+
+        backend = MacGlobalHotkeyBackend(
+            default_hotkeys(),
+            native_factory=lambda _receive: native,
+            keyboard_factory=open_keyboard,
+        )
+        try:
+            backend.start(FakeWindow())
+            settings = default_hotkeys().with_hotkey(HotkeyAction.RECORDING, "Fn+Alt")
+            with self.assertRaises(InputMonitoringRequired) as raised:
+                backend.reconfigure(settings)
+            # Settings translate this exact text and offer the Input Monitoring fix.
+            strings = json.loads(
+                (Path(__file__).parents[2] / "shared/ui_strings.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertIn(str(raised.exception), strings)
+        finally:
+            backend.stop()
+
     def test_failed_reconfigure_keeps_the_previous_actions(self):
         app = QApplication.instance() or QApplication([])
         settings = (
