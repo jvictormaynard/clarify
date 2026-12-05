@@ -278,8 +278,15 @@ settingsScenario({ locale: "en" }, () => {
     await editor.getByRole("button", { name: "Open Input Monitoring" }).click();
     await expect(editor.locator(".settings-notice")).toHaveText("macOS allowed access. Make the change again.");
     await page.screenshot({ path: testInfo.outputPath("input-monitoring-editor-allowed.png") });
+    // A newer local error replaces the confirmation.
+    const name = editor.getByRole("textbox", { name: "Action name", exact: true });
+    await name.fill("");
     await editor.getByRole("button", { name: "Save action", exact: true }).click();
+    await expect(editor.getByRole("alert")).toBeVisible();
     await expect(editor.locator(".settings-notice")).toHaveCount(0);
+    await name.fill("Summary");
+    await editor.getByRole("button", { name: "Save action", exact: true }).click();
+    await expect(editor.getByRole("alert")).toHaveCount(0);
   });
 });
 

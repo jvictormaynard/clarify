@@ -208,6 +208,8 @@ export function useSettings() {
   const [error, setError] = useState("");
   // A short confirmation after recovery. The next user operation clears it.
   const [notice, setNotice] = useState("");
+  // Background refreshes replace only their own error, never one from a user operation.
+  const automaticError = useRef("");
   const [callBusy, setBusy] = useState(false);
   const busy = callBusy || !!state?.accountState?.busy;
   const [routeLoading, setRouteLoading, routeLoadingRef] = useDraft(false);
@@ -353,8 +355,12 @@ export function useSettings() {
     pending.current += 1;
     pendingOperations.current += 1;
     setBusy(true);
-    setError("");
-    if (!automatic) setNotice("");
+    const previousAutomaticError = automaticError.current;
+    automaticError.current = "";
+    if (!automatic) {
+      setError("");
+      setNotice("");
+    } else if (previousAutomaticError) setError(error => error === previousAutomaticError ? "" : error);
     setSaved(false);
     const result = (async () => {
       try {
@@ -369,7 +375,9 @@ export function useSettings() {
         failedOperation.current = true;
         if (generation === lifetime.current) {
           if (error instanceof SettingsOperationError) acceptState(error.snapshot);
-          setError(error instanceof Error ? error.message : String(error));
+          const message = error instanceof Error ? error.message : String(error);
+          if (automatic) automaticError.current = message;
+          setError(message);
         }
         return false as const;
       } finally {
