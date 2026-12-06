@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { ArrowUp, Check, Copy, MessagesSquare, NotebookPen, SquarePen, Square, X } from "lucide-react";
 import { Button, Confirm, TextArea } from "../components/ui";
 import { meetingError, meetingFormat, meetingText as m } from "../pages/meetings-copy";
@@ -16,49 +16,40 @@ import {
 import { MarkdownText } from "./markdown";
 
 const errorCode = (error: unknown) => error instanceof Error ? error.message : "assistant_failed";
+type Action = "copy" | "notes";
 
 /**
- * The meeting window's chat. The composer stays at the bottom on every tab; the
- * card above it shows the conversation, newest at the bottom. Python owns the
- * request, its route and the saved messages. This view only renders them.
+ * The chat state shared by the meeting window and the pill. Python owns the
+ * request, its route and the saved messages; this hook only follows them.
  */
-export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, onAddToNotes }: {
+export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAddToNotes }: {
   meetingId: string;
-  assistant?: AssistantState;
+  assistant?: AssistantState | null;
   readOnly?: boolean;
-  openModels: () => void;
-  onAddToNotes: (text: string) => void;
+  onAsked?: () => void;
+  onAddToNotes?: (text: string) => void;
 }) {
   const route = assistant?.route ?? null;
   const job = assistant?.job?.meetingId === meetingId ? assistant.job : null;
   const revision = assistant?.revision ?? 0;
   const streaming = job?.status === "streaming";
+  const supported = !!assistant;
   const [history, setHistory] = useState<AssistantMessage[]>([]);
   const [loaded, setLoaded] = useState(-1);
   const [historyError, setHistoryError] = useState(false);
-  const [open, setOpen] = useState(false);
-  // A card opened from the keyboard appears at once. Only a pointer gets the entrance.
-  const [instant, setInstant] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [consent, setConsent] = useState<string | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [clearing, setClearing] = useState(false);
-  const [done, setDone] = useState<{ seq: number; action: "copy" | "notes" } | null>(null);
+  const [done, setDone] = useState<{ seq: number; action: Action } | null>(null);
   const ticket = useRef(0);
-  const log = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const follow = useRef(true);
-  const fieldId = useId();
-  const headingId = useId();
 
   const load = useCallback(async (target: number) => {
     const current = ++ticket.current;
     try {
       const messages = await assistantHistory(meetingId);
       if (current !== ticket.current) return;
-      // A failed or older backend must not break the meeting editor around the chat.
+      // A failed or older backend must not break the surface around the chat.
       setHistory(Array.isArray(messages) ? messages : []);
       setHistoryError(false);
       setLoaded(target);
@@ -66,38 +57,24 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       if (current === ticket.current) setHistoryError(true);
     }
   }, [meetingId]);
-  const supported = assistant !== undefined;
   useEffect(() => { if (supported) void load(revision); }, [load, revision, supported]);
-
-  // An answer started from another surface, such as the pill, opens the card.
-  const requestId = job?.requestId;
-  useEffect(() => {
-    if (requestId) {
-      follow.current = true;
-      setOpen(true);
-    }
-  }, [requestId]);
 
   // Until the saved answer arrives, the live job stands in for it.
   const pending: AssistantJob | null = job && (streaming || loaded < revision) ? job : null;
   const last = history.at(-1);
   // Python saves the question before it starts the answer. Show it until that copy loads.
-  const pendingQuestion = pending && !(last?.role === "user" && last.text === pending.question);
+  const pendingQuestion = !!pending && !(last?.role === "user" && last.text === pending.question);
   const lastAnswer = [...history].reverse().find(message => message.role === "assistant");
 
-  useLayoutEffect(() => {
-    const box = log.current;
-    if (box && follow.current) box.scrollTop = box.scrollHeight;
-  }, [history, pending?.text, open]);
-
+  const askedLatest = useRef(onAsked);
+  askedLatest.current = onAsked;
   const ask = async (question: string) => {
     setError("");
     setSending(true);
     try {
       await assistantAsk(meetingId, question);
       setDraft(current => current.trim() === question ? "" : current);
-      follow.current = true;
-      setOpen(true);
+      askedLatest.current?.();
     } catch (failure) {
       const code = errorCode(failure);
       if (code === "assistant_consent") setConsent(question);
@@ -127,14 +104,134 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     await ask(question);
   };
   const clear = async () => {
+    await assistantClear(meetingId);
+    setHistory([]);
+  };
+  // Finished answers are memoized. A stable handler keeps them from drawing and
+  // parsing again for every piece of a streaming answer.
+  const addLatest = useRef(onAddToNotes);
+  addLatest.current = onAddToNotes;
+  const act = useCallback((message: AssistantMessage, action: Action) => {
+    if (action === "copy") {
+      void meetingCopy(message.text)
+        .then(() => setDone({ seq: message.seq, action }))
+        .catch(() => setError("copyError"));
+    } else {
+      addLatest.current?.(message.text);
+      setDone({ seq: message.seq, action });
+    }
+  }, []);
+  const errorText = error === "askNewChatError" || error === "copyError"
+    ? m(error)
+    : error && meetingError(error, "askSetup");
+
+  return {
+    route, job, streaming, supported, history, historyError, pending, pendingQuestion, lastAnswer,
+    draft, setDraft, sending, consent, setConsent, done, error, setError, errorText,
+    send, stop, accept, clear, act, canAddToNotes: !!onAddToNotes && !readOnly,
+    hasConversation: history.length > 0 || !!pending,
+  };
+}
+type Chat = ReturnType<typeof useAssistantChat>;
+
+/** The conversation, newest at the bottom. It follows new text unless the user scrolled up. */
+export function AssistantLog({ chat, labelledBy, follow, log }: {
+  chat: Chat;
+  labelledBy: string;
+  follow: RefObject<boolean>;
+  log: RefObject<HTMLDivElement | null>;
+}) {
+  const { history, pending, pendingQuestion, lastAnswer, job, streaming, done, act, canAddToNotes } = chat;
+  useLayoutEffect(() => {
+    const box = log.current;
+    if (box && follow.current) box.scrollTop = box.scrollHeight;
+  }, [history, pending?.text, follow, log]);
+  return <div className="meeting-assistant-log" ref={log} role="log" aria-labelledby={labelledBy} aria-busy={streaming} tabIndex={0}
+    onScroll={event => {
+      const box = event.currentTarget;
+      follow.current = box.scrollHeight - box.scrollTop - box.clientHeight <= 32;
+    }}>
+    {chat.historyError && <p className="error" role="alert">{m("askHistoryError")}</p>}
+    {history.map(message => message.role === "user"
+      ? <p key={message.seq} className="meeting-assistant-question">{message.text}</p>
+      : <Answer key={message.seq} message={message} job={!pending && message === lastAnswer ? job : null}
+        done={done?.seq === message.seq ? done.action : null} canAddToNotes={canAddToNotes} onAction={act} />)}
+    {pending && <>
+      {pendingQuestion && <p className="meeting-assistant-question">{pending.question}</p>}
+      <div className="meeting-assistant-answer">
+        {pending.text ? <MarkdownText source={pending.text} streaming={pending.status === "streaming"} />
+          : pending.status === "streaming" && <p className="meeting-assistant-status" role="status">
+            <span className="meeting-assistant-thinking" aria-hidden="true" />{m("askThinking")}
+          </p>}
+        {pending.status === "error" && <p className="error" role="alert">{meetingError(pending.error, "askSetup")}</p>}
+      </div>
+    </>}
+  </div>;
+}
+
+/** Send, or Stop while an answer streams. */
+export function AssistantSend({ chat, onSend }: { chat: Chat; onSend: () => void }) {
+  return chat.streaming
+    ? <Button size="icon" aria-label={m("askStop")} title={m("askStop")} onClick={chat.stop}><Square className="meeting-assistant-swap" aria-hidden="true" /></Button>
+    : <Button variant="primary" size="icon" aria-label={m("askSend")} title={m("askSend")} loading={chat.sending}
+      disabled={!chat.draft.trim() || chat.sending} onClick={onSend}>
+      {/* Send returns after Stop with the same swap; it does not animate on first render. */}
+      {!chat.sending && <ArrowUp className={chat.job ? "meeting-assistant-swap" : undefined} aria-hidden="true" />}
+    </Button>;
+}
+
+/** Enter sends; Shift+Enter adds a line; an input method can still compose. */
+export const sendOnEnter = (send: () => void) => (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    event.preventDefault();
+    send();
+  }
+};
+
+/**
+ * The meeting window's chat. The composer stays at the bottom on every tab; the
+ * card above it shows the conversation, newest at the bottom.
+ */
+export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, onAddToNotes }: {
+  meetingId: string;
+  assistant?: AssistantState;
+  readOnly?: boolean;
+  openModels: () => void;
+  onAddToNotes: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // A card opened from the keyboard appears at once. Only a pointer gets the entrance.
+  const [instant, setInstant] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const log = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const follow = useRef(true);
+  const fieldId = useId();
+  const headingId = useId();
+  const chat = useAssistantChat({
+    meetingId, assistant, readOnly, onAddToNotes,
+    onAsked: () => { follow.current = true; setOpen(true); },
+  });
+  const { route, consent, setConsent } = chat;
+
+  // An answer started from another surface, such as the pill, opens the card.
+  const requestId = chat.job?.requestId;
+  useEffect(() => {
+    if (requestId) {
+      follow.current = true;
+      setOpen(true);
+    }
+  }, [requestId]);
+
+  const clear = async () => {
     setClearing(true);
     try {
-      await assistantClear(meetingId);
+      await chat.clear();
       setConfirmClear(false);
-      setHistory([]);
       field.current?.focus();
     } catch {
-      setError("askNewChatError");
+      chat.setError("askNewChatError");
       setConfirmClear(false);
     } finally {
       setClearing(false);
@@ -144,94 +241,42 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     setOpen(false);
     field.current?.focus();
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      setInstant(true);
-      send();
-    }
-  };
-  // Finished answers are memoized. A stable handler keeps them from drawing and
-  // parsing again for every piece of a streaming answer.
-  const addLatest = useRef(onAddToNotes);
-  addLatest.current = onAddToNotes;
-  const act = useCallback((message: AssistantMessage, action: "copy" | "notes") => {
-    if (action === "copy") {
-      void meetingCopy(message.text)
-        .then(() => setDone({ seq: message.seq, action }))
-        .catch(() => setError("copyError"));
-    } else {
-      addLatest.current(message.text);
-      setDone({ seq: message.seq, action });
-    }
-  }, []);
 
   const provider = route?.label ?? "";
-  const unavailable = !route || readOnly;
-  const hasConversation = history.length > 0 || !!pending;
-  const errorText = error === "askNewChatError" || error === "copyError"
-    ? m(error === "copyError" ? "copyError" : "askNewChatError")
-    : error && meetingError(error, "askSetup");
-
-  if (!supported) return null;
+  if (!chat.supported) return null;
   return <section className="meeting-assistant" aria-labelledby={headingId}
     onKeyDown={event => { if (event.key === "Escape" && open && !consent && !confirmClear) { event.stopPropagation(); close(); } }}>
     <h2 id={headingId} className="sr-only">{m("assistant")}</h2>
-    {open && hasConversation && <div className="meeting-assistant-card" data-instant={instant || undefined}>
+    {open && chat.hasConversation && <div className="meeting-assistant-card" data-instant={instant || undefined}>
       <header className="meeting-assistant-header">
         <span>{m("assistant")}</span>
         <div className="meeting-assistant-tools">
           <Button variant="quiet" size="icon" aria-label={m("askNewChat")} title={m("askNewChat")}
-            disabled={streaming || clearing || readOnly} onClick={() => setConfirmClear(true)}><SquarePen aria-hidden="true" /></Button>
+            disabled={chat.streaming || clearing || readOnly} onClick={() => setConfirmClear(true)}><SquarePen aria-hidden="true" /></Button>
           <Button variant="quiet" size="icon" aria-label={m("askClose")} title={m("askClose")} onClick={close}><X aria-hidden="true" /></Button>
         </div>
       </header>
-      <div className="meeting-assistant-log" ref={log} role="log" aria-labelledby={headingId} aria-busy={streaming} tabIndex={0}
-        onScroll={event => {
-          const box = event.currentTarget;
-          follow.current = box.scrollHeight - box.scrollTop - box.clientHeight <= 32;
-        }}>
-        {historyError && <p className="error" role="alert">{m("askHistoryError")}</p>}
-        {history.map(message => message.role === "user"
-          ? <p key={message.seq} className="meeting-assistant-question">{message.text}</p>
-          : <Answer key={message.seq} message={message} job={!pending && message === lastAnswer ? job : null}
-            done={done?.seq === message.seq ? done.action : null} readOnly={readOnly} onAction={act} />)}
-        {pending && <>
-          {pendingQuestion && <p className="meeting-assistant-question">{pending.question}</p>}
-          <div className="meeting-assistant-answer">
-            {pending.text ? <MarkdownText source={pending.text} streaming={pending.status === "streaming"} />
-              : pending.status === "streaming" && <p className="meeting-assistant-status" role="status">
-                <span className="meeting-assistant-thinking" aria-hidden="true" />{m("askThinking")}
-              </p>}
-            {pending.status === "error" && <p className="error" role="alert">{meetingError(pending.error, "askSetup")}</p>}
-          </div>
-        </>}
-      </div>
+      <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />
     </div>}
-    <div className={`meeting-assistant-composer${unavailable ? " meeting-assistant-unavailable" : ""}`}>
+    <div className={`meeting-assistant-composer${!route || readOnly ? " meeting-assistant-unavailable" : ""}`}>
       <label className="sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
       {route && !readOnly ? <TextArea id={fieldId} ref={field} unstyled shellClassName="meeting-assistant-field" rows={1}
-        maxLength={4000} value={draft} placeholder={m("askPlaceholder")}
-        onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} />
+        maxLength={4000} value={chat.draft} placeholder={m("askPlaceholder")}
+        onChange={event => chat.setDraft(event.target.value)}
+        onKeyDown={sendOnEnter(() => { setInstant(true); chat.send(); })} />
         : <p className="hint meeting-assistant-setup">
           {readOnly ? meetingError("meeting_read_only") : m("askSetup")}
         </p>}
       {!route && !readOnly && <Button variant="text" onClick={openModels}>{m("askModels")}</Button>}
-      {route && !readOnly && !open && hasConversation && <Button variant="quiet" size="icon" aria-label={m("askOpen")} title={m("askOpen")}
+      {route && !readOnly && !open && chat.hasConversation && <Button variant="quiet" size="icon" aria-label={m("askOpen")} title={m("askOpen")}
         onClick={() => { follow.current = true; setInstant(false); setOpen(true); }}><MessagesSquare aria-hidden="true" /></Button>}
-      {route && !readOnly && (streaming
-        ? <Button size="icon" aria-label={m("askStop")} title={m("askStop")} onClick={stop}><Square className="meeting-assistant-swap" aria-hidden="true" /></Button>
-        : <Button variant="primary" size="icon" aria-label={m("askSend")} title={m("askSend")} loading={sending}
-          disabled={!draft.trim() || sending} onClick={() => { setInstant(false); send(); }}>
-          {/* Send returns after Stop with the same swap; it does not animate on first render. */}
-          {!sending && <ArrowUp className={job ? "meeting-assistant-swap" : undefined} aria-hidden="true" />}
-        </Button>)}
+      {route && !readOnly && <AssistantSend chat={chat} onSend={() => { setInstant(false); chat.send(); }} />}
     </div>
-    {errorText && <p className="error meeting-assistant-error" role="alert">{errorText}</p>}
+    {chat.errorText && <p className="error meeting-assistant-error" role="alert">{chat.errorText}</p>}
     <Confirm open={consent !== null} onOpenChange={next => { if (!next) setConsent(null); }}
       title={meetingFormat("askConsentTitle", { provider })} description={meetingFormat("askConsentHint", { provider })}>
       <Button onClick={() => setConsent(null)}>{m("cancel")}</Button>
-      <Button variant="primary" onClick={() => void accept()}>{meetingFormat("askConsentConfirm", { provider })}</Button>
+      <Button variant="primary" onClick={() => void chat.accept()}>{meetingFormat("askConsentConfirm", { provider })}</Button>
     </Confirm>
     <Confirm open={confirmClear} onOpenChange={next => { if (!next && !clearing) setConfirmClear(false); }}
       title={m("askNewChatTitle")} description={m("askNewChatHint")}>
@@ -241,12 +286,12 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   </section>;
 }
 
-const Answer = memo(function Answer({ message, job, done, readOnly, onAction }: {
+const Answer = memo(function Answer({ message, job, done, canAddToNotes, onAction }: {
   message: AssistantMessage;
   job: AssistantJob | null;
-  done: "copy" | "notes" | null;
-  readOnly?: boolean;
-  onAction: (message: AssistantMessage, action: "copy" | "notes") => void;
+  done: Action | null;
+  canAddToNotes: boolean;
+  onAction: (message: AssistantMessage, action: Action) => void;
 }) {
   const seconds = job?.durationMs != null && job.status === message.status
     ? (job.durationMs / 1000).toFixed(1) : null;
@@ -261,7 +306,7 @@ const Answer = memo(function Answer({ message, job, done, readOnly, onAction }: 
         <Button variant="quiet" size="icon" aria-label={m("askCopy")} title={m("askCopy")} onClick={() => onAction(message, "copy")}>
           {done === "copy" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <Copy aria-hidden="true" />}
         </Button>
-        {!readOnly && <Button variant="quiet" size="icon" aria-label={m("askAddNotes")} title={m("askAddNotes")} onClick={() => onAction(message, "notes")}>
+        {canAddToNotes && <Button variant="quiet" size="icon" aria-label={m("askAddNotes")} title={m("askAddNotes")} onClick={() => onAction(message, "notes")}>
           {done === "notes" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <NotebookPen aria-hidden="true" />}
         </Button>}
         {done && <span className="sr-only" role="status">{m(done === "copy" ? "copied" : "askAdded")}</span>}

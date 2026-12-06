@@ -714,6 +714,55 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   bridge.end(); assert.ok(e.app.quits);
 });
 
+test('the pill assistant reaches only the active meeting and takes focus only while the user types', async () => {
+  const e = fakeElectron(), input = new PassThrough(), output = new PassThrough(); let sent = ''; output.on('data', c => sent += c);
+  const {windows: {settings, pill}, bridge} = await startHost(e, input, output, e.passiveWindow, 'linux');
+  const event = win => ({sender: win.webContents, senderFrame: win.webContents.mainFrame});
+  e.handlers['clarify:renderer-ready'](event(settings)); e.handlers['clarify:renderer-ready'](event(pill));
+  const call = (method, args) => e.handlers['clarify:call'](event(pill), 'meetings', method, args);
+  const control = (method, value) => e.handlers['clarify:window'](event(pill), method, value);
+
+  // Without an active meeting the pill has no assistant and cannot take focus.
+  assert.throws(() => call('assistantAsk', ['note', 'When?']), /channel/);
+  control('assistantFocus', true);
+  assert.equal(pill.focusable, false);
+
+  const assistant = {route: {key: 'openai|api.openai.com'}, job: {requestId: 'r1', status: 'streaming'}, revision: 3};
+  input.write(JSON.stringify({event: 'meetings', state: {active: {status: 'recording', id: 'note'}, assistant}}) + '\n');
+  assert.deepEqual(pill.messages.at(-1).value.state.assistant, assistant);
+  for (const [method, args] of [['assistantAsk', ['note', 'When?']], ['assistantHistory', ['note']], ['assistantStop', ['r1']],
+    ['assistantConsent', ['openai|api.openai.com']], ['copy', ['Friday']]]) {
+    const reply = call(method, args);
+    const request = JSON.parse(sent.trim().split('\n').at(-1));
+    assert.deepEqual([request.channel, request.method, request.args], ['meetings', method, args]);
+    input.write(JSON.stringify({id: request.id, result: null}) + '\n'); await reply;
+  }
+  for (const [method, args] of [['assistantAsk', ['other', 'When?']], ['assistantStop', ['r0']], ['assistantConsent', ['groq|api.groq.com']],
+    ['assistantClear', ['note']], ['save', ['note', {notes: ''}]], ['get', ['note']]]) {
+    assert.throws(() => call(method, args), /channel/, method);
+  }
+
+  control('assistantFocus', true);
+  assert.equal(pill.focusable, true); assert.equal(pill.focused, true);
+  assert.equal(e.passiveWindow.changes.at(-1), false);
+  control('assistantFocus', false);
+  assert.equal(pill.focusable, false);
+  assert.equal(e.passiveWindow.changes.at(-1), true, 'the pill is passive again');
+
+  control('assistantHeight', 300);
+  assert.deepEqual(pill.getBounds(), {x: 630, y: 1080 - 572, width: 660, height: 572});
+  control('assistantHeight', 2000);
+  assert.equal(pill.getBounds().height, 272 + 432, 'the card stays within 40% of the screen');
+  assert.throws(() => control('assistantHeight', -1), /Invalid/);
+  assert.throws(() => control('assistantFocus', 'yes'), /Invalid/);
+
+  control('assistantFocus', true);
+  input.write('{"event":"meetings","state":{"active":null}}\n');
+  assert.equal(pill.focusable, false, 'an ended meeting releases the pill');
+  assert.equal(pill.getBounds().height, 272);
+  bridge.end();
+});
+
 test('preload exposes the native meeting capability and revokes hidden-window playback before capture', () => {
   for (const [platform, separate] of [['darwin', true], ['win32', true], ['linux', false]]) {
     const handlers = {}, effects = [];

@@ -36,6 +36,9 @@ async function startHost(
   let stopping = false, settingsPatch = {}, workflowState = null, ready = false;
   const windows = {}, loaded = new Set(), wantsVisible = {settings: false, meeting: false};
   let tray, trayLocale, pillShown = false, pillFocusable = false, hitTimer, interactive = false, regions = [];
+  // The meeting assistant in the pill: focus only while the user types, and
+  // extra height above the pill only while its card is open.
+  let assistantFocus = false, assistantHeight = 0;
   let meetingState, meetingAdmission, meetingMedia, meetingReleaseTimer;
   let meetingDraft = false, quitPending = false, meetingOpenPending = false, meetingTarget, meetingCreation;
   let activationPolicy, lastUserSurface = 'settings';
@@ -44,6 +47,7 @@ async function startHost(
   const meetingStatus = () => meetingState?.active?.status || (meetingState?.interruptedId ? 'interrupted' : undefined);
   const meetingIndicator = () => ({
     status: meetingStatus(), id: meetingState?.active?.id, level: meetingState?.level ?? 0,
+    ...(meetingState?.active && meetingState.assistant ? {assistant: meetingState.assistant} : {}),
   });
   let placementTimer;
   const index = path.resolve(__dirname, '../dist/index.html');
@@ -166,10 +170,10 @@ async function startHost(
     hitTimer = setInterval(hitTest, 25); hitTimer.unref();
   };
   const syncPillFocus = () => {
-    const panel = !meetingState?.active && (
+    const panel = (!meetingState?.active && (
       ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState?.surface)
       || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
-    );
+    )) || (assistantFocus && !!meetingState?.active);
     if (panel !== pillFocusable) {
       // Hide the active panel before removing its ability to take focus.
       if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
@@ -186,10 +190,12 @@ async function startHost(
       y: Math.round(bounds.y + bounds.height / 2),
     });
     const area = macWorkArea?.(display.id) ?? display.workArea;
+    // The assistant card grows the window upward, to at most 40% of the screen.
+    const height = 272 + Math.min(assistantHeight, Math.round(area.height * 0.4));
     const x = Math.round(area.x + (area.width - 660) / 2);
-    const y = Math.round(area.y + area.height - 272);
-    if (x !== bounds.x || y !== bounds.y || bounds.width !== 660 || bounds.height !== 272) {
-      win.setBounds({x, y, width: 660, height: 272});
+    const y = Math.round(area.y + area.height - height);
+    if (x !== bounds.x || y !== bounds.y || bounds.width !== 660 || bounds.height !== height) {
+      win.setBounds({x, y, width: 660, height});
     }
   };
   const syncActivationPolicy = () => {
@@ -306,8 +312,14 @@ async function startHost(
         meetingReleaseTimer.unref();
       }
       const indicator = meetingIndicator();
-      if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level) {
+      if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level
+          || JSON.stringify(previous.assistant) !== JSON.stringify(indicator.assistant)) {
         emit(windows.pill, 'clarify:state', {event: 'meeting-status', state: indicator});
+      }
+      if (!meetingState.active && (assistantFocus || assistantHeight)) {
+        assistantFocus = false;
+        assistantHeight = 0;
+        clampPill();
       }
       if (wasActive !== !!meetingState.active) syncPillFocus();
       return;
@@ -504,7 +516,14 @@ async function startHost(
       && Array.isArray(args) && args.length === 2 && Array.isArray(args[1]) && args[1].length === 1
       && ((args[0] === 'setLanguage' && ['auto', 'en', 'pt', 'es', 'de', 'ru'].includes(args[1][0]))
         || (args[0] === 'setDictationWritingStyle' && ['', 'natural', 'formal', 'casual', 'very_casual', 'informal', 'organized'].includes(args[1][0])));
-    if (!pillPreference && (surface === 'pill') !== (channel === 'workflow')) throw new Error('Invalid renderer channel');
+    // The pill's assistant reaches only the active meeting, its current answer and the route on screen.
+    const active = meetingState?.active?.id, assistant = meetingState?.assistant;
+    const pillAssistant = surface === 'pill' && channel === 'meetings' && !!active && Array.isArray(args) && (
+      (['assistantAsk', 'assistantHistory'].includes(method) && args[0] === active)
+      || (method === 'assistantStop' && args.length === 1 && args[0] === assistant?.job?.requestId)
+      || (method === 'assistantConsent' && args.length === 1 && args[0] === assistant?.route?.key)
+      || (method === 'copy' && args.length === 1));
+    if (!pillPreference && !pillAssistant && (surface === 'pill') !== (channel === 'workflow')) throw new Error('Invalid renderer channel');
     if (surface === 'meeting' && channel !== 'meetings') throw new Error('Invalid renderer channel');
     if (channel === 'meetings' && (
       (surface === 'meeting' && ['install', 'cancelInstall', 'copyMcpSetup'].includes(method))
@@ -612,6 +631,17 @@ async function startHost(
       if (method === 'stopMeeting' && typeof value === 'string' && value === meetingState?.active?.id
           && ['recording', 'paused'].includes(meetingState.active.status) && loaded.has(captureWindow())) {
         emit(captureWindow(), 'clarify:window-event', 'meeting-stop', value);
+        return;
+      }
+      if (method === 'assistantFocus' && typeof value === 'boolean') {
+        assistantFocus = value && !!meetingState?.active;
+        syncPillFocus();
+        if (assistantFocus) { win.show(); win.focus(); }
+        return;
+      }
+      if (method === 'assistantHeight' && Number.isSafeInteger(value) && value >= 0 && value <= 4096) {
+        assistantHeight = meetingState?.active ? value : 0;
+        clampPill();
         return;
       }
       if (method === 'regions' && Array.isArray(value) && value.length <= 16 && value.every(rect => rect && ['x', 'y', 'width', 'height'].every(key => typeof rect[key] === 'number' && Number.isFinite(rect[key]) && Math.abs(rect[key]) <= 4096))) {

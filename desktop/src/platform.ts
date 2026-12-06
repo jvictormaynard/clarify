@@ -5,7 +5,7 @@ export interface ElectronBridge {
   nativeTrafficLights?: boolean;
   dragInstalledApp?(): void;
   call<T>(channel: 'settings' | 'workflow' | 'meetings', method: string, args: unknown[]): Promise<T>;
-  window(method: string, value?: boolean | string | PermissionGuideRequest | {x: number; y: number; width: number; height: number}[]): Promise<boolean | void>;
+  window(method: string, value?: boolean | number | string | PermissionGuideRequest | {x: number; y: number; width: number; height: number}[]): Promise<boolean | void>;
   subscribe(listener: (message: DesktopMessage) => void): () => void;
   onWindow(listener: (event: string, value?: string) => void): () => void;
   ready(): Promise<void>;
