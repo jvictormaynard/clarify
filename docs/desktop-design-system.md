@@ -147,6 +147,11 @@ wrap. Icon swaps, such as Copy to Check, cross-fade with a 2 px blur and a
 0.8 scale. Switch tracks change over 100 ms and thumbs travel over 150 ms with
 `--interaction-spring-ease`.
 
+**An auto-dismiss timer shows only a bar that drains from full to empty. It
+never shows a seconds label.** Why: a number pulls the eye, for example during
+a call.
+<!-- 2026-12-06: "I dont think a label is necessary, just a 'progress bar', but reverted" -->
+
 Use CSS transitions, not keyframes, for state that the user can interrupt.
 Animate only `transform`, `scale`, `opacity`, `filter` and colors. Keep Base UI's
 lifecycle attributes on the animated popup so close transitions finish before it
@@ -174,6 +179,12 @@ T3's compiler-specific rules do not apply to Clarify.
   action, quiet secondary actions and visible state. Add borders, cards, icons
   and motion only when they explain grouping, action or state. Follow the task
   navigation defined here; do not add navigation for unsupported features.
+- **Chat and assistant surfaces (composers, their cards and card headers) show
+  no decorative mark: never an AI sparkle and never the Clarify logo. An icon
+  appears only inside a button, for that button's action.**
+  Why: a mark adds noise and says nothing about state or action.
+  Lint blocks `Sparkles` in `src/meetings/`.
+  <!-- 2026-12-06: "Remove that ai icon. instead, use clarify icon", then "remove the clarify icons, actually." -->
 - Keep keyboard operation, accessible names, focus return and reduced motion.
   Check empty, loading, disabled, error, long-content and translated states where
   applicable. Verify the full flow in its real container, including cancel and undo.
@@ -666,9 +677,16 @@ model or connect a provider. The user starts each action.
 Live speech appears in a bounded panel above the pill while recording. Partials
 are display-only and clear when capture ends.
 
+**A composer row holds only its text field and the field's actions. Status
+or route text, such as "Sends to" a provider, never sits in the input row; the
+field keeps the full width.** Why: such a label squeezed the field and broke
+the layout. The one-time consent already tells the user where text goes.
+<!-- 2026-12-06: "remove this 'envia para opencode Zen' label from the composer. Broke everything" -->
+
 The meeting assistant composer rests at the bottom of the meeting editor on
 every tab. It holds only the question field and Send or Stop. The first
-question to a cloud provider needs a confirmation that names the provider. Answers stream into a card above the composer. The card
+question to a cloud provider needs a confirmation that names the provider once,
+in its title. Answers stream into a card above the composer. The card
 uses at most 60% of the window height and scrolls inside, with the newest
 message at the bottom. Escape and the close button collapse the card to the
 composer and return focus to the field. New chat deletes the conversation only

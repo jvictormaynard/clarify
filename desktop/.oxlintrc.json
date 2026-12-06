@@ -288,6 +288,19 @@
           }
         ]
       }
+    },
+    {
+      "files": ["src/meetings/**"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{"group": ["@base-ui/react", "@base-ui/react/*"], "message": "Keep Base UI behavior in components/primitives; compose its exports in features."}],
+          "paths": [{
+            "name": "lucide-react",
+            "importNames": ["Sparkles"],
+            "message": "Chat and assistant surfaces show no decorative mark: no AI sparkle, no Clarify logo. See docs/desktop-design-system.md."
+          }]
+        }]
+      }
     }
   ]
 }
