@@ -48,10 +48,11 @@ def hotkey_id_for_action(action):
     value = action.value
     with _DYNAMIC_HOTKEY_LOCK:
         if value not in HOTKEY_IDS_BY_ACTION:
-            if not value.startswith("text_action:"):
+            items = ("text_action:", "meeting_prompt:")
+            if not value.startswith(items):
                 raise HotkeyValidationError("Unknown hotkey action")
             identifier = 0x5200 + sum(
-                key.startswith("text_action:") for key in HOTKEY_IDS_BY_ACTION
+                key.startswith(items) for key in HOTKEY_IDS_BY_ACTION
             )
             if identifier > 0xBFFF:
                 raise HotkeyValidationError("Too many native hotkey identities")

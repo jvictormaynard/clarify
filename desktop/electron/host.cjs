@@ -519,7 +519,8 @@ async function startHost(
     // The pill's assistant reaches only the active meeting, its current answer and the route on screen.
     const active = meetingState?.active?.id, assistant = meetingState?.assistant;
     const pillAssistant = surface === 'pill' && channel === 'meetings' && !!active && Array.isArray(args) && (
-      (['assistantAsk', 'assistantHistory'].includes(method) && args[0] === active)
+      (['assistantAsk', 'assistantHistory', 'assistantPrompt'].includes(method) && args[0] === active)
+      || (method === 'assistantDismiss' && args.length === 0)
       || (method === 'assistantStop' && args.length === 1 && args[0] === assistant?.job?.requestId)
       || (method === 'assistantConsent' && args.length === 1 && args[0] === assistant?.route?.key)
       || (method === 'copy' && args.length === 1));

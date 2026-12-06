@@ -336,11 +336,15 @@ class AssistantJob:
     source: str = ""
     sent: bool = False
     finished: bool = False
+    # "shortcut" when a global shortcut asked; the pill then closes the answer
+    # by itself after a countdown and never takes focus.
+    origin: str = "typed"
 
     def public(self):
         return {
             "meetingId": self.meeting_id,
             "requestId": self.request_id,
+            "origin": self.origin,
             "question": self.question,
             "status": self.status,
             "text": self.text,
@@ -352,12 +356,22 @@ class AssistantJob:
 class MeetingAssistant:
     """One answer at a time. A new question stops the answer before it."""
 
-    def __init__(self, meetings, route: Callable, record_usage: Callable):
+    def __init__(
+        self,
+        meetings,
+        route: Callable,
+        record_usage: Callable,
+        prompts: Callable = lambda: ((), "en"),
+    ):
         self.meetings = meetings
         self.route = route
         self.record_usage = record_usage
+        # Saved prompts and the interface language, from the settings file.
+        self.prompts = prompts
         self.job: AssistantJob | None = None
         self.revision = 0
+        # A shortcut that could not ask, for the pill to show: consent or setup.
+        self.notice: dict | None = None
         self._consent: dict[str, bool] = {}
 
     @property
@@ -388,11 +402,58 @@ class MeetingAssistant:
     def state(self):
         with self.lock:
             route = self._route()
+            prompts, language = self._prompts()
             return {
                 "route": route.public(self._consented(route)) if route else None,
                 "job": self.job.public() if self.job else None,
                 "revision": self.revision,
+                "prompts": [
+                    {"id": prompt.id, "label": prompt.label(language)}
+                    for prompt in prompts
+                ],
+                "notice": self.notice,
             }
+
+    def _prompts(self):
+        try:
+            return self.prompts()
+        except Exception:
+            LOG.exception("Saved meeting prompts could not be read")
+            return (), "en"
+
+    def ask_prompt(self, meeting_id, prompt_id, origin="typed"):
+        """Ask a saved prompt. The chat shows its name; the model gets its text."""
+        prompts, language = self._prompts()
+        prompt = next((item for item in prompts if item.id == prompt_id), None)
+        if prompt is None:
+            raise AssistantError("meeting_prompt_missing")
+        return self.ask(
+            meeting_id, prompt.text, label=prompt.label(language), origin=origin
+        )
+
+    def shortcut(self, prompt_id):
+        """A global shortcut: ask for the meeting that records, without focus."""
+        with self.lock:
+            active = self.meetings.active
+            if not active or active.get("status") not in ("recording", "paused"):
+                return False
+            try:
+                self.ask_prompt(active["id"], prompt_id, "shortcut")
+            except AssistantError as failure:
+                # Nobody watches a shortcut's reply. Show the reason in the pill.
+                self.notice = {
+                    "meetingId": active["id"],
+                    "promptId": prompt_id,
+                    "code": str(failure),
+                }
+                self.revision += 1
+            return True
+
+    def dismiss(self):
+        with self.lock:
+            if self.notice is not None:
+                self.notice = None
+                self.revision += 1
 
     def consent(self, key):
         with self.lock:
@@ -414,8 +475,9 @@ class MeetingAssistant:
             self.store.set_assistant_me(meeting_id, speaker or None)
             self.revision += 1
 
-    def ask(self, meeting_id, question):
+    def ask(self, meeting_id, question, *, label=None, origin="typed"):
         question = question.strip()
+        shown = (label or "").strip() or question
         if not question or len(question) > MAX_QUESTION or "\x00" in question:
             raise AssistantError("assistant_text_limit")
         with self.lock:
@@ -433,12 +495,13 @@ class MeetingAssistant:
             history = self.store.assistant_messages(meeting_id, HISTORY_MESSAGES)
             me = self.store.assistant_me(meeting_id)
             self._stop_current()
-            if self.store.add_assistant_message(meeting_id, "user", question) is None:
+            if self.store.add_assistant_message(meeting_id, "user", shown) is None:
                 raise AssistantError("meeting_missing")
             instruction, message = build_prompt(
                 route, meeting, live, status, history, question, me
             )
-            job = AssistantJob(meeting_id, question, route)
+            job = AssistantJob(meeting_id, shown, route, origin=origin)
+            self.notice = None
             self.job = job
             self.revision += 1
             threading.Thread(

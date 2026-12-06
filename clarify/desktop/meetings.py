@@ -306,6 +306,7 @@ class Meetings:
         sync=None,
         assistant_route: Callable = lambda: None,
         record_assistant_usage: Callable = lambda *_: None,
+        saved_prompts: Callable = lambda: ((), "en"),
     ):
         self.path = path
         self.backend = backend
@@ -374,7 +375,9 @@ class Meetings:
             )
             # Account deletion removes this device's synchronized copies.
             account.meeting_sync = self.sync
-        self.assistant = MeetingAssistant(self, assistant_route, record_assistant_usage)
+        self.assistant = MeetingAssistant(
+            self, assistant_route, record_assistant_usage, saved_prompts
+        )
         if self.sync is not None:
             self.sync.start()
 
@@ -2132,6 +2135,8 @@ class Meetings:
             "assistantClear": (self.assistant.clear, (str,)),
             "assistantConsent": (self.assistant.consent, (str,)),
             "assistantSetMe": (self.assistant.set_me, (str, int)),
+            "assistantPrompt": (self.assistant.ask_prompt, (str, str)),
+            "assistantDismiss": (self.assistant.dismiss, ()),
         }
         method, args = request.get("method"), request.get("args")
         if (

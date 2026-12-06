@@ -47,7 +47,8 @@ test('JSON lines preserve split UTF-8, route concurrent replies and fail calls o
 });
 test('the meeting window can reach the meeting assistant', () => {
   for (const [method, args] of [['assistantAsk', ['m', 'When?']], ['assistantStop', ['r']], ['assistantHistory', ['m']],
-    ['assistantClear', ['m']], ['assistantConsent', ['openai|api.openai.com']], ['assistantSetMe', ['m', 2]]]) {
+    ['assistantClear', ['m']], ['assistantConsent', ['openai|api.openai.com']], ['assistantSetMe', ['m', 2]],
+    ['assistantPrompt', ['m', 'next']], ['assistantDismiss', []]]) {
     assert.doesNotThrow(() => validateRequest('meetings', method, args), method);
   }
 });
@@ -731,13 +732,13 @@ test('the pill assistant reaches only the active meeting and takes focus only wh
   input.write(JSON.stringify({event: 'meetings', state: {active: {status: 'recording', id: 'note'}, assistant}}) + '\n');
   assert.deepEqual(pill.messages.at(-1).value.state.assistant, assistant);
   for (const [method, args] of [['assistantAsk', ['note', 'When?']], ['assistantHistory', ['note']], ['assistantStop', ['r1']],
-    ['assistantConsent', ['openai|api.openai.com']], ['copy', ['Friday']]]) {
+    ['assistantConsent', ['openai|api.openai.com']], ['copy', ['Friday']], ['assistantPrompt', ['note', 'next']], ['assistantDismiss', []]]) {
     const reply = call(method, args);
     const request = JSON.parse(sent.trim().split('\n').at(-1));
     assert.deepEqual([request.channel, request.method, request.args], ['meetings', method, args]);
     input.write(JSON.stringify({id: request.id, result: null}) + '\n'); await reply;
   }
-  for (const [method, args] of [['assistantAsk', ['other', 'When?']], ['assistantStop', ['r0']], ['assistantConsent', ['groq|api.groq.com']],
+  for (const [method, args] of [['assistantAsk', ['other', 'When?']], ['assistantPrompt', ['other', 'next']], ['assistantStop', ['r0']], ['assistantConsent', ['groq|api.groq.com']],
     ['assistantClear', ['note']], ['save', ['note', {notes: ''}]], ['get', ['note']]]) {
     assert.throws(() => call(method, args), /channel/, method);
   }

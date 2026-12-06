@@ -238,7 +238,10 @@ def _action(value: Any) -> HotkeyAction | TextActionHotkey | None:
     try:
         return HotkeyAction(str(value))
     except ValueError:
-        if re.fullmatch(r"text_action:[A-Za-z0-9_-]{1,64}", str(value), re.ASCII):
+        # Item shortcuts: a text action, or a saved meeting prompt.
+        if re.fullmatch(
+            r"(?:text_action|meeting_prompt):[A-Za-z0-9_-]{1,64}", str(value), re.ASCII
+        ):
             return TextActionHotkey(value)
         aliases = {
             "recording": HotkeyAction.RECORDING,

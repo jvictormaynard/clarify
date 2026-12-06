@@ -188,6 +188,79 @@ class MeetingAssistantTests(unittest.TestCase):
         self.call("assistantAsk", self.meeting, "Hi?")
         self.wait_for(lambda: self.job()["status"] == "done")
 
+    def test_saved_prompt_shows_its_name_and_a_shortcut_asks_only_while_recording(self):
+        from meeting_prompts import DEFAULT_PROMPTS
+
+        stream = Stream()
+        stream.pieces = ["Say that Friday works."]
+        self.route = route(stream, local=True)
+        self.controller.assistant.prompts = lambda: (DEFAULT_PROMPTS, "pt")
+        state = self.controller.state()["assistant"]
+        self.assertEqual(
+            state["prompts"][3], {"id": "next", "label": "O que devo dizer agora?"}
+        )
+        # No meeting records: the shortcut does nothing and asks nothing.
+        self.assertFalse(self.controller.assistant.shortcut("next"))
+        self.assertEqual(stream.requests, [])
+        with self.controller.lock:
+            self.controller.active = {
+                "id": self.meeting,
+                "status": "recording",
+                "duration": 60,
+            }
+        try:
+            self.assertTrue(self.controller.assistant.shortcut("next"))
+        finally:
+            with self.controller.lock:
+                self.controller.active = None
+        self.assertEqual(self.job()["origin"], "shortcut")
+        self.assertEqual(self.job()["question"], "O que devo dizer agora?")
+        stream.release.release()
+        self.wait_for(lambda: self.job()["status"] == "done")
+        self.assertIn("1 to 3 sentences", stream.requests[0].source_message)
+        self.assertEqual(
+            self.call("assistantHistory", self.meeting)[0]["text"],
+            "O que devo dizer agora?",
+        )
+        # A click on a quick prompt is typed, not a shortcut.
+        stream2 = Stream()
+        stream2.pieces = ["Ok."]
+        self.route = route(stream2, local=True)
+        self.call("assistantPrompt", self.meeting, "summary")
+        self.assertEqual(self.job()["origin"], "typed")
+        self.assertEqual(
+            self.error("assistantPrompt", self.meeting, "gone"),
+            "meeting_prompt_missing",
+        )
+
+    def test_a_shortcut_that_cannot_ask_leaves_a_notice_for_the_pill(self):
+        from meeting_prompts import DEFAULT_PROMPTS
+
+        self.route = route(Stream())
+        self.controller.assistant.prompts = lambda: (DEFAULT_PROMPTS, "en")
+        with self.controller.lock:
+            self.controller.active = {
+                "id": self.meeting,
+                "status": "paused",
+                "duration": 60,
+            }
+        try:
+            self.assertTrue(self.controller.assistant.shortcut("next"))
+        finally:
+            with self.controller.lock:
+                self.controller.active = None
+        notice = self.controller.state()["assistant"]["notice"]
+        self.assertEqual(
+            notice,
+            {
+                "meetingId": self.meeting,
+                "promptId": "next",
+                "code": "assistant_consent",
+            },
+        )
+        self.call("assistantDismiss")
+        self.assertIsNone(self.controller.state()["assistant"]["notice"])
+
     def test_failed_route_reports_an_error_and_uses_no_other_route(self):
         calls = []
 

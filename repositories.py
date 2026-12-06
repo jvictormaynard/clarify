@@ -24,6 +24,7 @@ from shared.writing_style_policy import WritingStyle, writing_style
 from provider_registry import PROVIDER_IDS, PROVIDER_REGISTRY
 from provider_types import ProviderCapability, ProviderError
 from hotkey_config import HotkeySettings
+from meeting_prompts import DEFAULT_PROMPTS, MeetingPrompt, config_prompts
 from microphone_controls import (
     MicrophoneSettings,
     RecordingControls,
@@ -216,6 +217,7 @@ class AppConfig:
     hotkeys: HotkeySettings = field(default_factory=HotkeySettings.defaults)
     workflows: WorkflowConfig = field(default_factory=WorkflowConfig)
     text_actions: TextActionSettings | None = None
+    meeting_prompts: tuple[MeetingPrompt, ...] = DEFAULT_PROMPTS
     voice_translation: VoiceTranslationConfig = field(
         default_factory=VoiceTranslationConfig
     )
@@ -594,6 +596,7 @@ class AppConfig:
             hotkeys=hotkeys,
             workflows=workflows,
             text_actions=_config_text_actions(source, workflows, hotkeys),
+            meeting_prompts=config_prompts(source),
             voice_translation=voice_translation,
             microphone=microphone,
             recording_controls=recording_controls,
@@ -649,6 +652,7 @@ class AppConfig:
             "text_actions": self.text_actions.to_mapping()
             if self.text_actions is not None
             else TextActionSettings.migrate(self.workflows, self.hotkeys).to_mapping(),
+            "meeting_prompts": [prompt.to_mapping() for prompt in self.meeting_prompts],
             "voice_translation": self.voice_translation.to_mapping(),
             "microphone": self.microphone.to_mapping(),
             "recording_controls": self.recording_controls.to_mapping(),
