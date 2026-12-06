@@ -602,6 +602,8 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
   const [saveFailed, setSaveFailed] = useState(() => saves.get(id)?.failed ?? false);
   const [starting, setStarting] = useState<Source | null>(null);
   const [view, setView] = useState<DocumentView>("notes");
+  // A citation in an answer asks the transcript to show that line.
+  const [citation, setCitation] = useState<{ seconds: number; serial: number } | null>(null);
   const [template, setTemplate] = useState<Template>("brief");
   const [editSummary, setEditSummary] = useState(false);
   const [confirm, setConfirm] = useState<"delete" | "generate" | null>(null);
@@ -885,7 +887,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
               ? state.projectedPartial : undefined}
             shown={view === "transcript"} recording={activeStatus === "recording"} labeling={!!active?.speakerLabels}
             revising={!!active?.liveSpeakerLabels} generating={generating}
-            onNamed={() => void read()} />
+            onNamed={() => void read()} citation={citation} />
         </SettingsTabs.Panel>
 
         <SettingsTabs.Panel value="summary" keepMounted ref={summaryPanel}>
@@ -945,6 +947,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
         {copied && <span role="status" className="meeting-copied">{m("copied")}</span>}
       </footer>}
       <MeetingAssistant meetingId={id} assistant={state.assistant} readOnly={state.readOnly} openModels={openModels}
+        onCite={seconds => { setView("transcript"); setCitation(current => ({ seconds, serial: (current?.serial ?? 0) + 1 })); }}
         onAddToNotes={text => queueEdit(id, "notes", current.notes.trim() ? `${current.notes.trimEnd()}\n\n${text}` : text)} />
     </> : !detailError && <p role="status" className="hint">{m(meeting === null ? "missing" : "loading")}</p>}
 
@@ -968,7 +971,7 @@ function SummaryPreview({source}: {source: string}) {
   return <MarkdownText className="meeting-summary-preview" source={source} />;
 }
 
-function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, shown, recording, labeling, revising, generating, onNamed }: {
+function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, shown, recording, labeling, revising, generating, onNamed, citation }: {
   meeting: Meeting;
   partial: string;
   partialTurns?: TranscriptTurn[];
@@ -979,9 +982,12 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
   revising: boolean;
   generating: boolean;
   onNamed: () => void;
+  citation?: { seconds: number; serial: number } | null;
 }) {
   const heading = useId();
   const speakerInput = useId();
+  const [cited, setCited] = useState<number | null>(null);
+  const shownCitation = useRef(0);
   const root = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -1005,6 +1011,21 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
       scroll.current.scrollTop = scroll.current.scrollHeight;
     }
   }, [segments.length, liveText, liveTurns, recording, query, shown]);
+  // Show a cited line: the last turn that starts at or before the cited time.
+  // A search that hides it is cleared first; the effect runs again after that.
+  useLayoutEffect(() => {
+    if (!citation || !shown || citation.serial === shownCitation.current) return;
+    if (search) { setSearch(""); return; }
+    shownCitation.current = citation.serial;
+    const items = Array.from(scroll.current?.querySelectorAll<HTMLElement>("li[data-start]") ?? []);
+    const target = items.filter(item => Number(item.dataset.start) <= citation.seconds + 0.5).at(-1) ?? items[0];
+    if (!target) return;
+    follow.current = false;
+    target.scrollIntoView({ block: "center" });
+    setCited(Number(target.dataset.start));
+    const timer = window.setTimeout(() => setCited(null), 1600);
+    return () => window.clearTimeout(timer);
+  }, [citation, shown, search]);
 
   const saveName = async () => {
     if (renaming === null || saving) return;
@@ -1038,7 +1059,8 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
         if (box.clientHeight) follow.current = box.scrollHeight - box.scrollTop - box.clientHeight <= 32;
       }}>
       <ol>
-        {visible.map(segment => <li key={JSON.stringify([segment.start, segment.end, segment.source, segment.overlap, segment.text])}>
+        {visible.map(segment => <li key={JSON.stringify([segment.start, segment.end, segment.source, segment.overlap, segment.text])}
+          data-start={segment.start} data-cited={cited === segment.start || undefined}>
           <div className="meeting-turn">
             <div className="meeting-turn-meta">
               {segment.speaker === LOCAL_MICROPHONE || segment.speaker === SYSTEM_AUDIO ? <strong>{speakerLabel(segment.speaker)}</strong> : segment.speaker ? <Button variant="text" className="meeting-speaker-name" title={m("renameSpeaker")} aria-description={m("renameSpeaker")}

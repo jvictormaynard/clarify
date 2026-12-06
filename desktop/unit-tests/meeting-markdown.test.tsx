@@ -42,3 +42,19 @@ test("streaming text hides an open marker and shows an open fence as code", () =
   assert.equal(render("The launch is **Fri", true).querySelector("p")?.textContent, "The launch is Fri");
   assert.equal(render("Run this:\n```\nnpm run", true).querySelector("pre code")?.textContent, "npm run");
 });
+
+test("a citation becomes a button only when a transcript can show it", async () => {
+  const { citedSeconds } = await import("../src/meetings/markdown");
+  assert.equal(citedSeconds("[12:40, Ana]"), 760);
+  assert.equal(citedSeconds("[1:02:15]"), 3735);
+  assert.equal(citedSeconds("[later]"), null);
+  assert.equal(render("Agreed [03:20, Ana].").querySelector("button"), null);
+  const cited: number[] = [];
+  const controller = { source: "Agreed [03:20, Ana]." };
+  function Probe({ controller: state }: { controller: typeof controller }) {
+    return <MarkdownText source={state.source} onCite={seconds => cited.push(seconds)} />;
+  }
+  const button = mountPage(Probe, controller).container.querySelector("button")!;
+  button.click();
+  assert.deepEqual(cited, [200]);
+});

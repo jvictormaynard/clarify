@@ -691,7 +691,7 @@ the layout. The one-time consent already tells the user where text goes.
 The meeting assistant composer rests at the bottom of the meeting editor on
 every tab. It holds only the question field and Send or Stop. The first
 question to a cloud provider needs a confirmation that names the provider once,
-in its title. Answers stream into a card above the composer. An answer's tools (Copy, Add to notes) sit right under its text and show on hover or focus; it shows no response time. The card
+in its title. Answers stream into a card above the composer. An answer's tools (Copy, Add to notes) sit right under its text and show on hover or focus; it shows no response time. In the meeting window a citation such as [12:40, Ana] is a quiet button: it closes the card, opens Transcript and marks the cited line, which then fades. The pill shows citations as text. The card
 uses at most 60% of the window height and scrolls inside, with the newest
 message at the bottom. Escape and the close button collapse the card to the
 composer and return focus to the field. New chat deletes the conversation only

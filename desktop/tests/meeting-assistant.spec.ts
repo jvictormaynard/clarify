@@ -8,7 +8,7 @@ const meeting: Meeting = {
   error: "", hasSummary: false, notes: "Agenda", summary: "", segments: [],
 };
 
-async function open(page: Page, route: AssistantRoute | null) {
+async function open(page: Page, route: AssistantRoute | null, detail: Partial<Meeting> = {}) {
   const state: MeetingState = {
     supported: true, setupReady: true, installStage: null, installProgress: 0,
     active: meeting, partial: "", generating: null, summaryAvailable: false, summaryPending: null,
@@ -81,7 +81,7 @@ async function open(page: Page, route: AssistantRoute | null) {
         showWindow("meeting-editor", meeting.id);
       },
     };
-  }, { meeting, state });
+  }, { meeting: { ...meeting, ...detail }, state });
   await page.goto("/?surface=meeting");
 }
 
@@ -197,4 +197,23 @@ test("a long meeting shows how far the earlier parts are summarized", async ({ p
   await expect(log.getByText("Thinking…")).toBeVisible();
   await page.evaluate(() => (window as unknown as { assistantPhase: (done: number, total: number) => void }).assistantPhase(2, 9));
   await expect(log.getByRole("status")).toHaveText("Reading earlier parts of the meeting (2 of 9)…");
+});
+
+test("a citation opens the transcript at the cited line", async ({ page }) => {
+  const segments = Array.from({ length: 40 }, (_, index) => ({ start: index * 10, end: index * 10 + 9, text: `Line ${index}.`, speaker: 1 }));
+  await open(page, { provider: "openai", model: "llama", label: "Local", local: true, key: "local|127.0.0.1", consented: true },
+    { segments, speakers: { 1: "Ana" } });
+  const field = page.getByRole("textbox", { name: "Ask about this meeting" });
+  await field.fill("When did Ana agree?");
+  await field.press("Enter");
+  await page.evaluate(() => (window as unknown as { assistantStream: (text: string) => void }).assistantStream("Ana agreed at [03:20, Ana]."));
+  await page.evaluate(() => (window as unknown as { assistantFinish: () => void }).assistantFinish());
+  const log = page.getByRole("log", { name: "Meeting assistant" });
+  await log.getByRole("button", { name: "Show in transcript: 03:20, Ana" }).click();
+  await expect(log).toBeHidden();
+  await expect(page.getByRole("tab", { name: "Transcript" })).toHaveAttribute("aria-selected", "true");
+  const line = page.locator('li[data-start="200"]');
+  await expect(line).toHaveAttribute("data-cited", "true");
+  await expect(line).toBeInViewport();
+  await expect(line).not.toHaveAttribute("data-cited", "true", { timeout: 4000 });
 });

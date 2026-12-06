@@ -15,7 +15,7 @@ import {
   type AssistantMessage,
   type AssistantState,
 } from "./bridge";
-import { MarkdownText } from "./markdown";
+import { MarkdownText, type CiteHandler } from "./markdown";
 
 const errorCode = (error: unknown) => error instanceof Error ? error.message : "assistant_failed";
 type Action = "copy" | "notes";
@@ -169,11 +169,13 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
 type Chat = ReturnType<typeof useAssistantChat>;
 
 /** The conversation, newest at the bottom. It follows new text unless the user scrolled up. */
-export function AssistantLog({ chat, labelledBy, follow, log }: {
+export function AssistantLog({ chat, labelledBy, follow, log, onCite }: {
   chat: Chat;
   labelledBy: string;
   follow: RefObject<boolean>;
   log: RefObject<HTMLDivElement | null>;
+  /** With a transcript to show, citations become buttons. Keep it stable. */
+  onCite?: CiteHandler;
 }) {
   const { history, pending, pendingQuestion, streaming, done, act, canAddToNotes } = chat;
   useLayoutEffect(() => {
@@ -188,12 +190,12 @@ export function AssistantLog({ chat, labelledBy, follow, log }: {
     {chat.historyError && <p className="error" role="alert">{m("askHistoryError")}</p>}
     {history.map(message => message.role === "user"
       ? <p key={message.seq} className="meeting-assistant-question">{message.text}</p>
-      : <Answer key={message.seq} message={message}
+      : <Answer key={message.seq} message={message} onCite={onCite}
         done={done?.seq === message.seq ? done.action : null} canAddToNotes={canAddToNotes} onAction={act} />)}
     {pending && <>
       {pendingQuestion && <p className="meeting-assistant-question">{pending.question}</p>}
       <div className="meeting-assistant-answer">
-        {pending.text ? <MarkdownText source={pending.text} streaming={pending.status === "streaming"} />
+        {pending.text ? <MarkdownText source={pending.text} streaming={pending.status === "streaming"} onCite={onCite} />
           : pending.status === "streaming" && <p className="meeting-assistant-status" role="status">
             <span className="meeting-assistant-thinking" aria-hidden="true" />
             {pending.phase === "summarizing" && pending.progress
@@ -243,14 +245,23 @@ export const sendOnEnter = (send: () => void) => (event: KeyboardEvent<HTMLTextA
  * The meeting window's chat. The composer stays at the bottom on every tab; the
  * card above it shows the conversation, newest at the bottom.
  */
-export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, onAddToNotes }: {
+export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, onAddToNotes, onCite }: {
   meetingId: string;
   assistant?: AssistantState;
   readOnly?: boolean;
   openModels: () => void;
   onAddToNotes: (text: string) => void;
+  /** Shows the cited line in the transcript. */
+  onCite?: CiteHandler;
 }) {
   const [open, setOpen] = useState(false);
+  // The card covers most of the window, so a citation closes it to show the line.
+  const citeLatest = useRef(onCite);
+  citeLatest.current = onCite;
+  const cite = useCallback<CiteHandler>(seconds => {
+    setOpen(false);
+    citeLatest.current?.(seconds);
+  }, []);
   // A card opened from the keyboard appears at once. Only a pointer gets the entrance.
   const [instant, setInstant] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -307,7 +318,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
           <Button variant="quiet" size="icon" aria-label={m("askClose")} title={m("askClose")} onClick={close}><X aria-hidden="true" /></Button>
         </div>
       </header>
-      <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />
+      <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} onCite={onCite ? cite : undefined} />
     </div>}
     {!readOnly && <AssistantPrompts chat={chat} />}
     <div className={`meeting-assistant-composer${!route || readOnly ? " meeting-assistant-unavailable" : ""}`}>
@@ -342,14 +353,15 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
  * One answer. Its tools sit right under the text and show while the pointer is
  * on the answer, or a tool has keyboard focus; a touch screen always shows them.
  */
-const Answer = memo(function Answer({ message, done, canAddToNotes, onAction }: {
+const Answer = memo(function Answer({ message, done, canAddToNotes, onAction, onCite }: {
   message: AssistantMessage;
   done: Action | null;
   canAddToNotes: boolean;
   onAction: (message: AssistantMessage, action: Action) => void;
+  onCite?: CiteHandler;
 }) {
   return <div className="meeting-assistant-answer">
-    {message.text && <MarkdownText source={message.text} />}
+    {message.text && <MarkdownText source={message.text} onCite={onCite} />}
     {message.status === "error" && <p className="error">{meetingError(message.error, "askSetup")}</p>}
     {message.status === "stopped" && <p className="meeting-assistant-status">{m("askStopped")}</p>}
     {message.status !== "error" && message.text && <span className="meeting-assistant-actions" data-done={done ?? undefined}>

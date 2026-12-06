@@ -512,3 +512,37 @@
 .meeting-prompt-text { display: grid; gap: var(--space-2); }
 .meeting-prompt-text label { font-weight: 500; }
 .meeting-prompt-text textarea { min-height: 96px; }
+
+/* Citations: a cited time in an answer, as a quiet inline button. */
+button.meeting-citation {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-description);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color var(--duration-hover) ease;
+}
+@media (hover: hover) {
+  button.meeting-citation:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
+}
+button.meeting-citation:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* The line a citation points to: marked at once, then the tint fades. The
+   tint is a rounded layer behind the line, inside its box (the shared tab
+   panel clips anything wider), and only its opacity changes. */
+.meeting-transcript li { position: relative; isolation: isolate; }
+.meeting-transcript li::before {
+  content: "";
+  position: absolute;
+  inset: 2px 0;
+  z-index: -1;
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  opacity: 0;
+  transition: opacity 1.2s ease;
+  pointer-events: none;
+}
+.meeting-transcript li[data-cited]::before { opacity: 1; transition: none; }
