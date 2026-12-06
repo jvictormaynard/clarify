@@ -54,7 +54,7 @@ const copy = {
   quitDiscard: ["Discard and quit", "Descartar e sair", "Descartar y salir"],
   draft: ["Draft", "Rascunho", "Borrador"],
   starting: ["Starting", "Iniciando", "Iniciando"],
-  recording: ["Recording", "Gravando", "Grabando"],
+  recording: ["In progress", "Em andamento", "En curso"],
   paused: ["Paused", "Em pausa", "En pausa"],
   finalizing: ["Finalizing transcript", "Finalizando transcrição", "Finalizando la transcripción"],
   completed: ["Completed", "Concluída", "Completada"],

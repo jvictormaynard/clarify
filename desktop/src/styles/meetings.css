@@ -30,6 +30,26 @@
   background: var(--background);
 }
 .meeting-window :is(.hint, .error) { margin: 0; }
+/* On macOS the window hides its title bar. This strip in the page color keeps the
+   traffic lights clear and lets the window move, like the Settings titlebar. */
+.meeting-window[data-native-chrome] { padding-top: 48px; }
+/* The window fills its height: the editor, the tabs and the transcript stretch
+   so a long transcript scrolls inside the window instead of stopping short. */
+.meeting-window { display: flex; flex-direction: column; }
+.meeting-window > .meeting-editor { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.meeting-window .segmented-tabs-panel > .meeting-document { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.meeting-window .meeting-transcript { flex: 1 1 auto; min-height: 160px; max-height: none; }
+.meeting-window-drag {
+  position: fixed;
+  z-index: 2;
+  inset: 0 0 auto;
+  height: 36px;
+  background: var(--background);
+  -webkit-app-region: drag;
+}
+/* Containers that receive focus only from code, to keep the place after an
+   action, show no ring. Their buttons and fields keep their own focus rings. */
+.meetings-page [tabindex="-1"]:focus { outline: none; }
 
 .meetings-index { display: grid; min-width: 0; gap: var(--space-3); }
 /* The shared toolbar overlaps the list by the library page gap; this column is tighter. */
@@ -125,11 +145,8 @@
   border-radius: var(--radius-md);
 }
 .meeting-title-field input::placeholder { color: var(--muted-foreground); }
-.meeting-title-field input:focus-visible,
-.meeting-capture:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
+/* The title edits in place, like the notes: the caret shows focus, not a ring. */
+.meeting-title-field input:focus-visible { outline: none; }
 
 /* Capture: a status line under the title, not a card. Recording state is
    metadata about the meeting, so it sits beside the title it describes. */
@@ -185,7 +202,10 @@
 }
 .meeting-status[data-status="completed"] > span { color: var(--success); }
 .meeting-status[data-status="finalizing"] > span { color: var(--brand); }
-.meeting-clock { font: var(--font-size-description) var(--font-mono); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+/* Times use the app font; tabular figures keep a running clock from shifting. */
+.meeting-clock { color: var(--muted-foreground); font-size: var(--font-size-description); font-variant-numeric: tabular-nums; }
+/* The capture line states the status in words, without a colored dot. */
+.meeting-state { color: var(--foreground); font-weight: 500; }
 .segmented-tab .meeting-live-dot { display: inline-block; margin-inline-start: 6px; vertical-align: middle; }
 .meeting-destructive { color: var(--destructive); --control-icon-color: currentColor; }
 

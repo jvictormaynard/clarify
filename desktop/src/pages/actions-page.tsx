@@ -1,7 +1,7 @@
 import { ShortcutButton } from "../components/shortcut-button";
 import { useState } from "react";
 import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
-import { LoaderCircle, MoreHorizontal, Plus, Copy, SearchX, Sparkles, Trash2 } from "lucide-react";
+import { LoaderCircle, MoreVertical, Plus, Copy, SearchX, Sparkles, Trash2 } from "lucide-react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { Button, EmptyState } from "../components/ui";
@@ -35,8 +35,8 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
           <div className="text-action-controls">
             <ShortcutButton shortcut={action.shortcut} label={t("Editar ação")} disabled={busy} onClick={() => c.textActions.open(action)} />
             <Menu><MenuTrigger aria-label={t("Mais opções de {name}", { name: actionDisplayName(action) })}
-              disabled={busy}
-              render={<Button variant="quiet" size="icon" />}><MoreHorizontal size={16} /></MenuTrigger>
+              title={t("Mais opções")} disabled={busy}
+              render={<Button variant="quiet" size="icon" />}><MoreVertical size={16} aria-hidden="true" /></MenuTrigger>
               <MenuPopup><MenuItem onClick={() => void c.textActions.toggle(action, !action.enabled)}>{t(action.enabled ? "Desativar ação" : "Ativar ação")}</MenuItem><MenuItem onClick={() => c.textActions.open(action, true)}><Copy />{t("Duplicar")}</MenuItem>
                 <MenuSeparator /><MenuItem variant="destructive" onClick={() => c.textActions.requestDelete(action)}><Trash2 />{t("Excluir")}</MenuItem>
               </MenuPopup>
