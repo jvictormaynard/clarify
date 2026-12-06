@@ -189,7 +189,18 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
   position: absolute; bottom: calc(var(--pill-composer-height, 40px) + 12px); left: 50%; translate: -50% 0;
   width: min(440px, calc(100% - 16px));
 }
-.pill-assistant-prompts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.pill-assistant-prompts { display: flex; justify-content: safe center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.pill-assistant-prompts > * { flex: none; }
+/* One row over the call. The edge that hides a prompt fades, as in the
+   segmented tabs; the fade follows scrolling, so reduced motion keeps it. */
+@supports (animation-timeline: scroll()) {
+  .pill-stage .pill-assistant-prompts {
+    mask-image: linear-gradient(to right, transparent, var(--foreground) var(--tabs-fade-start), var(--foreground) calc(100% - var(--tabs-fade-end)), transparent);
+    animation: segmented-tabs-fade linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
+  .pill-stage .pill-assistant-prompts:has(:focus-visible) { mask-image: none; }
+}
 .pill-stage .pill-assistant-prompts button {
   min-height: 28px; padding: 4px 12px; border: 1px solid var(--pill-border); border-radius: 14px;
   background: var(--pill-background); color: var(--pill-foreground); font-size: 12px;

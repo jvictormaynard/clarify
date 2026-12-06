@@ -484,6 +484,16 @@
   scrollbar-width: none;
 }
 .meeting-assistant-prompts > * { flex: none; }
+/* The edge that hides a prompt fades, as in the segmented tabs (tabs.css). The
+   fade follows the scroll position and does nothing when all prompts fit. */
+@supports (animation-timeline: scroll()) {
+  .meeting-assistant-prompts {
+    mask-image: linear-gradient(to right, transparent, var(--foreground) var(--tabs-fade-start), var(--foreground) calc(100% - var(--tabs-fade-end)), transparent);
+    animation: segmented-tabs-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+  .meeting-assistant-prompts:has(:focus-visible) { mask-image: none; }
+}
 
 /* Saved prompts: the row tools and the editor body. */
 .meeting-prompt-tools { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
