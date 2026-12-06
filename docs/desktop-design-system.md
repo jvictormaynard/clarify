@@ -209,6 +209,9 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   muted ghost for secondary row tools, such as edit, remove and restore. It
   turns to the foreground color on hover. Use `size="icon"` for a 36 px square
   icon button. Give every icon button an accessible name and a `title`.
+  An options menu trigger is a square `quiet` icon button with the vertical
+  `MoreVertical` icon: 36 px (`size="icon"`) in headers and rows, 30 px
+  (`history-icon`) in history rows. Never use horizontal dots for a menu.
 - `Input` and `TextArea`: styled shells around native editable controls. Preserve
   native events, input type, refs, form submission and accessible descriptions.
 - `Row` and `Field`: associated labels and help text, with aligned controls.

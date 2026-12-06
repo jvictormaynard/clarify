@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
-  ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Copy, Download, MoreHorizontal,
+  ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Copy, Download, MoreVertical,
   Pause, Pencil, Play, Plug, Plus, SearchX, Square, Trash2, Users, Video,
 } from "lucide-react";
 import {
@@ -209,7 +209,8 @@ function downloadMeeting(meeting: Meeting, value: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function MeetingStatus({ status }: { status: MeetingEntry["status"] }) {
+function MeetingStatus({ status, plain = false }: { status: MeetingEntry["status"]; plain?: boolean }) {
+  if (plain) return <span className="meeting-state">{m(status)}</span>;
   return <span className="meeting-status" data-status={status}><span aria-hidden="true" />{m(status)}</span>;
 }
 
@@ -765,7 +766,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
             readOnly={confirm === "delete"} onBlur={flushOnBlur} onChange={event => queueEdit(id, "title", event.target.value)} />
           {compact && <Menu>
             <MenuTrigger aria-label={m("moreActions")} title={m("moreActions")}
-              render={<Button variant="ghost" />}><MoreHorizontal aria-hidden="true" /></MenuTrigger>
+              render={<Button variant="quiet" size="icon" />}><MoreVertical size={16} aria-hidden="true" /></MenuTrigger>
             <MenuPopup>
               <MenuItem disabled={actionLocked} onClick={() => void run("copy", () => meetingCopy(exportText(current)))}>
                 <Copy aria-hidden="true" />{m("copy")}
@@ -796,7 +797,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
           <div className="meeting-capture-title">
             {!compact && <h2>{m("capture")}</h2>}
             <div className="meeting-capture-meta">
-              {status && (!compact || active) && <div role="status"><MeetingStatus status={status} /></div>}
+              {status && (!compact || active) && <div role="status"><MeetingStatus status={status} plain /></div>}
               {(active || current.startedAt !== null) && <span className="meeting-clock">{elapsed(duration)}</span>}
             </div>
             {compact && active && <span className="meeting-input-label">

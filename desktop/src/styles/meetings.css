@@ -33,6 +33,12 @@
 /* On macOS the window hides its title bar. This strip in the page color keeps the
    traffic lights clear and lets the window move, like the Settings titlebar. */
 .meeting-window[data-native-chrome] { padding-top: 48px; }
+/* The window fills its height: the editor, the tabs and the transcript stretch
+   so a long transcript scrolls inside the window instead of stopping short. */
+.meeting-window { display: flex; flex-direction: column; }
+.meeting-window > .meeting-editor { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.meeting-window .segmented-tabs-panel > .meeting-document { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.meeting-window .meeting-transcript { flex: 1 1 auto; min-height: 160px; max-height: none; }
 .meeting-window-drag {
   position: fixed;
   z-index: 2;
@@ -196,7 +202,10 @@
 }
 .meeting-status[data-status="completed"] > span { color: var(--success); }
 .meeting-status[data-status="finalizing"] > span { color: var(--brand); }
-.meeting-clock { font: var(--font-size-description) var(--font-mono); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+/* Times use the app font; tabular figures keep a running clock from shifting. */
+.meeting-clock { color: var(--muted-foreground); font-size: var(--font-size-description); font-variant-numeric: tabular-nums; }
+/* The capture line states the status in words, without a colored dot. */
+.meeting-state { color: var(--foreground); font-weight: 500; }
 .segmented-tab .meeting-live-dot { display: inline-block; margin-inline-start: 6px; vertical-align: middle; }
 .meeting-destructive { color: var(--destructive); --control-icon-color: currentColor; }
 
