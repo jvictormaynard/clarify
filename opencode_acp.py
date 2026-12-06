@@ -47,6 +47,7 @@ class TextSession:
         self.sequence = 0
         self.session = None
         self.parts = []
+        self.on_delta = None
         self.initialized = False
         self.can_delete = False
         self.reusable = False
@@ -218,6 +219,8 @@ class TextSession:
                     ):
                         self._error()
                     self.parts.append(content["text"])
+                    if self.on_delta is not None:
+                        self.on_delta(content["text"])
                 if update.get("sessionUpdate") in {
                     "tool_call",
                     "tool_call_update",
@@ -264,10 +267,21 @@ class TextSession:
         self.initialized = True
 
     def generate(
-        self, work, model, prompt, authorization=None, *, timeout, cancel_token, reuse
+        self,
+        work,
+        model,
+        prompt,
+        authorization=None,
+        *,
+        timeout,
+        cancel_token,
+        reuse,
+        on_delta=None,
     ):
         self.deadline = time.monotonic() + timeout
         self.cancel_token = cancel_token
+        # Each answer piece, as OpenCode sends it. The joined text stays the result.
+        self.on_delta = on_delta
         self.reusable = False
         with self._budget_lock:
             self._stdout_left = _OUTPUT_LIMIT
@@ -290,6 +304,7 @@ class TextSession:
             self.parts.clear()
             self.session = None
             self.cancel_token = None
+            self.on_delta = None
 
     def _turn(self, work, model, prompt, authorization):
         self.session = self.call(

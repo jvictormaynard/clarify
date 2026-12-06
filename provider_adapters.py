@@ -465,6 +465,74 @@ class GeminiAdapter(ProviderAdapter):
             cancel_token,
         )
 
+    def stream_text(
+        self,
+        request: RewriteRequest,
+        connection: ProviderConnection,
+        on_delta: Callable[[str], None],
+        cancel_token=None,
+    ) -> RewriteResult:
+        """Generate text with streamGenerateContent and report each piece."""
+        self.require(ProviderCapability.TEXT_GENERATION)
+        self._require_connection(connection)
+        provider = self.metadata.provider_id
+        model_id = str(request.model or "").removeprefix("models/").strip()
+        if not model_id:
+            raise ProviderConfigurationError(
+                provider,
+                f"No {self.metadata.display_name} model",
+                ProviderCapability.TEXT_GENERATION,
+            )
+        response = self.http.request(
+            "POST",
+            normalize_provider_url(
+                connection.base_url,
+                self._VERSION,
+                f"models/{model_id}:streamGenerateContent?alt=sse",
+            ),
+            provider=provider,
+            operation="text_generation",
+            cancel_token=cancel_token,
+            safe_to_retry=False,
+            headers={**self._headers(connection), "Accept": "text/event-stream"},
+            stream=True,
+            json={
+                "contents": [{"parts": [{"text": request.source_message}]}],
+                "systemInstruction": {"parts": [{"text": request.instruction}]},
+                "generationConfig": {"temperature": request.temperature},
+            },
+        )
+        parts: list[str] = []
+        try:
+            for event in _server_sent_events(
+                response, cancel_token, provider, self.http
+            ):
+                try:
+                    payload = json.loads(event)
+                    candidate = (payload.get("candidates") or [{}])[0]
+                    pieces = (candidate.get("content") or {}).get("parts") or []
+                except (ValueError, TypeError, AttributeError, IndexError):
+                    raise _invalid_response_error(
+                        self.http, response, provider, "text_generation"
+                    ) from None
+                if (payload.get("promptFeedback") or {}).get("blockReason"):
+                    raise _invalid_response_error(
+                        self.http, response, provider, "text_generation"
+                    )
+                for piece in pieces:
+                    text = piece.get("text") if isinstance(piece, Mapping) else None
+                    if isinstance(text, str) and text:
+                        parts.append(text)
+                        on_delta(text)
+        finally:
+            response.close()
+        text = "".join(parts).strip()
+        if not text:
+            raise _invalid_response_error(
+                self.http, response, provider, "text_generation"
+            )
+        return RewriteResult(text, provider, model_id)
+
     def rewrite(
         self, request: RewriteRequest, connection: ProviderConnection, cancel_token=None
     ) -> RewriteResult:

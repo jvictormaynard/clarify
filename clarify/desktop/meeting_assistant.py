@@ -51,6 +51,8 @@ MAX_NOTES = 8000
 MAX_HISTORY = 6000
 HISTORY_MESSAGES = 12
 LOCAL_CONTEXT_TOKENS = 32_000
+# Apple's on-device model has a small context; the experiment keeps the newest part.
+APPLE_CONTEXT_TOKENS = 4_000
 CLOUD_CONTEXT_TOKENS = 128_000
 # Characters per token is lower for some languages. Stay conservative.
 CHARS_PER_TOKEN = 3
@@ -146,11 +148,11 @@ def configured_assistant(config, registry):
     """Resolve the route once per settings revision. None means setup is needed."""
     route = config.workflow(WorkflowScope.MEETING_ASSISTANT)
     metadata = registry.describe("openai")
-    if not route.independent:
+    # Not chosen, or turned off: the local summary model. A chosen route that
+    # fails still fails; it never falls back to another route.
+    if not route.independent or not route.enabled:
         local = local_text_route(config)
         return _local_route(metadata, *local) if local else None
-    if not route.enabled:
-        return None
     try:
         route = validate_workflow_route(
             route, WorkflowScope.MEETING_ASSISTANT, registry=registry
@@ -169,6 +171,7 @@ def configured_assistant(config, registry):
     if route.provider_id == "openai" and is_keyless_loopback_url(connection.base_url):
         return _local_route(metadata, connection.base_url, route.model_id, prompt)
     adapter = registry.adapter(route.provider_id)
+    on_device = route.provider_id == "apple_clarity"
 
     def generate(request, on_delta, cancel):
         stream = getattr(adapter, "stream_text", None)
@@ -182,10 +185,10 @@ def configured_assistant(config, registry):
     return AssistantRoute(
         route.provider_id,
         route.model_id,
-        f"{route.provider_id}|{host}",
-        False,
-        adapter.metadata.display_name,
-        CLOUD_CONTEXT_TOKENS,
+        "apple|on-device" if on_device else f"{route.provider_id}|{host}",
+        on_device,
+        "Local" if on_device else adapter.metadata.display_name,
+        APPLE_CONTEXT_TOKENS if on_device else CLOUD_CONTEXT_TOKENS,
         generate,
         prompt,
     )

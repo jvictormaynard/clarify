@@ -292,6 +292,21 @@ class ChatGPTProviderTests(ChatGPTProviderFixture, unittest.TestCase):
         self.assertFalse(kwargs["allow_redirects"])
         self.assertTrue(response.closed)
 
+    def test_stream_reports_each_text_delta_and_returns_the_completed_text(self):
+        response = Response(
+            [
+                {"type": "response.output_text.delta", "delta": "Edited "},
+                {"type": "response.output_text.delta", "delta": "source."},
+                completed("Edited source."),
+            ]
+        )
+        adapter, _http = self.adapter(response)
+        pieces = []
+        result = adapter.stream_text(self.rewrite, self.connection, pieces.append)
+        self.assertEqual(pieces, ["Edited ", "source."])
+        self.assertEqual(result.text, "Edited source.")
+        self.assertTrue(response.closed)
+
     def test_completed_stream_uses_finalized_items_when_terminal_output_is_empty(self):
         for snapshot in (
             {"status": "completed", "output": []},

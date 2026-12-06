@@ -10173,5 +10173,25 @@
     "pt": "Controles de gravação",
     "en": "Recording controls",
     "es": "Controles de grabación"
+  },
+  "Assistente da reunião": {
+    "pt": "Assistente da reunião",
+    "en": "Meeting assistant",
+    "es": "Asistente de la reunión"
+  },
+  "Usar um modelo escolhido": {
+    "pt": "Usar um modelo escolhido",
+    "en": "Use a chosen model",
+    "es": "Usar un modelo elegido"
+  },
+  "Desligado, o assistente usa o modelo local das notas geradas.": {
+    "pt": "Desligado, o assistente usa o modelo local das notas geradas.",
+    "en": "When off, the assistant uses the local model that writes generated notes.",
+    "es": "Desactivado, el asistente usa el modelo local de las notas generadas."
+  },
+  "Instruções do assistente": {
+    "pt": "Instruções do assistente",
+    "en": "Assistant instructions",
+    "es": "Instrucciones del asistente"
   }
 }

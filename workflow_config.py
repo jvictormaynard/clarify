@@ -9,6 +9,7 @@ keeps these public types available as compatibility imports.
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -468,9 +469,17 @@ def validate_workflow_route(
             capability=capability,
             field="provider_id",
         ) from error
+    # Apple's small on-device model is for dictation review. A developer can
+    # try it for the meeting assistant with CLARIFY_EXPERIMENTAL_APPLE_ASSISTANT=1;
+    # it is not a product route.
+    apple_experiment = (
+        normalized_scope == WorkflowScope.MEETING_ASSISTANT.value
+        and os.environ.get("CLARIFY_EXPERIMENTAL_APPLE_ASSISTANT") == "1"
+    )
     if (
         provider == APPLE_CLARITY_PROVIDER_ID
         and normalized_scope not in APPLE_CLARITY_SCOPES
+        and not apple_experiment
     ):
         raise WorkflowConfigurationError(
             normalized_scope,

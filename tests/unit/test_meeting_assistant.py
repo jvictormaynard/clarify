@@ -421,6 +421,7 @@ class RouteTests(unittest.TestCase):
         self.assertFalse(resolved.local)
         self.assertEqual(resolved.provider_id, "groq")
         self.assertEqual(resolved.key, "groq|api.groq.com")
+        # Turned off, the chosen route gives way to the local summary model.
         disabled = replace(
             chosen,
             workflows=chosen.workflows.with_route(
@@ -428,7 +429,41 @@ class RouteTests(unittest.TestCase):
                 WorkflowRoute(provider_id="groq", enabled=False, independent=True),
             ),
         )
-        self.assertIsNone(configured_assistant(disabled, registry))
+        self.assertTrue(configured_assistant(disabled, registry).local)
+        no_local = replace(
+            config,
+            workflows=config.workflows.with_route(
+                WorkflowScope.MEETING_ASSISTANT,
+                WorkflowRoute(provider_id="groq", enabled=False, independent=True),
+            ),
+        )
+        self.assertIsNone(configured_assistant(no_local, registry))
+
+    def test_apple_on_device_is_only_a_developer_experiment(self):
+        from unittest.mock import patch
+
+        registry = build_provider_registry()
+        config = AppConfig()
+        apple = replace(
+            config,
+            workflows=config.workflows.with_route(
+                WorkflowScope.MEETING_ASSISTANT,
+                WorkflowRoute(
+                    provider_id="apple_clarity",
+                    model_id="apple-on-device",
+                    independent=True,
+                ),
+            ),
+        )
+        with patch.dict("os.environ", {"CLARIFY_EXPERIMENTAL_APPLE_ASSISTANT": ""}):
+            self.assertIsNone(configured_assistant(apple, registry))
+        with patch.dict("os.environ", {"CLARIFY_EXPERIMENTAL_APPLE_ASSISTANT": "1"}):
+            route = configured_assistant(apple, registry)
+        self.assertEqual(
+            (route.provider_id, route.local, route.label),
+            ("apple_clarity", True, "Local"),
+        )
+        self.assertEqual(route.context_tokens, 4_000)
 
 
 class StreamResponse:
@@ -448,6 +483,51 @@ class StreamResponse:
 
     def close(self):
         self.closed.set()
+
+
+class GeminiStreamTests(unittest.TestCase):
+    def test_gemini_streams_each_part_from_the_sse_endpoint(self):
+        from provider_adapters import GeminiAdapter
+
+        response = StreamResponse(
+            [
+                b'data: {"candidates":[{"content":{"parts":[{"text":"Fri"}]}}]}\n\n',
+                b'data: {"candidates":[{"content":{"parts":[{"text":"day."}]},"finishReason":"STOP"}]}\n\n',
+            ]
+        )
+        sent = []
+
+        def request(method, url, **kwargs):
+            sent.append((url, kwargs))
+            return response
+
+        metadata = ProviderMetadata(
+            "gemini",
+            "Gemini",
+            frozenset({ProviderCapability.TEXT_GENERATION}),
+            "https://generativelanguage.googleapis.com/v1beta",
+            "",
+            "",
+            "",
+            "gemini-2.5-flash",
+        )
+        adapter = GeminiAdapter(metadata, SimpleNamespace(request=request))
+        pieces = []
+        result = adapter.stream_text(
+            RewriteRequest("q", "gemini-2.5-flash", "auto", "system", "user"),
+            ProviderConnection(
+                "key", "https://generativelanguage.googleapis.com/v1beta"
+            ),
+            pieces.append,
+            CancellationToken(),
+        )
+        self.assertEqual(pieces, ["Fri", "day."])
+        self.assertEqual(result.text, "Friday.")
+        self.assertTrue(
+            sent[0][0].endswith("models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+        )
+        self.assertTrue(sent[0][1]["stream"])
+        self.assertTrue(response.closed.is_set())
 
 
 class StreamTextTests(unittest.TestCase):
