@@ -136,10 +136,11 @@ export function PillCard({ assistant }: { assistant: PillAssistant }) {
   const provider = chat.route?.label ?? "";
   return <div ref={card} data-pill-interactive className="meeting-assistant-card pill-assistant-card" data-instant={instant || undefined}
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); collapse(); } }}>
-    <header className="meeting-assistant-header">
+    {/* The consent is its own question. Its title is the heading and Cancel closes it. */}
+    {chat.consent === null && <header className="meeting-assistant-header">
       <span id={headingId}>{m("assistant")}</span>
       <button type="button" aria-label={m("askClose")} onClick={() => setOpen(false)}><X aria-hidden="true" /></button>
-    </header>
+    </header>}
     {chat.consent !== null ? <div className="pill-assistant-consent" role="alertdialog" aria-labelledby={`${headingId}-consent`}>
       <strong id={`${headingId}-consent`}>{meetingFormat("askConsentTitle", { provider })}</strong>
       <p>{m("askConsentHint")}</p>
