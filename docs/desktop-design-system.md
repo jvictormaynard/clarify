@@ -667,9 +667,8 @@ Live speech appears in a bounded panel above the pill while recording. Partials
 are display-only and clear when capture ends.
 
 The meeting assistant composer rests at the bottom of the meeting editor on
-every tab. It holds only the Clarify mark, the question field and Send or
-Stop. The first question to a cloud provider needs a confirmation that names
-the provider. Answers stream into a card above the composer. The card
+every tab. It holds only the question field and Send or Stop. The first
+question to a cloud provider needs a confirmation that names the provider. Answers stream into a card above the composer. The card
 uses at most 60% of the window height and scrolls inside, with the newest
 message at the bottom. Escape and the close button collapse the card to the
 composer and return focus to the field. New chat deletes the conversation only

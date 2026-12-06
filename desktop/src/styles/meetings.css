@@ -352,13 +352,7 @@
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
   border-bottom: 1px solid var(--border);
 }
-.meeting-assistant-header > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 600;
-}
-.meeting-assistant-icon { display: inline-flex; flex: none; color: var(--foreground); }
+.meeting-assistant-header > span { font-weight: 600; }
 .meeting-assistant-tools, .meeting-assistant-actions { display: inline-flex; gap: var(--space-1); }
 .meeting-assistant-log {
   display: grid;
@@ -411,7 +405,7 @@
   align-items: flex-end;
   gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   background: var(--card);
@@ -425,7 +419,6 @@
 .meeting-assistant-card[data-instant] { transition: none; }
 /* The same icon swap as Copy in History: scale 0.8 and a 2 px blur, 180 ms. */
 .meeting-assistant-swap { animation: history-copy-feedback 180ms var(--ease-out); }
-.meeting-assistant-composer > .meeting-assistant-icon { align-self: center; }
 .meeting-assistant-field { flex: 1; min-width: 0; align-self: center; }
 .meeting-assistant-field textarea {
   display: block;
