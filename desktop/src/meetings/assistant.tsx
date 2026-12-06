@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowUp, Check, Cloud, Copy, Lock, MessagesSquare, NotebookPen, SquarePen, Square, X } from "lucide-react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowUp, Check, Copy, MessagesSquare, NotebookPen, SquarePen, Square, X } from "lucide-react";
 import { ClarifyLogo } from "../components/clarify-logo";
 import { Button, Confirm, TextArea } from "../components/ui";
 import { meetingError, meetingFormat, meetingText as m } from "../pages/meetings-copy";
@@ -53,7 +53,6 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   const follow = useRef(true);
   const fieldId = useId();
   const headingId = useId();
-  const hintId = useId();
 
   const load = useCallback(async (target: number) => {
     const current = ++ticket.current;
@@ -153,13 +152,20 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       send();
     }
   };
-  const copy = (message: AssistantMessage) => void meetingCopy(message.text)
-    .then(() => setDone({ seq: message.seq, action: "copy" }))
-    .catch(() => setError("copyError"));
-  const addToNotes = (message: AssistantMessage) => {
-    onAddToNotes(message.text);
-    setDone({ seq: message.seq, action: "notes" });
-  };
+  // Finished answers are memoized. A stable handler keeps them from drawing and
+  // parsing again for every piece of a streaming answer.
+  const addLatest = useRef(onAddToNotes);
+  addLatest.current = onAddToNotes;
+  const act = useCallback((message: AssistantMessage, action: "copy" | "notes") => {
+    if (action === "copy") {
+      void meetingCopy(message.text)
+        .then(() => setDone({ seq: message.seq, action }))
+        .catch(() => setError("copyError"));
+    } else {
+      addLatest.current(message.text);
+      setDone({ seq: message.seq, action });
+    }
+  }, []);
 
   const provider = route?.label ?? "";
   const unavailable = !route || readOnly;
@@ -190,8 +196,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
         {history.map(message => message.role === "user"
           ? <p key={message.seq} className="meeting-assistant-question">{message.text}</p>
           : <Answer key={message.seq} message={message} job={!pending && message === lastAnswer ? job : null}
-            done={done?.seq === message.seq ? done.action : null} readOnly={readOnly}
-            onCopy={() => copy(message)} onAddToNotes={() => addToNotes(message)} />)}
+            done={done?.seq === message.seq ? done.action : null} readOnly={readOnly} onAction={act} />)}
         {pending && <>
           {pendingQuestion && <p className="meeting-assistant-question">{pending.question}</p>}
           <div className="meeting-assistant-answer">
@@ -208,17 +213,11 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       <span className="meeting-assistant-icon"><ClarifyLogo size={16} /></span>
       <label className="sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
       {route && !readOnly ? <TextArea id={fieldId} ref={field} unstyled shellClassName="meeting-assistant-field" rows={1}
-        maxLength={4000} value={draft} placeholder={m("askPlaceholder")} aria-describedby={hintId}
+        maxLength={4000} value={draft} placeholder={m("askPlaceholder")}
         onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} />
-        : <p className="hint meeting-assistant-setup" id={hintId}>
+        : <p className="hint meeting-assistant-setup">
           {readOnly ? meetingError("meeting_read_only") : m("askSetup")}
         </p>}
-      {route && !readOnly && <span className="meeting-assistant-route" id={hintId}
-        title={route.local ? m("askLocalHint") : meetingFormat("askCloudHint", { provider })}>
-        {route.local ? <Lock aria-hidden="true" /> : <Cloud aria-hidden="true" />}
-        {route.local ? m("askLocal") : meetingFormat("askCloud", { provider })}
-        <span className="sr-only">. {route.local ? m("askLocalHint") : meetingFormat("askCloudHint", { provider })}</span>
-      </span>}
       {!route && !readOnly && <Button variant="text" onClick={openModels}>{m("askModels")}</Button>}
       {route && !readOnly && !open && hasConversation && <Button variant="quiet" size="icon" aria-label={m("askOpen")} title={m("askOpen")}
         onClick={() => { follow.current = true; setInstant(false); setOpen(true); }}><MessagesSquare aria-hidden="true" /></Button>}
@@ -244,13 +243,12 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   </section>;
 }
 
-function Answer({ message, job, done, readOnly, onCopy, onAddToNotes }: {
+const Answer = memo(function Answer({ message, job, done, readOnly, onAction }: {
   message: AssistantMessage;
   job: AssistantJob | null;
   done: "copy" | "notes" | null;
   readOnly?: boolean;
-  onCopy: () => void;
-  onAddToNotes: () => void;
+  onAction: (message: AssistantMessage, action: "copy" | "notes") => void;
 }) {
   const seconds = job?.durationMs != null && job.status === message.status
     ? (job.durationMs / 1000).toFixed(1) : null;
@@ -262,14 +260,14 @@ function Answer({ message, job, done, readOnly, onCopy, onAddToNotes }: {
         {message.status === "stopped" ? m("askStopped") : seconds && <><Check aria-hidden="true" />{meetingFormat("askDone", { seconds })}</>}
       </span>
       {message.text && <span className="meeting-assistant-actions">
-        <Button variant="quiet" size="icon" aria-label={m("askCopy")} title={m("askCopy")} onClick={onCopy}>
+        <Button variant="quiet" size="icon" aria-label={m("askCopy")} title={m("askCopy")} onClick={() => onAction(message, "copy")}>
           {done === "copy" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <Copy aria-hidden="true" />}
         </Button>
-        {!readOnly && <Button variant="quiet" size="icon" aria-label={m("askAddNotes")} title={m("askAddNotes")} onClick={onAddToNotes}>
+        {!readOnly && <Button variant="quiet" size="icon" aria-label={m("askAddNotes")} title={m("askAddNotes")} onClick={() => onAction(message, "notes")}>
           {done === "notes" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <NotebookPen aria-hidden="true" />}
         </Button>}
         {done && <span className="sr-only" role="status">{m(done === "copy" ? "copied" : "askAdded")}</span>}
       </span>}
     </div>}
   </div>;
-}
+});

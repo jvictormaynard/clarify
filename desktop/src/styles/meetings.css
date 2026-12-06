@@ -436,19 +436,6 @@
   resize: none;
 }
 .meeting-assistant-setup { flex: 1; align-self: center; padding-block: var(--space-2); }
-.meeting-assistant-route {
-  display: inline-flex;
-  align-self: center;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: 40%;
-  color: var(--muted-foreground);
-  font-size: var(--font-size-caption);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.meeting-assistant-route svg { width: 12px; height: 12px; flex: none; }
 .meeting-assistant-error { padding-inline: var(--space-3); }
 .meeting-me {
   padding: 0 6px;
@@ -467,7 +454,24 @@
 .meeting-rich-text ol { list-style: decimal; }
 .meeting-rich-text h3:not(:first-child) { margin-top: var(--space-2); }
 .meeting-rich-text code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--muted); font: 0.92em var(--font-mono); }
-.meeting-citation { color: var(--muted-foreground); font-size: var(--font-size-description); white-space: nowrap; }
+/* A time and name read left to right, also inside a right-to-left line. */
+.meeting-citation { color: var(--muted-foreground); font-size: var(--font-size-description); direction: ltr; unicode-bidi: isolate; }
+.meeting-rich-text :is(ul, ol) :is(ul, ol) { margin-top: var(--space-1); }
+.meeting-code, .meeting-table {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.meeting-code:focus-visible, .meeting-table:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.meeting-code { margin: 0; padding: var(--space-2) var(--space-3); }
+.meeting-code code { padding: 0; background: none; font: var(--font-size-description)/1.55 var(--font-mono); white-space: pre; }
+.meeting-table table { border-collapse: collapse; font-size: var(--font-size-description); }
+.meeting-table :is(th, td) { padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; }
+.meeting-table th { font-weight: 600; white-space: nowrap; }
+.meeting-table tr:last-child td { border-bottom: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .meeting-assistant-thinking, .meeting-assistant-swap { animation: none; }

@@ -81,7 +81,6 @@ const calls = (page: Page) => page.evaluate(() =>
 test("asks after cloud consent, streams the answer and adds it to notes", async ({ page }) => {
   await open(page, { provider: "openai", model: "gpt", label: "OpenAI", local: false, key: "openai|api.openai.com", consented: false });
   const field = page.getByRole("textbox", { name: "Ask about this meeting" });
-  await expect(page.getByText("Sends to OpenAI")).toBeVisible();
   await field.fill("When is the launch?");
   await field.press("Enter");
 
@@ -148,11 +147,8 @@ test("without a route the composer points to model settings", async ({ page }) =
     .toBe(true);
 });
 
-test("a local route needs no consent and says it stays on this computer", async ({ page }) => {
+test("a local route asks without a consent dialog", async ({ page }) => {
   await open(page, { provider: "openai", model: "llama", label: "Local", local: true, key: "local|127.0.0.1", consented: true });
-  const label = page.locator(".meeting-assistant-route");
-  await expect(label).toContainText("Local");
-  await expect(label).toHaveAttribute("title", "Questions and the transcript stay on this computer.");
   const field = page.getByRole("textbox", { name: "Ask about this meeting" });
   await field.fill("Summarize so far");
   await page.getByRole("button", { name: "Send question" }).click();
