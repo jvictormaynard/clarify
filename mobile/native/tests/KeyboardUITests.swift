@@ -81,6 +81,19 @@ private final class SelectionKeyboard: KeyboardViewController {
   // This ordinary child-controller fixture has no system input-mode host.
   // The real InputField and opening diagnostic retain UIKit's host query.
   override var needsInputModeSwitchKey: Bool { false }
+  var spelling: SpellingDictionary?
+  override func makeSpelling() -> SpellingDictionary { spelling ?? super.makeSpelling() }
+}
+
+// Fixed spelling data for layout tests. A fresh simulator can still be loading
+// the system dictionaries and then return no suggestions.
+private struct FixedSpelling: SpellingDictionary {
+  var guesses: [String: [String]]
+  var languages: [String] { ["en_US"] }
+  func isWord(_ word: String, language: String) -> Bool { guesses[word.lowercased()] == nil }
+  func guesses(forWordRange range: NSRange, in text: String, language: String) -> [String] {
+    guesses[(text as NSString).substring(with: range).lowercased()] ?? []
+  }
 }
 
 @MainActor
@@ -100,10 +113,11 @@ private final class ImpactFeedbackSpy: UIImpactFeedbackGenerator {
 final class KeyboardUITests: XCTestCase {
   func testAutocorrectIsOptInAndKeepsTheOutputCapsuleVisible() async throws {
     try await MainActor.run {
-      let (keyboard, store, window) = try self.makeDictationFixture()
+      let spelling = FixedSpelling(guesses: ["helllo": ["hello", "hell"]])
+      let (keyboard, store, window) = try self.makeDictationFixture(spelling: spelling)
       defer { window.isHidden = true; try? FileManager.default.removeItem(at: store.root) }
       XCTAssertFalse(store.keyboardAutocorrectEnabled())
-      let assistant = TypingAssistant(autocorrectionEnabled: store.keyboardAutocorrectEnabled())
+      let assistant = TypingAssistant(autocorrectionEnabled: store.keyboardAutocorrectEnabled(), spelling: spelling)
       let field = Field(); field.before = "I would say helllo"
       XCTAssertTrue(assistant.suggestions(field).isEmpty)
       assistant.insert(" ", into: field)
@@ -910,7 +924,7 @@ final class KeyboardUITests: XCTestCase {
     }
   }
   @MainActor
-  private func makeDictationFixture() throws -> (SelectionKeyboard, SharedState, UIWindow) {
+  private func makeDictationFixture(spelling: SpellingDictionary? = nil) throws -> (SelectionKeyboard, SharedState, UIWindow) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let store = SharedState(root: root)
@@ -919,7 +933,7 @@ final class KeyboardUITests: XCTestCase {
     state.outputPreferencesSupported = true; state.toneAllowed = true
     state.dictationMode = "clarity"; state.dictationModes = ["legacy", "natural", "preserve", "light", "clarity", "action"]
     try store.write(state, to: "state.json")
-    let keyboard = SelectionKeyboard(); keyboard.store = store
+    let keyboard = SelectionKeyboard(); keyboard.store = store; keyboard.spelling = spelling
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
     let host = UIViewController(); window.rootViewController = host; window.makeKeyAndVisible()
     host.addChild(keyboard); host.view.addSubview(keyboard.view); keyboard.didMove(toParent: host)
