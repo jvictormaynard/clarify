@@ -472,16 +472,19 @@ final class ComputerTests: XCTestCase {
       return ComputerConnectGrant(grant: ComputerJSON.base64URL(Data(repeating: 4, count: 32)),
         expiresAt: Int(ComputerTests.now.timeIntervalSince1970) + 200,
         controlURL: registration.controlURL, hostname: ComputerTests.sealedHostname, accountIsCurrent: { self.grantCurrent })
-    }, openPeer: { computerID, binding, _ in
+    }, openPeer: { computerID, binding, forceRelay, _ in
       XCTAssertEqual(computerID, ComputerTests.computer)
       self.peerBindings.append(binding)
+      self.forcedRelay.append(forceRelay)
       if let failure = self.peerFailure { throw failure }
       let peer = RTCPeer(); self.openedPeers.append(peer); return peer
-    }, accountConfigured: { self.accountSignedIn }, clock: { ComputerTests.now })
+    }, accountConfigured: { self.accountSignedIn }, isCellular: { self.cellular }, clock: { ComputerTests.now })
     var peerBindings: [ComputerWebRTCBinding] = []
+    var forcedRelay: [Bool] = []
     var openedPeers: [RTCPeer] = []
     var peerFailure: Error?
     var accountSignedIn = true
+    var cellular = false
     init(paired: Bool = true, routes: [ComputerRoute]? = nil) {
       saved = paired ? ComputerCredential(computerID: ComputerTests.computer, computerName: "Fixture PC", deviceID: ComputerTests.device,
         sessionToken: ComputerTests.token, routes: routes ?? [ComputerTests.route]) : nil
@@ -652,6 +655,42 @@ final class ComputerTests: XCTestCase {
     other.statusWebRTC = ["signal_url": "https://other.example/signal", "public_key": first["public_key"]!]
     try await other.connection.refresh()
     XCTAssertNil(other.saved?.webrtc)
+  }
+  @MainActor func testCellularRefreshChecksTheInternetBeforeLAN() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    let f = Fixture(paired: false)
+    try await f.connection.pair(Self.qr(Self.webRTCInvitation), deviceName: "Fixture", now: Self.now)
+    f.requests.removeAll()
+    try await f.connection.refresh()
+    XCTAssertEqual(f.requests.map { $0.url?.path }, ["/v1/computer/status"])
+    XCTAssertTrue(f.openedPeers.isEmpty)
+    f.requests.removeAll()
+
+    f.cellular = true
+    try await f.connection.refresh()
+
+    XCTAssertTrue(f.requests.isEmpty, "A successful cellular connection should skip the LAN probes")
+    XCTAssertEqual(f.forcedRelay, [false])
+    let peer = try XCTUnwrap(f.openedPeers.first)
+    XCTAssertEqual(peer.requests.map { $0.url?.path }, ["/v1/computer/status"])
+    XCTAssertTrue(f.connection.ready)
+  }
+
+  @MainActor func testCellularRefreshFallsBackToLANWhenThePeerFails() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    let f = Fixture(paired: false)
+    try await f.connection.pair(Self.qr(Self.webRTCInvitation), deviceName: "Fixture", now: Self.now)
+    f.requests.removeAll()
+    f.cellular = true
+    f.peerFailure = ComputerFailure.offline
+
+    try await f.connection.refresh()
+
+    XCTAssertEqual(f.peerBindings.count, 1)
+    XCTAssertEqual(f.requests.map { $0.url?.path }, ["/v1/computer/status"])
+    XCTAssertTrue(f.connection.ready)
   }
   @MainActor func testPairingAwayFromTheNetworkNeedsAnAccountAndAnInternetQR() async throws {
     ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
