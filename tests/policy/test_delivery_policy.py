@@ -146,6 +146,20 @@ class DeliveryPolicyTests(unittest.TestCase):
             impact.select_jobs(["tests/policy/test_repository.py"]), {"static"}
         )
 
+    def test_agent_guidance_selects_no_product_jobs(self):
+        for path in (
+            ".agents/skills/example/SKILL.md",
+            ".agents/skills/example/agents/openai.yaml",
+            ".agents/skills/upstream-lock.json",
+            ".agents/skills/licenses/example-MIT.txt",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(impact.select_jobs([path]), set())
+        self.assertEqual(
+            impact.select_jobs([".agents/skills/example/scripts/check.py"]),
+            {"static"},
+        )
+
     def test_unknown_control_invalid_and_linked_inputs_select_every_job(self):
         for path in (
             "new-component/config.toml",
