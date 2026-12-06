@@ -195,7 +195,10 @@ export function AssistantLog({ chat, labelledBy, follow, log }: {
       <div className="meeting-assistant-answer">
         {pending.text ? <MarkdownText source={pending.text} streaming={pending.status === "streaming"} />
           : pending.status === "streaming" && <p className="meeting-assistant-status" role="status">
-            <span className="meeting-assistant-thinking" aria-hidden="true" />{m("askThinking")}
+            <span className="meeting-assistant-thinking" aria-hidden="true" />
+            {pending.phase === "summarizing" && pending.progress
+              ? meetingFormat("askSummarizing", { done: String(pending.progress[0]), total: String(pending.progress[1]) })
+              : m("askThinking")}
           </p>}
         {pending.status === "error" && <p className="error" role="alert">{meetingError(pending.error, "askSetup")}</p>}
       </div>

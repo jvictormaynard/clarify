@@ -261,6 +261,86 @@ class MeetingAssistantTests(unittest.TestCase):
         self.call("assistantDismiss")
         self.assertIsNone(self.controller.state()["assistant"]["notice"])
 
+    def long_meeting(self, lines=400):
+        with self.controller.lock:
+            for index in range(lines):
+                self.controller.store.checkpoint(
+                    self.meeting,
+                    index * 10,
+                    index * 10 + 9,
+                    f"Line {index}: the team discussed item number {index} in some detail.",
+                )
+
+    def test_a_long_meeting_sends_stored_summaries_and_the_newest_part(self):
+        from clarify.desktop.meeting_assistant import DIGEST_INSTRUCTION
+
+        requests = []
+        release = threading.Event()
+
+        def generate(request, on_delta, cancel):
+            requests.append(request)
+            if request.instruction == DIGEST_INSTRUCTION:
+                if len(requests) == 2:
+                    release.wait(2)
+                return RewriteResult(f"Summary {len(requests)}.", "fake", "m")
+            on_delta("Answer.")
+            return RewriteResult("Answer.", "fake", "m")
+
+        self.long_meeting()
+        self.route = replace(route(generate, local=True), context_tokens=6000)
+        self.call("assistantAsk", self.meeting, "What happened?")
+        # Summaries come first, and the card can show how far they are.
+        self.wait_for(lambda: len(requests) == 2)
+        self.assertEqual(self.job()["phase"], "summarizing")
+        self.assertEqual(self.job()["progress"][0], 2)
+        release.set()
+        self.wait_for(lambda: self.job()["status"] == "done")
+        digests = [r for r in requests if r.instruction == DIGEST_INSTRUCTION]
+        answer = requests[-1].source_message
+        self.assertGreater(len(digests), 3)
+        self.assertIn("(Earlier parts, summarized:)", answer)
+        self.assertIn("Summary 1.", answer)
+        self.assertIn("Line 399: the team discussed item number 399", answer)
+        self.assertNotIn("Line 0: the team", answer)
+        self.assertEqual(len(self.usage), len(digests) + 1)
+        # A second question reuses every stored summary.
+        requests.clear()
+        self.call("assistantAsk", self.meeting, "And then?")
+        self.wait_for(lambda: self.job()["status"] == "done" and requests)
+        self.assertEqual(
+            [r.instruction == DIGEST_INSTRUCTION for r in requests], [False]
+        )
+
+    def test_stop_while_summarizing_keeps_the_finished_summaries(self):
+        from clarify.desktop.meeting_assistant import DIGEST_INSTRUCTION
+
+        requests = []
+        block = threading.Event()
+
+        def generate(request, on_delta, cancel):
+            requests.append(request)
+            if len(requests) == 3:
+                while not cancel.cancelled:
+                    time.sleep(0.01)
+                raise ProviderCancelledError(provider="fake")
+            return RewriteResult(f"Summary {len(requests)}.", "fake", "m")
+
+        self.long_meeting()
+        self.route = replace(route(generate, local=True), context_tokens=6000)
+        request_id = self.call("assistantAsk", self.meeting, "What happened?")[
+            "requestId"
+        ]
+        self.wait_for(lambda: len(requests) == 3)
+        self.call("assistantStop", request_id)
+        self.assertEqual(self.job()["status"], "stopped")
+        with closing(sqlite3.connect(self.path)) as db:
+            saved = db.execute(
+                "SELECT count(*) FROM meeting_assistant_digests"
+            ).fetchone()[0]
+        self.assertEqual(saved, 2)
+        self.assertTrue(all(r.instruction == DIGEST_INSTRUCTION for r in requests))
+        block.set()
+
     def test_failed_route_reports_an_error_and_uses_no_other_route(self):
         calls = []
 

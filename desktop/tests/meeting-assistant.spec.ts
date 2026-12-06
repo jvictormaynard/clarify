@@ -33,6 +33,7 @@ async function open(page: Page, route: AssistantRoute | null) {
     Object.assign(window, {
       assistantCalls: calls,
       assistantStream: (text: string) => publish({ job: { ...status.assistant!.job!, text } }),
+      assistantPhase: (done: number, total: number) => publish({ job: { ...status.assistant!.job!, phase: "summarizing", progress: [done, total] } }),
       assistantFinish: () => {
         const job = status.assistant!.job!;
         history = [...history, message("assistant", job.text)];
@@ -185,4 +186,15 @@ test("a quick prompt asks a saved prompt and hides while the user types", async 
   await expect(log.getByText("What should I say next?")).toBeVisible();
   // While the answer streams, the quick prompts stay away.
   await expect(page.getByRole("group", { name: "Saved prompts" })).toHaveCount(0);
+});
+
+test("a long meeting shows how far the earlier parts are summarized", async ({ page }) => {
+  await open(page, { provider: "openai", model: "llama", label: "Local", local: true, key: "local|127.0.0.1", consented: true });
+  const field = page.getByRole("textbox", { name: "Ask about this meeting" });
+  await field.fill("What happened?");
+  await field.press("Enter");
+  const log = page.getByRole("log", { name: "Meeting assistant" });
+  await expect(log.getByText("Thinking…")).toBeVisible();
+  await page.evaluate(() => (window as unknown as { assistantPhase: (done: number, total: number) => void }).assistantPhase(2, 9));
+  await expect(log.getByRole("status")).toHaveText("Reading earlier parts of the meeting (2 of 9)…");
 });

@@ -49,6 +49,10 @@ export type AssistantJob = {
   requestId: string;
   /** "shortcut" when a global shortcut asked: the pill closes it after a countdown. */
   origin?: "typed" | "shortcut";
+  /** "summarizing" while older parts of a long meeting are summarized first. */
+  phase?: "" | "summarizing";
+  /** [done, total] summaries in this phase. */
+  progress?: [number, number];
   question: string;
   status: "streaming" | "done" | "stopped" | "error";
   text: string;

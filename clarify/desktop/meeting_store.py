@@ -31,6 +31,11 @@ ASSISTANT_SCHEMA = """
     CREATE TABLE IF NOT EXISTS meeting_assistant_consent (
         route TEXT PRIMARY KEY, created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS meeting_assistant_digests (
+        meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+        hash TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL,
+        PRIMARY KEY (meeting_id, hash)
+    );
 """
 COLUMNS = """id, title, created_at AS createdAt, updated_at AS updatedAt,
     started_at AS startedAt, duration, status, source, error, summary <> '' AS hasSummary,
@@ -383,6 +388,27 @@ class MeetingStore(MeetingReader):
                        ON CONFLICT(meeting_id) DO UPDATE SET speaker = excluded.speaker""",
                     (meeting_id, speaker),
                 )
+
+    def assistant_digests(self, meeting_id, hashes):
+        """Stored summaries of transcript chunks, by the hash of the chunk text."""
+        if not hashes:
+            return {}
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                f"""SELECT hash, text FROM meeting_assistant_digests
+                   WHERE meeting_id = ? AND hash IN ({",".join("?" * len(hashes))})""",
+                (meeting_id, *hashes),
+            )
+            return {row["hash"]: row["text"] for row in rows}
+
+    def save_assistant_digest(self, meeting_id, digest_hash, text):
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """INSERT INTO meeting_assistant_digests(meeting_id, hash, text, created_at)
+                   SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM meetings WHERE id = ?)
+                   ON CONFLICT(meeting_id, hash) DO UPDATE SET text = excluded.text""",
+                (meeting_id, digest_hash, text, now_ms(), meeting_id),
+            )
 
     def assistant_consented(self, route):
         with closing(self.connect()) as db:
