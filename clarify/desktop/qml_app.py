@@ -851,8 +851,10 @@ def main(argv: list[str] | None = None) -> int:
         failure_dialog.open()
 
     try:
+        from .meeting_assistant import configured_assistant
         from .meetings import Meetings, MODEL_ID, configured_summary
     except ImportError:
+        from meeting_assistant import configured_assistant
         from meetings import Meetings, MODEL_ID, configured_summary
 
     config_path = Path(repositories.config.path)
@@ -871,6 +873,26 @@ def main(argv: list[str] | None = None) -> int:
             return meeting_summary_for_revision((revision.st_ino, revision.st_mtime_ns))
         except (OSError, ValueError):
             return None
+
+    @lru_cache(maxsize=1)
+    def meeting_assistant_for_revision(_revision):
+        return configured_assistant(
+            repositories.config.load(), runtime.provider_registry
+        )
+
+    def meeting_assistant_route():
+        try:
+            revision = config_path.stat()
+            return meeting_assistant_for_revision(
+                (revision.st_ino, revision.st_mtime_ns)
+            )
+        except (OSError, ValueError):
+            return None
+
+    def record_meeting_assistant_usage(route, source, result):
+        usage_statistics.record_meeting_assistant(
+            route.provider_id, route.model_id, source, result
+        )
 
     def meeting_microphone():
         selected = repositories.config.load().microphone.selected_id
@@ -899,6 +921,8 @@ def main(argv: list[str] | None = None) -> int:
             and not updates.installing
         ),
         summary_provider=meeting_summary_provider,
+        assistant_route=meeting_assistant_route,
+        record_assistant_usage=record_meeting_assistant_usage,
         before_capture=settings.stopPlaybackBeforeRecording,
         copy=runtime.copy_result,
         account=runtime.account,

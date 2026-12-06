@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 import io
 import ipaddress
+import json
 import mimetypes
 from pathlib import Path
-from typing import Any, Mapping
+import threading
+import time
+from typing import Any, Iterator, Mapping
 from urllib.parse import urlsplit
 
 
-from provider_http import InvalidResponseError
+from provider_http import (
+    InvalidResponseError,
+    NetworkError,
+    ProviderCancelledError,
+    ProviderTimeoutError,
+)
 from provider_types import (
     HttpClient,
     ModelCatalog,
@@ -99,6 +108,88 @@ def _invalid_response_error(http, response, provider: str, operation: str):
         status_code=getattr(response, "status_code", None),
         operation_id=getattr(response, "_clarify_operation_id", None),
     )
+
+
+MAX_STREAM_BYTES = 4 * 1024 * 1024
+MAX_STREAM_EVENT_BYTES = 1024 * 1024
+MAX_STREAM_SECONDS = 180.0
+
+
+def _server_sent_events(response, cancel_token, provider: str, http) -> Iterator[str]:
+    """Yield SSE data fields within byte, time and cancellation bounds."""
+    started = time.monotonic()
+    done = threading.Event()
+
+    def close_on_cancel():
+        # A read can wait for the peer. Closing the response ends that wait.
+        while not done.is_set():
+            if cancel_token.wait(0.1):
+                response.close()
+                return
+
+    if cancel_token is not None:
+        threading.Thread(
+            target=close_on_cancel, name="ProviderStreamCancel", daemon=True
+        ).start()
+
+    def check():
+        if cancel_token is not None and cancel_token.cancelled:
+            raise ProviderCancelledError(provider=provider, operation="text_generation")
+        if time.monotonic() - started > MAX_STREAM_SECONDS:
+            raise ProviderTimeoutError(provider=provider, operation="text_generation")
+
+    def invalid():
+        return _invalid_response_error(http, response, provider, "text_generation")
+
+    total, size = 0, 0
+    pending = bytearray()
+    data: list[bytes] = []
+    try:
+        try:
+            # A one-byte read returns as soon as the peer sends a byte. A larger
+            # read can wait for the whole body when the reply is not chunked.
+            for chunk in response.iter_content(chunk_size=1):
+                check()
+                if not isinstance(chunk, bytes):
+                    raise invalid()
+                total += len(chunk)
+                if total > MAX_STREAM_BYTES:
+                    raise invalid()
+                pending += chunk
+                while (end := pending.find(b"\n")) >= 0:
+                    line = bytes(pending[:end]).rstrip(b"\r")
+                    del pending[: end + 1]
+                    if line.startswith(b"data:"):
+                        value = line[5:].lstrip(b" ")
+                        size += len(value)
+                        if size > MAX_STREAM_EVENT_BYTES:
+                            raise invalid()
+                        data.append(value)
+                    elif not line and data:
+                        event = b"\n".join(data).decode("utf-8")
+                        data, size = [], 0
+                        yield event
+                        check()
+                if len(pending) > MAX_STREAM_EVENT_BYTES:
+                    raise invalid()
+        except (ProviderCancelledError, ProviderTimeoutError, InvalidResponseError):
+            raise
+        except UnicodeDecodeError:
+            raise invalid() from None
+        except Exception as error:
+            # Closing the response on Stop makes the read fail. Report Stop.
+            check()
+            module = type(error).__module__
+            if isinstance(error, OSError) or module.startswith(("requests", "urllib3")):
+                raise NetworkError(
+                    provider=provider, operation="text_generation"
+                ) from error
+            raise
+        check()
+        if data:
+            yield b"\n".join(data).decode("utf-8")
+    finally:
+        done.set()
 
 
 class ProviderAdapter:
@@ -700,6 +791,85 @@ class OpenAICompatibleAdapter(ProviderAdapter):
                 self.http, response, self.metadata.provider_id, "text_generation"
             )
         return text
+
+    def stream_text(
+        self,
+        request: RewriteRequest,
+        connection: ProviderConnection,
+        on_delta: Callable[[str], None],
+        cancel_token=None,
+    ) -> RewriteResult:
+        """Generate text and report each piece as the provider sends it."""
+        self.require(ProviderCapability.TEXT_GENERATION)
+        self._require_connection(connection)
+        model_id = str(request.model or "").strip()
+        if not model_id:
+            raise ProviderConfigurationError(
+                self.metadata.provider_id,
+                f"No {self.metadata.display_name} text model",
+                ProviderCapability.TEXT_GENERATION,
+            )
+        provider = self.metadata.provider_id
+        response = self.http.request(
+            "POST",
+            normalize_provider_url(
+                connection.base_url, self._VERSION, "chat/completions"
+            ),
+            provider=provider,
+            operation="text_generation",
+            cancel_token=cancel_token,
+            safe_to_retry=False,
+            headers={
+                **self._request_headers(connection),
+                "Accept": "text/event-stream",
+            },
+            allow_redirects=False,
+            stream=True,
+            json={
+                "model": model_id,
+                "messages": [
+                    {"role": "system", "content": request.instruction},
+                    {"role": "user", "content": request.source_message},
+                ],
+                "temperature": request.temperature,
+                "stream": True,
+            },
+        )
+        parts: list[str] = []
+        try:
+            for event in _server_sent_events(
+                response, cancel_token, provider, self.http
+            ):
+                if event == "[DONE]":
+                    break
+                try:
+                    payload = json.loads(event)
+                    choice = payload["choices"][0] if payload.get("choices") else {}
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    raise _invalid_response_error(
+                        self.http, response, provider, "text_generation"
+                    ) from None
+                if not isinstance(choice, Mapping):
+                    raise _invalid_response_error(
+                        self.http, response, provider, "text_generation"
+                    )
+                delta = choice.get("delta")
+                content = delta.get("content") if isinstance(delta, Mapping) else None
+                if isinstance(content, str) and content:
+                    parts.append(content)
+                    on_delta(content)
+                if choice.get("finish_reason") == "length":
+                    raise _invalid_response_error(
+                        self.http, response, provider, "text_generation"
+                    )
+        finally:
+            response.close()
+        text = "".join(parts).strip()
+        if not text:
+            raise _invalid_response_error(
+                self.http, response, provider, "text_generation"
+            )
+        return RewriteResult(text, provider, model_id)
 
     def rewrite(
         self, request: RewriteRequest, connection: ProviderConnection, cancel_token=None

@@ -29,6 +29,7 @@ class WorkflowScope(str, Enum):
     REWRITE = "rewrite"
     TRANSLATION = "translation"
     LOCAL_ASR_REFINEMENT = "local_asr_refinement"
+    MEETING_ASSISTANT = "meeting_assistant"
 
 
 WORKFLOW_SCOPES = tuple(scope.value for scope in WorkflowScope)
@@ -48,6 +49,7 @@ WORKFLOW_CAPABILITIES = {
     WorkflowScope.REWRITE.value: ProviderCapability.TEXT_GENERATION,
     WorkflowScope.TRANSLATION.value: ProviderCapability.TEXT_GENERATION,
     WorkflowScope.LOCAL_ASR_REFINEMENT.value: ProviderCapability.TEXT_GENERATION,
+    WorkflowScope.MEETING_ASSISTANT.value: ProviderCapability.TEXT_GENERATION,
 }
 DEFAULT_WORKFLOW_PROMPTS = {
     WorkflowScope.TRANSCRIPTION.value: "Transcribe this audio.",
@@ -62,6 +64,9 @@ DEFAULT_WORKFLOW_PROMPTS = {
     ),
     WorkflowScope.LOCAL_ASR_REFINEMENT.value: (
         "Rewrite the local transcript clearly while preserving its meaning."
+    ),
+    WorkflowScope.MEETING_ASSISTANT.value: (
+        "Answer questions about the meeting accurately and concisely."
     ),
 }
 _SENSITIVE_ENDPOINT_QUERY_KEYS = frozenset(
@@ -294,6 +299,14 @@ class WorkflowConfig(Mapping[str, WorkflowRoute]):
     local_asr_refinement: WorkflowRoute = field(
         default_factory=lambda: WorkflowRoute(
             prompt=DEFAULT_WORKFLOW_PROMPTS[WorkflowScope.LOCAL_ASR_REFINEMENT.value],
+            enabled=False,
+        )
+    )
+    # Until the user chooses a route, meetings use the local summary route.
+    # ``independent`` marks a chosen route; no cloud route is ever implied.
+    meeting_assistant: WorkflowRoute = field(
+        default_factory=lambda: WorkflowRoute(
+            prompt=DEFAULT_WORKFLOW_PROMPTS[WorkflowScope.MEETING_ASSISTANT.value],
             enabled=False,
         )
     )

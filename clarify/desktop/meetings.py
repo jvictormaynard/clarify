@@ -40,14 +40,14 @@ from local_asr_live import (
     LocalASRBusyError,
     TimedToken,
 )
-from provider_adapters import OpenAICompatibleAdapter, is_keyless_loopback_url
+from provider_adapters import OpenAICompatibleAdapter
 from provider_http import CancellationToken, ProviderHttpClient
 from provider_types import ProviderConnection, RewriteRequest
-from workflow_config import WorkflowScope
 from workflows import SelectionDisposition
 
 try:
     from . import meeting_overlap
+    from .meeting_assistant import AssistantError, MeetingAssistant, local_text_route
     from .meeting_store import MeetingStore
     from .meeting_sync import MeetingSync
     from .macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
@@ -70,6 +70,7 @@ try:
     )
 except ImportError:
     import meeting_overlap
+    from meeting_assistant import AssistantError, MeetingAssistant, local_text_route
     from meeting_store import MeetingStore
     from meeting_sync import MeetingSync
     from macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
@@ -158,30 +159,10 @@ class MeetingError(Exception):
 
 
 def configured_summary(metadata, config):
-    route = next(
-        (
-            route
-            for scope in (
-                WorkflowScope.LOCAL_ASR_REFINEMENT,
-                WorkflowScope.REFINEMENT,
-                WorkflowScope.REWRITE,
-            )
-            for route in (config.workflow(scope),)
-            if route.enabled
-            and route.provider_id == "openai"
-            and route.model_id.strip()
-            and is_keyless_loopback_url(route.custom_endpoint or config.openai.base_url)
-        ),
-        None,
-    )
+    route = local_text_route(config)
     if route is None:
         return None
-    return partial(
-        generate_local_summary,
-        metadata,
-        route.custom_endpoint or config.openai.base_url,
-        route.model_id,
-    )
+    return partial(generate_local_summary, metadata, *route)
 
 
 def local_summary(adapter, endpoint, model, template, meeting, cancel):
@@ -323,6 +304,8 @@ class Meetings:
         before_capture: Callable[[threading.Event], None] | None = None,
         account=None,
         sync=None,
+        assistant_route: Callable = lambda: None,
+        record_assistant_usage: Callable = lambda *_: None,
     ):
         self.path = path
         self.backend = backend
@@ -391,6 +374,7 @@ class Meetings:
             )
             # Account deletion removes this device's synchronized copies.
             account.meeting_sync = self.sync
+        self.assistant = MeetingAssistant(self, assistant_route, record_assistant_usage)
         if self.sync is not None:
             self.sync.start()
 
@@ -476,6 +460,8 @@ class Meetings:
                 "releasing": bool(self.media_lease and not self.capture),
                 # Received meetings change the list without a local edit.
                 "syncRevision": self.sync_revision,
+                "readOnly": bool(self._store and self._store.read_only),
+                "assistant": self.assistant.state(),
             }
 
     def list(self, query, offset):
@@ -533,6 +519,34 @@ class Meetings:
                 meeting["overlapRevision"] = candidates.revision
             return meeting
 
+    def assistant_snapshot(self, meeting_id):
+        """The meeting as it is now, with the block still being transcribed."""
+        with self.lock:
+            meeting = self.get(meeting_id)
+            if meeting is None:
+                return None
+            capture, live = self.capture, []
+            if capture and capture.meeting_id == meeting_id:
+                live = [dict(turn) for turn in self.partial_turns] or (
+                    [{"start": capture.start, "text": self.partial}]
+                    if self.partial.strip()
+                    else []
+                )
+            active = (
+                self.active if self.active and self.active["id"] == meeting_id else None
+            )
+            status = active["status"] if active else meeting["status"]
+            minutes = int((active or meeting).get("duration") or 0) // 60
+            return (
+                meeting,
+                live,
+                (
+                    f"{status}, {minutes} min recorded so far"
+                    if active
+                    else f"{status}, {minutes} min long"
+                ),
+            )
+
     def acknowledge_interruption(self, meeting_id):
         with self.lock:
             if meeting_id == self.interrupted_id:
@@ -569,6 +583,7 @@ class Meetings:
                 self.summary_job[1].cancel()
             self._clear_summary_error(meeting_id)
             self.store.delete(meeting_id)
+            self.assistant.forget(meeting_id)
             self.library_revision += 1
             self.pending_recovery.pop(meeting_id, None)
             if self.interrupted_id == meeting_id:
@@ -2075,6 +2090,7 @@ class Meetings:
             self.sync.stop()
         self.cancel_install()
         self.interrupt()
+        self.assistant.shutdown()
         with self.lock:
             if self.summary_job:
                 self.summary_job[1].cancel()
@@ -2107,6 +2123,12 @@ class Meetings:
             "summarize": (self.generate, (str, str)),
             "copy": (self.copy_text, (str,)),
             "copyMcpSetup": (self.copy_mcp_setup, (str,)),
+            "assistantAsk": (self.assistant.ask, (str, str)),
+            "assistantStop": (self.assistant.stop, (str,)),
+            "assistantHistory": (self.assistant.history, (str,)),
+            "assistantClear": (self.assistant.clear, (str,)),
+            "assistantConsent": (self.assistant.consent, (str,)),
+            "assistantSetMe": (self.assistant.set_me, (str, int)),
         }
         method, args = request.get("method"), request.get("args")
         if (
@@ -2122,7 +2144,7 @@ class Meetings:
             return {**reply, "error": "invalid_meeting"}
         try:
             return {**reply, "result": function(*args)}
-        except MeetingError as error:
+        except (MeetingError, AssistantError) as error:
             return {**reply, "error": str(error)}
         except (OSError, sqlite3.Error, ValueError):
             return {**reply, "error": "meeting_storage_failed"}
