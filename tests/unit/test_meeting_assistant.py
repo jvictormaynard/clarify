@@ -280,6 +280,9 @@ class MeetingAssistantTests(unittest.TestCase):
         self.wait_for(lambda: self.job()["status"] == "done")
         self.call("assistantSetMe", self.meeting, 2)
         self.assertEqual(version(), before)
+        self.assertEqual(self.call("get", self.meeting)["assistantMe"], 2)
+        self.call("assistantSetMe", self.meeting, 0)
+        self.assertIsNone(self.call("get", self.meeting)["assistantMe"])
 
     def test_newer_schema_opens_read_only(self):
         with closing(sqlite3.connect(self.path)) as db:

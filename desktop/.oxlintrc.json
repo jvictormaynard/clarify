@@ -182,7 +182,7 @@
       }
     },
     {
-      "files": ["src/pages/meetings-page.tsx"],
+      "files": ["src/pages/meetings-page.tsx", "src/meetings/assistant.tsx"],
       "rules": {
         "shadcn/no-restyle": [
           "error",
@@ -201,7 +201,7 @@
                 ]
               },
               { "pattern": "^Input$", "allow": ["layout", "meeting-title-field"] },
-              { "pattern": "^TextArea$", "allow": ["layout", "meeting-markdown", "meeting-notes"] }
+              { "pattern": "^TextArea$", "allow": ["layout", "meeting-assistant-field", "meeting-markdown", "meeting-notes"] }
             ]
           }
         ]

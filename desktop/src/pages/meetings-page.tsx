@@ -4,7 +4,7 @@ import {
   Pause, Pencil, PhoneOff, Play, Plug, Plus, SearchX, Square, Trash2, Users, Video,
 } from "lucide-react";
 import {
-  Button, Confirm, EmptyState, Input, Notice, Picker, Section, SettingsTabs, Switch, TextArea,
+  Button, Confirm, EmptyState, Input, Notice, Picker, Section, SettingsTabs, Switch, TextArea, Toggle,
 } from "../components/ui";
 import { PageSearch } from "../components/page-search";
 import { WorkspaceHeader } from "../components/workspace-header";
@@ -14,7 +14,10 @@ import {
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/primitives/menu";
 import { uiLanguage } from "../i18n";
 import { electron, isMacDesktop } from "../platform";
+import { MeetingAssistant } from "../meetings/assistant";
+import { MarkdownText } from "../meetings/markdown";
 import {
+  assistantSetMe,
   meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingCopyMcpSetup, meetingNameSpeaker,
   meetingList, meetingPause, meetingResume, meetingSave, meetingStart, meetingStop, meetingSummarize,
   LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState,
@@ -939,6 +942,8 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
         {actionError === "copyError" && <p className="error" role="alert">{m(actionError)}</p>}
         {copied && <span role="status" className="meeting-copied">{m("copied")}</span>}
       </footer>}
+      <MeetingAssistant meetingId={id} assistant={state.assistant} readOnly={state.readOnly} openModels={openModels}
+        onAddToNotes={text => queueEdit(id, "notes", current.notes.trim() ? `${current.notes.trimEnd()}\n\n${text}` : text)} />
     </> : !detailError && <p role="status" className="hint">{m(meeting === null ? "missing" : "loading")}</p>}
 
     <Confirm open={confirm !== null} onOpenChange={open => {
@@ -958,29 +963,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
 }
 
 function SummaryPreview({source}: {source: string}) {
-  const inline = (text: string) => text.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4
-      ? <strong key={index}>{part.slice(2, -2)}</strong> : part
-  );
-  const blocks: ReactNode[] = [];
-  const lines = source.split(/\r?\n/);
-  let index = 0;
-  while (index < lines.length) {
-    const number = index;
-    const line = lines[index++].trim();
-    if (!line) continue;
-    const heading = /^#{1,6}\s+(.+)$/.exec(line);
-    if (heading) {
-      blocks.push(<h3 key={number}>{inline(heading[1])}</h3>);
-    } else if (/^[-*+]\s+/.test(line)) {
-      const items = [line.slice(2)];
-      while (index < lines.length && /^[-*+]\s+/.test(lines[index].trim())) items.push(lines[index++].trim().slice(2));
-      blocks.push(<ul key={number}>{items.map((item, itemIndex) => <li key={itemIndex}>{inline(item)}</li>)}</ul>);
-    } else {
-      blocks.push(<p key={number}>{inline(line)}</p>);
-    }
-  }
-  return <div className="meeting-summary-preview">{blocks}</div>;
+  return <MarkdownText className="meeting-summary-preview" source={source} />;
 }
 
 function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, shown, recording, labeling, revising, generating, onNamed }: {
@@ -1005,6 +988,7 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [renameError, setRenameError] = useState(false);
+  const [isMe, setIsMe] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const {speakers, originalSegments} = meeting;
   const segments = showOriginal && originalSegments ? originalSegments : meeting.segments;
@@ -1026,6 +1010,8 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
     setRenameError(false);
     try {
       await meetingNameSpeaker(meeting.id, renaming, name);
+      const wasMe = meeting.assistantMe === renaming;
+      if (isMe !== wasMe) await assistantSetMe(meeting.id, isMe ? renaming : 0);
       setRenaming(null);
       onNamed();
     } catch {
@@ -1057,8 +1043,11 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
                 disabled={generating} onClick={() => {
                   setRenameError(false);
                   setName(speakers?.[segment.speaker!] ?? "");
+                  setIsMe(meeting.assistantMe === segment.speaker);
                   setRenaming(segment.speaker!);
-                }}><span>{speakerLabel(segment.speaker, speakers)}</span><Pencil size={12} aria-hidden="true" /></Button>
+                }}><span>{speakerLabel(segment.speaker, speakers)}</span>
+                  {meeting.assistantMe === segment.speaker && <span className="meeting-me">{m("me")}</span>}
+                  <Pencil size={12} aria-hidden="true" /></Button>
                 : !segment.overlap && assigned && <span className="hint">{m("unknownSpeaker")}</span>}
               {segment.overlap && <span className={segment.speaker ? "hint" : undefined}>{m("overlapTurn")}</span>}
               <span className="meeting-clock">{range(segment)}</span>
@@ -1093,6 +1082,7 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
             onChange={event => setName(event.target.value)} onKeyDown={event => {
               if (event.key === "Enter") { event.preventDefault(); void saveName(); }
             }} />
+          {meeting.source === "mic" && <Toggle title={m("thisIsMe")} hint={m("thisIsMeHint")} checked={isMe} onChange={setIsMe} />}
           {renameError && <p className="error" role="alert">{m("renameFailed")}</p>}
         </div>
         <DialogFooter>

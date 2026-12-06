@@ -666,6 +666,17 @@ model or connect a provider. The user starts each action.
 Live speech appears in a bounded panel above the pill while recording. Partials
 are display-only and clear when capture ends.
 
+The meeting assistant composer rests at the bottom of the meeting editor on
+every tab. It always shows where questions go: "Local" or "Sends to" a
+provider. The first question to a cloud provider needs a confirmation that
+names the provider. Answers stream into a card above the composer. The card
+uses at most 60% of the window height and scrolls inside, with the newest
+message at the bottom. Escape and the close button collapse the card to the
+composer and return focus to the field. New chat deletes the conversation only
+after a confirmation. Generated notes and answers share one Markdown renderer
+in `meetings/markdown.tsx`. It renders text nodes only, never HTML, and hides
+an unclosed marker while text streams in.
+
 Account Settings uses the shared sign-in method selector. Show Google, Microsoft
 and GitHub when the configured server advertises their browser sign-in flows.
 Keep email and guest access available if the provider list cannot load.

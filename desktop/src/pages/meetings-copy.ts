@@ -159,6 +159,36 @@ const copy = {
   deleteHint: ["This permanently deletes the meeting, its notes and its transcript.", "Isso exclui permanentemente a reunião, as notas e a transcrição.", "Esto elimina de forma permanente la reunión, sus notas y su transcripción."],
   deleteError: ["Could not delete the meeting. Try again.", "Não foi possível excluir a reunião. Tente novamente.", "No se pudo eliminar la reunión. Inténtalo de nuevo."],
   cancel: ["Cancel", "Cancelar", "Cancelar"],
+  assistant: ["Meeting assistant", "Assistente da reunião", "Asistente de la reunión"],
+  askPlaceholder: ["Ask about this meeting", "Pergunte sobre esta reunião", "Pregunta sobre esta reunión"],
+  askSend: ["Send question", "Enviar pergunta", "Enviar pregunta"],
+  askStop: ["Stop answer", "Parar resposta", "Detener respuesta"],
+  askNewChat: ["New chat", "Nova conversa", "Nueva conversación"],
+  askNewChatTitle: ["Start a new chat?", "Começar uma nova conversa?", "¿Empezar una nueva conversación?"],
+  askNewChatHint: ["This deletes the current conversation for this meeting. The meeting and its transcript stay.", "A conversa atual desta reunião será excluída. A reunião e a transcrição ficam.", "Se eliminará la conversación actual de esta reunión. La reunión y su transcripción se conservan."],
+  askClose: ["Close assistant", "Fechar assistente", "Cerrar asistente"],
+  askOpen: ["Show conversation", "Mostrar conversa", "Mostrar conversación"],
+  askLocal: ["Local", "Local", "Local"],
+  askLocalHint: ["Questions and the transcript stay on this computer.", "As perguntas e a transcrição ficam neste computador.", "Las preguntas y la transcripción se quedan en este equipo."],
+  askCloud: ["Sends to {provider}", "Envia para {provider}", "Envía a {provider}"],
+  askCloudHint: ["Each question sends the transcript, your notes and the conversation to {provider}.", "Cada pergunta envia a transcrição, suas notas e a conversa para {provider}.", "Cada pregunta envía la transcripción, tus notas y la conversación a {provider}."],
+  askConsentTitle: ["Send this meeting to {provider}?", "Enviar esta reunião para {provider}?", "¿Enviar esta reunión a {provider}?"],
+  askConsentHint: ["Each question sends the transcript, your notes and the earlier conversation to {provider}. If {provider} fails, Clarify shows an error and does not use another service.", "Cada pergunta envia a transcrição, suas notas e a conversa anterior para {provider}. Se {provider} falhar, o Clarify mostra um erro e não usa outro serviço.", "Cada pregunta envía la transcripción, tus notas y la conversación anterior a {provider}. Si {provider} falla, Clarify muestra un error y no usa otro servicio."],
+  askConsentConfirm: ["Send to {provider}", "Enviar para {provider}", "Enviar a {provider}"],
+  askSetup: ["Choose a text model for the meeting assistant.", "Escolha um modelo de texto para o assistente da reunião.", "Elige un modelo de texto para el asistente de la reunión."],
+  askModels: ["Model settings", "Configurações de modelos", "Ajustes de modelos"],
+  askEmpty: ["Ask about decisions, open questions or what you missed. The assistant reads the transcript up to the moment you ask.", "Pergunte sobre decisões, questões abertas ou o que você perdeu. O assistente lê a transcrição até o momento da pergunta.", "Pregunta por decisiones, preguntas abiertas o lo que te perdiste. El asistente lee la transcripción hasta el momento de la pregunta."],
+  askThinking: ["Thinking…", "Pensando…", "Pensando…"],
+  askDone: ["Done in {seconds} s", "Pronto em {seconds} s", "Listo en {seconds} s"],
+  askStopped: ["Stopped", "Parada", "Detenida"],
+  askCopy: ["Copy answer", "Copiar resposta", "Copiar respuesta"],
+  askAddNotes: ["Add to notes", "Adicionar às notas", "Añadir a las notas"],
+  askAdded: ["Added to notes", "Adicionada às notas", "Añadida a las notas"],
+  askNewChatError: ["Could not start a new chat. Try again.", "Não foi possível começar uma nova conversa. Tente novamente.", "No se pudo empezar una nueva conversación. Inténtalo de nuevo."],
+  askHistoryError: ["Could not load the conversation.", "Não foi possível carregar a conversa.", "No se pudo cargar la conversación."],
+  me: ["Me", "Eu", "Yo"],
+  thisIsMe: ["This is me", "Sou eu", "Soy yo"],
+  thisIsMeHint: ["The meeting assistant uses this to answer questions about you.", "O assistente da reunião usa isso para responder perguntas sobre você.", "El asistente de la reunión lo usa para responder preguntas sobre ti."],
 };
 
 const errorCopy = {
@@ -184,11 +214,26 @@ const errorCopy = {
   summary_busy: ["Another summary is in progress. Try again when it is ready.", "Outro resumo está em andamento. Tente novamente quando ele estiver pronto.", "Hay otro resumen en curso. Inténtalo de nuevo cuando esté listo."],
   meeting_edits_unsaved: ["Save your edits before generating notes.", "Salve suas alterações antes de gerar notas.", "Guarda tus cambios antes de generar notas."],
   meeting_storage_failed: ["Could not save part of the meeting. Check available disk space.", "Não foi possível salvar parte da reunião. Verifique o espaço disponível no disco.", "No se pudo guardar parte de la reunión. Comprueba el espacio disponible en disco."],
+  meeting_read_only: ["A newer version of Clarify changed the meetings data. Update Clarify to make changes.", "Uma versão mais nova do Clarify alterou os dados das reuniões. Atualize o Clarify para fazer alterações.", "Una versión más reciente de Clarify cambió los datos de las reuniones. Actualiza Clarify para hacer cambios."],
+  assistant_setup: copy.askSetup,
+  assistant_route_changed: ["The model settings changed. Check the model and try again.", "As configurações de modelos mudaram. Verifique o modelo e tente novamente.", "Los ajustes de modelos cambiaron. Comprueba el modelo e inténtalo de nuevo."],
+  assistant_text_limit: ["Shorten your question to 4,000 characters or fewer.", "Encurte a pergunta para até 4.000 caracteres.", "Acorta la pregunta a 4000 caracteres o menos."],
+  assistant_auth: ["The provider did not accept the key or sign-in. Check it in Model settings.", "O provedor não aceitou a chave ou o login. Verifique nas configurações de modelos.", "El proveedor no aceptó la clave o el inicio de sesión. Compruébalo en los ajustes de modelos."],
+  assistant_rate_limit: ["The provider's limit was reached. Try again later.", "O limite do provedor foi atingido. Tente novamente mais tarde.", "Se alcanzó el límite del proveedor. Inténtalo más tarde."],
+  assistant_timeout: ["The model took too long to answer. Try again.", "O modelo demorou demais para responder. Tente novamente.", "El modelo tardó demasiado en responder. Inténtalo de nuevo."],
+  assistant_network: ["Could not reach the model. Check the connection or the local model server.", "Não foi possível acessar o modelo. Verifique a conexão ou o servidor local do modelo.", "No se pudo contactar con el modelo. Comprueba la conexión o el servidor local del modelo."],
+  assistant_failed: ["The model could not answer. Try again.", "O modelo não conseguiu responder. Tente novamente.", "El modelo no pudo responder. Inténtalo de nuevo."],
+  assistant_too_long: ["The answer was too long, so it was stopped.", "A resposta ficou longa demais e foi parada.", "La respuesta era demasiado larga y se detuvo."],
 } as const;
 
 export function meetingError(code: string, fallback: keyof typeof copy = "captureError") {
   const text = errorCopy[code as keyof typeof errorCopy];
   return text?.[uiLanguage === "pt" ? 1 : uiLanguage === "es" ? 2 : 0] ?? meetingText(fallback);
+}
+
+/** Text with {name} placeholders, such as {provider} in the assistant route label. */
+export function meetingFormat(key: keyof typeof copy, values: Record<string, string>) {
+  return meetingText(key).replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
 }
 
 export function meetingText(key: keyof typeof copy): string {

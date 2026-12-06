@@ -517,6 +517,9 @@ class Meetings:
             )
             if meeting is not None and candidates:
                 meeting["overlapRevision"] = candidates.revision
+            if meeting is not None and "segments" in meeting:
+                # The speaker the user marked as Me, for the meeting assistant.
+                meeting["assistantMe"] = self.store.assistant_me(meeting_id)
             return meeting
 
     def assistant_snapshot(self, meeting_id):
