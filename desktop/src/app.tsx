@@ -136,7 +136,7 @@ export function App() {
         <main>
           <div className="scroll-area" ref={scrollArea}>
             <div className="page">
-              {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate}
+              {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && mainPage !== "meetings" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate}
                 title={mainPage === "history" ? t("Bem-vindo de volta") : undefined}
                 subtitle={mainPage === "history" ? t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut: shortcutKeys(dictationShortcut).join(" + ") || t("Atalho de ditado") }) : undefined} />}
               <SettingsError controller={controller} />

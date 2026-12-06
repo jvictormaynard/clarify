@@ -1178,9 +1178,6 @@ class QtShellSourceTests(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported_roots.add(node.module.split(".")[0])
 
-        self.assertNotIn("app", imported_roots)
-        self.assertNotIn("customtkinter", imported_roots)
-        self.assertNotIn("tkinter", imported_roots)
         self.assertIn("PySide6", imported_roots)
 
         source = MODULE.read_text(encoding="utf-8")

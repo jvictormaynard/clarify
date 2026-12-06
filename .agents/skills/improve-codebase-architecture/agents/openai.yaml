@@ -1,5 +1,0 @@
-interface:
-  display_name: "Improve Codebase Architecture"
-  short_description: "Find evidence-based architecture improvements"
-policy:
-  allow_implicit_invocation: true

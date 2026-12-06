@@ -290,7 +290,8 @@ unlabeled tail. Mac microphone-only recordings apply labels to completed
 transcript blocks. Clarify saves text and labels. User-assigned names apply
 only to their meeting.
 
-Optional Mac overlap recovery uses sub-second Sortformer updates to find
+Mac overlap recovery runs for every virtual meeting (microphone and system
+audio) when its models are installed; there is no separate option. It uses sub-second Sortformer updates to find
 two-speaker intervals in the system channel. One warm worker runs the pinned MossFormer2 ONNX
 model and decodes each separated stream with its own Nemotron model handle.
 The worker accepts up to two clips at a time, including the clip in progress.
@@ -703,8 +704,8 @@ URLs at rest. Its
 `test_workflow_configuration` result is local and diagnostic-safe: it makes no
 provider request and does not persist prompt text.
 
-`workflow_settings.py` is the UI-free settings controller used by the QML
-surface. It keeps an immutable typed draft, changes one scope at a time, and
+`workflow_settings.py` is a UI-free settings controller that only the legacy
+`app.py` window uses. It keeps an immutable typed draft, changes one scope at a time, and
 delegates Apply, Reset, and Test to `LocalConfigRepository` so validation and
 atomic persistence remain outside the Qt event loop. The controller exposes only redacted
 effective-route summaries (provider, model, endpoint, and local/cloud state).
@@ -761,7 +762,7 @@ originating operation's terminal snapshot, never the newer operation's state.
 
 `VoiceTranslationRuntime` connects this contract to one recording owner and
 the configurable dedicated Alt+V global action. It publishes only lifecycle
-snapshots to Tk and propagates the recording cancellation token through
+snapshots to the desktop shell and propagates the recording cancellation token through
 transcription and translation. The redacted execution summary exposes local
 ASR transcription, cloud translation, and the explicit local-ASR
 cloud-refinement opt-in independently. Packaged Windows testing across three
@@ -799,7 +800,7 @@ release waits for a blocked external gateway so the UI cannot announce `READY`
 before its effect has returned.
 
 ```text
-Qt/QML command bridge                 QML state renderer
+Qt/QML command bridge               React state renderer
           |                                  ^
           v                                  |
    WorkflowService ---- immutable WorkflowState
@@ -849,12 +850,11 @@ follow-up evidence, not a claim of this source integration.
 
 ### `microphone_controls.py`
 
-This module is the UI-free foundation for issue #52. It normalizes microphone
-inventories into stable identities that do not persist transient PortAudio
-indexes (while retaining a current-snapshot index for a future stream adapter),
-resolves a saved endpoint to `selected`, `default`, visible
-`fallback_default`, or explicit `unavailable` state, and serializes only the
-selected identity for a future configuration boundary. Ambiguous same-name
+This UI-free module normalizes microphone inventories into stable identities
+that do not persist transient PortAudio indexes (it keeps a current-snapshot
+index for the stream), resolves a saved endpoint to `selected`, `default`,
+visible `fallback_default`, or explicit `unavailable` state, and serializes
+only the selected identity. Ambiguous same-name
 endpoints without a backend-native ID fail closed instead of routing to an
 arbitrary device.
 
@@ -863,9 +863,7 @@ arbitrary device.
 provider-free. Hard duration limits and silence detection are opt-in; the
 defaults preserve the current no-auto-stop behavior. Policies report terminal
 reasons but do not stop streams, publish transcripts, or own temporary WAV
-cleanup. Settings integration, hot-plug handling, audio cues, and packaged
-Windows acceptance remain follow-up work so the existing `Recorder` and
-`RecordingSession` cleanup/cancellation contract is not duplicated here.
+cleanup; `Recorder` and `RecordingSession` keep that contract.
 
 ### `history_store.py` and `QtHistoryRecorder`
 
@@ -918,7 +916,8 @@ and mouse hooks for modifier keys and side buttons, and Ctrl-key synthesis. The
 typed `HotkeySettings` value in `hotkey_config.py` persists the five actions
 (recording, rewrite, selected-text translation, voice translation, and
 visibility) without coupling them to provider adapters. Legacy installations
-are normalised to Alt+L, Alt+K, Alt+T, Alt+V, and Alt+R. Conflicts are rejected
+are normalised to Alt+L, Alt+K, Alt+T, and Alt+R; voice translation has no
+legacy default. Conflicts are rejected
 before registration, and strict registration rolls back every accepted ID if
 Windows rejects one combination; settings therefore cannot leave a stale or
 partially active set.
@@ -951,6 +950,13 @@ Provides the Windows-only clipboard adapter. It snapshots and restores the
 supported global-memory formats (text, HTML, RTF, and DIB images) without
 attempting to read arbitrary clipboard formats.
 
+The workflow capture path requires a sequence-bearing snapshot; it retries
+transient snapshot contention and otherwise fails closed rather than falling
+back to an unsafe text-only check-and-set. The copy records the sequence before
+Ctrl+C and the sequence observed by that copy, then uses the adapter's atomic
+ownership check for restoration. A concurrent clipboard write therefore keeps
+the user's newer contents intact, even when the copied selection has no text.
+
 ### `local_asr.py` (optional Local Whisper provider and asset lifecycle)
 
 Defines an isolated installer and lifecycle manager for a separately downloaded,
@@ -969,13 +975,6 @@ module never downloads assets; the application starts the sidecar only after an
 explicit installed local route is selected. This product wiring does not by
 itself prove the packaged Windows, offline, quality, performance, or cleanup
 acceptance gates tracked in issue #23.
-
-The workflow capture path requires a sequence-bearing snapshot; it retries
-transient snapshot contention and otherwise fails closed rather than falling
-back to an unsafe text-only check-and-set. The copy records the sequence before
-Ctrl+C and the sequence observed by that copy, then uses the adapter's atomic
-ownership check for restoration. A concurrent clipboard write therefore keeps
-the user's newer contents intact, even when the copied selection has no text.
 
 ### `update_security.py`
 
@@ -1168,18 +1167,7 @@ executable plus a SHA-256 checksum. `scripts/deploy.ps1` is a maintainer tool fo
 updating an existing local installation from WSL; contributors normally use
 `scripts/build.ps1`.
 
-## Legacy prototype
-
-The earlier incomplete Electron prototype remains in Git history. It is separate
-from the current retained desktop host and is not a distribution input.
-
-
 ## Validation ownership
 
-`ci/` owns task selection and execution. Component runners own their tests;
-workflow YAML owns runner setup, services, permissions and artifacts. Python
-suites are separated by contract and platform under `tests/`, with reusable
-fixtures under `tests/support/`. Settings unit tests run without a browser;
-Playwright owns browser behavior and production bundle boot checks. Native iOS
-and Windows packaging are separate from source tests. See
-[validation and delivery](ci-delivery.md) for the dependency map and commands.
+See [validation and delivery](ci-delivery.md). `tests/policy/test_import_layers.py`
+enforces the layer boundaries described above.

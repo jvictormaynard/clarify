@@ -172,7 +172,7 @@ settingsScenario({ locale: "en" }, () => {
     await expect(page.getByRole("textbox", { name: "My notes", exact: true })).toHaveValue("Keep this note.");
     await page.screenshot({ path: testInfo.outputPath("paused.png") });
     await page.evaluate(() => (window as any).__meetingStatus("recording"));
-    await expect(page.getByRole("button", { name: "Stop recording" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "End meeting" })).toBeEnabled();
     const notes = page.getByRole("tab", { name: "My notes" });
     await notes.focus();
     await page.keyboard.press("ArrowRight");
@@ -181,7 +181,7 @@ settingsScenario({ locale: "en" }, () => {
     await expect(page.getByText("The group approved the plan.", { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("recording.png") });
     await page.getByRole("tab", { name: "Generated notes" }).click();
-    const stopAndGenerate = page.getByRole("button", { name: "Stop & generate", exact: true });
+    const stopAndGenerate = page.getByRole("button", { name: "End & generate", exact: true });
     await expect(stopAndGenerate).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Model settings" })).toBeVisible();
     await page.evaluate(() => (window as any).__meetingState({ summaryAvailable: true }));
@@ -195,7 +195,8 @@ settingsScenario({ locale: "en" }, () => {
       ([method]: string[]) => ["stop", "stopAndGenerate", "summarize"].includes(method),
     ));
     expect(await stopRequests()).toEqual([]);
-    await page.getByLabel("Template").selectOption("decisions");
+    await page.getByRole("combobox", { name: "Template" }).click();
+    await page.getByRole("option", { name: "Decisions" }).click();
     await stopAndGenerate.click();
     expect(await stopRequests()).toEqual([["stopAndGenerate", "active-note", "decisions"]]);
     await expect(page.getByText("Saving the transcript before generating notes…")).toBeVisible();

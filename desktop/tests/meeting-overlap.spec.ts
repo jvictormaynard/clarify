@@ -49,7 +49,7 @@ test("renders named recovered turns before Stop and keeps the original live tran
   }, { meeting, state, continuing });
   await page.goto("/?surface=meeting");
   await page.getByRole("tab", { name: "Transcript" }).click();
-  const stop = page.getByRole("button", { name: "Stop recording" });
+  const stop = page.getByRole("button", { name: "End meeting" });
   await expect(stop).toBeEnabled();
   await expect(page.getByText("Recovered voice")).toHaveCount(0);
 
@@ -65,7 +65,7 @@ test("renders named recovered turns before Stop and keeps the original live tran
 
   for (const width of [640, 1040]) {
     await page.setViewportSize({ width, height: 760 });
-    const originalSwitch = page.getByRole("checkbox", { name: "Show original transcript" });
+    const originalSwitch = page.getByRole("switch", { name: "Show original transcript" });
     await originalSwitch.focus();
     await expect(originalSwitch).toBeFocused();
     await page.keyboard.press("Space");
@@ -76,7 +76,7 @@ test("renders named recovered turns before Stop and keeps the original live tran
   }
 });
 
-test("only a checked overlap option sends startWithOverlap", async ({ page }) => {
+test("a virtual meeting recovers overlapping speech when its models are installed", async ({ page }) => {
   const starts: string[] = [];
   const setupRequests: string[] = [];
   page.on("console", message => {
@@ -122,23 +122,20 @@ test("only a checked overlap option sends startWithOverlap", async ({ page }) =>
     };
   });
   await page.goto("/?surface=meeting");
-  const start = page.getByRole("button", { name: "Start recording" });
-  await expect(start).toBeHidden();
+  const virtual = page.getByRole("button", { name: /Virtual meeting/ });
+  const inPerson = page.getByRole("button", { name: /In-person meeting/ });
+  await expect(virtual).toBeHidden();
   await expect(page.getByRole("button", { name: "Download models" })).toBeHidden();
   await page.getByRole("button", { name: "Open meeting setup" }).click();
   await expect.poll(() => setupRequests).toEqual(["meeting-setup"]);
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-models-ready")));
-  await page.getByRole("radio", { name: /Microphone \+ system audio/ }).check();
-  const optIn = page.getByRole("checkbox", { name: "Recover overlapping speech" });
-  await expect(optIn).not.toBeChecked();
-  await start.click();
-  await expect.poll(() => starts).toEqual(["meeting-start:start:synthetic,system"]);
-  await optIn.focus();
-  await page.keyboard.press("Space");
-  await expect(optIn).toBeChecked();
-  await start.click();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await inPerson.click();
+  await expect.poll(() => starts).toEqual(["meeting-start:start:synthetic,mic"]);
+  await virtual.focus();
+  await page.keyboard.press("Enter");
   await expect.poll(() => starts).toEqual([
-    "meeting-start:start:synthetic,system",
+    "meeting-start:start:synthetic,mic",
     "meeting-start:startWithOverlap:synthetic,system",
   ]);
 });
