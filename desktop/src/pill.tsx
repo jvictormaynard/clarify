@@ -12,6 +12,51 @@ import type { AssistantState } from './meetings/bridge';
 import './styles/pill.css';
 import type { WritingStyle } from './settings/bridge';
 
+/**
+ * Bars that start between device pixels are drawn with soft edges, and bars
+ * with different offsets then look different in width. Snap the bar width and
+ * gap to whole device pixels, and shift each bar so it starts on one.
+ */
+function useSnappedMeter(meter: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const element = meter.current;
+    if (!element) return;
+    const snap = () => {
+      const bars = Array.from(element.children) as HTMLElement[];
+      element.style.removeProperty('--meter-bar');
+      element.style.removeProperty('--meter-gap');
+      bars.forEach(bar => { bar.style.translate = ''; });
+      const ratio = devicePixelRatio || 1;
+      const style = getComputedStyle(element);
+      const device = (value: string) => `${Math.max(1, Math.round((parseFloat(value) || 0) * ratio)) / ratio}px`;
+      element.style.setProperty('--meter-bar', device(style.getPropertyValue('--meter-bar')));
+      element.style.setProperty('--meter-gap', device(style.getPropertyValue('--meter-gap')));
+      // Layout keeps sizes in 1/64 px, so gaps can drift at scales such as 125%.
+      // Shift each bar on its own; the error cannot add up from bar to bar.
+      bars.forEach(bar => {
+        const offset = bar.getBoundingClientRect().x * ratio;
+        const shift = (Math.round(offset) - offset) / ratio;
+        if (Math.abs(shift) > .001) bar.style.translate = `${shift}px 0`;
+      });
+    };
+    snap();
+    // The pill changes width and moves its layers; snap again when it settles.
+    const pill = element.closest<HTMLElement>('.workflow-pill');
+    const observer = new ResizeObserver(snap);
+    if (pill) observer.observe(pill);
+    pill?.addEventListener('transitionend', snap);
+    const scale = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    scale.addEventListener('change', snap);
+    window.addEventListener('resize', snap);
+    return () => {
+      observer.disconnect();
+      pill?.removeEventListener('transitionend', snap);
+      scale.removeEventListener('change', snap);
+      window.removeEventListener('resize', snap);
+    };
+  }, [meter]);
+}
+
 /** One frame-rate envelope owns motion; unscaled radii keep quiet bars rounded. */
 function CaptureWave({level, active}: {level: number; active: boolean}) {
   const bars = useRef<HTMLDivElement>(null);
@@ -34,16 +79,21 @@ function CaptureWave({level, active}: {level: number; active: boolean}) {
       const response = Math.abs(target - smoothed) < .06 ? 80 : target > smoothed ? 28 : 65;
       smoothed += (target - smoothed) * (1 - Math.exp(-elapsed / response));
       const phase = motion.matches ? 0 : (now - start) * .0032;
+      const ratio = devicePixelRatio || 1;
       Array.from(bars.current?.children ?? []).forEach((bar, index) => {
         const envelope = .58 + .42 * Math.sin(index / 11 * Math.PI);
         const amplitude = smoothed * 1.6 * envelope * (1 + .04 * Math.sin(phase + index * .82));
-        (bar as HTMLElement).style.height = `${Math.max(4, Math.min(22, 4 + 18 * amplitude))}px`;
+        // Whole device pixels, with an even margin in the 22 px row, keep both ends sharp.
+        let height = Math.round(Math.max(4, Math.min(22, 4 + 18 * amplitude)) * ratio);
+        if ((Math.round(22 * ratio) - height) % 2) height += 1;
+        (bar as HTMLElement).style.height = `${height / ratio}px`;
       });
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
   }, [active]);
+  useSnappedMeter(bars);
   return <div ref={bars} className="pill-meter" aria-hidden="true">{Array.from({length:12}, (_, index) => <i key={index} />)}</div>;
 }
 

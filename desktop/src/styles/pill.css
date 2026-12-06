@@ -41,8 +41,7 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-stage .pill-meeting-stop svg { width: 10px; height: 10px; fill: currentColor; }
 .pill-meeting[data-meeting="recording"] button { min-height: 24px; }
 .pill-meeting:is([data-meeting="starting"], [data-meeting="recording"]) .pill-meeting-open:hover { background: transparent; }
-.pill-meeting[data-meeting="recording"] .pill-meter { width: 38px; transform: scaleY(.58); opacity: .72; }
-.pill-meeting[data-meeting="recording"] .pill-meter i { width: 2px; }
+.pill-meeting[data-meeting="recording"] .pill-meter { --meter-bar: 2px; --meter-gap: 1px; width: 38px; transform: scaleY(.58); opacity: .72; }
 .pill-meeting[data-meeting="recording"] .pill-meeting-stop svg { width: 7px; height: 7px; opacity: .8; }
 .pill-meeting[data-meeting="recording"] button:is(:hover, :focus-visible) :is(.pill-meter, svg) { opacity: 1; }
 .pill-live-layer, .pill-feedback-layer, .pill-motion-layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 180ms cubic-bezier(.215,.61,.355,1), translate 180ms cubic-bezier(.215,.61,.355,1); }
@@ -65,8 +64,9 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-language-menu button[aria-pressed="true"] { background: var(--pill-selection); }
 .language-selected { margin-left: auto; color: var(--muted-foreground); width: 14px !important; height: 14px !important; }
 .pill-target-icon { position: absolute; left: 10px; top: 6px; width: 22px; height: 22px; object-fit: contain; }
-.pill-meter { display: flex; align-items: center; justify-content: space-around; width: 48px; height: 22px; }
-.pill-meter i { display: block; width: 2.5px; height: 4px; border-radius: 999px; background: var(--pill-foreground); }
+/* Whole-pixel bars and gaps; the wave component snaps them to device pixels. */
+.pill-meter { --meter-bar: 2.5px; --meter-gap: 1.5px; display: flex; align-items: center; justify-content: center; gap: var(--meter-gap); width: 48px; height: 22px; }
+.pill-meter i { display: block; flex: none; width: var(--meter-bar); height: 4px; border-radius: 999px; background: var(--pill-foreground); }
 .workflow-pill[data-recording="true"]:has(.pill-stop) .pill-motion-layer:has(.pill-meter) { left: calc(50% - 26px); }
 .pill-motion-layer:has(.pill-typing) { left: 0; width: 100%; }
 .workflow-pill[data-target="true"] .pill-motion-layer:has(.pill-typing) { left: 38px; width: calc(100% - 38px); }
