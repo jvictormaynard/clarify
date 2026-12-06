@@ -300,7 +300,11 @@ Dialogs and dropdowns retain their own keyboard handling.
 `components/titlebar.tsx` owns the native drag region, identity and page context.
 On macOS the window uses the native traffic lights at the system's default inset
 (`titleBarStyle: hiddenInset`). The titlebar is 36 px so its controls center on the
-lights, with 78 px reserved at the left. The chrome stays opaque: a translucent
+lights, with 78 px reserved at the left. The meeting window hides its title bar
+the same way: a 36 px drag strip in the page color keeps the traffic lights
+clear, and the content starts 48 px from the top. A container that takes focus
+only from code, to keep the place after an action, shows no focus ring; its
+buttons and fields keep theirs. The chrome stays opaque: a translucent
 sidebar material shows other windows through it and muddies the black-and-white
 palette. Windows and Linux use
 the drawn minimize, maximize and close controls. The Electron preload reports
