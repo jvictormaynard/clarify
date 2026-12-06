@@ -353,7 +353,7 @@
   border-bottom: 1px solid var(--border);
 }
 .meeting-assistant-header > span { font-weight: 600; }
-.meeting-assistant-tools, .meeting-assistant-actions { display: inline-flex; gap: var(--space-1); }
+.meeting-assistant-tools { display: inline-flex; gap: var(--space-1); }
 .meeting-assistant-log {
   display: grid;
   align-content: start;
@@ -376,12 +376,24 @@
   overflow-wrap: anywhere;
 }
 .meeting-assistant-answer { display: grid; gap: var(--space-2); min-width: 0; }
-.meeting-assistant-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 36px;
+/* An answer's tools sit right under its text, left aligned. They show while
+   the pointer is on the answer or a tool has focus, and stay while a tool
+   confirms. Touch screens have no hover, so they always show there. */
+.meeting-assistant-actions {
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  margin-top: calc(-1 * var(--space-1));
+  opacity: 0;
+  transition: opacity var(--duration-hover) ease;
+}
+.meeting-assistant-answer:focus-within .meeting-assistant-actions,
+.meeting-assistant-actions[data-done] { opacity: 1; }
+@media (hover: hover) {
+  .meeting-assistant-answer:hover .meeting-assistant-actions { opacity: 1; }
+}
+@media (hover: none) {
+  .meeting-assistant-actions { opacity: 1; }
 }
 .meeting-assistant-status {
   display: inline-flex;
@@ -391,7 +403,6 @@
   color: var(--muted-foreground);
   font-size: var(--font-size-description);
 }
-.meeting-assistant-status svg { width: 14px; height: 14px; color: var(--success); }
 .meeting-assistant-thinking {
   width: 8px;
   height: 8px;

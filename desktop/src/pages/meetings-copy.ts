@@ -175,7 +175,6 @@ const copy = {
   askModels: ["Model settings", "Configurações de modelos", "Ajustes de modelos"],
   askEmpty: ["Ask about decisions, open questions or what you missed. The assistant reads the transcript up to the moment you ask.", "Pergunte sobre decisões, questões abertas ou o que você perdeu. O assistente lê a transcrição até o momento da pergunta.", "Pregunta por decisiones, preguntas abiertas o lo que te perdiste. El asistente lee la transcripción hasta el momento de la pregunta."],
   askThinking: ["Thinking…", "Pensando…", "Pensando…"],
-  askDone: ["Done in {seconds} s", "Pronto em {seconds} s", "Listo en {seconds} s"],
   askStopped: ["Stopped", "Parada", "Detenida"],
   askCopy: ["Copy answer", "Copiar resposta", "Copiar respuesta"],
   askAddNotes: ["Add to notes", "Adicionar às notas", "Añadir a las notas"],

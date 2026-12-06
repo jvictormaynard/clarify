@@ -68,7 +68,6 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
   const last = history.at(-1);
   // Python saves the question before it starts the answer. Show it until that copy loads.
   const pendingQuestion = !!pending && !(last?.role === "user" && last.text === pending.question);
-  const lastAnswer = [...history].reverse().find(message => message.role === "assistant");
   const prompts = assistant?.prompts ?? [];
   // A shortcut that could not ask. Consent is asked here; other reasons show as errors.
   const notice = assistant?.notice?.meetingId === meetingId ? assistant.notice : null;
@@ -161,7 +160,7 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
     : shown && meetingError(shown, "askSetup");
 
   return {
-    route, job, streaming, supported, history, historyError, pending, pendingQuestion, lastAnswer,
+    route, job, streaming, supported, history, historyError, pending, pendingQuestion,
     draft, setDraft, sending, consent, cancelConsent, done, error, setError, errorText, prompts, notice,
     send, askPrompt, stop, accept, clear, act, canAddToNotes: !!onAddToNotes && !readOnly,
     hasConversation: history.length > 0 || !!pending,
@@ -176,7 +175,7 @@ export function AssistantLog({ chat, labelledBy, follow, log }: {
   follow: RefObject<boolean>;
   log: RefObject<HTMLDivElement | null>;
 }) {
-  const { history, pending, pendingQuestion, lastAnswer, job, streaming, done, act, canAddToNotes } = chat;
+  const { history, pending, pendingQuestion, streaming, done, act, canAddToNotes } = chat;
   useLayoutEffect(() => {
     const box = log.current;
     if (box && follow.current) box.scrollTop = box.scrollHeight;
@@ -189,7 +188,7 @@ export function AssistantLog({ chat, labelledBy, follow, log }: {
     {chat.historyError && <p className="error" role="alert">{m("askHistoryError")}</p>}
     {history.map(message => message.role === "user"
       ? <p key={message.seq} className="meeting-assistant-question">{message.text}</p>
-      : <Answer key={message.seq} message={message} job={!pending && message === lastAnswer ? job : null}
+      : <Answer key={message.seq} message={message}
         done={done?.seq === message.seq ? done.action : null} canAddToNotes={canAddToNotes} onAction={act} />)}
     {pending && <>
       {pendingQuestion && <p className="meeting-assistant-question">{pending.question}</p>}
@@ -336,31 +335,28 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   </section>;
 }
 
-const Answer = memo(function Answer({ message, job, done, canAddToNotes, onAction }: {
+/**
+ * One answer. Its tools sit right under the text and show while the pointer is
+ * on the answer, or a tool has keyboard focus; a touch screen always shows them.
+ */
+const Answer = memo(function Answer({ message, done, canAddToNotes, onAction }: {
   message: AssistantMessage;
-  job: AssistantJob | null;
   done: Action | null;
   canAddToNotes: boolean;
   onAction: (message: AssistantMessage, action: Action) => void;
 }) {
-  const seconds = job?.durationMs != null && job.status === message.status
-    ? (job.durationMs / 1000).toFixed(1) : null;
   return <div className="meeting-assistant-answer">
     {message.text && <MarkdownText source={message.text} />}
     {message.status === "error" && <p className="error">{meetingError(message.error, "askSetup")}</p>}
-    {message.status !== "error" && <div className="meeting-assistant-meta">
-      <span className="meeting-assistant-status">
-        {message.status === "stopped" ? m("askStopped") : seconds && <><Check aria-hidden="true" />{meetingFormat("askDone", { seconds })}</>}
-      </span>
-      {message.text && <span className="meeting-assistant-actions">
-        <Button variant="quiet" size="icon" aria-label={m("askCopy")} title={m("askCopy")} onClick={() => onAction(message, "copy")}>
-          {done === "copy" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        </Button>
-        {canAddToNotes && <Button variant="quiet" size="icon" aria-label={m("askAddNotes")} title={m("askAddNotes")} onClick={() => onAction(message, "notes")}>
-          {done === "notes" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <NotebookPen aria-hidden="true" />}
-        </Button>}
-        {done && <span className="sr-only" role="status">{m(done === "copy" ? "copied" : "askAdded")}</span>}
-      </span>}
-    </div>}
+    {message.status === "stopped" && <p className="meeting-assistant-status">{m("askStopped")}</p>}
+    {message.status !== "error" && message.text && <span className="meeting-assistant-actions" data-done={done ?? undefined}>
+      <Button variant="quiet" size="inline-icon" aria-label={m("askCopy")} title={m("askCopy")} onClick={() => onAction(message, "copy")}>
+        {done === "copy" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      </Button>
+      {canAddToNotes && <Button variant="quiet" size="inline-icon" aria-label={m("askAddNotes")} title={m("askAddNotes")} onClick={() => onAction(message, "notes")}>
+        {done === "notes" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <NotebookPen aria-hidden="true" />}
+      </Button>}
+      {done && <span className="sr-only" role="status">{m(done === "copy" ? "copied" : "askAdded")}</span>}
+    </span>}
   </div>;
 });

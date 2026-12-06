@@ -227,7 +227,8 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   actions, default button type, loading state and disabled handling. `quiet` is a
   muted ghost for secondary row tools, such as edit, remove and restore. It
   turns to the foreground color on hover. Use `size="icon"` for a 36 px square
-  icon button. Give every icon button an accessible name and a `title`.
+  icon button. Use `size="inline-icon"` (24 px, 14 px icon, 44 px
+  on touch) for a tool under a line of body text, such as Copy under an answer. Give every icon button an accessible name and a `title`.
   `danger` is a filled red button (`--destructive-solid`, white text) for the
   one action that ends a live session, such as End meeting. It never shares
   the look of the reversible action beside it, such as Pause. Use at most one
@@ -690,7 +691,7 @@ the layout. The one-time consent already tells the user where text goes.
 The meeting assistant composer rests at the bottom of the meeting editor on
 every tab. It holds only the question field and Send or Stop. The first
 question to a cloud provider needs a confirmation that names the provider once,
-in its title. Answers stream into a card above the composer. The card
+in its title. Answers stream into a card above the composer. An answer's tools (Copy, Add to notes) sit right under its text and show on hover or focus; it shows no response time. The card
 uses at most 60% of the window height and scrolls inside, with the newest
 message at the bottom. Escape and the close button collapse the card to the
 composer and return focus to the field. New chat deletes the conversation only

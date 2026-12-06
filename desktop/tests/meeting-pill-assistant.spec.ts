@@ -69,7 +69,7 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
   await expect(log).toContainText("Ana moved the launch to Fri");
   await page.evaluate(() => (window as unknown as { streamAnswer: (text: string, status: string) => void })
     .streamAnswer("Ana moved the launch to **Friday**.", "done"));
-  await expect(log.getByText("Done in 1.2 s")).toBeVisible();
+  await expect(log.getByRole("button", { name: "Copy answer" })).toHaveCount(1);
   await expect(log.locator("strong")).toHaveText("Friday");
   // The card asks the host for room above the pill; the pill never asks for Add to notes.
   await expect.poll(() => page.evaluate(() => (window as unknown as { windowCalls: [string, unknown][] }).windowCalls

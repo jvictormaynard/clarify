@@ -33,7 +33,7 @@ export function Button({
 }: ComponentProps<"button"> & {
   variant?: keyof typeof variants | "text";
   loading?: boolean;
-  size?: "default" | "icon" | "history-icon" | "multiline";
+  size?: "default" | "icon" | "history-icon" | "inline-icon" | "multiline";
 }) {
   const buttonProps = {
     ...props,
@@ -55,6 +55,8 @@ export function Button({
       size={size === "icon" ? "icon" : undefined}
       className={cn("button", variant !== "default" && variant,
         size === "history-icon" && "history-icon-action h-[30px] w-[30px] p-0 pointer-coarse:h-11 pointer-coarse:w-11",
+        // A tool under a line of body text, such as Copy under an answer.
+        size === "inline-icon" && "h-6 w-6 min-h-6 p-0 pointer-coarse:h-11 pointer-coarse:w-11 [&_svg]:size-3.5",
         size === "multiline" && "multiline h-auto sm:h-auto max-w-full justify-start whitespace-normal px-2 py-1 text-left",
         className)}
     >{content}</ButtonControl>

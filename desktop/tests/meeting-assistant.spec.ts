@@ -119,7 +119,13 @@ test("asks after cloud consent, streams the answer and adds it to notes", async 
   await expect(log.locator(".meeting-citation")).toHaveText("[12:40, Ana]");
 
   await page.evaluate(() => (window as unknown as { assistantFinish: () => void }).assistantFinish());
-  await expect(log.getByText("Done in 1.8 s")).toBeVisible();
+  // The tools sit under the answer and show only while the pointer is on it.
+  const tools = log.locator(".meeting-assistant-actions");
+  await page.mouse.move(0, 0);
+  await expect(tools).toHaveCSS("opacity", "0");
+  await log.getByText("The launch is").hover();
+  await expect(tools).toHaveCSS("opacity", "1");
+  await expect(log.getByText(/Done in/)).toHaveCount(0);
   await expect(log.getByText("When is the launch?")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Send question" })).toBeVisible();
 
