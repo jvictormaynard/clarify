@@ -45,6 +45,13 @@ test('JSON lines preserve split UTF-8, route concurrent replies and fail calls o
   const pending = bridge.call('settings', 'snapshot', []); input.end();
   await assert.rejects(pending, /disconnected/); assert.equal(ended, true); assert.equal(bridge.pending.size, 0);
 });
+test('the meeting window can reach the meeting assistant', () => {
+  for (const [method, args] of [['assistantAsk', ['m', 'When?']], ['assistantStop', ['r']], ['assistantHistory', ['m']],
+    ['assistantClear', ['m']], ['assistantConsent', ['openai|api.openai.com']], ['assistantSetMe', ['m', 2]]]) {
+    assert.doesNotThrow(() => validateRequest('meetings', method, args), method);
+  }
+});
+
 test('bridge bounds frames, arguments and call lifetime', async () => {
   for (const value of [['workflow','eval',[]], ['settings','constructor',[]], ['settings','setApplicationWritingStyle',['C:\\Apps\\Editor.exe','formal']], ['shell','snapshot',[]], ['workflow','chooseTranslation',[9]], ['workflow','dismissFeedback',['2']], ['workflow','quit',[1]]]) assert.throws(() => validateRequest(...value));
   const input = new PassThrough(), output = new PassThrough(); output.resume(); let ended = false;
