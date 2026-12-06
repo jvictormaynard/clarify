@@ -20,6 +20,14 @@ Follow the [Emil workflows in Clarify UI](../.agents/skills/clarify-ui/SKILL.md#
 for design, implementation, and review. Use these workflows with the shared
 desktop controls, tokens, and native shell rules in this guide.
 
+Every React surface follows this guide, including separate windows such as the
+meeting window. Never write a feature tablist, select or radio card: use
+`SettingsTabs`, `Picker`, `Switch` and `Notice`. `npm run lint:ui` rejects
+`role="tab"`, `role="tablist"` and a native `select` outside
+`components/primitives/`. Why: the meeting window kept its own tabs and tokens
+after the redesign, because the rule named only pages.
+<!-- 2026-12-06: "The tabs button are not the ones we have in the clarify configuration page… Maybe not even the same components" -->
+
 Inspect the current tokens, shared controls and an existing page for the same
 type of content before editing. Compose new pages from those owners. Matching
 colors in separate page controls is not sufficient. Keep visual metrics here;
@@ -216,6 +224,11 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   phones, is a sibling `Section` with one `Row` per item and a `Notice` when it
   is empty. Nested cards repeat borders and padding and hide which surface owns
   the content.
+  A detail view, such as an editor or a document, has no cards. Put its status
+  on a line under the title, and show tab panel content directly on the page.
+  Use a card only for a group of settings rows or a list; list pages keep their
+  card. Why: each extra surface adds weight and hides what the view is about.
+  <!-- 2026-12-06: "too many cards. Follow Emil's skills" -->
 - `SettingsDisclosure`: the shared collapsible pattern for advanced rows inside
   a section, library entry, help text or history comparison. Use its full-width
   trigger, Lucide chevron and shared Base UI
@@ -298,6 +311,17 @@ every host. Both close paths use the same unsaved-change guard. Page geometry be
 
 ## Settings organization
 
+Name a choice for the user's situation, not for the mechanism behind it: write
+"Virtual meeting", not "Microphone + system audio". Why: people know their
+situation, not the audio routing.
+<!-- 2026-12-06: "virtual meeting and in-person meeting" instead of the audio source options -->
+
+Turn on a local quality improvement by default and show no option for it when it
+degrades gracefully and keeps the original result, such as meeting overlap
+recovery. Why: an option about a model detail asks for a decision the user
+cannot judge.
+<!-- 2026-12-06: "the recover overlapping speech should be the default, and not even display an option" -->
+
 The sidebar shows task groups from `getNavigationGroups()`: Home, Library
 (Dictionary and Snippets), Writing (Style and Actions) and Meetings. A group with
 several pages shows them as tabs under its page header, and the sidebar reopens
@@ -370,6 +394,22 @@ confirmation uses the existing context and draft owners. A dirty library editor
 blocks native close until Apply or Cancel; Apply moves its text to the page draft,
 where the existing Save/Discard and native-close commands own persistence. Additional recognition
 and matching options remain available as Clarify features.
+
+Meetings use the same owners. `WorkspaceHeader` holds New meeting as the page's
+primary action. Setup and the AI-app connection are `Section`s with a `Notice`.
+The meeting list is a `.library-list` card with `PageSearch` in its header bar,
+and empty or no-result lists use `EmptyState`. The meeting editor, in the page
+or in its own window, uses the Settings title style for the editable title and
+`SettingsTabs` for Notes, Transcript and Generated notes. The editor has no
+cards: the capture state is one status line under the title, with Pause and
+Stop on the right, and the tab panels show their content directly on the page.
+Notes use an unstyled `TextArea`; the transcript separates turns with subtle
+dividers; generated notes are plain text. Use `Picker` for the notes template
+and `Switch` for the original transcript. A new recording offers two outline
+buttons beside the consent hint: Virtual meeting (microphone and computer
+audio) and In-person meeting (microphone only). Selecting one starts the
+recording. Virtual meeting appears only when the computer can capture its own
+audio.
 
 Actions use the saved-action catalog. Clicking an action opens its input,
 output language, run, result and explicit Copy controls. Editing remains in a

@@ -195,7 +195,8 @@ settingsScenario({ locale: "en" }, () => {
       ([method]: string[]) => ["stop", "stopAndGenerate", "summarize"].includes(method),
     ));
     expect(await stopRequests()).toEqual([]);
-    await page.getByLabel("Template").selectOption("decisions");
+    await page.getByRole("combobox", { name: "Template" }).click();
+    await page.getByRole("option", { name: "Decisions" }).click();
     await stopAndGenerate.click();
     expect(await stopRequests()).toEqual([["stopAndGenerate", "active-note", "decisions"]]);
     await expect(page.getByText("Saving the transcript before generating notes…")).toBeVisible();
