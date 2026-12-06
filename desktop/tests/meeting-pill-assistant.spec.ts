@@ -59,7 +59,7 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
   await field.press("Enter");
   const consent = page.getByRole("alertdialog", { name: "Send this meeting to OpenAI?" });
   await expect(consent).toBeVisible();
-  await consent.getByRole("button", { name: "Send to OpenAI" }).click();
+  await consent.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { calls: [string, unknown[]][] }).calls
     .filter(([method]) => method === "assistantConsent" || method === "assistantAsk").map(([method]) => method)))
     .toEqual(["assistantConsent", "assistantAsk"]);

@@ -274,9 +274,9 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     </div>
     {chat.errorText && <p className="error meeting-assistant-error" role="alert">{chat.errorText}</p>}
     <Confirm open={consent !== null} onOpenChange={next => { if (!next) setConsent(null); }}
-      title={meetingFormat("askConsentTitle", { provider })} description={meetingFormat("askConsentHint", { provider })}>
+      title={meetingFormat("askConsentTitle", { provider })} description={m("askConsentHint")}>
       <Button onClick={() => setConsent(null)}>{m("cancel")}</Button>
-      <Button variant="primary" onClick={() => void chat.accept()}>{meetingFormat("askConsentConfirm", { provider })}</Button>
+      <Button variant="primary" onClick={() => void chat.accept()}>{m("askConsentConfirm")}</Button>
     </Confirm>
     <Confirm open={confirmClear} onOpenChange={next => { if (!next && !clearing) setConfirmClear(false); }}
       title={m("askNewChatTitle")} description={m("askNewChatHint")}>

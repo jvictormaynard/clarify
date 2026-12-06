@@ -79,14 +79,25 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--pill-assistant-max", `${Math.round(screen.availHeight * 0.4)}px`);
   }, []);
+  // A long question grows the composer upward, up to three lines. The card
+  // sits above whatever height the composer has.
   useLayoutEffect(() => {
+    const pill = field.current?.closest<HTMLElement>(".workflow-pill");
     const element = card.current;
+    const root = document.documentElement;
     const report = (height: number) => void electron()?.window("assistantHeight", height).catch(() => {});
-    if (!showCard || !element) { report(0); return; }
-    const observer = new ResizeObserver(() => report(Math.ceil(element.getBoundingClientRect().height) + 12));
-    observer.observe(element);
+    if (!asking && !showCard) { report(0); return; }
+    const measure = () => {
+      const composer = Math.ceil(pill?.getBoundingClientRect().height ?? 40);
+      root.style.setProperty("--pill-composer-height", `${composer}px`);
+      if (showCard && element) report(Math.ceil(element.getBoundingClientRect().height) + Math.max(0, composer - 40) + 12);
+    };
+    const observer = new ResizeObserver(measure);
+    if (pill) observer.observe(pill);
+    if (element) observer.observe(element);
+    measure();
     return () => { observer.disconnect(); report(0); };
-  }, [showCard]);
+  }, [asking, showCard]);
 
   return { chat, asking, open, instant, showCard, available, field, card, log, follow, ask, send, focus, collapse, setOpen };
 }
@@ -131,10 +142,10 @@ export function PillCard({ assistant }: { assistant: PillAssistant }) {
     </header>
     {chat.consent !== null ? <div className="pill-assistant-consent" role="alertdialog" aria-labelledby={`${headingId}-consent`}>
       <strong id={`${headingId}-consent`}>{meetingFormat("askConsentTitle", { provider })}</strong>
-      <p>{meetingFormat("askConsentHint", { provider })}</p>
+      <p>{m("askConsentHint")}</p>
       <div>
         <button type="button" onClick={() => chat.setConsent(null)}>{m("cancel")}</button>
-        <button type="button" className="pill-assistant-primary" onClick={() => void chat.accept()}>{meetingFormat("askConsentConfirm", { provider })}</button>
+        <button type="button" className="pill-assistant-primary" onClick={() => void chat.accept()}>{m("askConsentConfirm")}</button>
       </div>
     </div> : <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />}
     {chat.errorText && <p className="error meeting-assistant-error" role="alert">{chat.errorText}</p>}

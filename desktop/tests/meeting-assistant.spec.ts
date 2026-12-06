@@ -86,7 +86,7 @@ test("asks after cloud consent, streams the answer and adds it to notes", async 
 
   const consent = page.getByRole("dialog", { name: "Send this meeting to OpenAI?" });
   await expect(consent).toContainText("does not use another service");
-  await consent.getByRole("button", { name: "Send to OpenAI" }).click();
+  await consent.getByRole("button", { name: "Send", exact: true }).click();
   await expect(consent).toBeHidden();
   expect((await calls(page)).filter(call => call.method.startsWith("assistant") && call.method !== "assistantHistory"))
     .toEqual([
