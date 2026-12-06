@@ -2,14 +2,15 @@ import Foundation
 import Network
 
 final class ComputerConnection {
-  static let shared: ComputerConnection = {
+  static let shared = ComputerConnection()
+  private static let cellularNetwork: @MainActor () -> Bool = {
     let monitor = NWPathMonitor()
     monitor.start(queue: DispatchQueue(label: "clarify.computer.network-path"))
-    return ComputerConnection(isCellular: {
+    return {
       let path = monitor.currentPath
       return path.status == .satisfied && path.usesInterfaceType(.cellular)
         && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.wiredEthernet)
-    })
+    }
   }()
   typealias Transport = (URLRequest, ComputerRoute) async throws -> (Data, HTTPURLResponse)
   typealias GrantRequest = @MainActor (ComputerRemoteRegistration, UUID) async throws -> ComputerConnectGrant
@@ -58,7 +59,7 @@ final class ComputerConnection {
     requestGrant: @escaping GrantRequest = { try await CloudAccount.shared.requestComputerGrant($0, computerID: $1) },
     openPeer: @escaping PeerOpener = ComputerConnection.openEngine,
     accountConfigured: @escaping @MainActor () -> Bool = { CloudAccount.shared.configured },
-    isCellular: @escaping @MainActor () -> Bool = { false },
+    isCellular: @escaping @MainActor () -> Bool = ComputerConnection.cellularNetwork,
     clock: @escaping () -> Date = Date.init) {
     self.save = save; self.transport = transport; self.newOperationID = newOperationID
     self.openPeer = openPeer; self.accountConfigured = accountConfigured; self.isCellular = isCellular
