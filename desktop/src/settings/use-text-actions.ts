@@ -38,6 +38,7 @@ export function useTextActions(state: Settings | undefined, run: Runner) {
   const setDiscardRequested = (value: boolean) => { dismissEpoch.current += 1; renderDiscardRequested(value); };
   const [deleting, setDeleting] = useState<{ action: TextAction; context: string; revision: string } | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const clearError = useCallback(() => setError(""), []);
   const [using, setUsing] = useState(false);
   const [sample, renderSample] = useState("");
   const sampleRef = useRef(sample);
@@ -288,7 +289,7 @@ export function useTextActions(state: Settings | undefined, run: Runner) {
   }, [state?.textActionPreview, state?.textActionContext]);
 
   return { opener, using, use: (action: TextAction) => open(action, false, true), cancelPreview: invalidatePreview, editor, dirty: isDirty(editor), isDirty: () => isDirty(editorRef.current),
-    error, saving, refreshing, refresh, conflict, resolveConflict, capturing, captureStarting, discardRequested, setDiscardRequested, open, change, close, save,
+    error, clearError, saving, refreshing, refresh, conflict, resolveConflict, capturing, captureStarting, discardRequested, setDiscardRequested, open, change, close, save,
     beginCapture, cancelCapture, captureKey, captureMouse, toggle, deleting, requestDelete,
     cancelDelete: () => { if (!savingRef.current) { setDeleting(null); setError(""); } }, confirmDelete, sample, setSample, sampleLanguage, setSampleLanguage, preview, previewing, test, copyPreview, copying, copied };
 }

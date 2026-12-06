@@ -2,7 +2,11 @@ import { electron } from "../platform";
 function invoke<T>(request: {method: string; args: unknown[]}): Promise<T> {
   const desktop = electron();
   if (!desktop) return Promise.reject(new Error("The Clarify desktop connection is unavailable"));
-  return desktop.call<T>("settings", request.method, request.args);
+  return desktop.call<T>("settings", request.method, request.args).catch((error: unknown) => {
+    // Electron wraps rejected IPC calls; keep only the backend text so t() can translate it.
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(message.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, ""));
+  });
 }
 import { t } from "../i18n";
 import type { RecordingControls } from "./recording";

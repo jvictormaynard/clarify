@@ -206,6 +206,10 @@ export function useSettings() {
   };
   const [modelsView, setModelsView] = useState<ModelsView>({ tab: "services" });
   const [error, setError] = useState("");
+  // A short confirmation after recovery. The next user operation clears it.
+  const [notice, setNotice] = useState("");
+  // Background refreshes replace only their own error, never one from a user operation.
+  const automaticError = useRef("");
   const [callBusy, setBusy] = useState(false);
   const busy = callBusy || !!state?.accountState?.busy;
   const [routeLoading, setRouteLoading, routeLoadingRef] = useDraft(false);
@@ -346,12 +350,17 @@ export function useSettings() {
 
   // The bridge reserves the pipe for an entire operation, including accepting
   // its snapshot. Local navigation and input events never wait for that queue.
-  const execute = useCallback((operation: (call: SettingsCall) => Promise<Settings | undefined>): Promise<Settings | false> => {
+  const execute = useCallback((operation: (call: SettingsCall) => Promise<Settings | undefined>, automatic = false): Promise<Settings | false> => {
     const generation = lifetime.current;
     pending.current += 1;
     pendingOperations.current += 1;
     setBusy(true);
-    setError("");
+    const previousAutomaticError = automaticError.current;
+    automaticError.current = "";
+    if (!automatic) {
+      setError("");
+      setNotice("");
+    } else if (previousAutomaticError) setError(error => error === previousAutomaticError ? "" : error);
     setSaved(false);
     const result = (async () => {
       try {
@@ -366,7 +375,9 @@ export function useSettings() {
         failedOperation.current = true;
         if (generation === lifetime.current) {
           if (error instanceof SettingsOperationError) acceptState(error.snapshot);
-          setError(error instanceof SettingsOperationError ? error.message : String(error));
+          const message = error instanceof Error ? error.message : String(error);
+          if (automatic) automaticError.current = message;
+          setError(message);
         }
         return false as const;
       } finally {
@@ -393,7 +404,7 @@ export function useSettings() {
       return autoPreferences.has(method)
         ? call("savePreference", method as PreferenceMethod, args)
         : call(method, ...args);
-    });
+    }, accountOperation && args[0] === "auto");
     return accountOperation ? result.finally(() => setAccountPending(false)) : result;
   }, [execute, setAccountPending]);
 
@@ -436,7 +447,7 @@ export function useSettings() {
           }
         } catch (e) {
           needsSnapshot = true;
-          if (live) setError(String(e));
+          if (live) setError(e instanceof Error ? e.message : String(e));
         } finally { pending.current -= 1; }
       }
       if (live && (needsSnapshot || !current.current)) timer = setTimeout(refresh, current.current?.microphoneTestBusy ? 100 : 1000);
@@ -949,7 +960,7 @@ export function useSettings() {
   return {
     registerLibraryCloseGuard, state, page, mainPage, settingsOpen, settingsSection, modelsView, openModelsTab, settingsDismissRequested, setSettingsDismissRequested,
     requestCloseSettings, saveSettings, discardSettings, hasSettingsDrafts,
-    error, busy, accountPending, navigating: routeLoading, routeLoading,
+    error, notice, setNotice, busy, accountPending, navigating: routeLoading, routeLoading,
     saving, discardingDrafts, validatingProvider, selectingProvider, confirming, saved,
     dirty: dirtyRef.current, pageDirty,
     dictionary, setDictionary, snippets, setSnippets, setLibraryPreference,

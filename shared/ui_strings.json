@@ -2109,6 +2109,11 @@
     "en": "macOS needs your permission for shortcuts that use Fn or only modifier keys.",
     "es": "macOS necesita tu permiso para los atajos con Fn o solo teclas modificadoras."
   },
+  "O macOS permitiu o acesso. Faça a alteração novamente.": {
+    "pt": "O macOS permitiu o acesso. Faça a alteração novamente.",
+    "en": "macOS allowed access. Make the change again.",
+    "es": "macOS permitió el acceso. Vuelve a hacer el cambio."
+  },
   "Permitir atalhos com Fn": {
     "pt": "Permitir atalhos com Fn",
     "en": "Allow Fn shortcuts",
