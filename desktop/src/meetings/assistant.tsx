@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowUp, Check, Cloud, Copy, Lock, MessagesSquare, NotebookPen, Sparkles, SquarePen, Square, X } from "lucide-react";
+import { ArrowUp, Check, Cloud, Copy, Lock, MessagesSquare, NotebookPen, SquarePen, Square, X } from "lucide-react";
+import { ClarifyLogo } from "../components/clarify-logo";
 import { Button, Confirm, TextArea } from "../components/ui";
 import { meetingError, meetingFormat, meetingText as m } from "../pages/meetings-copy";
 import {
@@ -170,7 +171,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     <h2 id={headingId} className="sr-only">{m("assistant")}</h2>
     {open && hasConversation && <div className="meeting-assistant-card">
       <header className="meeting-assistant-header">
-        <span><Sparkles aria-hidden="true" />{m("assistant")}</span>
+        <span><span className="meeting-assistant-icon"><ClarifyLogo size={16} /></span>{m("assistant")}</span>
         <div className="meeting-assistant-tools">
           <Button variant="quiet" size="icon" aria-label={m("askNewChat")} title={m("askNewChat")}
             disabled={streaming || clearing || readOnly} onClick={() => setConfirmClear(true)}><SquarePen aria-hidden="true" /></Button>
@@ -201,7 +202,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       </div>
     </div>}
     <div className={`meeting-assistant-composer${unavailable ? " meeting-assistant-unavailable" : ""}`}>
-      <Sparkles className="meeting-assistant-icon" aria-hidden="true" />
+      <span className="meeting-assistant-icon"><ClarifyLogo size={16} /></span>
       <label className="sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
       {route && !readOnly ? <TextArea id={fieldId} ref={field} unstyled shellClassName="meeting-assistant-field" rows={1}
         maxLength={4000} value={draft} placeholder={m("askPlaceholder")} aria-describedby={hintId}
