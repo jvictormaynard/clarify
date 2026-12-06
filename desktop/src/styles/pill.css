@@ -163,6 +163,16 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
   color: var(--foreground); font-size: 13px;
 }
 .pill-assistant-card .meeting-assistant-header { padding-block: 6px; }
+/* Inside the pill the card moves like the pill menus: a 4 px rise and a fade,
+   180 ms on the pill curve, as a transition so it can be interrupted. */
+.pill-stage .pill-assistant-card {
+  transform-origin: bottom center;
+  transition: opacity 180ms cubic-bezier(.215,.61,.355,1), transform 180ms cubic-bezier(.215,.61,.355,1);
+}
+@starting-style {
+  .pill-stage .pill-assistant-card { opacity: 0; transform: translateY(4px); }
+}
+.pill-stage .pill-assistant-card[data-instant] { transition: none; }
 .pill-assistant-consent { display: grid; gap: var(--space-2); padding: var(--space-4); }
 .pill-assistant-consent p { margin: 0; color: var(--muted-foreground); line-height: 1.5; }
 .pill-assistant-consent > div { display: flex; justify-content: flex-end; gap: var(--space-2); }

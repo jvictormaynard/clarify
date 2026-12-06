@@ -14,6 +14,9 @@ import "../styles/meetings.css";
 export function usePillAssistant(meetingId: string | undefined, assistant: AssistantState | null | undefined) {
   const [asking, setAsking] = useState(false);
   const [open, setOpen] = useState(false);
+  // A card opened from the keyboard (Enter, or a global shortcut) appears at once.
+  const [instant, setInstant] = useState(false);
+  const asked = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -59,8 +62,17 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
   // An answer started elsewhere, such as a shortcut, opens the card without taking focus.
   const requestId = chat.job?.requestId;
   useEffect(() => {
-    if (requestId) { follow.current = true; setOpen(true); }
+    if (!requestId) return;
+    if (!asked.current) setInstant(true);
+    asked.current = false;
+    follow.current = true;
+    setOpen(true);
   }, [requestId]);
+  const send = (keyboard: boolean) => {
+    asked.current = true;
+    setInstant(keyboard);
+    chat.send();
+  };
 
   const showCard = available && open && (chat.hasConversation || chat.consent !== null || !!chat.errorText);
   // The card may use 40% of the screen. The host grows the window upward to fit it.
@@ -76,22 +88,22 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
     return () => { observer.disconnect(); report(0); };
   }, [showCard]);
 
-  return { chat, asking, open, showCard, available, field, card, log, follow, ask, focus, collapse, setOpen };
+  return { chat, asking, open, instant, showCard, available, field, card, log, follow, ask, send, focus, collapse, setOpen };
 }
 type PillAssistant = ReturnType<typeof usePillAssistant>;
 
 /** The pill row while the user asks: live wave, question field, Send or Stop, and Close. */
 export function PillComposer({ assistant, wave }: { assistant: PillAssistant; wave: ReactNode }) {
-  const { chat, field, focus, collapse } = assistant;
+  const { chat, field, focus, collapse, send } = assistant;
   const fieldId = useId();
   return <div className="pill-assistant-composer" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); collapse(); } }}>
     {wave}
     <label className="pill-sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
     <textarea id={fieldId} ref={field} rows={1} maxLength={4000} value={chat.draft} placeholder={m("askPlaceholder")}
-      onPointerDown={() => void focus()} onChange={event => chat.setDraft(event.target.value)} onKeyDown={sendOnEnter(chat.send)} />
+      onPointerDown={() => void focus()} onChange={event => chat.setDraft(event.target.value)} onKeyDown={sendOnEnter(() => send(true))} />
     {chat.streaming
       ? <button type="button" aria-label={m("askStop")} onClick={chat.stop}><Square className="meeting-assistant-swap" aria-hidden="true" /></button>
-      : <button type="button" className="pill-assistant-send" aria-label={m("askSend")} disabled={!chat.draft.trim() || chat.sending} onClick={chat.send}>
+      : <button type="button" className="pill-assistant-send" aria-label={m("askSend")} disabled={!chat.draft.trim() || chat.sending} onClick={() => send(false)}>
         <ArrowUp className={chat.job ? "meeting-assistant-swap" : undefined} aria-hidden="true" />
       </button>}
     <button type="button" aria-label={m("askClose")} onClick={collapse}><X aria-hidden="true" /></button>
@@ -107,11 +119,11 @@ export function PillAskButton({ assistant }: { assistant: PillAssistant }) {
 
 /** The card above the pill: the conversation, or the consent for a cloud route. */
 export function PillCard({ assistant }: { assistant: PillAssistant }) {
-  const { chat, card, log, follow, collapse, setOpen, showCard } = assistant;
+  const { chat, card, log, follow, collapse, setOpen, showCard, instant } = assistant;
   const headingId = useId();
   if (!showCard) return null;
   const provider = chat.route?.label ?? "";
-  return <div ref={card} data-pill-interactive className="meeting-assistant-card pill-assistant-card"
+  return <div ref={card} data-pill-interactive className="meeting-assistant-card pill-assistant-card" data-instant={instant || undefined}
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); collapse(); } }}>
     <header className="meeting-assistant-header">
       <span id={headingId}>{m("assistant")}</span>
