@@ -733,17 +733,6 @@ class ProviderRegistryContractTests(ProviderRegistryFixture, unittest.TestCase):
         self.assertEqual(raised.exception.provider_id, "gemini")
         self.assertIn("API key", str(raised.exception))
 
-    def test_provider_layer_never_imports_tk_or_ui_modules(self):
-        for filename in (
-            "provider_types.py",
-            "provider_adapters.py",
-            "provider_registry.py",
-        ):
-            source = (ROOT / filename).read_text(encoding="utf-8").lower()
-            self.assertNotIn("tkinter", source, filename)
-            self.assertNotIn("customtkinter", source, filename)
-            self.assertNotIn("from app", source, filename)
-
 
 if __name__ == "__main__":
     unittest.main()

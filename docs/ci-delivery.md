@@ -74,8 +74,8 @@ separated by host. Test commands, regular/compact profiles, budgets and required
 checks are the same. Manual TestFlight runs retain the reviewed tag/source gate,
 protected signing environment, temporary keychain cleanup and IPA/upload checks.
 
-The pool needs active Bitrise capacity. The current Build Hub trial ends on
-2026-11-15 and does not renew automatically. No paid plan or RDE beta is enabled
+The pool needs active Bitrise capacity. The Build Hub trial ended on
+2026-11-15. No paid plan or RDE beta is enabled
 by this variable. This runner selection does not enable release promotion.
 Verify available capacity before relying on the pool; the configured variable
 alone does not prove that a runner will accept work.
@@ -289,7 +289,6 @@ failed/canceled attempts. Track delivery intervals, repeated checks and escaped
 defects in existing task records or CI artifacts; one run does not prove a gain.
 Qt screenshots use `CLARIFY_TEST_ARTIFACTS_DIR` and stay with CI evidence.
 Without an explicit artifact path, tests use temporary output directories.
-PR-only captures and diagnostic reports follow [file retention](agents/workflow.md#files-and-evidence).
 Upload them as PR attachments or CI artifacts; do not commit them. The repository
 policy check rejects tracked files in reserved evidence/runtime output directories.
 It does not judge test value or block maintained product and documentation assets.

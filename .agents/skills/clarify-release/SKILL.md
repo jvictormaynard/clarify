@@ -11,9 +11,8 @@ candidate after its native acceptance and a separate explicit publication action
 ## Required context
 
 Read the complete [release contract](references/release-contract.md) and
-[automation guide](../../../docs/release-automation.md). Use the
-[project workflow](../../../docs/agents/workflow.md#worktrees-and-parallel-work)
-for authorization, a linked current-main worktree and ownership. Preserve other
+[automation guide](../../../docs/release-automation.md). Use a linked
+current-main worktree and act only on an explicit release authorization. Preserve other
 checkouts, user profiles, existing artifacts and unrelated edits.
 
 A release audit is read-only. An authorized preparation creates a reviewed

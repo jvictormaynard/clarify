@@ -75,6 +75,26 @@ class AgentSkillsTests(unittest.TestCase):
         (self.repo / "guide.md").unlink()
         self.assertTrue(any("missing reference" in e for e in check(self.repo)))
 
+    def test_guidance_anchors_and_agents_paths_must_resolve(self):
+        (self.repo / "guide.md").write_text("# Local checks\n", encoding="utf-8")
+        agents = self.repo / "AGENTS.md"
+        agents.write_text(
+            "[Checks](guide.md#local-checks) and `.agents/skills/example/`\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(check(self.repo), [])
+        agents.write_text(
+            "[Checks](guide.md#removed) and `.agents/skills/retired/`\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            check(self.repo),
+            [
+                "AGENTS.md: missing anchor: guide.md#removed",
+                "AGENTS.md: missing path: .agents/skills/retired/",
+            ],
+        )
+
     def test_reference_outside_project_is_rejected(self):
         self.entrypoint.write_text(
             '---\nname: example\ndescription: "Test"\n---\n\n'
