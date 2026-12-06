@@ -38,6 +38,8 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   const [loaded, setLoaded] = useState(-1);
   const [historyError, setHistoryError] = useState(false);
   const [open, setOpen] = useState(false);
+  // A card opened from the keyboard appears at once. Only a pointer gets the entrance.
+  const [instant, setInstant] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -147,6 +149,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
+      setInstant(true);
       send();
     }
   };
@@ -169,7 +172,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   return <section className="meeting-assistant" aria-labelledby={headingId}
     onKeyDown={event => { if (event.key === "Escape" && open && !consent && !confirmClear) { event.stopPropagation(); close(); } }}>
     <h2 id={headingId} className="sr-only">{m("assistant")}</h2>
-    {open && hasConversation && <div className="meeting-assistant-card">
+    {open && hasConversation && <div className="meeting-assistant-card" data-instant={instant || undefined}>
       <header className="meeting-assistant-header">
         <span><span className="meeting-assistant-icon"><ClarifyLogo size={16} /></span>{m("assistant")}</span>
         <div className="meeting-assistant-tools">
@@ -218,11 +221,14 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       </span>}
       {!route && !readOnly && <Button variant="text" onClick={openModels}>{m("askModels")}</Button>}
       {route && !readOnly && !open && hasConversation && <Button variant="quiet" size="icon" aria-label={m("askOpen")} title={m("askOpen")}
-        onClick={() => { follow.current = true; setOpen(true); }}><MessagesSquare aria-hidden="true" /></Button>}
+        onClick={() => { follow.current = true; setInstant(false); setOpen(true); }}><MessagesSquare aria-hidden="true" /></Button>}
       {route && !readOnly && (streaming
-        ? <Button size="icon" aria-label={m("askStop")} title={m("askStop")} onClick={stop}><Square aria-hidden="true" /></Button>
+        ? <Button size="icon" aria-label={m("askStop")} title={m("askStop")} onClick={stop}><Square className="meeting-assistant-swap" aria-hidden="true" /></Button>
         : <Button variant="primary" size="icon" aria-label={m("askSend")} title={m("askSend")} loading={sending}
-          disabled={!draft.trim() || sending} onClick={send}>{!sending && <ArrowUp aria-hidden="true" />}</Button>)}
+          disabled={!draft.trim() || sending} onClick={() => { setInstant(false); send(); }}>
+          {/* Send returns after Stop with the same swap; it does not animate on first render. */}
+          {!sending && <ArrowUp className={job ? "meeting-assistant-swap" : undefined} aria-hidden="true" />}
+        </Button>)}
     </div>
     {errorText && <p className="error meeting-assistant-error" role="alert">{errorText}</p>}
     <Confirm open={consent !== null} onOpenChange={next => { if (!next) setConsent(null); }}
@@ -257,10 +263,10 @@ function Answer({ message, job, done, readOnly, onCopy, onAddToNotes }: {
       </span>
       {message.text && <span className="meeting-assistant-actions">
         <Button variant="quiet" size="icon" aria-label={m("askCopy")} title={m("askCopy")} onClick={onCopy}>
-          {done === "copy" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {done === "copy" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <Copy aria-hidden="true" />}
         </Button>
         {!readOnly && <Button variant="quiet" size="icon" aria-label={m("askAddNotes")} title={m("askAddNotes")} onClick={onAddToNotes}>
-          {done === "notes" ? <Check aria-hidden="true" /> : <NotebookPen aria-hidden="true" />}
+          {done === "notes" ? <Check className="meeting-assistant-swap" aria-hidden="true" /> : <NotebookPen aria-hidden="true" />}
         </Button>}
         {done && <span className="sr-only" role="status">{m(done === "copy" ? "copied" : "askAdded")}</span>}
       </span>}

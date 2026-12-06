@@ -328,7 +328,12 @@
   padding-block: var(--space-2) var(--space-1);
   background: linear-gradient(to bottom, transparent, var(--background) var(--space-4));
 }
+/* The card grows out of the composer below it: an anchored popover, so it
+   uses the popover timing and scales from its bottom edge. It closes at once,
+   because Escape and the close button are the usual way out. */
 .meeting-assistant-card {
+  transform-origin: bottom center;
+  transition: opacity var(--duration-popover) var(--ease-out), transform var(--duration-popover) var(--ease-out);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
@@ -412,7 +417,14 @@
   background: var(--card);
   box-shadow: var(--shadow-popover);
 }
+.meeting-assistant-composer { transition: border-color var(--duration-hover) ease; }
 .meeting-assistant-composer:focus-within { border-color: var(--ring); }
+@starting-style {
+  .meeting-assistant-card { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+.meeting-assistant-card[data-instant] { transition: none; }
+/* The same icon swap as Copy in History: scale 0.8 and a 2 px blur, 180 ms. */
+.meeting-assistant-swap { animation: history-copy-feedback 180ms var(--ease-out); }
 .meeting-assistant-composer > .meeting-assistant-icon { align-self: center; }
 .meeting-assistant-field { flex: 1; min-width: 0; align-self: center; }
 .meeting-assistant-field textarea {
@@ -458,151 +470,9 @@
 .meeting-citation { color: var(--muted-foreground); font-size: var(--font-size-description); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
-  .meeting-assistant-thinking { animation: none; }
-}
-
-/* Meeting assistant. The composer stays at the bottom of the scrolling editor
-   on every tab. Its card shows the conversation above it, newest at the bottom. */
-.meeting-window .meeting-assistant { margin-top: auto; }
-.meeting-assistant {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  padding-block: var(--space-2) var(--space-1);
-  background: linear-gradient(to bottom, transparent, var(--background) var(--space-4));
-}
-.meeting-assistant-card {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-width: 0;
-  max-height: 60vh;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--card);
-  box-shadow: var(--shadow-popover);
-}
-.meeting-assistant-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-.meeting-assistant-header > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 600;
-}
-.meeting-assistant-header > span svg, .meeting-assistant-icon { width: 16px; height: 16px; color: var(--brand); flex: none; }
-.meeting-assistant-tools, .meeting-assistant-actions { display: inline-flex; gap: var(--space-1); }
-.meeting-assistant-log {
-  display: grid;
-  align-content: start;
-  gap: var(--space-4);
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: var(--space-4);
-}
-.meeting-assistant-log:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.meeting-assistant-question {
-  justify-self: end;
-  max-width: 85%;
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-xl);
-  background: var(--muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.meeting-assistant-answer { display: grid; gap: var(--space-2); min-width: 0; }
-.meeting-assistant-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 36px;
-}
-.meeting-assistant-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: var(--font-size-description);
-}
-.meeting-assistant-status svg { width: 14px; height: 14px; color: var(--success); }
-.meeting-assistant-thinking {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--brand);
-  animation: meeting-assistant-pulse 1.2s var(--ease-in-out) infinite;
-}
-@keyframes meeting-assistant-pulse { 50% { opacity: 0.3; } }
-.meeting-assistant-composer {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--card);
-  box-shadow: var(--shadow-popover);
-}
-.meeting-assistant-composer:focus-within { border-color: var(--ring); }
-.meeting-assistant-composer > .meeting-assistant-icon { align-self: center; }
-.meeting-assistant-field { flex: 1; min-width: 0; align-self: center; }
-.meeting-assistant-field textarea {
-  display: block;
-  min-height: 20px;
-  max-height: 160px;
-  padding: var(--space-2) 0;
-  line-height: 20px;
-  resize: none;
-}
-.meeting-assistant-setup { flex: 1; align-self: center; padding-block: var(--space-2); }
-.meeting-assistant-route {
-  display: inline-flex;
-  align-self: center;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: 40%;
-  color: var(--muted-foreground);
-  font-size: var(--font-size-caption);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.meeting-assistant-route svg { width: 12px; height: 12px; flex: none; }
-.meeting-assistant-error { padding-inline: var(--space-3); }
-.meeting-me {
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: var(--font-size-caption);
-}
-
-/* Shared text for generated notes and assistant answers. */
-.meeting-rich-text { display: grid; gap: var(--space-2); min-width: 0; line-height: 1.65; overflow-wrap: anywhere; }
-.meeting-rich-text h3 { margin: 0; font-size: var(--font-size-body); line-height: 20px; font-weight: 600; }
-.meeting-rich-text :is(p, ul, ol) { margin: 0; }
-.meeting-rich-text :is(ul, ol) { padding-inline-start: 20px; }
-.meeting-rich-text ul { list-style: disc; }
-.meeting-rich-text ol { list-style: decimal; }
-.meeting-rich-text h3:not(:first-child) { margin-top: var(--space-2); }
-.meeting-rich-text code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--muted); font: 0.92em var(--font-mono); }
-.meeting-citation { color: var(--muted-foreground); font-size: var(--font-size-description); white-space: nowrap; }
-
-@media (prefers-reduced-motion: reduce) {
-  .meeting-assistant-thinking { animation: none; }
+  .meeting-assistant-thinking, .meeting-assistant-swap { animation: none; }
+  .meeting-assistant-card { transition-property: opacity; }
+  @starting-style {
+    .meeting-assistant-card { transform: none; }
+  }
 }
