@@ -113,6 +113,8 @@
   --border-subtle: #efeff1;
   --input: #d9d9de;
   --destructive: #c9302c;
+  /* A filled red surface under white text; darker than --destructive in dark mode for contrast. */
+  --destructive-solid: #c9302c;
   --destructive-surface: rgb(201 48 44 / 8%);
   --success: #1f9d6b;
   --sidebar: var(--surface-chrome);
@@ -154,6 +156,8 @@
     --border-subtle: rgb(255 255 255 / 5%);
     --input: rgb(255 255 255 / 12%);
     --destructive: #f87171;
+  --destructive-solid: #dc2626;
+    --destructive-solid: #dc2626;
     --destructive-surface: rgb(248 113 113 / 14%);
     --success: #34d399;
     --sidebar: var(--surface-chrome);
@@ -193,6 +197,7 @@
   --border-subtle: rgb(255 255 255 / 5%);
   --input: rgb(255 255 255 / 12%);
   --destructive: #f87171;
+  --destructive-solid: #dc2626;
   --destructive-surface: rgb(248 113 113 / 14%);
   --success: #34d399;
   --sidebar: var(--surface-chrome);

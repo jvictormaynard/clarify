@@ -19,6 +19,7 @@ const variants = {
   ghost: "ghost",
   quiet: "ghost-muted",
   destructive: "outline",
+  danger: "destructive",
 } as const;
 
 export function Button({
@@ -167,22 +168,28 @@ export function Toggle({
   );
 }
 
+/**
+ * A titled group. `labelled` names the section by its title, so it becomes a
+ * landmark region; use it when focus moves to the section or a test finds it.
+ */
 export function Section({
   title,
-  id,
   children,
   className,
   grouped = true,
-}: {
+  labelled = false,
+  ...props
+}: Omit<ComponentProps<"section">, "title"> & {
   title?: ReactNode;
-  id?: string;
-  children: ReactNode;
-  className?: string;
   grouped?: boolean;
+  labelled?: boolean;
 }) {
+  const headingId = useId();
+  const named = labelled && !!title;
   return (
-    <section id={id} className={cn("settings-section", className)} data-slot="settings-section">
-      {title && <h2>{title}</h2>}
+    <section {...props} className={cn("settings-section", className)} data-slot="settings-section"
+      aria-labelledby={named ? headingId : props["aria-labelledby"]}>
+      {title && <h2 id={named ? headingId : undefined}>{title}</h2>}
       <div className={grouped ? "section-content" : "section-fields"} data-slot={grouped ? "settings-group" : "settings-fields"}>{children}</div>
     </section>
   );

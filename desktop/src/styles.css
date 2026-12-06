@@ -20,6 +20,13 @@
   :where(svg.lucide[stroke-width="2"]) { stroke-width: 1.75; }
 }
 
+/* Clarify runs only in desktop windows. The control kit's phone sizes and
+   bottom-sheet dialogs below 640 px must not apply to a narrow desktop window,
+   such as the 540 px meeting window, so every window uses the desktop sizes. */
+@theme {
+  --breakpoint-sm: 0rem;
+}
+
 @theme inline {
   --color-window-control-hover: var(--window-control-hover);
   --color-window-close: var(--window-close);
@@ -44,6 +51,7 @@
   --color-placeholder: var(--placeholder);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+  --color-destructive-solid: var(--destructive-solid);
   --color-destructive-foreground: var(--destructive);
   --color-icon-muted: var(--muted-foreground);
   --color-secondary-label: var(--muted-foreground);

@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.17.4",
-  "base_sha": "684209160aba8d1272a480ab8b18059229983c6c",
-  "notes": "Internal TestFlight build to verify the iPhone accepts WebRTC responses over 5G and completes a dictation with the existing Mac pairing.",
+  "base_sha": "228dfdd3cac293a6fe4f27e2fb28cae3a7e0aee4",
+  "notes": "Internal TestFlight build to measure faster computer checks over cellular and verify dictation with the existing Mac pairing.",
   "evidence": {
-    "build": "102",
-    "highest_build": "101",
+    "build": "103",
+    "highest_build": "102",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-05T10:04:13Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/47507445050",
+    "checked_at": "2026-12-06T01:07:03Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/47591376732",
     "internal_testing": true
   }
 }

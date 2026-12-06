@@ -20,6 +20,14 @@ Follow the [Emil workflows in Clarify UI](../.agents/skills/clarify-ui/SKILL.md#
 for design, implementation, and review. Use these workflows with the shared
 desktop controls, tokens, and native shell rules in this guide.
 
+Every React surface follows this guide, including separate windows such as the
+meeting window. Never write a feature tablist, select or radio card: use
+`SettingsTabs`, `Picker`, `Switch` and `Notice`. `npm run lint:ui` rejects
+`role="tab"`, `role="tablist"` and a native `select` outside
+`components/primitives/`. Why: the meeting window kept its own tabs and tokens
+after the redesign, because the rule named only pages.
+<!-- 2026-12-06: "The tabs button are not the ones we have in the clarify configuration page… Maybe not even the same components" -->
+
 Inspect the current tokens, shared controls and an existing page for the same
 type of content before editing. Compose new pages from those owners. Matching
 colors in separate page controls is not sufficient. Keep visual metrics here;
@@ -79,7 +87,11 @@ primitive utilities provide the final control states.
 | Spacing | 4, 8, 12, 16, 20, 24 and 32 px |
 | Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 240 ms; switches 100/150 ms; immediate page navigation |
 
-The root font size is 16 px so rem-based control geometry remains predictable.
+The root font size is 16 px so rem-based control geometry remains predictable. Shared
+controls have one desktop size in every window: `styles.css` sets the `sm`
+breakpoint to 0, so a narrow window such as the 540 px meeting window never
+gets the control kit's phone text sizes or bottom-sheet dialogs. Do not add
+viewport breakpoints to control sizes; use `pointer-coarse:` for touch.
 The body uses the system UI font at 14/20. Page titles use 30/36 at weight
 700 with -0.025em tracking; Settings titles use 24/30 at 700.
 Use monospace for captured keybindings, versions and technical metadata. Error and warning
@@ -201,6 +213,13 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   muted ghost for secondary row tools, such as edit, remove and restore. It
   turns to the foreground color on hover. Use `size="icon"` for a 36 px square
   icon button. Give every icon button an accessible name and a `title`.
+  `danger` is a filled red button (`--destructive-solid`, white text) for the
+  one action that ends a live session, such as End meeting. It never shares
+  the look of the reversible action beside it, such as Pause. Use at most one
+  per group; delete and clear confirmations keep the outline `destructive`.
+  An options menu trigger is a square `quiet` icon button with the vertical
+  `MoreVertical` icon: 36 px (`size="icon"`) in headers and rows, 30 px
+  (`history-icon`) in history rows. Never use horizontal dots for a menu.
 - `Input` and `TextArea`: styled shells around native editable controls. Preserve
   native events, input type, refs, form submission and accessible descriptions.
 - `Row` and `Field`: associated labels and help text, with aligned controls.
@@ -216,6 +235,11 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   phones, is a sibling `Section` with one `Row` per item and a `Notice` when it
   is empty. Nested cards repeat borders and padding and hide which surface owns
   the content.
+  A detail view, such as an editor or a document, has no cards. Put its status
+  on a line under the title, and show tab panel content directly on the page.
+  Use a card only for a group of settings rows or a list; list pages keep their
+  card. Why: each extra surface adds weight and hides what the view is about.
+  <!-- 2026-12-06: "too many cards. Follow Emil's skills" -->
 - `SettingsDisclosure`: the shared collapsible pattern for advanced rows inside
   a section, library entry, help text or history comparison. Use its full-width
   trigger, Lucide chevron and shared Base UI
@@ -287,7 +311,11 @@ Dialogs and dropdowns retain their own keyboard handling.
 `components/titlebar.tsx` owns the native drag region, identity and page context.
 On macOS the window uses the native traffic lights at the system's default inset
 (`titleBarStyle: hiddenInset`). The titlebar is 36 px so its controls center on the
-lights, with 78 px reserved at the left. The chrome stays opaque: a translucent
+lights, with 78 px reserved at the left. The meeting window hides its title bar
+the same way: a 36 px drag strip in the page color keeps the traffic lights
+clear, and the content starts 48 px from the top. A container that takes focus
+only from code, to keep the place after an action, shows no focus ring; its
+buttons and fields keep theirs. The chrome stays opaque: a translucent
 sidebar material shows other windows through it and muddies the black-and-white
 palette. Windows and Linux use
 the drawn minimize, maximize and close controls. The Electron preload reports
@@ -297,6 +325,17 @@ every host. Both close paths use the same unsaved-change guard. Page geometry be
 `styles/layout.css`. Reuse the facade instead of copying control styles.
 
 ## Settings organization
+
+Name a choice for the user's situation, not for the mechanism behind it: write
+"Virtual meeting", not "Microphone + system audio". Why: people know their
+situation, not the audio routing.
+<!-- 2026-12-06: "virtual meeting and in-person meeting" instead of the audio source options -->
+
+Turn on a local quality improvement by default and show no option for it when it
+degrades gracefully and keeps the original result, such as meeting overlap
+recovery. Why: an option about a model detail asks for a decision the user
+cannot judge.
+<!-- 2026-12-06: "the recover overlapping speech should be the default, and not even display an option" -->
 
 The sidebar shows task groups from `getNavigationGroups()`: Home, Library
 (Dictionary and Snippets), Writing (Style and Actions) and Meetings. A group with
@@ -370,6 +409,22 @@ confirmation uses the existing context and draft owners. A dirty library editor
 blocks native close until Apply or Cancel; Apply moves its text to the page draft,
 where the existing Save/Discard and native-close commands own persistence. Additional recognition
 and matching options remain available as Clarify features.
+
+Meetings use the same owners. `WorkspaceHeader` holds New meeting as the page's
+primary action. Setup and the AI-app connection are `Section`s with a `Notice`.
+The meeting list is a `.library-list` card with `PageSearch` in its header bar,
+and empty or no-result lists use `EmptyState`. The meeting editor, in the page
+or in its own window, uses the Settings title style for the editable title and
+`SettingsTabs` for Notes, Transcript and Generated notes. The editor has no
+cards: the capture state is one status line under the title, with Pause and
+Stop on the right, and the tab panels show their content directly on the page.
+Notes use an unstyled `TextArea`; the transcript separates turns with subtle
+dividers; generated notes are plain text. Use `Picker` for the notes template
+and `Switch` for the original transcript. A new recording offers two outline
+buttons beside the consent hint: Virtual meeting (microphone and computer
+audio) and In-person meeting (microphone only). Selecting one starts the
+recording. Virtual meeting appears only when the computer can capture its own
+audio.
 
 Actions use the saved-action catalog. Clicking an action opens its input,
 output language, run, result and explicit Copy controls. Editing remains in a

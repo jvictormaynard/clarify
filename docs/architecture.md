@@ -290,7 +290,8 @@ unlabeled tail. Mac microphone-only recordings apply labels to completed
 transcript blocks. Clarify saves text and labels. User-assigned names apply
 only to their meeting.
 
-Optional Mac overlap recovery uses sub-second Sortformer updates to find
+Mac overlap recovery runs for every virtual meeting (microphone and system
+audio) when its models are installed; there is no separate option. It uses sub-second Sortformer updates to find
 two-speaker intervals in the system channel. One warm worker runs the pinned MossFormer2 ONNX
 model and decodes each separated stream with its own Nemotron model handle.
 The worker accepts up to two clips at a time, including the clip in progress.
