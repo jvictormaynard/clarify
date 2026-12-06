@@ -78,7 +78,9 @@ def checks(repo, paths, jobs):
             ],
         )
 
-    if any(p.endswith(".md") or p.startswith(".agents/") for p in paths):
+    if any(
+        p == "AGENTS.md" or p.startswith((".agents/", "docs/agents/")) for p in paths
+    ):
         run("skills", [sys.executable, "scripts/check_agent_skills.py"])
     if any(
         p.startswith(("ci/", ".github/workflows/", ".github/actions/")) for p in paths
