@@ -31,17 +31,30 @@ export function checkStyles(source, filename) {
   return failures;
 }
 
-function files(directory) {
+// Tabs and selects have shared owners. A feature copy drifts from the design system.
+const featureControls = [
+  [/(?<![\[\w-])role=\{?["'`]tab(?:list)?["'`]/g, "use SettingsTabs instead of a feature tab or tablist"],
+  [/<select\b/g, "use Picker instead of a native select"],
+];
+
+export function checkControls(source, filename) {
+  if (filename.replaceAll("\\", "/").startsWith("components/primitives/")) return [];
+  return featureControls.flatMap(([pattern, message]) => Array.from(source.matchAll(pattern), match =>
+    `${filename}:${source.slice(0, match.index).split("\n").length}: ${message}`));
+}
+
+function files(directory, extension = ".css") {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const path = join(directory, entry.name);
-    return entry.isDirectory() ? files(path) : path.endsWith(".css") ? [path] : [];
+    return entry.isDirectory() ? files(path, extension) : path.endsWith(extension) ? [path] : [];
   });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL("../src", import.meta.url));
   const failures = files(root).filter(path => !relative(root, path).replaceAll("\\", "/").startsWith("assets/inter/"))
-    .flatMap(path => checkStyles(readFileSync(path, "utf8"), relative(root, path)));
+    .flatMap(path => checkStyles(readFileSync(path, "utf8"), relative(root, path)))
+    .concat(files(root, ".tsx").flatMap(path => checkControls(readFileSync(path, "utf8"), relative(root, path))));
   if (failures.length) {
     console.error(failures.join("\n"));
     process.exitCode = 1;
