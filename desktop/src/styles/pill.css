@@ -206,3 +206,9 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
   background: var(--pill-background); color: var(--pill-foreground); font-size: 12px;
 }
 .pill-stage .pill-assistant-prompts button:hover:not(:disabled) { background: var(--pill-action-hover); }
+/* A shortcut answer's countdown: a thin bar on the card's bottom edge that
+   drains from full to empty. The component drives it with WAAPI. */
+.pill-assistant-countdown {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: var(--muted-foreground); opacity: .7; transform-origin: left center;
+}

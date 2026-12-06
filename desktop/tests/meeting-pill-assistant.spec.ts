@@ -127,3 +127,79 @@ test("a shortcut that needs consent asks for it in the pill card and then asks t
     .toEqual([["assistantConsent", ["openai|api.openai.com"]], ["assistantPrompt", ["m1", "next"]]]);
   await expect(page.getByRole("log", { name: "Meeting assistant" }).getByText("What should I say next?")).toBeVisible();
 });
+
+test("a shortcut answer counts down after it finishes, pauses on hover and then closes", async ({ page }) => {
+  await page.addInitScript(() => {
+    let publish: (message: unknown) => void;
+    // Like the preload, every subscriber gets window events (the dock listens too).
+    const windowListeners = new Set<(event: string) => void>();
+    const job = (status: string, origin: string) => ({ meetingId: "m1", requestId: "r1", origin, question: "What should I say next?", status,
+      text: Array.from({ length: 60 }, () => "word").join(" "), error: "", durationMs: 900 });
+    let assistant: Record<string, unknown> = { route: { provider: "openai", model: "llama", label: "Local", local: true, key: "local|127.0.0.1", consented: true },
+      job: job("streaming", "shortcut"), revision: 1, prompts: [] };
+    const meeting = () => publish({ event: "meeting-status", state: { status: "recording", id: "m1", level: .3, assistant } });
+    Object.assign(window, {
+      setJob: (status: string, origin: string) => { assistant = { ...assistant, job: job(status, origin), revision: 2 }; meeting(); },
+      hover: (event: string) => windowListeners.forEach(listener => listener(event)),
+      clarifyDesktop: {
+        subscribe(listener: typeof publish) { publish = listener; return () => {}; },
+        ready: async () => { publish({ event: "workflow", state: { surface: "idle", uiLanguage: "en", language: "en" } }); meeting(); },
+        onWindow: (listener: (event: string) => void) => { windowListeners.add(listener); return () => windowListeners.delete(listener); },
+        // Python saves the question first and the answer when it ends.
+        call: async (_channel: string, method: string) => method === "assistantHistory"
+          ? (assistant.revision as number) > 1 ? [{ seq: 1, role: "user", text: "What should I say next?", status: "done", error: "", provider: "", model: "", createdAt: 0 },
+          { seq: 2, role: "assistant", text: "Hello.", status: "done", error: "", provider: "", model: "", createdAt: 0 }] : [{ seq: 1, role: "user", text: "What should I say next?", status: "done", error: "", provider: "", model: "", createdAt: 0 }]
+          : null,
+        window: async () => {},
+      },
+    });
+  });
+  type Test = { setJob: (status: string, origin: string) => void; hover: (event: string) => void };
+  await page.setViewportSize({ width: 660, height: 600 });
+  await page.goto("/?surface=pill");
+  const card = page.locator(".pill-assistant-card");
+  const bar = page.locator(".pill-assistant-countdown");
+  await expect(card).toBeVisible();
+  // No countdown while the answer streams.
+  await expect(bar).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as Test).setJob("done", "shortcut"));
+  await expect(bar).toHaveCount(1);
+  const animation = () => bar.evaluate(element => {
+    const [running] = element.getAnimations();
+    return { state: running.playState, rate: running.playbackRate, duration: running.effect!.getTiming().duration };
+  });
+  // 60 words: 10 s plus 4 s.
+  expect((await animation()).duration).toBe(14_000);
+  await page.evaluate(() => (window as unknown as Test).hover("pointer-enter"));
+  expect((await animation()).state).toBe("paused");
+  // Near the end, leaving gives the reader 5 s, not the 1 s that was left.
+  await bar.evaluate(element => { element.getAnimations()[0].currentTime = 13_000; });
+  await page.evaluate(() => (window as unknown as Test).hover("pointer-leave"));
+  expect(await animation()).toMatchObject({ state: "running", rate: 0.2 });
+  await bar.evaluate(element => element.getAnimations()[0].finish());
+  await expect(card).toBeHidden();
+});
+
+test("a typed answer never counts down", async ({ page }) => {
+  await page.addInitScript(() => {
+    let publish: (message: unknown) => void;
+    const assistant = { route: { provider: "openai", model: "llama", label: "Local", local: true, key: "local|127.0.0.1", consented: true },
+      job: { meetingId: "m1", requestId: "r1", origin: "typed", question: "Hi?", status: "done", text: "Hello.", error: "", durationMs: 900 },
+      revision: 1, prompts: [] };
+    Object.assign(window, { clarifyDesktop: {
+      subscribe(listener: typeof publish) { publish = listener; return () => {}; },
+      ready: async () => {
+        publish({ event: "workflow", state: { surface: "idle", uiLanguage: "en", language: "en" } });
+        publish({ event: "meeting-status", state: { status: "recording", id: "m1", level: .3, assistant } });
+      },
+      onWindow: () => () => {},
+      call: async (_channel: string, method: string) => method === "assistantHistory" ? [{ seq: 1, role: "user", text: "Hi?", status: "done", error: "", provider: "", model: "", createdAt: 0 },
+          { seq: 2, role: "assistant", text: "Hello.", status: "done", error: "", provider: "", model: "", createdAt: 0 }] : null,
+      window: async () => {},
+    } });
+  });
+  await page.setViewportSize({ width: 660, height: 600 });
+  await page.goto("/?surface=pill");
+  await expect(page.locator(".pill-assistant-card")).toBeVisible();
+  await expect(page.locator(".pill-assistant-countdown")).toHaveCount(0);
+});
