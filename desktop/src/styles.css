@@ -44,6 +44,7 @@
   --color-placeholder: var(--placeholder);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+  --color-destructive-solid: var(--destructive-solid);
   --color-destructive-foreground: var(--destructive);
   --color-icon-muted: var(--muted-foreground);
   --color-secondary-label: var(--muted-foreground);

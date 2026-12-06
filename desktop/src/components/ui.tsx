@@ -19,6 +19,7 @@ const variants = {
   ghost: "ghost",
   quiet: "ghost-muted",
   destructive: "outline",
+  danger: "destructive",
 } as const;
 
 export function Button({
