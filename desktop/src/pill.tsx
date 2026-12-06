@@ -7,7 +7,7 @@ import { setUiLanguage } from './i18n';
 import { pillText as t } from './pill-labels';
 import { meetingsLabel, type MeetingActivity } from './meetings/labels';
 import { meetingText } from './pages/meetings-copy';
-import { PillAskButton, PillCard, PillComposer, usePillAssistant } from './meetings/pill-assistant';
+import { PillAskButton, PillCard, PillComposer, PillPrompts, usePillAssistant } from './meetings/pill-assistant';
 import type { AssistantState } from './meetings/bridge';
 import './styles/pill.css';
 import type { WritingStyle } from './settings/bridge';
@@ -286,7 +286,7 @@ export function Pill() {
     // Menu entrance motion translates the bounds without changing their size.
     if (menu || languageMenu) frame = requestAnimationFrame(animateRegions);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', update); };
-  }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, state.feedbackVisible, meetingActivity, meetingId, assistant.asking, assistant.showCard, assistant.available]);
+  }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, state.feedbackVisible, meetingActivity, meetingId, assistant.asking, assistant.showCard, assistant.available, !assistant.chat.draft.trim(), assistant.chat.streaming]);
   const button = (label: string, icon: React.ReactNode, method: Method, disabled = false) => <button type="button" aria-label={t(label)} disabled={disabled} onClick={() => run(method)}>{icon}<span className="pill-tooltip">{method === 'startRecordingFromButton' ? <>{t('Ditar')}{state.recordingShortcut && <kbd>{state.recordingShortcut}</kbd>}</> : t(label)}</span></button>;
   const processing = state.busy || state.transitionPending || state.surface === 'processing' || state.surface === 'voice_processing';
   const feedback = retainedFeedback.current;
@@ -389,6 +389,7 @@ export function Pill() {
       </div>
     </section>
     {meeting && <PillCard assistant={assistant} />}
+    {meeting && <PillPrompts assistant={assistant} />}
     {capture && state.recording && state.liveTranscript && <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}>{state.liveTranscript}</div>}
     {languageMenu && <nav data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
       {['auto', 'en', 'pt', 'es', 'de', 'ru'].map(code => <button key={code} aria-pressed={state.language === code} onClick={() => {

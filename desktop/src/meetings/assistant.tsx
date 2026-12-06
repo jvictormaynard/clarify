@@ -6,7 +6,9 @@ import {
   assistantAsk,
   assistantClear,
   assistantConsent,
+  assistantDismiss,
   assistantHistory,
+  assistantPrompt,
   assistantStop,
   meetingCopy,
   type AssistantJob,
@@ -17,6 +19,8 @@ import { MarkdownText } from "./markdown";
 
 const errorCode = (error: unknown) => error instanceof Error ? error.message : "assistant_failed";
 type Action = "copy" | "notes";
+/** A question waiting for cloud consent: typed text, or a saved prompt by its ID. */
+type Consent = { question: string; promptId?: string; fromShortcut?: boolean };
 
 /**
  * The chat state shared by the meeting window and the pill. Python owns the
@@ -40,7 +44,7 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const [consent, setConsent] = useState<string | null>(null);
+  const [asked, setConsent] = useState<Consent | null>(null);
   const [done, setDone] = useState<{ seq: number; action: Action } | null>(null);
   const ticket = useRef(0);
 
@@ -65,6 +69,12 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
   // Python saves the question before it starts the answer. Show it until that copy loads.
   const pendingQuestion = !!pending && !(last?.role === "user" && last.text === pending.question);
   const lastAnswer = [...history].reverse().find(message => message.role === "assistant");
+  const prompts = assistant?.prompts ?? [];
+  // A shortcut that could not ask. Consent is asked here; other reasons show as errors.
+  const notice = assistant?.notice?.meetingId === meetingId ? assistant.notice : null;
+  const noticeLabel = prompts.find(prompt => prompt.id === notice?.promptId)?.label ?? "";
+  const consent: Consent | null = asked ?? (notice?.code === "assistant_consent"
+    ? { question: noticeLabel, promptId: notice.promptId, fromShortcut: true } : null);
 
   const askedLatest = useRef(onAsked);
   askedLatest.current = onAsked;
@@ -77,7 +87,7 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
       askedLatest.current?.();
     } catch (failure) {
       const code = errorCode(failure);
-      if (code === "assistant_consent") setConsent(question);
+      if (code === "assistant_consent") setConsent({ question });
       else setError(code);
     } finally {
       setSending(false);
@@ -86,22 +96,46 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
   const send = () => {
     const question = draft.trim();
     if (!question || sending || streaming || !route || readOnly) return;
-    if (!route.local && !route.consented) setConsent(question);
+    if (!route.local && !route.consented) setConsent({ question });
     else void ask(question);
+  };
+  // Right after Accept the route state still says "not consented" until the
+  // next update, so the accepted ask skips that check.
+  const askPrompt = async (promptId: string, accepted = false) => {
+    const label = prompts.find(prompt => prompt.id === promptId)?.label ?? "";
+    if (sending || streaming || !route || readOnly) return;
+    if (!accepted && !route.local && !route.consented) { setConsent({ question: label, promptId }); return; }
+    setError("");
+    setSending(true);
+    try {
+      await assistantPrompt(meetingId, promptId);
+      askedLatest.current?.();
+    } catch (failure) {
+      const code = errorCode(failure);
+      if (code === "assistant_consent") setConsent({ question: label, promptId });
+      else setError(code);
+    } finally {
+      setSending(false);
+    }
+  };
+  const cancelConsent = () => {
+    setConsent(null);
+    if (notice) void assistantDismiss().catch(() => {});
   };
   const stop = () => { if (job) void assistantStop(job.requestId).catch(failure => setError(errorCode(failure))); };
   const accept = async () => {
-    const question = consent;
-    if (!question || !route) return;
+    const waiting = consent;
+    if (!waiting || !route) return;
     try {
       await assistantConsent(route.key);
     } catch (failure) {
-      setConsent(null);
+      cancelConsent();
       setError(errorCode(failure));
       return;
     }
     setConsent(null);
-    await ask(question);
+    if (waiting.promptId) await askPrompt(waiting.promptId, true);
+    else await ask(waiting.question);
   };
   const clear = async () => {
     await assistantClear(meetingId);
@@ -121,14 +155,15 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
       setDone({ seq: message.seq, action });
     }
   }, []);
-  const errorText = error === "askNewChatError" || error === "copyError"
-    ? m(error)
-    : error && meetingError(error, "askSetup");
+  const shown = error || (notice && notice.code !== "assistant_consent" ? notice.code : "");
+  const errorText = shown === "askNewChatError" || shown === "copyError"
+    ? m(shown)
+    : shown && meetingError(shown, "askSetup");
 
   return {
     route, job, streaming, supported, history, historyError, pending, pendingQuestion, lastAnswer,
-    draft, setDraft, sending, consent, setConsent, done, error, setError, errorText,
-    send, stop, accept, clear, act, canAddToNotes: !!onAddToNotes && !readOnly,
+    draft, setDraft, sending, consent, cancelConsent, done, error, setError, errorText, prompts, notice,
+    send, askPrompt, stop, accept, clear, act, canAddToNotes: !!onAddToNotes && !readOnly,
     hasConversation: history.length > 0 || !!pending,
   };
 }
@@ -180,6 +215,20 @@ export function AssistantSend({ chat, onSend }: { chat: Chat; onSend: () => void
     </Button>;
 }
 
+/**
+ * Saved prompts as quick prompts. They show only while the field is empty and
+ * no answer streams: they are suggestions, and they give way once the user types.
+ * They appear and go without motion, because they change with every keystroke.
+ */
+export function AssistantPrompts({ chat, pill = false }: { chat: Chat; pill?: boolean }) {
+  if (!chat.route || !chat.prompts.length || chat.draft.trim() || chat.streaming) return null;
+  return <div className={pill ? "pill-assistant-prompts" : "meeting-assistant-prompts"} role="group" aria-label={m("promptsTitle")}>
+    {chat.prompts.map(prompt => pill
+      ? <button key={prompt.id} type="button" disabled={chat.sending} onClick={() => void chat.askPrompt(prompt.id)}>{prompt.label}</button>
+      : <Button key={prompt.id} disabled={chat.sending} onClick={() => void chat.askPrompt(prompt.id)}>{prompt.label}</Button>)}
+  </div>;
+}
+
 /** Enter sends; Shift+Enter adds a line; an input method can still compose. */
 export const sendOnEnter = (send: () => void) => (event: KeyboardEvent<HTMLTextAreaElement>) => {
   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -213,7 +262,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     meetingId, assistant, readOnly, onAddToNotes,
     onAsked: () => { follow.current = true; setOpen(true); },
   });
-  const { route, consent, setConsent } = chat;
+  const { route, consent } = chat;
 
   // An answer started from another surface, such as the pill, opens the card.
   const requestId = chat.job?.requestId;
@@ -258,6 +307,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       </header>
       <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />
     </div>}
+    {!readOnly && <AssistantPrompts chat={chat} />}
     <div className={`meeting-assistant-composer${!route || readOnly ? " meeting-assistant-unavailable" : ""}`}>
       <label className="sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
       {route && !readOnly ? <TextArea id={fieldId} ref={field} unstyled shellClassName="meeting-assistant-field" rows={1}
@@ -273,9 +323,9 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       {route && !readOnly && <AssistantSend chat={chat} onSend={() => { setInstant(false); chat.send(); }} />}
     </div>
     {chat.errorText && <p className="error meeting-assistant-error" role="alert">{chat.errorText}</p>}
-    <Confirm open={consent !== null} onOpenChange={next => { if (!next) setConsent(null); }}
+    <Confirm open={consent !== null} onOpenChange={next => { if (!next) chat.cancelConsent(); }}
       title={meetingFormat("askConsentTitle", { provider })} description={m("askConsentHint")}>
-      <Button onClick={() => setConsent(null)}>{m("cancel")}</Button>
+      <Button onClick={chat.cancelConsent}>{m("cancel")}</Button>
       <Button variant="primary" onClick={() => void chat.accept()}>{m("askConsentConfirm")}</Button>
     </Confirm>
     <Confirm open={confirmClear} onOpenChange={next => { if (!next && !clearing) setConfirmClear(false); }}

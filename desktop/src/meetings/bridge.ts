@@ -47,13 +47,25 @@ export type AssistantRoute = {
 export type AssistantJob = {
   meetingId: string;
   requestId: string;
+  /** "shortcut" when a global shortcut asked: the pill closes it after a countdown. */
+  origin?: "typed" | "shortcut";
   question: string;
   status: "streaming" | "done" | "stopped" | "error";
   text: string;
   error: string;
   durationMs: number | null;
 };
-export type AssistantState = { route: AssistantRoute | null; job: AssistantJob | null; revision: number };
+/** A saved prompt shown as a quick prompt; the label is already translated. */
+export type AssistantPrompt = { id: string; label: string };
+/** A shortcut that could not ask, for example because a cloud route needs consent. */
+export type AssistantNotice = { meetingId: string; promptId: string; code: string };
+export type AssistantState = {
+  route: AssistantRoute | null;
+  job: AssistantJob | null;
+  revision: number;
+  prompts?: AssistantPrompt[];
+  notice?: AssistantNotice | null;
+};
 export type AssistantMessage = {
   seq: number;
   role: "user" | "assistant";
@@ -167,6 +179,8 @@ export const assistantStop = (requestId: string) => call<void>("assistantStop", 
 export const assistantHistory = (id: string) => call<AssistantMessage[]>("assistantHistory", id);
 export const assistantClear = (id: string) => call<void>("assistantClear", id);
 export const assistantConsent = (key: string) => call<void>("assistantConsent", key);
+export const assistantPrompt = (id: string, promptId: string) => call<{ requestId: string }>("assistantPrompt", id, promptId);
+export const assistantDismiss = () => call<void>("assistantDismiss");
 /** Speaker 0 clears the mark. */
 export const assistantSetMe = (id: string, speaker: number) => call<void>("assistantSetMe", id, speaker);
 

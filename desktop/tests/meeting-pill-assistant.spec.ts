@@ -85,3 +85,45 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
     .filter(([method]) => method === "assistantHeight").at(-1)?.[1])).toBe(0);
   await expect(dock.getByRole("button", { name: "Meeting assistant" })).toBeVisible();
 });
+
+test("a shortcut that needs consent asks for it in the pill card and then asks the prompt", async ({ page }) => {
+  await page.addInitScript(() => {
+    let publish: (message: unknown) => void;
+    const calls: [string, unknown[]][] = [];
+    let assistant: Record<string, unknown> = {
+      route: { provider: "openai", model: "gpt", label: "OpenAI", local: false, key: "openai|api.openai.com", consented: false },
+      job: null, revision: 0, prompts: [{ id: "next", label: "What should I say next?" }],
+      notice: { meetingId: "m1", promptId: "next", code: "assistant_consent" },
+    };
+    const meeting = () => publish({ event: "meeting-status", state: { status: "recording", id: "m1", level: .3, assistant } });
+    Object.assign(window, {
+      calls,
+      clarifyDesktop: {
+        subscribe(listener: typeof publish) { publish = listener; return () => {}; },
+        ready: async () => { publish({ event: "workflow", state: { surface: "idle", uiLanguage: "en", language: "en" } }); meeting(); },
+        onWindow: () => () => {},
+        call: async (_channel: string, method: string, args: unknown[]) => {
+          calls.push([method, args]);
+          if (method === "assistantHistory") return [];
+          if (method === "assistantPrompt") {
+            assistant = { ...assistant, notice: null, revision: 1,
+              job: { meetingId: "m1", requestId: "r1", origin: "typed", question: "What should I say next?", status: "streaming", text: "", error: "", durationMs: null } };
+            meeting();
+            return { requestId: "r1" };
+          }
+          return null;
+        },
+        window: async () => {},
+      },
+    });
+  });
+  await page.setViewportSize({ width: 660, height: 600 });
+  await page.goto("/?surface=pill");
+  const consent = page.getByRole("alertdialog", { name: "Send this meeting to OpenAI?" });
+  await expect(consent).toBeVisible();
+  await consent.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { calls: [string, unknown[]][] }).calls
+    .filter(([method]) => method === "assistantConsent" || method === "assistantPrompt")))
+    .toEqual([["assistantConsent", ["openai|api.openai.com"]], ["assistantPrompt", ["m1", "next"]]]);
+  await expect(page.getByRole("log", { name: "Meeting assistant" }).getByText("What should I say next?")).toBeVisible();
+});

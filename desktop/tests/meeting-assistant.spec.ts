@@ -13,7 +13,7 @@ async function open(page: Page, route: AssistantRoute | null) {
     supported: true, setupReady: true, installStage: null, installProgress: 0,
     active: meeting, partial: "", generating: null, summaryAvailable: false, summaryPending: null,
     summaryError: null, summaryRevision: 0, libraryRevision: 0, error: "", loopback: true,
-    assistant: { route, job: null, revision: 0 },
+    assistant: { route, job: null, revision: 0, prompts: [{ id: "summary", label: "Summarize so far" }, { id: "next", label: "What should I say next?" }] },
   };
   await page.addInitScript(({ meeting, state }) => {
     type Call = { method: string; args: unknown[] };
@@ -51,6 +51,15 @@ async function open(page: Page, route: AssistantRoute | null) {
         if (method === "assistantConsent") {
           publish({ route: { ...status.assistant!.route!, consented: true } });
           return undefined as T;
+        }
+        if (method === "assistantPrompt") {
+          const label = status.assistant!.prompts!.find(prompt => prompt.id === args[1])!.label;
+          history = [...history, message("user", label)];
+          publish({
+            job: { meetingId: meeting.id, requestId: "r2", question: label, status: "streaming", text: "", error: "", durationMs: null },
+            revision: status.assistant!.revision + 1,
+          });
+          return { requestId: "r2" } as T;
         }
         if (method === "assistantAsk") {
           history = [...history, message("user", args[1] as string)];
@@ -154,4 +163,20 @@ test("a local route asks without a consent dialog", async ({ page }) => {
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(async () => (await calls(page)).some(call => call.method === "assistantAsk")).toBe(true);
+});
+
+test("a quick prompt asks a saved prompt and hides while the user types", async ({ page }) => {
+  await open(page, { provider: "openai", model: "llama", label: "Local", local: true, key: "local|127.0.0.1", consented: true });
+  const prompts = page.getByRole("group", { name: "Saved prompts" });
+  await expect(prompts.getByRole("button")).toHaveText(["Summarize so far", "What should I say next?"]);
+  const field = page.getByRole("textbox", { name: "Ask about this meeting" });
+  await field.fill("Who");
+  await expect(prompts).toHaveCount(0);
+  await field.fill("");
+  await prompts.getByRole("button", { name: "What should I say next?" }).click();
+  await expect.poll(async () => (await calls(page)).find(call => call.method === "assistantPrompt")?.args).toEqual(["synthetic", "next"]);
+  const log = page.getByRole("log", { name: "Meeting assistant" });
+  await expect(log.getByText("What should I say next?")).toBeVisible();
+  // While the answer streams, the quick prompts stay away.
+  await expect(page.getByRole("group", { name: "Saved prompts" })).toHaveCount(0);
 });

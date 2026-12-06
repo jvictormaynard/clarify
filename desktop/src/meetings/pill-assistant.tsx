@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { ArrowUp, MessageCircle, Square, X } from "lucide-react";
 import { electron } from "../platform";
 import { meetingFormat, meetingText as m } from "../pages/meetings-copy";
-import { AssistantLog, sendOnEnter, useAssistantChat } from "./assistant";
+import { AssistantLog, AssistantPrompts, sendOnEnter, useAssistantChat } from "./assistant";
 import type { AssistantState } from "./bridge";
 import "../styles/meetings.css";
 
@@ -48,9 +48,9 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
   const collapse = useCallback(() => {
     setAsking(false);
     setOpen(false);
-    chat.setConsent(null);
+    chat.cancelConsent();
     release();
-  }, [chat.setConsent, release]);
+  }, [chat.cancelConsent, release]);
 
   // A click in another app takes focus away: give the pill back its passive state.
   useEffect(() => {
@@ -121,6 +121,16 @@ export function PillComposer({ assistant, wave }: { assistant: PillAssistant; wa
   </div>;
 }
 
+/** Quick prompts above the pill while the user asks and no card is open. */
+export function PillPrompts({ assistant }: { assistant: PillAssistant }) {
+  const { chat, asking, showCard, available } = assistant;
+  if (!available || !asking || showCard || chat.draft.trim() || chat.streaming || !chat.prompts.length) return null;
+  return <div data-pill-interactive className="pill-assistant-prompt-row"
+    onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); assistant.collapse(); } }}>
+    <AssistantPrompts chat={chat} pill />
+  </div>;
+}
+
 /** The Ask button in the small recording pill. */
 export function PillAskButton({ assistant }: { assistant: PillAssistant }) {
   return <button type="button" className="pill-assistant-ask" aria-label={m("assistant")} onClick={assistant.ask}>
@@ -145,7 +155,7 @@ export function PillCard({ assistant }: { assistant: PillAssistant }) {
       <strong id={`${headingId}-consent`}>{meetingFormat("askConsentTitle", { provider })}</strong>
       <p>{m("askConsentHint")}</p>
       <div>
-        <button type="button" onClick={() => chat.setConsent(null)}>{m("cancel")}</button>
+        <button type="button" onClick={chat.cancelConsent}>{m("cancel")}</button>
         <button type="button" className="pill-assistant-primary" onClick={() => void chat.accept()}>{m("askConsentConfirm")}</button>
       </div>
     </div> : <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />}

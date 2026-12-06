@@ -184,3 +184,14 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
 .pill-assistant-consent > div { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .pill-stage .pill-assistant-consent button { padding-inline: 12px; border: 1px solid var(--border); }
 .pill-stage .pill-assistant-primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+/* Quick prompts float above the composer, in the pill's own button style. */
+.pill-assistant-prompt-row {
+  position: absolute; bottom: calc(var(--pill-composer-height, 40px) + 12px); left: 50%; translate: -50% 0;
+  width: min(440px, calc(100% - 16px));
+}
+.pill-assistant-prompts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.pill-stage .pill-assistant-prompts button {
+  min-height: 28px; padding: 4px 12px; border: 1px solid var(--pill-border); border-radius: 14px;
+  background: var(--pill-background); color: var(--pill-foreground); font-size: 12px;
+}
+.pill-stage .pill-assistant-prompts button:hover:not(:disabled) { background: var(--pill-action-hover); }

@@ -16,6 +16,7 @@ import { uiLanguage } from "../i18n";
 import { electron, isMacDesktop } from "../platform";
 import { MeetingAssistant } from "../meetings/assistant";
 import { MarkdownText } from "../meetings/markdown";
+import { MeetingPromptsSection } from "../meetings/prompts-editor";
 import {
   assistantSetMe,
   meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingCopyMcpSetup, meetingNameSpeaker,
@@ -522,6 +523,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
         {!creating && <Plus aria-hidden="true" />}{m("create")}
       </Button>} />
     {state?.supported && <MeetingSetup state={state} panel={setupPanel} nextAction={createButton} />}
+    {ready && !selected && <MeetingPromptsSection controller={controller} />}
     {ready && !selected && <MeetingMcpSetup />}
     <div className="meetings-layout" data-selected={selected !== null}>
       <section className="meetings-index" aria-label={m("meetings")} ref={index}>

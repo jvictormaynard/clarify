@@ -182,7 +182,7 @@
       }
     },
     {
-      "files": ["src/pages/meetings-page.tsx", "src/meetings/assistant.tsx"],
+      "files": ["src/pages/meetings-page.tsx", "src/meetings/assistant.tsx", "src/meetings/prompts-editor.tsx"],
       "rules": {
         "shadcn/no-restyle": [
           "error",
