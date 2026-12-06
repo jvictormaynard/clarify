@@ -87,7 +87,11 @@ primitive utilities provide the final control states.
 | Spacing | 4, 8, 12, 16, 20, 24 and 32 px |
 | Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 240 ms; switches 100/150 ms; immediate page navigation |
 
-The root font size is 16 px so rem-based control geometry remains predictable.
+The root font size is 16 px so rem-based control geometry remains predictable. Shared
+controls have one desktop size in every window: `styles.css` sets the `sm`
+breakpoint to 0, so a narrow window such as the 540 px meeting window never
+gets the control kit's phone text sizes or bottom-sheet dialogs. Do not add
+viewport breakpoints to control sizes; use `pointer-coarse:` for touch.
 The body uses the system UI font at 14/20. Page titles use 30/36 at weight
 700 with -0.025em tracking; Settings titles use 24/30 at 700.
 Use monospace for captured keybindings, versions and technical metadata. Error and warning
