@@ -87,7 +87,11 @@ primitive utilities provide the final control states.
 | Spacing | 4, 8, 12, 16, 20, 24 and 32 px |
 | Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 240 ms; switches 100/150 ms; immediate page navigation |
 
-The root font size is 16 px so rem-based control geometry remains predictable.
+The root font size is 16 px so rem-based control geometry remains predictable. Shared
+controls have one desktop size in every window: `styles.css` sets the `sm`
+breakpoint to 0, so a narrow window such as the 540 px meeting window never
+gets the control kit's phone text sizes or bottom-sheet dialogs. Do not add
+viewport breakpoints to control sizes; use `pointer-coarse:` for touch.
 The body uses the system UI font at 14/20. Page titles use 30/36 at weight
 700 with -0.025em tracking; Settings titles use 24/30 at 700.
 Use monospace for captured keybindings, versions and technical metadata. Error and warning
@@ -209,6 +213,10 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   muted ghost for secondary row tools, such as edit, remove and restore. It
   turns to the foreground color on hover. Use `size="icon"` for a 36 px square
   icon button. Give every icon button an accessible name and a `title`.
+  `danger` is a filled red button (`--destructive-solid`, white text) for the
+  one action that ends a live session, such as End meeting. It never shares
+  the look of the reversible action beside it, such as Pause. Use at most one
+  per group; delete and clear confirmations keep the outline `destructive`.
   An options menu trigger is a square `quiet` icon button with the vertical
   `MoreVertical` icon: 36 px (`size="icon"`) in headers and rows, 30 px
   (`history-icon`) in history rows. Never use horizontal dots for a menu.

@@ -49,7 +49,7 @@ test("renders named recovered turns before Stop and keeps the original live tran
   }, { meeting, state, continuing });
   await page.goto("/?surface=meeting");
   await page.getByRole("tab", { name: "Transcript" }).click();
-  const stop = page.getByRole("button", { name: "Stop recording" });
+  const stop = page.getByRole("button", { name: "End meeting" });
   await expect(stop).toBeEnabled();
   await expect(page.getByText("Recovered voice")).toHaveCount(0);
 

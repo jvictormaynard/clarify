@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Copy, Download, MoreVertical,
-  Pause, Pencil, Play, Plug, Plus, SearchX, Square, Trash2, Users, Video,
+  Pause, Pencil, PhoneOff, Play, Plug, Plus, SearchX, Square, Trash2, Users, Video,
 } from "lucide-react";
 import {
   Button, Confirm, EmptyState, Input, Notice, Picker, Section, SettingsTabs, Switch, TextArea,
@@ -808,11 +808,11 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
           {active && (active.status === "recording" || active.status === "paused") &&
             <div className="meeting-capture-actions">
               <Button disabled={actionLocked || state.releasing} onClick={() => void run("capture", () => active.status === "paused" ? meetingResume(id) : meetingPause(id))}>
-                {active.status === "paused" ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+                {active.status === "paused" ? <Play fill="currentColor" aria-hidden="true" /> : <Pause fill="currentColor" aria-hidden="true" />}
                 {m(active.status === "paused" ? "resume" : "pause")}
               </Button>
-              <Button className="meeting-destructive" aria-label={m("stop")} disabled={actionLocked} onClick={() => void run("capture", () => meetingStop(id))}>
-                <Square aria-hidden="true" />{m(compact ? "stopShort" : "stop")}
+              <Button variant="danger" disabled={actionLocked} onClick={() => void run("capture", () => meetingStop(id))}>
+                <PhoneOff fill="currentColor" aria-hidden="true" />{m("stop")}
               </Button>
             </div>}
           {active?.status === "starting" && <Button onClick={() => {
@@ -821,7 +821,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
               setActionError("captureError");
               setReason(error instanceof Error ? error.message : "");
             });
-          }}><Square aria-hidden="true" />{m("cancelStart")}</Button>}
+          }}><Square fill="currentColor" aria-hidden="true" />{m("cancelStart")}</Button>}
         </div>}
         {(current.startedAt !== null || active) && <div className="meeting-capture-meta meeting-capture-detail">
           {!compact && current.startedAt !== null && <span>{m(active?.source ?? current.source)}</span>}
