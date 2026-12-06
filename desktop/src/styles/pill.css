@@ -41,7 +41,7 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-stage .pill-meeting-stop svg { width: 10px; height: 10px; fill: currentColor; }
 .pill-meeting[data-meeting="recording"] button { min-height: 24px; }
 .pill-meeting:is([data-meeting="starting"], [data-meeting="recording"]) .pill-meeting-open:hover { background: transparent; }
-.pill-meeting[data-meeting="recording"] .pill-meter { --meter-bar: 2px; --meter-gap: 1px; width: 38px; transform: scaleY(.58); opacity: .72; }
+.pill-meeting[data-meeting="recording"] .pill-meter { --meter-bar: 2px; --meter-gap: 1px; width: 23px; transform: scaleY(.58); opacity: .72; }
 .pill-meeting[data-meeting="recording"] .pill-meeting-stop svg { width: 7px; height: 7px; opacity: .8; }
 .pill-meeting[data-meeting="recording"] button:is(:hover, :focus-visible) :is(.pill-meter, svg) { opacity: 1; }
 .pill-live-layer, .pill-feedback-layer, .pill-motion-layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 180ms cubic-bezier(.215,.61,.355,1), translate 180ms cubic-bezier(.215,.61,.355,1); }

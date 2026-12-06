@@ -22,7 +22,7 @@ for (const scale of [1.25, 2]) {
       await page.setViewportSize({ width: 660, height: 200 });
       await page.goto("/?surface=pill");
       const bars = page.locator(".pill-meter i");
-      await expect(bars).toHaveCount(12);
+      await expect(bars).toHaveCount(8);
       await expect.poll(() => bars.evaluateAll(items => items.every(item => {
         const start = item.getBoundingClientRect().x * devicePixelRatio;
         return Math.abs(start - Math.round(start)) < .02;

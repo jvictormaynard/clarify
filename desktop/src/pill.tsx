@@ -58,7 +58,7 @@ function useSnappedMeter(meter: React.RefObject<HTMLDivElement | null>) {
 }
 
 /** One frame-rate envelope owns motion; unscaled radii keep quiet bars rounded. */
-function CaptureWave({level, active}: {level: number; active: boolean}) {
+function CaptureWave({level, active, bars: count = 12}: {level: number; active: boolean; bars?: number}) {
   const bars = useRef<HTMLDivElement>(null);
   const latest = useRef(level);
   latest.current = level;
@@ -81,7 +81,7 @@ function CaptureWave({level, active}: {level: number; active: boolean}) {
       const phase = motion.matches ? 0 : (now - start) * .0032;
       const ratio = devicePixelRatio || 1;
       Array.from(bars.current?.children ?? []).forEach((bar, index) => {
-        const envelope = .58 + .42 * Math.sin(index / 11 * Math.PI);
+        const envelope = .58 + .42 * Math.sin(index / (count - 1) * Math.PI);
         const amplitude = smoothed * 1.6 * envelope * (1 + .04 * Math.sin(phase + index * .82));
         // Whole device pixels, with an even margin in the 22 px row, keep both ends sharp.
         let height = Math.round(Math.max(4, Math.min(22, 4 + 18 * amplitude)) * ratio);
@@ -92,9 +92,9 @@ function CaptureWave({level, active}: {level: number; active: boolean}) {
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [active]);
+  }, [active, count]);
   useSnappedMeter(bars);
-  return <div ref={bars} className="pill-meter" aria-hidden="true">{Array.from({length:12}, (_, index) => <i key={index} />)}</div>;
+  return <div ref={bars} className="pill-meter" aria-hidden="true">{Array.from({length: count}, (_, index) => <i key={index} />)}</div>;
 }
 
 export interface WorkflowState {
@@ -354,12 +354,12 @@ export function Pill() {
         {meeting && assistant.asking && <PillComposer assistant={assistant} wave={
           <button type="button" className="pill-meeting-open" aria-label={meetingRecording ? meetingsLabel("workspace") : undefined}
             onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
-            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active /> : <span>{meetingsLabel(meeting)}</span>}
+            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active bars={8} /> : <span>{meetingsLabel(meeting)}</span>}
           </button>} />}
         {meeting && !assistant.asking && <>
           <button type="button" className="pill-meeting-open" aria-label={meetingRecording ? meetingsLabel("workspace") : undefined}
             onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
-            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active /> : <span>{meetingsLabel(meeting)}</span>}
+            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active bars={8} /> : <span>{meetingsLabel(meeting)}</span>}
           </button>
           {assistant.available && <PillAskButton assistant={assistant} />}
           {meetingId && (meetingRecording || meeting === "paused") &&
