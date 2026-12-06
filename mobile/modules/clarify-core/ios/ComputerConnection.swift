@@ -1,11 +1,21 @@
 import Foundation
+import Network
 
 final class ComputerConnection {
   static let shared = ComputerConnection()
+  private static let cellularNetwork: @MainActor () -> Bool = {
+    let monitor = NWPathMonitor()
+    monitor.start(queue: DispatchQueue(label: "clarify.computer.network-path"))
+    return {
+      let path = monitor.currentPath
+      return path.status == .satisfied && path.usesInterfaceType(.cellular)
+        && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.wiredEthernet)
+    }
+  }()
   typealias Transport = (URLRequest, ComputerRoute) async throws -> (Data, HTTPURLResponse)
   typealias GrantRequest = @MainActor (ComputerRemoteRegistration, UUID) async throws -> ComputerConnectGrant
   /// Opens a connected peer for a computer, verified against the key in its QR.
-  typealias PeerOpener = @MainActor (UUID, ComputerWebRTCBinding, @escaping () -> Void) async throws -> ComputerWebRTCTransport
+  typealias PeerOpener = @MainActor (UUID, ComputerWebRTCBinding, Bool, @escaping () -> Void) async throws -> ComputerWebRTCTransport
   private var webRTC: ComputerWebRTCTransport?
   private var webRTCIdentity = UUID()
   private var webRTCStatus: WebRTCStatus?
@@ -21,6 +31,7 @@ final class ComputerConnection {
   private let newOperationID: () throws -> UUID
   private let openPeer: PeerOpener
   private let accountConfigured: @MainActor () -> Bool
+  private let isCellular: @MainActor () -> Bool
   private(set) var credential: ComputerCredential?
   private(set) var generation: UInt64 = 0
   private(set) var busy = false
@@ -48,9 +59,10 @@ final class ComputerConnection {
     requestGrant: @escaping GrantRequest = { try await CloudAccount.shared.requestComputerGrant($0, computerID: $1) },
     openPeer: @escaping PeerOpener = ComputerConnection.openEngine,
     accountConfigured: @escaping @MainActor () -> Bool = { CloudAccount.shared.configured },
+    isCellular: @escaping @MainActor () -> Bool = ComputerConnection.cellularNetwork,
     clock: @escaping () -> Date = Date.init) {
     self.save = save; self.transport = transport; self.newOperationID = newOperationID
-    self.openPeer = openPeer; self.accountConfigured = accountConfigured
+    self.openPeer = openPeer; self.accountConfigured = accountConfigured; self.isCellular = isCellular
     self.cloudflareConfiguration = cloudflareConfiguration; self.requestGrant = requestGrant; self.clock = clock
     credential = read()
     if let credential, (try? credential.validate()) == nil { self.credential = nil }
@@ -155,7 +167,7 @@ final class ComputerConnection {
     if selected == nil, let binding = invitation.webrtc {
       guard accountConfigured() else { throw ComputerFailure.accountRequired }
       do {
-        peer = try await openPeer(invitation.computerID, binding) { [weak self] in
+        peer = try await openPeer(invitation.computerID, binding, false) { [weak self] in
           guard let self, self.webRTCIdentity == peerID, self.webRTC != nil else { return }
           for operation in self.operations.values { operation.live?.cancel() }
           self.webRTC = nil; self.ready = false; self.actionReadiness = .unavailable; self.webRTCStatus = .failed
@@ -319,10 +331,13 @@ final class ComputerConnection {
     }
     if preferInternet {
       webRTCIdentity = UUID(); webRTC?.close(); webRTC = nil
-      try await connectWebRTC(credential, owner: owner, forceRelay: true)
+    }
+    let internetFirst = preferInternet || (operations.isEmpty && !registerRemote && isCellular())
+    if internetFirst {
+      try await connectWebRTC(credential, owner: owner, forceRelay: preferInternet)
     }
     refreshed = try await refreshRoutes(credential, owner: owner, registerRemote: registerRemote)
-    if !refreshed, !preferInternet, webRTC == nil {
+    if !refreshed, !internetFirst, webRTC == nil {
       try await connectWebRTC(credential, owner: owner, forceRelay: false)
       if webRTC != nil {
         refreshed = try await refreshRoutes(credential, owner: owner, registerRemote: false)
@@ -332,22 +347,21 @@ final class ComputerConnection {
     if !refreshed { throw ComputerFailure.offline }
   }
   @MainActor static func openEngine(_ computerID: UUID, _ binding: ComputerWebRTCBinding,
-    _ onClose: @escaping () -> Void) async throws -> ComputerWebRTCTransport {
+    _ forceRelay: Bool, _ onClose: @escaping () -> Void) async throws -> ComputerWebRTCTransport {
     #if canImport(WebKit)
     let engine = try ComputerWebRTCEngine(computerID: computerID, binding: binding, onClose: onClose)
-    do { try await engine.connect(forceRelay: false) } catch { engine.close(); throw error }
+    do { try await engine.connect(forceRelay: forceRelay) } catch { engine.close(); throw error }
     return engine
     #else
     throw ComputerFailure.offline
     #endif
   }
   @MainActor private func connectWebRTC(_ credential: ComputerCredential, owner: UInt64, forceRelay: Bool) async throws {
-    #if canImport(WebKit)
-    if webRTC == nil, let binding = credential.webrtc, CloudAccount.shared.configured {
+    if webRTC == nil, let binding = credential.webrtc, accountConfigured() {
       let connectionID = UUID(); webRTCIdentity = connectionID
       webRTCStatus = .checking
       do {
-        let engine = try ComputerWebRTCEngine(computerID: credential.computerID, binding: binding) { [weak self] in
+        let peer = try await openPeer(credential.computerID, binding, forceRelay) { [weak self] in
           guard let self, self.generation == owner, self.webRTCIdentity == connectionID else { return }
           self.webRTCStatus = .failed
           guard self.webRTC != nil else { return }
@@ -355,13 +369,13 @@ final class ComputerConnection {
           self.webRTC = nil; self.ready = false; self.actionReadiness = .unavailable
         }
         do {
-          try await engine.connect(forceRelay: forceRelay)
           try Task.checkCancellation()
           guard accepts(owner) else { throw CancellationError() }
-          webRTC = engine
+          guard peer.computerID == credential.computerID else { throw ComputerFailure.invalidResponse }
+          webRTC = peer
           webRTCStatus = nil
         } catch {
-          engine.close()
+          peer.close()
           throw error
         }
       } catch {
@@ -370,7 +384,6 @@ final class ComputerConnection {
         try Task.checkCancellation()
       }
     }
-    #endif
   }
   @MainActor private func statusResponse(route: ComputerRoute, token: String, owner: UInt64) async throws -> (Data, Int) {
     let hadPeer = webRTC != nil
