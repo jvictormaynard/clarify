@@ -163,7 +163,12 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
   width: min(520px, calc(100% - 16px)); max-height: var(--pill-assistant-max, 360px);
   color: var(--foreground); font-size: 13px;
 }
-.pill-assistant-card .meeting-assistant-header { padding-block: 6px; }
+.pill-assistant-card { grid-template-rows: minmax(0, 1fr); }
+.pill-stage .pill-assistant-close { position: absolute; top: 8px; right: 8px; z-index: 1; color: var(--muted-foreground); }
+.pill-stage .pill-assistant-close:hover { color: var(--foreground); }
+.pill-stage .pill-assistant-close svg { width: 14px; height: 14px; }
+/* The first message keeps clear of the close button. */
+.pill-assistant-card .meeting-assistant-log > :first-child { margin-right: 32px; }
 /* Inside the pill the card moves like the pill menus: a 4 px rise and a fade,
    180 ms on the pill curve, as a transition so it can be interrupted. */
 .pill-stage .pill-assistant-card {

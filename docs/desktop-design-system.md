@@ -185,6 +185,10 @@ T3's compiler-specific rules do not apply to Clarify.
   Why: a mark adds noise and says nothing about state or action.
   Lint blocks `Sparkles` in `src/meetings/`.
   <!-- 2026-12-06: "Remove that ai icon. instead, use clarify icon", then "remove the clarify icons, actually." -->
+- **A card or dialog never has a header that only repeats where the user
+  already is. When a card holds a question, the question is its heading.**
+  Why: a repeated title takes space and attention and gives no new information.
+  <!-- 2026-12-06: "Why this this dialog has this assistente de reuniao heading? it does not add anything" -->
 - Keep keyboard operation, accessible names, focus return and reduced motion.
   Check empty, loading, disabled, error, long-content and translated states where
   applicable. Verify the full flow in its real container, including cancel and undo.
