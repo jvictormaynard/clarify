@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
-  ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Circle, Copy, Download, MoreHorizontal,
-  Pause, Pencil, Play, Plus, Search, Square, Trash2, X,
+  ArrowLeft, AudioLines, CalendarDays, Check, ChevronRight, Copy, Download, MoreVertical,
+  Pause, Pencil, PhoneOff, Play, Plug, Plus, SearchX, Square, Trash2, Users, Video,
 } from "lucide-react";
-import { Button, Confirm, Input, TextArea } from "../components/ui";
+import {
+  Button, Confirm, EmptyState, Input, Notice, Picker, Section, SettingsTabs, Switch, TextArea,
+} from "../components/ui";
+import { PageSearch } from "../components/page-search";
+import { WorkspaceHeader } from "../components/workspace-header";
 import {
   Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle,
 } from "../components/primitives/dialog";
@@ -11,12 +15,14 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../compon
 import { uiLanguage } from "../i18n";
 import { electron, isMacDesktop } from "../platform";
 import {
-  meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingInstallOverlap, meetingInstallSpeakers, meetingNameSpeaker,
+  meetingCancelInstall, meetingCopy, meetingCreate, meetingDelete, meetingGet, meetingInstall, meetingCopyMcpSetup, meetingNameSpeaker,
   meetingList, meetingPause, meetingResume, meetingSave, meetingStart, meetingStop, meetingSummarize,
-  LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState, type TranscriptTurn,
+  LOCAL_MICROPHONE, SYSTEM_AUDIO, useMeetings, type Meeting, type MeetingEntry, type MeetingState,
+  type TranscriptTurn,
 } from "../meetings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { meetingError, meetingText as m } from "./meetings-copy";
+import "../styles/libraries.css";
 import "../styles/meetings.css";
 
 type EditPatch = Partial<Pick<Meeting, "title" | "notes" | "summary">>;
@@ -203,8 +209,128 @@ function downloadMeeting(meeting: Meeting, value: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function MeetingStatus({ status }: { status: MeetingEntry["status"] }) {
+function MeetingStatus({ status, plain = false }: { status: MeetingEntry["status"]; plain?: boolean }) {
+  if (plain) return <span className="meeting-state">{m(status)}</span>;
   return <span className="meeting-status" data-status={status}><span aria-hidden="true" />{m(status)}</span>;
+}
+
+const installLabel = {
+  speech: "installingSpeech", speakers: "installingSpeakers", overlap: "installingOverlap", verify: "verifyingModels",
+} as const;
+
+function MeetingSetup({ state, panel, nextAction }: {
+  state: MeetingState;
+  panel: RefObject<HTMLElement | null>;
+  nextAction: RefObject<HTMLButtonElement | null>;
+}) {
+  const pending = useRef(false);
+  const usedSetup = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const stage = state.installStage;
+  const label = stage ? m(installLabel[stage]) : m("installHint");
+  const failure = error ?? state.installError;
+  const action = failure === "model_check_failed" ? "repair" : error !== undefined || failure ? "retry" : "install";
+
+  useLayoutEffect(() => {
+    if (state.setupReady && usedSetup.current) {
+      usedSetup.current = false;
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) nextAction.current?.focus();
+      });
+    }
+  }, [state.setupReady, nextAction]);
+
+  if (state.setupReady) return null;
+
+  const run = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    usedSetup.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await (stage ? meetingCancelInstall() : meetingInstall());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "");
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+
+  return <Section labelled title={m("setup")} tabIndex={-1} ref={panel}>
+    <Notice action={stage !== "verify" && <Button variant={stage ? "default" : "primary"}
+      disabled={!!state.active || state.releasing} loading={busy} onClick={() => void run()}>
+      {m(stage ? "cancelInstall" : action)}
+    </Button>}>
+      {label}
+      {stage && state.installProgress > 0 && <span className="meeting-setup-progress" aria-hidden="true">{state.installProgress}%</span>}
+    </Notice>
+    {stage && <progress aria-label={label} max={100} value={state.installProgress || undefined} />}
+    {(error !== undefined || failure) &&
+      <p className="error" role="alert">{meetingError(failure ?? "", "installError")}</p>}
+  </Section>;
+}
+
+function MeetingMcpSetup() {
+  const [open, setOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [result, setResult] = useState<"copied" | "error" | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const copy = async (target: "codexCommand" | "config") => {
+    setCopying(true);
+    setResult(null);
+    try {
+      await meetingCopyMcpSetup(target);
+      setResult("copied");
+    } catch {
+      setResult("error");
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  return <>
+    <Section title={m("mcpTitle")}>
+      <Notice action={<Button ref={trigger} onClick={() => { setResult(null); setOpen(true); }}>
+        <Plug aria-hidden="true" />{m("mcpSetup")}
+      </Button>}>{m("mcpIntro")}</Notice>
+    </Section>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogPopup finalFocus={trigger}>
+        <DialogHeader>
+          <DialogTitle>{m("mcpTitle")}</DialogTitle>
+          <DialogDescription>{m("mcpAccess")}</DialogDescription>
+        </DialogHeader>
+        <div className="meeting-mcp-steps">
+          <section>
+            <h3>{m("mcpCodex")}</h3>
+            <p className="hint">{m(isMacDesktop() ? "mcpCodexHint" : "mcpWindowsHint")}</p>
+            <Button variant="primary" disabled={copying} onClick={() => void copy("codexCommand")}>
+              <Copy aria-hidden="true" />{m("mcpCopyCommand")}
+            </Button>
+          </section>
+          <section>
+            <h3>{m("mcpOther")}</h3>
+            <p className="hint">{m("mcpOtherHint")}</p>
+            <Button disabled={copying} onClick={() => void copy("config")}>
+              <Copy aria-hidden="true" />{m("mcpCopyConfig")}
+            </Button>
+          </section>
+          <section>
+            <h3>{m("mcpTry")}</h3>
+            <p className="hint">{m("mcpPrompt")}</p>
+          </section>
+        </div>
+        <DialogFooter variant="bare">
+          {result === "copied" && <p role="status" className="hint">{m("copied")}</p>}
+          {result === "error" && <p role="alert" className="error">{m("mcpCopyError")}</p>}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  </>;
 }
 
 type IndexPage = { query: string; rows: MeetingEntry[]; offset: number; more: boolean };
@@ -219,9 +345,10 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   const separateEditor = electron()?.separateMeetingWindow === true;
   const state = useMeetings();
   const ready = state !== null;
+  const needsSetup = !!state?.supported && !state.setupReady;
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [index, setIndex] = useState<IndexPage>(emptyIndex);
+  const [rows, setIndex] = useState<IndexPage>(emptyIndex);
   const [listBusy, setListBusy] = useState(true);
   const [listError, setListError] = useState(false);
   const [createError, setCreateError] = useState(false);
@@ -237,7 +364,8 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   const selectedId = useRef(selected?.id);
   selectedId.current = selected?.id;
   const createButton = useRef<HTMLButtonElement>(null);
-  const searchField = useRef<HTMLInputElement>(null);
+  const setupPanel = useRef<HTMLElement>(null);
+  const index = useRef<HTMLElement>(null);
   const returnFocus = useRef<string | null>(null);
   const listRows = useRef(new Map<string, HTMLButtonElement>());
   queryRef.current = query;
@@ -279,6 +407,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   const generating = state?.generating;
   const summaryRevision = state?.summaryRevision;
   const libraryRevision = separateEditor ? state?.libraryRevision : undefined;
+  const syncRevision = state?.syncRevision;
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -297,12 +426,13 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
       selectedId.current = target;
       setSelected({ id: target });
     }
+    if (needsSetup) setupPanel.current?.focus();
     acknowledgeMeetingOpen(meetingOpen);
-  }, [acknowledgeMeetingOpen, meetingOpen, meetingTarget, ready, separateEditor]);
+  }, [acknowledgeMeetingOpen, meetingOpen, meetingTarget, needsSetup, ready, separateEditor]);
   useEffect(() => {
     if (ready) void load(query);
     return () => { request.current++; };
-  }, [load, query, ready, activeId, activeStatus, generating, summaryRevision, libraryRevision]);
+  }, [load, query, ready, activeId, activeStatus, generating, summaryRevision, libraryRevision, syncRevision]);
 
   useLayoutEffect(() => {
     if (!selected && returnFocus.current !== null) {
@@ -330,7 +460,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
   };
 
   const create = async () => {
-    if (createPending.current) return;
+    if (createPending.current || needsSetup) return;
     createPending.current = true;
     setCreating(true);
     setCreateError(false);
@@ -372,7 +502,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
     return () => { indexListeners.delete(saved); };
   }, [load]);
 
-  const visible = index.query === query ? index.rows : [];
+  const visible = rows.query === query ? rows.rows : [];
   const active = state?.active;
   const activeLink = active && active.id !== selected?.id ? (
     <Button className="meeting-active-link" onClick={() => select(active.id)}>
@@ -382,26 +512,23 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
     </Button>
   ) : null;
 
+  const emptyList = !listBusy && !listError && !visible.length;
   return <div className="meetings-page" data-hub={separateEditor}>
+    <WorkspaceHeader page="meetings" onNavigate={controller.navigate} actions={!needsSetup &&
+      <Button ref={createButton} variant="primary" loading={creating} disabled={!ready || (separateEditor && !!active)} onClick={() => void create()}>
+        {!creating && <Plus aria-hidden="true" />}{m("create")}
+      </Button>} />
+    {state?.supported && <MeetingSetup state={state} panel={setupPanel} nextAction={createButton} />}
+    {ready && !selected && <MeetingMcpSetup />}
     <div className="meetings-layout" data-selected={selected !== null}>
-      <section className="meetings-index" aria-label={m("meetings")}>
-        <Button ref={createButton} className="meeting-new" variant="primary" loading={creating} disabled={!ready || (separateEditor && !!active)} onClick={() => void create()}>
-          {!creating && <Plus aria-hidden="true" />}{m("create")}
-        </Button>
-        <div className="meeting-search">
-          <Search size={15} aria-hidden="true" />
-          <Input ref={searchField} type="search" aria-label={m("search")} placeholder={m("search")}
-            maxLength={200} value={search} onChange={event => setSearch(event.target.value)}
-            onKeyDown={event => { if (event.key === "Escape" && search) { event.stopPropagation(); setSearch(""); } }} />
-          {search && <Button variant="ghost" className="meeting-search-clear" aria-label={m("clearSearch")} onClick={() => {
-            setSearch("");
-            searchField.current?.focus();
-          }}><X aria-hidden="true" /></Button>}
-        </div>
+      <section className="meetings-index" aria-label={m("meetings")} ref={index}>
         {createError && <p className="error" role="alert">{m("createError")}</p>}
         {openError && <p className="error" role="alert">{m("loadError")}</p>}
         {activeLink}
-        {visible.length > 0 && <ul className="meeting-list">
+        {(visible.length > 0 || search) && <div className="library-toolbar">
+          <PageSearch label={m("search")} query={search} onQueryChange={setSearch} maxLength={200} interactionBoundary={index} />
+        </div>}
+        {visible.length > 0 && <ul className="library-list meeting-list">
           {visible.map(entry => {
             const row = active?.id === entry.id ? { ...entry, status: active.status } : entry;
             const date = row.startedAt ?? row.createdAt;
@@ -418,14 +545,16 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
             </li>;
           })}
         </ul>}
-        {listBusy && !visible.length && <p className="meeting-hint" role="status">{m("loading")}</p>}
-        {!listBusy && !listError && !visible.length && <p className="meeting-hint">{m(query ? "noResults" : "empty")}</p>}
-        {listError && <div className="meeting-list-message">
+        {listBusy && !visible.length && <p className="hint" role="status">{m("loading")}</p>}
+        {emptyList && query && <EmptyState bordered icon={SearchX} title={m("noResults")} />}
+        {emptyList && !query && (separateEditor || needsSetup) &&
+          <EmptyState bordered icon={CalendarDays} title={m("empty")}>{!needsSetup && m("emptyHint")}</EmptyState>}
+        {listError && <div className="meeting-message">
           <p className="error" role="alert">{m("listError")}</p>
-          <Button variant="text" onClick={() => void load(query)}>{m("retry")}</Button>
+          <Button onClick={() => void load(query)}>{m("retry")}</Button>
         </div>}
-        {index.query === query && index.more && !listError &&
-          <Button loading={listBusy} onClick={() => void load(query, index.offset)}>{m("more")}</Button>}
+        {rows.query === query && rows.more && !listError &&
+          <Button className="justify-self-start" loading={listBusy} onClick={() => void load(query, rows.offset)}>{m("more")}</Button>}
       </section>
 
       {selected && state ? <MeetingEditor key={selected.id} id={selected.id} initial={selected.initial}
@@ -433,12 +562,10 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
           if (id === selectedId.current) back();
           setIndex(previous => ({ ...previous, rows: previous.rows.filter(row => row.id !== id) }));
           void load(queryRef.current);
-        }} activeLink={activeLink} openModels={() => void controller.navigate("models")} />
-        : !separateEditor && <div className="meeting-placeholder">
-          <CalendarDays size={22} aria-hidden="true" />
-          <strong>{m(visible.length ? "select" : "empty")}</strong>
-          <p className="meeting-hint">{m(visible.length ? "selectHint" : "emptyHint")}</p>
-        </div>}
+        }} activeLink={activeLink} openSetup={() => setupPanel.current?.focus()} openModels={() => void controller.navigate("models")} />
+        : !separateEditor && !needsSetup && (visible.length > 0 || (!listBusy && !listError && !query)) && <EmptyState bordered icon={CalendarDays} title={m(visible.length ? "select" : "empty")}>
+          {m(visible.length ? "selectHint" : "emptyHint")}
+        </EmptyState>}
     </div>
   </div>;
 }
@@ -448,18 +575,19 @@ type Source = MeetingEntry["source"];
 const documentViews = ["notes", "transcript", "summary"] as const;
 type DocumentView = (typeof documentViews)[number];
 const errors = {
-  capture: "captureError", install: "installError", cancelInstall: "installError",
+  capture: "captureError",
   generate: "generateError", stopGenerate: "generateError", copy: "copyError", delete: "deleteError",
 } as const;
 type Action = keyof typeof errors;
 
-export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLink, openModels }: {
+export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLink, openSetup, openModels }: {
   id: string;
   initial?: Meeting;
   state: MeetingState;
   onBack?: () => void;
   onDeleted: (id: string) => void;
   activeLink?: ReactNode;
+  openSetup: () => void;
   openModels: () => void;
 }) {
   const compact = !onBack;
@@ -467,10 +595,8 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
   const [detailError, setDetailError] = useState(false);
   const [pending, setPending] = useState(() => saves.get(id)?.pending ?? {});
   const [saveFailed, setSaveFailed] = useState(() => saves.get(id)?.failed ?? false);
-  const [source, setSource] = useState<Source | null>(null);
-  const [recoverOverlap, setRecoverOverlap] = useState(false);
+  const [starting, setStarting] = useState<Source | null>(null);
   const [view, setView] = useState<DocumentView>("notes");
-  const [focusedView, setFocusedView] = useState<DocumentView | null>(null);
   const [template, setTemplate] = useState<Template>("brief");
   const [editSummary, setEditSummary] = useState(false);
   const [confirm, setConfirm] = useState<"delete" | "generate" | null>(null);
@@ -489,11 +615,8 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
   const mounted = useRef(false);
   const titleId = useId();
   const consentId = useId();
-  const templateId = useId();
   const notesId = useId();
   const summaryId = useId();
-  const documentId = useId();
-  const tabs = useRef<HTMLDivElement>(null);
   const active = state.active?.id === id ? state.active : null;
   const activeStatus = active?.status;
   const generating = state.generating === id;
@@ -605,11 +728,9 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
   const status = activeStatus ?? current?.status;
   const duration = Math.max(active?.duration ?? 0, current?.duration ?? 0);
   const date = current ? current.startedAt ?? current.createdAt : 0;
-  const selectedSource = source === "system" && !state.loopback ? null : source;
   const startable = status === "draft" || status === "interrupted";
-  const needsModel = startable && state.supported && !state.installed;
-  const canSetUpSpeakers = startable && state.installed && !state.active;
-  const canStart = canSetUpSpeakers && state.supported && !generating;
+  const needsSetup = startable && state.supported && !state.setupReady;
+  const canStart = startable && state.setupReady && !state.active && !generating;
   const canGenerate = current && !active && status && !isCapturing(status) &&
     (current.segments.length > 0 || !!current.notes.trim());
   const hasSummary = current && (current.hasSummary || !!current.summary || editSummary);
@@ -622,19 +743,13 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
   const flushOnBlur = () => { if (saves.get(id)?.timer !== undefined) void flush(); };
   const invalidFields = (Object.keys(pending) as (keyof EditPatch)[])
     .filter(field => !fitsField(field, pending[field]!));
-  const moveTabFocus = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const last = documentViews.length - 1;
-    const targets: Record<string, number> = {
-      ArrowLeft: index === 0 ? last : index - 1,
-      ArrowRight: index === last ? 0 : index + 1,
-      Home: 0,
-      End: last,
-    };
-    const target = targets[event.key];
-    if (typeof target !== "number") return;
-    event.preventDefault();
-    tabs.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+  // Overlap recovery is local and skips work under memory pressure, so a virtual
+  // meeting uses it whenever its models are installed.
+  const start = (kind: Source) => {
+    setStarting(kind);
+    void run("capture", () => meetingStart(id, kind, kind === "system" && !!state.overlapInstalled));
   };
+  const kinds: Source[] = state.loopback ? ["system", "mic"] : ["mic"];
 
   return <section className="meeting-editor" tabIndex={-1} aria-label={m("title")} ref={editor}>
     {onBack && <Button variant="ghost" className="meeting-back" onClick={onBack}><ArrowLeft aria-hidden="true" />{m("back")}</Button>}
@@ -651,7 +766,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
             readOnly={confirm === "delete"} onBlur={flushOnBlur} onChange={event => queueEdit(id, "title", event.target.value)} />
           {compact && <Menu>
             <MenuTrigger aria-label={m("moreActions")} title={m("moreActions")}
-              render={<Button variant="ghost" />}><MoreHorizontal aria-hidden="true" /></MenuTrigger>
+              render={<Button variant="quiet" size="icon" />}><MoreVertical size={16} aria-hidden="true" /></MenuTrigger>
             <MenuPopup>
               <MenuItem disabled={actionLocked} onClick={() => void run("copy", () => meetingCopy(exportText(current)))}>
                 <Copy aria-hidden="true" />{m("copy")}
@@ -677,12 +792,12 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
       </header>
 
       {(!compact || startable || active) && <section className="meeting-capture" tabIndex={-1} aria-label={m("capture")} ref={capturePanel}>
-        <div className="meeting-capture-heading">
+        {(!compact || active || current.startedAt !== null) && <div className="meeting-capture-heading">
           {!compact && <span className="meeting-capture-icon"><AudioLines size={19} aria-hidden="true" /></span>}
           <div className="meeting-capture-title">
-            {(!compact || !active) && <h2>{m(compact ? "source" : "capture")}</h2>}
+            {!compact && <h2>{m("capture")}</h2>}
             <div className="meeting-capture-meta">
-              {status && (!compact || active) && <div role="status"><MeetingStatus status={status} /></div>}
+              {status && (!compact || active) && <div role="status"><MeetingStatus status={status} plain /></div>}
               {(active || current.startedAt !== null) && <span className="meeting-clock">{elapsed(duration)}</span>}
             </div>
             {compact && active && <span className="meeting-input-label">
@@ -693,11 +808,11 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
           {active && (active.status === "recording" || active.status === "paused") &&
             <div className="meeting-capture-actions">
               <Button disabled={actionLocked || state.releasing} onClick={() => void run("capture", () => active.status === "paused" ? meetingResume(id) : meetingPause(id))}>
-                {active.status === "paused" ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+                {active.status === "paused" ? <Play fill="currentColor" aria-hidden="true" /> : <Pause fill="currentColor" aria-hidden="true" />}
                 {m(active.status === "paused" ? "resume" : "pause")}
               </Button>
-              <Button className="meeting-destructive" aria-label={m("stop")} disabled={actionLocked} onClick={() => void run("capture", () => meetingStop(id))}>
-                <Square aria-hidden="true" />{m(compact ? "stopShort" : "stop")}
+              <Button variant="danger" disabled={actionLocked} onClick={() => void run("capture", () => meetingStop(id))}>
+                <PhoneOff fill="currentColor" aria-hidden="true" />{m("stop")}
               </Button>
             </div>}
           {active?.status === "starting" && <Button onClick={() => {
@@ -706,104 +821,59 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
               setActionError("captureError");
               setReason(error instanceof Error ? error.message : "");
             });
-          }}><Square aria-hidden="true" />{m("cancelStart")}</Button>}
-        </div>
+          }}><Square fill="currentColor" aria-hidden="true" />{m("cancelStart")}</Button>}
+        </div>}
         {(current.startedAt !== null || active) && <div className="meeting-capture-meta meeting-capture-detail">
           {!compact && current.startedAt !== null && <span>{m(active?.source ?? current.source)}</span>}
           {!compact && active?.microphone && <span>{active.microphone}</span>}
           {active?.status === "recording" && active.source === "system" && (!compact || !active.systemAudio) &&
             <span role="status">{m(active.systemAudio ? "systemSignal" : isMacDesktop() ? "systemSilentMac" : "systemSilent")}</span>}
         </div>}
-        {active?.lightMode && <p className="meeting-hint" role="status">{m("lightMode")}</p>}
-        {state.releasing && <p className="meeting-hint" role="status">{m("releasing")}</p>}
-        {active?.recoveringOverlap && <p className="meeting-hint" role="status">{m("overlapWorking")}</p>}
+        {active?.lightMode && <p className="hint" role="status">{m("lightMode")}</p>}
+        {state.releasing && <p className="hint" role="status">{m("releasing")}</p>}
+        {active?.recoveringOverlap && <p className="hint" role="status">{m("overlapWorking")}</p>}
         {(active?.error || current.error) && <p className="error" role="alert">{meetingError(active?.error || current.error)}</p>}
-        {startable && !state.supported && <p className="meeting-hint">{m("unavailable")}</p>}
-        {(needsModel || canSetUpSpeakers) && <div className="meeting-capture-setup">
-          {needsModel && <div className="meeting-install">
-            <p className="meeting-hint" role="status">{m(state.installing ? "installing" : "installHint")}</p>
-            {state.installing && <progress aria-label={m("installing")} max={100} value={state.installProgress > 0 ? state.installProgress : undefined} />}
-            <div className="meeting-actions">
-              {state.installing
-                ? <Button loading={busy === "cancelInstall"} onClick={() => void run("cancelInstall", meetingCancelInstall)}>{m("cancelInstall")}</Button>
-                : <Button variant="primary" loading={busy === "install"} onClick={() => void run("install", meetingInstall)}>{m("install")}</Button>}
-              <Button variant="ghost" onClick={openModels}>{m("models")}</Button>
-            </div>
-          </div>}
-          {canStart && <div className="meeting-start">
-            <fieldset aria-describedby={consentId} disabled={actionLocked}>
-              <legend className="sr-only">{m("source")}</legend>
-              {(state.loopback ? ["mic", "system"] as const : ["mic"] as const).map(option =>
-                <label className="meeting-source-option" key={option}>
-                  <input type="radio" name={consentId} value={option} checked={selectedSource === option} onChange={() => setSource(option)} />
-                  <span><strong>{m(option)}</strong><span className="meeting-hint">{m(option === "mic" ? "micHint" : "systemHint")}</span></span>
-                </label>)}
-            </fieldset>
-            {selectedSource === "system" && state.overlapSupported && state.speakersInstalled &&
-              <div className="meeting-speaker-setup">
-                <p className="meeting-hint" id={`${consentId}-overlap`}>{m("overlapHint")}</p>
-                {state.overlapInstalled ? <label className="meeting-source-option">
-                  <input type="checkbox" checked={recoverOverlap} disabled={actionLocked || state.installing}
-                    aria-describedby={`${consentId}-overlap`} onChange={event => setRecoverOverlap(event.target.checked)} />
-                  <strong>{m("overlapOption")}</strong>
-                </label> : state.installingOverlap ? <>
-                  <progress max={100} value={state.installProgress} aria-label={m("overlapDownload")} />
-                  <Button variant="ghost" onClick={() => void run("cancelInstall", meetingCancelInstall)}>{m("cancelInstall")}</Button>
-                </> : <Button variant="ghost" disabled={actionLocked || state.installing}
-                  onClick={() => void run("install", meetingInstallOverlap)}>{m("overlapDownload")}</Button>}
-              </div>}
-            <div className="meeting-start-footer">
-              <p id={consentId} className="meeting-hint">{m("consent")}</p>
-              <Button variant="primary" disabled={!selectedSource || actionLocked || state.releasing || state.installing} loading={busy === "capture"}
-                onClick={() => { if (selectedSource) void run("capture", () =>
-                  meetingStart(id, selectedSource, selectedSource === "system" && !!state.overlapInstalled && recoverOverlap)); }}>
-                {busy !== "capture" && <Circle fill="currentColor" aria-hidden="true" />}{m("start")}
-              </Button>
-            </div>
-          </div>}
-          {canSetUpSpeakers && (!compact || !state.speakersInstalled) && <div className="meeting-speaker-setup">
-            {state.speakersInstalled ? <span className="meeting-hint"><Check size={14} aria-hidden="true" />{m("speakerReady")}</span> :
-              <>
-                <p className="meeting-hint">{m("speakerDownloadHint")}</p>
-                {state.installingSpeakers && <progress max={100} value={state.installProgress}
-                  aria-label={m("speakerDownload")} />}
-                {state.installingSpeakers
-                  ? <Button variant="ghost" onClick={() => void run("cancelInstall", meetingCancelInstall)}>{m("cancelInstall")}</Button>
-                  : <Button variant="ghost" disabled={actionLocked || state.installing}
-                    onClick={() => void run("install", meetingInstallSpeakers)}>{m("speakerDownload")}</Button>}
-              </>}
-          </div>}
+        {startable && !state.supported && <p className="hint">{m("unavailable")}</p>}
+        {needsSetup && <div className="meeting-start">
+          <p className="hint">{m("setupRequired")}</p>
+          <Button onClick={openSetup}>{m("openSetup")}</Button>
+        </div>}
+        {canStart && <div className="meeting-start">
+          <div className="meeting-actions" role="group" aria-label={m("start")} aria-describedby={consentId}>
+            {kinds.map(kind => {
+              const Icon = kind === "system" ? Video : Users;
+              const hint = m(kind === "mic" ? "micHint" : "systemHint");
+              const loading = busy === "capture" && starting === kind;
+              return <Button key={kind} title={hint} aria-description={hint} loading={loading}
+                disabled={actionLocked || state.releasing} onClick={() => start(kind)}>
+                {!loading && <Icon aria-hidden="true" />}{m(kind)}
+              </Button>;
+            })}
+          </div>
+          <p id={consentId} className="hint">{m("consent")}</p>
         </div>}
       </section>}
       {state.error && state.error !== current.error && state.error !== active?.error && <div className="meeting-actions">
         <p className="error" role="alert">{meetingError(state.error)}</p>
       </div>}
-      {(actionError === "captureError" || actionError === "installError") && !current.error &&
+      {actionError === "captureError" && !current.error &&
         <p className="error" role="alert">{meetingError(reason, actionError)}</p>}
 
-      <div className="meeting-workspace">
-        <div className="meeting-tabs" role="tablist" aria-label={m("meetings")} ref={tabs}
-          onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setFocusedView(null);
-          }}>
-          {documentViews.map((section, index) => <Button key={section} variant="ghost" role="tab"
-            id={`${documentId}-tab-${section}`} aria-controls={`${documentId}-${section}`}
-            aria-selected={view === section} tabIndex={(focusedView ?? view) === section ? 0 : -1}
-            onFocus={() => setFocusedView(section)} onClick={() => setView(section)}
-            onKeyDown={event => moveTabFocus(event, index)}>
+      <SettingsTabs.Root value={view} onValueChange={value => setView(value as DocumentView)}>
+        <SettingsTabs.List aria-label={m("meetings")}>
+          {documentViews.map(section => <SettingsTabs.Tab key={section} value={section}>
             {m(compact && section === "notes" ? "notesTab" : section)}
             {section === "transcript" && activeStatus === "recording" && <span className="meeting-live-dot" aria-hidden="true" />}
-          </Button>)}
-        </div>
-        <div role="tabpanel" id={`${documentId}-notes`} aria-labelledby={`${documentId}-tab-notes`} hidden={view !== "notes"}>
+          </SettingsTabs.Tab>)}
+        </SettingsTabs.List>
+        <SettingsTabs.Panel value="notes" keepMounted>
           <label className="sr-only" htmlFor={notesId}>{m("notes")}</label>
           <TextArea id={notesId} unstyled shellClassName="meeting-notes" value={current.notes}
             placeholder={m("notesHint")} readOnly={confirm === "delete"}
             onBlur={flushOnBlur} onChange={event => queueEdit(id, "notes", event.target.value)} />
-        </div>
+        </SettingsTabs.Panel>
 
-        <div role="tabpanel" tabIndex={0} id={`${documentId}-transcript`}
-          aria-labelledby={`${documentId}-tab-transcript`} hidden={view !== "transcript"}>
+        <SettingsTabs.Panel value="transcript" keepMounted>
           <MeetingTranscript meeting={current} partial={activeStatus === "recording" ? state.partial : ""}
             partialTurns={activeStatus === "recording" ? state.partialTurns : undefined}
             projectedPartial={activeStatus === "recording" && current.overlapRevision === state.overlapRevision
@@ -811,14 +881,13 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
             shown={view === "transcript"} recording={activeStatus === "recording"} labeling={!!active?.speakerLabels}
             revising={!!active?.liveSpeakerLabels} generating={generating}
             onNamed={() => void read()} />
-        </div>
+        </SettingsTabs.Panel>
 
-        <div role="tabpanel" tabIndex={0} ref={summaryPanel} id={`${documentId}-summary`}
-          aria-labelledby={`${documentId}-tab-summary`} hidden={view !== "summary"}>
+        <SettingsTabs.Panel value="summary" keepMounted ref={summaryPanel}>
           <section className="meeting-document">
-            {(summaryPending || generating) ? <p className="meeting-hint" role="status">
+            {(summaryPending || generating) ? <p className="hint" role="status">
               {m(summaryPending ? "summaryFinalizing" : "generating")}
-            </p> : (!compact || !hasSummary) && <p className="meeting-hint">
+            </p> : (!compact || !hasSummary) && <p className="hint">
               {(!state.summaryAvailable && (canGenerate || canStopAndGenerate))
                 ? meetingError("summary_setup")
                 : m(canStopAndGenerate ? "stopGenerateHint" : canGenerate ? "summaryHint" : active ? "summaryAfterRecording" : "summaryUnavailable")}
@@ -829,7 +898,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
             {hasSummary && <>
               {editSummary ? <>
                 <label className="sr-only" htmlFor={summaryId}>{m("markdown")}</label>
-                <TextArea id={summaryId} className="meeting-markdown" value={current.summary}
+                <TextArea id={summaryId} shellClassName="meeting-markdown" value={current.summary}
                   readOnly={generating || busy === "generate" || confirm !== null} onBlur={flushOnBlur}
                   onChange={event => queueEdit(id, "summary", event.target.value)} />
               </> : <SummaryPreview source={current.summary} />}
@@ -838,11 +907,11 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
             </>}
             {(canGenerate || canStopAndGenerate) && <div className="meeting-actions meeting-summary-actions">
               {state.summaryAvailable ? <>
-                <label htmlFor={templateId}>{m("template")}</label>
-                <select id={templateId} disabled={summaryBusy || actionLocked} value={template}
-                  onChange={event => setTemplate(event.target.value as Template)}>
-                  {(["brief", "decisions", "followup"] as const).map(option => <option key={option} value={option}>{m(option)}</option>)}
-                </select>
+                <div className="meeting-template">
+                  <Picker label={m("template")} literalLabels value={template} disabled={summaryBusy || actionLocked}
+                    options={(["brief", "decisions", "followup"] as const).map(option => ({ id: option, label: m(option) }))}
+                    onChange={value => setTemplate(value as Template)} />
+                </div>
                 {canStopAndGenerate ? <Button disabled={summaryBusy || actionLocked}
                   loading={busy === "stopGenerate"} onClick={stopAndGenerate}>{m("stopGenerate")}</Button>
                   : <Button disabled={summaryBusy || actionLocked} loading={generating || busy === "generate"} onClick={() => {
@@ -853,8 +922,8 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
               </> : <Button variant="ghost" onClick={openModels}>{m("models")}</Button>}
             </div>}
           </section>
-        </div>
-      </div>
+        </SettingsTabs.Panel>
+      </SettingsTabs.Root>
 
       {(!compact || actionError === "copyError" || copied) && <footer className="meeting-editor-footer">
         {!compact && <>
@@ -870,7 +939,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
         {actionError === "copyError" && <p className="error" role="alert">{m(actionError)}</p>}
         {copied && <span role="status" className="meeting-copied">{m("copied")}</span>}
       </footer>}
-    </> : !detailError && <p role="status" className="meeting-hint">{m(meeting === null ? "missing" : "loading")}</p>}
+    </> : !detailError && <p role="status" className="hint">{m(meeting === null ? "missing" : "loading")}</p>}
 
     <Confirm open={confirm !== null} onOpenChange={open => {
       if (!open && !command.current) {
@@ -928,11 +997,9 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
 }) {
   const heading = useId();
   const speakerInput = useId();
-  const searchInput = useRef<HTMLInputElement>(null);
-  const searchButton = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const [searching, setSearching] = useState(false);
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<number | null>(null);
   const [name, setName] = useState("");
@@ -947,9 +1014,6 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
   const query = search.trim().toLocaleLowerCase(uiLanguage);
   const assigned = segments.some(segment => segment.speaker != null);
   const visible = findTranscript({ ...meeting, segments }, search);
-  useLayoutEffect(() => {
-    if (searching) searchInput.current?.focus();
-  }, [searching]);
   useLayoutEffect(() => {
     if (shown && recording && !query && follow.current && scroll.current) {
       scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -970,28 +1034,16 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
       setSaving(false);
     }
   };
-  const closeSearch = () => {
-    setSearch("");
-    setSearching(false);
-    searchButton.current?.focus();
-  };
-
-  return <section className="meeting-document" aria-labelledby={heading}>
+  return <section className="meeting-document" aria-labelledby={heading} ref={root}>
     <h2 id={heading} className="sr-only">{m("transcript")}</h2>
     {(segments.length > 0 || originalSegments || (recording && labeling)) && <div className="meeting-transcript-tools">
-      {recording && labeling && <p className="meeting-hint">{m(revising ? "speakerRevisionHint" : "speakerLiveHint")}</p>}
-      {originalSegments && <label className="meeting-source-option">
-        <input type="checkbox" checked={showOriginal} onChange={event => setShowOriginal(event.target.checked)} />
-        {m("overlapOriginal")}
+      {recording && labeling && <p className="hint">{m(revising ? "speakerRevisionHint" : "speakerLiveHint")}</p>}
+      {originalSegments && <label className="meeting-original">
+        <Switch label={m("overlapOriginal")} checked={showOriginal} onChange={setShowOriginal} />
+        <span aria-hidden="true">{m("overlapOriginal")}</span>
       </label>}
-      {segments.length > 0 && <Button ref={searchButton} className="meeting-find" variant="ghost"
-        aria-expanded={searching} onClick={() => { if (searching) closeSearch(); else setSearching(true); }}>
-        <Search aria-hidden="true" />{m("findTranscript")}
-      </Button>}
+      {segments.length > 0 && <PageSearch label={m("findTranscript")} query={search} onQueryChange={setSearch} interactionBoundary={root} />}
     </div>}
-    {searching && <Input ref={searchInput} type="search" aria-label={m("findTranscript")} placeholder={m("findTranscript")}
-      value={search} onChange={event => setSearch(event.target.value)}
-      onKeyDown={event => { if (event.key === "Escape") closeSearch(); }} />}
     {segments.length || recording ? <div className="meeting-transcript" ref={scroll} tabIndex={0}
       role="region" aria-labelledby={heading} onScroll={event => {
         const box = event.currentTarget;
@@ -1007,15 +1059,15 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
                   setName(speakers?.[segment.speaker!] ?? "");
                   setRenaming(segment.speaker!);
                 }}><span>{speakerLabel(segment.speaker, speakers)}</span><Pencil size={12} aria-hidden="true" /></Button>
-                : !segment.overlap && assigned && <span className="meeting-hint">{m("unknownSpeaker")}</span>}
-              {segment.overlap && <span className={segment.speaker ? "meeting-hint" : undefined}>{m("overlapTurn")}</span>}
+                : !segment.overlap && assigned && <span className="hint">{m("unknownSpeaker")}</span>}
+              {segment.overlap && <span className={segment.speaker ? "hint" : undefined}>{m("overlapTurn")}</span>}
               <span className="meeting-clock">{range(segment)}</span>
             </div>
             <div>{segment.text}</div>
           </div>
         </li>)}
       </ol>
-      {query && !visible.length && <p className="meeting-hint" role="status">{m("noTranscriptMatches")}</p>}
+      {query && !visible.length && <p className="hint" role="status">{m("noTranscriptMatches")}</p>}
       {recording && !query && <div className="meeting-partial">
         <div className="meeting-partial-status">
           <span className="meeting-live-dot" aria-hidden="true" />{m(liveText ? "partial" : "listening")}
@@ -1028,7 +1080,7 @@ function MeetingTranscript({ meeting, partial, partialTurns, projectedPartial, s
           <div>{turn.text}</div>
         </div>) : <div>{liveText}</div>)}
       </div>}
-    </div> : <p className="meeting-hint">{m(meeting.startedAt !== null ? "noSpeech" : "transcriptEmpty")}</p>}
+    </div> : <p className="hint">{m(meeting.startedAt !== null ? "noSpeech" : "transcriptEmpty")}</p>}
     <Dialog open={renaming !== null} onOpenChange={open => { if (!open && !saving) setRenaming(null); }}>
       <DialogPopup>
         <DialogHeader>

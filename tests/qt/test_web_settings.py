@@ -385,6 +385,95 @@ class WebSettingsTests(unittest.TestCase):
         self.assertFalse(self.settings.dictionaryEntries[0]["enabled"])
         self.assertTrue(self.settings.snippets[0]["case_sensitive"])
 
+    def test_remote_library_write_rebases_drafts_and_rejects_stale_writes(self):
+        from computer_library import ComputerLibraryError
+
+        self.request("setDictionaryEntries", [{"term": "Saved term"}])
+        self.request("setSnippets", [{"trigger": "saved", "replacement": "Saved text"}])
+        saved = self.request("save")["result"]
+        word = saved["dictionaryEntries"][0]
+        self.request(
+            "setDictionaryEntries", [{**word, "pronunciation": "Pending pronunciation"}]
+        )
+        self.request("setLanguage", "pt")
+        self.request("setProviderApiKey", "private-pending-key")
+        config_before = self.settings.repositories.config.load()
+        service = self.settings._dictionary_service
+
+        remote = self.settings.read_remote_library("dictionary")
+        # Devices receive persisted rows only, never desktop drafts.
+        self.assertEqual(remote["entries"], [word])
+        self.assertEqual(
+            self.settings.read_remote_library(None)["snippets"]["count"], 1
+        )
+
+        def write(entries, *, base=remote["revision"], context=remote["context"]):
+            request = {"context": context, "base_revision": base, "entries": entries}
+            return self.settings.write_remote_library("dictionary", request)
+
+        result = write([{**word, "enabled": False}, {"term": "Phone term"}])
+        self.assertEqual(
+            [item.term for item in service.state.dictionary],
+            ["Saved term", "Phone term"],
+        )
+        self.assertFalse(service.state.dictionary[0].enabled)
+        self.assertEqual(service.state.dictionary[0].pronunciation, "")
+        self.assertEqual(result["entries"][1]["term"], "Phone term")
+        self.assertNotEqual(result["revision"], remote["revision"])
+        # The pending desktop field survives; the remote flag and row are adopted.
+        self.assertEqual(
+            [
+                (row["term"], row["pronunciation"], row["enabled"])
+                for row in self.settings.dictionaryEntries
+            ],
+            [("Saved term", "Pending pronunciation", False), ("Phone term", "", True)],
+        )
+        self.assertTrue(self.settings.dirty)
+        self.assertEqual(self.settings.providerApiKey, "private-pending-key")
+        self.assertEqual(self.settings.language, "pt")
+        self.assertEqual(self.settings.repositories.config.load(), config_before)
+
+        persisted, drafts = service.state, self.settings.dictionaryEntries
+        current = result["revision"]
+        for entries, options, code in (
+            ([{"term": "Stale"}], {}, "library_changed"),
+            (
+                [{"term": "Other"}],
+                {"base": current, "context": "0" * 64},
+                "library_context_changed",
+            ),
+            (
+                [{"term": "Same"}, {"term": "same"}],
+                {"base": current},
+                "invalid_library",
+            ),
+            ([{"term": "x", "private": 1}], {"base": current}, "invalid_library"),
+        ):
+            with self.subTest(code=code):
+                with self.assertRaises(ComputerLibraryError) as error:
+                    write(entries, **options)
+                self.assertEqual(error.exception.code, code)
+                self.assertEqual(service.state, persisted)
+                self.assertEqual(self.settings.dictionaryEntries, drafts)
+
+    def test_remote_library_write_starts_account_sync(self):
+        account, service, guest = self.account_library()
+        guest_before = guest.load()
+        remote = self.settings.read_remote_library("snippets")
+        with patch.object(account, "sync_library") as sync:
+            self.settings.write_remote_library(
+                "snippets",
+                {
+                    "context": remote["context"],
+                    "base_revision": remote["revision"],
+                    "entries": [{"trigger": "phone", "replacement": "Phone text"}],
+                },
+            )
+            self.wait_for_account()
+            sync.assert_called_once_with(service)
+        self.assertEqual(service.state.snippets[0].trigger, "phone")
+        self.assertEqual(guest.load(), guest_before)
+
     def test_library_refresh_reloads_external_rows_without_saving_pending_edits(self):
         from dictionary_snippets import DictionarySnippets, DictionaryEntry, Snippet
 

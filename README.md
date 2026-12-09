@@ -90,7 +90,7 @@ registration is deferred until a business account is available.
 - A React/Electron workspace with Dictation, Style, Text actions, Dictionary, Snippets and History
 - A Settings dialog for General, Devices, Models and services, Shortcuts, Privacy and Clarify account
 - Named text actions with custom instructions, optional shortcuts and previews
-- Toggle or hold-to-record keyboard activation; the microphone button uses toggle
+- Hold the dictation shortcut to record, or double-tap it for hands-free recording
 - A personal dictionary for names and technical terms, with per-term enablement
 - Local-only usage statistics without storing transcripts
 - Bundled SoX runtime in the portable Windows build
@@ -112,6 +112,57 @@ services** to configure audio transcription and dictation review. Use
 Action and processing profile dialogs keep edits as drafts until **Save**.
 **Cancel** discards the dialog's edits. Previews use sample text and do not paste
 into another application.
+
+## Use saved meetings in an MCP client
+
+Clarify MCP gives a local AI client read access to saved meeting titles, notes,
+summaries and transcripts. The client can search by phrase or date and read
+transcripts with elapsed times and speaker labels. The desktop app can be closed.
+
+In the desktop app, open **Meetings → Set up MCP**. For Codex, copy the
+command, run it in a terminal with the Codex CLI, and start a new session.
+For another local client, copy the configuration and add it to the client's
+MCP settings. The app supplies the executable and profile paths. Keep Clarify
+at that location while the connector is in use.
+
+### Set up from source
+
+Run setup from this source checkout with Python 3.11 or later. Use a client
+that supports local **stdio** MCP servers. On Windows, use `py -3` in place
+of `python3` in the commands below.
+
+**Codex**
+
+```sh
+python3 -m clarify.mcp --setup codex
+```
+
+This adds or updates the `clarify` entry in your Codex configuration. Start a
+new Codex session to load it.
+
+**Other local clients**
+
+```sh
+python3 -m clarify.mcp --setup json
+```
+
+Add the generated `clarify` entry to your client's `mcpServers` settings.
+The configuration includes the absolute Python, checkout, and profile paths.
+Keep the checkout at that location while the connector is in use.
+
+Setup uses your usual desktop profile. If you use a custom profile, add
+`--profile` and the path to the folder that contains `meetings.sqlite3`.
+By default the command uses `CLARIFY_DATA_DIR` if set, then
+`%APPDATA%\Clarify` on Windows or `~/.clarify` on macOS.
+
+Ask your client, “Find my latest Clarify meeting and show its decisions with
+transcript timestamps.” If it cannot open the meeting database, check your
+profile path and open **Meetings** in the current desktop app once.
+
+The connector opens no network port. A connected client can read all saved
+meeting content in the selected profile, including text saved during a recording.
+The client can send this content to its AI provider. Connect only clients you
+trust, and remove the server from the client to stop access.
 
 ## Interface preview
 
@@ -250,7 +301,7 @@ See [macOS shortcuts](docs/development.md#macos-setup) for the Mac defaults.
 
 | Windows shortcut | Action |
 | --- | --- |
-| `Alt + L` (default) | Start or stop recording |
+| `Alt + L` (default) | Hold for dictation or double-tap for hands-free dictation |
 | `Esc` | Cancel an active recording or close the translation language picker |
 | `Alt + K` (default) | Rewrite the selected text |
 | `Alt + T` (default) | Translate the selected text |
@@ -261,12 +312,11 @@ All five global shortcuts can be captured, validated, and reset in **Settings �
 Atalhos** (Shortcuts). Standalone Ctrl, Alt, Shift or Windows keys and the Mouse 4
 and Mouse 5 side buttons are also supported. Ordinary combinations such as Ctrl+C
 keep their behavior. Hover over the pill's flag to open the vertical language list
-and select a flag. Toggle starts and stops on successive presses. Hold records
-while the shortcut is pressed and stops on release. `Esc` cancels, including
-while holding the shortcut. The pill microphone button always uses toggle.
-You can also assign a modifier by itself (`Ctrl`, `Alt`, `Shift`, or `Win`) or
-a side mouse button (`Mouse 4` or `Mouse 5`). Modifier taps run on release;
-normal combinations such as `Ctrl+C` do not trigger a standalone modifier.
+and select a flag. Hold the dictation shortcut while you speak and release it
+to transcribe. For hands-free dictation, press the shortcut twice quickly.
+Press it again or click Stop to transcribe. A single quick tap cancels.
+Press `Esc` to cancel an active recording. You can also click the pill microphone
+to start dictation and click Stop to finish.
 Primary, secondary, and middle mouse buttons remain available for normal use.
 Hover over the pill's flag to open the animated vertical language menu.
 Cancellation feedback and Undo appear inside the pill, not in another window.

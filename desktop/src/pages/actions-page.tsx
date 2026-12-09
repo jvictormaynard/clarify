@@ -1,10 +1,10 @@
 import { ShortcutButton } from "../components/shortcut-button";
 import { useState } from "react";
 import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
-import { MoreHorizontal, Plus, Copy, Trash2 } from "lucide-react";
+import { LoaderCircle, MoreVertical, Plus, Copy, SearchX, Sparkles, Trash2 } from "lucide-react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
-import { Button, Section } from "../components/ui";
+import { Button, EmptyState } from "../components/ui";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../components/primitives/menu";
 import { actionDisplayName } from "../settings/display-labels";
 
@@ -14,7 +14,7 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
   const visible = actions.filter(action => `${actionDisplayName(action)} ${action.prompt}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const busy = c.textActions.saving || c.textActions.refreshing || c.state.textActionMutation?.busy || c.state.textActionsBusy;
   return <section className="library-page">
-    <LibraryPageHeader kind="actions" title={t("Ações")}>
+    <LibraryPageHeader kind="actions" onNavigate={c.navigate}>
       <Button variant="primary" disabled={!c.state.textActionContext || busy}
         onClick={() => c.textActions.open()}><Plus size={16} />{t("Nova ação")}</Button>
     </LibraryPageHeader>
@@ -22,9 +22,9 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
       refreshLabel={t("Atualizar ações")} busy={busy} onRefresh={() => c.textActions.refresh()} />
 
     {c.state.textActionsError && <p className="error" role="alert">{t(c.state.textActionsError)}</p>}
-    <Section title={t("Minhas ações")}>
-      {!actions.length && <p className="hint">{c.state.textActionsBusy ? t("Carregando…") : t("Crie uma ação para usar suas instruções em outros aplicativos.")}</p>}
-      {actions.length > 0 && !visible.length && <p className="hint">{t("Nenhum resultado encontrado.")}</p>}
+    <div className="library-list" role="group" aria-label={t("Minhas ações")}>
+      {!actions.length && <EmptyState icon={c.state.textActionsBusy ? LoaderCircle : Sparkles}>{c.state.textActionsBusy ? t("Carregando…") : t("Crie uma ação para usar suas instruções em outros aplicativos.")}</EmptyState>}
+      {actions.length > 0 && !visible.length && <EmptyState icon={SearchX}>{t("Nenhum resultado encontrado.")}</EmptyState>}
       {visible.map(action => {
         return <div className="text-action-row" key={action.id} id={`text-action-${action.id}`}>
           <div className="text-action-summary">
@@ -35,8 +35,8 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
           <div className="text-action-controls">
             <ShortcutButton shortcut={action.shortcut} label={t("Editar ação")} disabled={busy} onClick={() => c.textActions.open(action)} />
             <Menu><MenuTrigger aria-label={t("Mais opções de {name}", { name: actionDisplayName(action) })}
-              disabled={busy}
-              render={<Button variant="ghost" />}><MoreHorizontal size={16} /></MenuTrigger>
+              title={t("Mais opções")} disabled={busy}
+              render={<Button variant="quiet" size="icon" />}><MoreVertical size={16} aria-hidden="true" /></MenuTrigger>
               <MenuPopup><MenuItem onClick={() => void c.textActions.toggle(action, !action.enabled)}>{t(action.enabled ? "Desativar ação" : "Ativar ação")}</MenuItem><MenuItem onClick={() => c.textActions.open(action, true)}><Copy />{t("Duplicar")}</MenuItem>
                 <MenuSeparator /><MenuItem variant="destructive" onClick={() => c.textActions.requestDelete(action)}><Trash2 />{t("Excluir")}</MenuItem>
               </MenuPopup>
@@ -44,6 +44,6 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
           </div>
         </div>;
       })}
-    </Section>
+    </div>
   </section>;
 }

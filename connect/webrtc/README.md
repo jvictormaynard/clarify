@@ -26,6 +26,18 @@ There is no provider API, recorder, or inference implementation here.
      --turn-secret-file /PRIVATE/turn-secret --turn-url turns:TURN_HOST:5349 \
      --database /PRIVATE/webrtc.sqlite3 --port 48763
    ```
+   For managed Cloudflare Realtime TURN, set `CLARIFY_CLOUDFLARE_TURN_TOKEN`
+   in the signaling service's secret environment and pass
+   `--cloudflare-turn-key-id KEY_ID` in place of the two coturn options.
+   Create that key in the [Cloudflare TURN dashboard](https://developers.cloudflare.com/realtime/turn/generate-credentials/).
+   Store the long-term token only on the signaling server. The server requests
+   a 15-minute ICE grant for each authenticated ticket and shares it with both
+   peers. Neither app needs Cloudflare API credentials. Run the signaling
+   service behind a rate-limited HTTPS proxy and keep its database on disk.
+   For a pilot, use an account origin restricted to test accounts and monitor
+   relay usage. An account with signaling access can enroll a host and obtain
+   TURN credentials.
+
 2. After explicit device approval, enroll a P-256 public JWK under an account
    and host ID. Save that key on the phone during trusted pairing. The computer
    keeps the private JWK in its secret store. The client must pass the **saved**
@@ -45,16 +57,19 @@ There is no provider API, recorder, or inference implementation here.
    `qml_computer` wraps the personal host with `WebRTCHost`; `qml_electron`
    drains its private-pipe messages after the computer controller is bound.
    `host.cjs` creates and stops the hidden peer through `webrtc-main.cjs`.
-   Set `CLARIFY_WEBRTC_SIGNAL_URL` to the exact HTTPS `/signal` URL to enable
-   remote setup. No default endpoint exists. A signed-in account is required
-   for this remote setup; LAN pairing still works without an account.
+   The desktop uses the production `/signal` URL by default, the same URL as
+   the iOS app. Set `CLARIFY_WEBRTC_SIGNAL_URL` to another exact HTTPS `/signal`
+   URL to replace it, or to an empty value to disable internet access. A
+   signed-in account is required for internet access; LAN pairing still works
+   without an account.
    The private JWK extends the existing protected `clarify_computer` identity.
    The explicit QR includes only its public key and the configured signal URL.
    New hosts do not start a Cloudflare tunnel.
 4. For normal RPC, `dispatch` calls `ComputerBridge.request(value)`.
    The envelope is `{method,path,authorization,body}`. The response is
-   `{status,body}`. Pairing and remote-registration requests are forbidden on
-   this transport. Every processing call rechecks the existing device token.
+   `{status,body}`. Pairing is allowed on this transport: the phone has
+   checked the signed answer against the key in the QR code, and the one-use
+   QR token still authorizes the device. Remote registration is forbidden. Every processing call rechecks the existing device token.
    Cancellation uses the existing DELETE operations route and UUID, including
    cancellation before admission. No new operation ID is created by transport.
 5. For recognition sessions, dispatch envelopes with `recognition` to
@@ -195,7 +210,28 @@ capture processes and is not a desktop product memory estimate.
 `compose.yaml` supplies an inactive TURN deployment profile. It requires an
 operator-controlled public interface, realm, secret and TLS certificate files.
 Production denies loopback and private peers; only the isolated harness permits
-loopback. No Railway deployment or tunnel per user is used.
+loopback. The self-hosted coturn profile runs independently of Railway.
+
+## Railway with Cloudflare TURN
+
+Add a `clarify-signaling` service in the existing Clarify Railway project.
+Use the repository root, `connect/webrtc/Dockerfile`, one replica, target
+port 8080 and healthcheck path `/health`. Attach a persistent volume at
+`/data`. Deploy the updated account API first so `/v1/account/signaling` can validate
+sessions using its own limits. Signaling runs
+on loopback behind nginx, and Railway terminates public TLS.
+
+Set these variables on the signaling service:
+
+- `CLARIFY_WEBRTC_ACCOUNT_ORIGIN` with the existing account API HTTPS origin.
+- `CLARIFY_WEBRTC_ACCOUNT_IDS` with the allowed Clarify account UUIDs, separated
+  by commas without spaces.
+- `CLARIFY_CLOUDFLARE_TURN_KEY_ID` with the Realtime TURN key ID.
+- `CLARIFY_CLOUDFLARE_TURN_TOKEN` as a secret variable.
+
+Verify that the public healthcheck returns HTTP 200. Use the public HTTPS
+`/signal` URL in both clients and pair again on the same network. Use a
+cellular test and a forced TURN test before adding more accounts.
 
 ## Open native acceptance
 

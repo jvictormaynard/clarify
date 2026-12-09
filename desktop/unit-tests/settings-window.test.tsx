@@ -19,6 +19,7 @@ vi.mock("../src/components/ui", () => ({
   SettingsDisclosure: ({ children }: { children: ReactNode }) => <section>{children}</section>,
   Field: () => null,
   Input: () => null,
+  EmptyState: ({ children }: { children?: ReactNode }) => <div data-empty>{children}</div>,
 }));
 vi.mock("../src/components/account-sign-in", () => ({
   AccountSignIn: ({ busy }: { busy: boolean }) => <div data-sign-in data-busy={String(busy)} />,

@@ -8,17 +8,13 @@ export function GeneralPage({ controller }: SettingsPageProps) {
   const macDesktop = isMacDesktop();
   return (
     <>
-      <Section title={t("Sistema")}>
+      <Section title={t("Aplicativo")}>
         <Row title={t("setup_interface_language")}>
           <Picker literalLabels label={t("setup_interface_language")} value={state.uiLanguage || "en"}
             options={interfaceLanguages}
             disabled={controller.busy} onChange={value => void run("personalSetupCommand", "interface_language", JSON.stringify({ interfaceLanguage: value }))} />
         </Row>
-        {macDesktop ? (
-          state.applicationVersion && (
-            <Row title={t("Versão {v0}", { v0: state.applicationVersion })}>{null}</Row>
-          )
-        ) : (
+        {!macDesktop && (
           <Toggle
             title={t("Iniciar com o Windows")}
             hint={t("Deixe o Clarify pronto quando você precisar.")}

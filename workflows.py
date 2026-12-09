@@ -182,6 +182,7 @@ class StartDictation:
     target: SelectionTarget | None
     mode: str
     language: str
+    dictation_snapshot: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         object.__setattr__(self, "mode", "prompt")
@@ -742,6 +743,10 @@ class WorkflowService:
         recording: RecordingSessionGateway | None = None,
     ) -> bool:
         recovered = recording is not None
+        if command.dictation_snapshot is not None and not (
+            self._provider.dictation_snapshot_is_current(command.dictation_snapshot)
+        ):
+            return False
         if not recovered and self._audio.microphone_available() is False:
             session = self._new_session(
                 WorkflowKind.DICTATION,
@@ -803,7 +808,9 @@ class WorkflowService:
         session.recording = recording
         if getattr(self._provider, "text_actions", None) is not None:
             try:
-                session.dictation_snapshot = self._provider.snapshot_dictation()
+                session.dictation_snapshot = (
+                    command.dictation_snapshot or self._provider.snapshot_dictation()
+                )
                 if session.dictation_snapshot.config.dictation_cleanup_level in {
                     "preserve",
                     "light",

@@ -18,7 +18,7 @@ There is no second unrelated pre-build Windows acceptance requirement.
 ## Required source and validation
 
 Retain version/changelog alignment, LICENSE and THIRD_PARTY_NOTICES.md, pinned
-Python/npm/Cargo locks, runtime lock checks, Settings license/source inventory,
+Python and npm locks, runtime lock checks, Settings license/source inventory,
 Qt distribution sources and replacement instructions, portable crypto inventory,
 SoX pinned source and manifest, embedded Settings hash verification and portable
 update policy/key pin. Never package .env, local config, keys, profiles or audio.

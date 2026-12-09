@@ -21,6 +21,11 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
+if __name__ == "__main__" and sys.argv[1:2] == ["--meeting-mcp"]:
+    from clarify.mcp import main as meeting_mcp_main
+
+    sys.exit(meeting_mcp_main(sys.argv[2:]))
+
 from PySide6.QtCore import QTimer, QUrl, Qt  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
@@ -128,6 +133,7 @@ try:
     )
     from .macos_hotkeys import MacGlobalHotkeyBackend, default_hotkeys  # noqa: E402
     from .qt_shell import QtSingleInstanceGuard, WindowsGlobalHotkeyBackend  # noqa: E402
+    from .recording_shortcut import RecordingShortcut  # noqa: E402
 except ImportError:  # PyInstaller analyzes this file as a standalone entry point.
     from qml_audio_batch import QmlAudioFileImportController  # noqa: E402
     from qml_bridge import QmlWorkflowBridge  # noqa: E402
@@ -153,6 +159,7 @@ except ImportError:  # PyInstaller analyzes this file as a standalone entry poin
     )
     from macos_hotkeys import MacGlobalHotkeyBackend, default_hotkeys  # noqa: E402
     from qt_shell import QtSingleInstanceGuard, WindowsGlobalHotkeyBackend  # noqa: E402
+    from recording_shortcut import RecordingShortcut  # noqa: E402
 
 
 if os.environ.get("CLARIFY_IMPORT_SMOKE_TEST") == "1":
@@ -522,10 +529,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         from .dictation_practice import PracticeController, practice_readiness
-        from .practice_local_model import LocalModelReadiness
+        from .practice_local_model import LocalModelReadiness, installed_model_stamp
     except ImportError:
         from dictation_practice import PracticeController, practice_readiness
-        from practice_local_model import LocalModelReadiness
+        from practice_local_model import LocalModelReadiness, installed_model_stamp
 
     def practice_can_start() -> bool:
         return (
@@ -534,17 +541,56 @@ def main(argv: list[str] | None = None) -> int:
             and not (meetings and meetings.busy)
         )
 
-    local_practice_model = LocalModelReadiness(
-        scheduler, changed=lambda: settings.practiceStateChanged.emit()
+    from clarify_account import AccountError
+    from apple_clarity_provider import PROVIDER_ID as APPLE_CLARITY_PROVIDER_ID
+    from provider_types import ProviderError
+
+    def readiness_changed():
+        bridge.refreshRecordingSetup()
+        settings.practiceStateChanged.emit()
+
+    def check_apple_model(_model, _device, cancelled):
+        if cancelled():
+            return False
+        runtime.provider_registry.adapter(APPLE_CLARITY_PROVIDER_ID).validate(None)
+        return True
+
+    local_model = LocalModelReadiness(
+        scheduler, changed=readiness_changed, stamp=installed_model_stamp
     )
-    app.aboutToQuit.connect(local_practice_model.close)
+    apple_model = LocalModelReadiness(
+        scheduler, status=check_apple_model, changed=readiness_changed
+    )
+    app.aboutToQuit.connect(local_model.close)
+    app.aboutToQuit.connect(apple_model.close)
+
+    def recording_setup():
+        try:
+            return runtime.dictation_setup(
+                bridge.language,
+                local_model.ready,
+                lambda model: apple_model.ready(model, ""),
+            )
+        except AccountError:
+            return ("recording_account_sign_in", "account"), None
+        except (OSError, ProviderError, ValueError):
+            return ("recording_setup_unavailable", "transcription"), None
+
+    def refresh_practice_readiness():
+        local_model.invalidate()
+        apple_model.invalidate()
+        bridge.refreshRecordingSetup()
+
     practice = PracticeController(
         runtime.practice_workflow,
         language=lambda: repositories.config.load().ui.language,
         readiness=lambda: practice_readiness(
-            settings, practice_can_start, local_practice_model.ready
+            settings,
+            practice_can_start,
+            local_model.ready,
+            lambda: recording_setup()[0],
         ),
-        refresh_readiness=local_practice_model.invalidate,
+        refresh_readiness=refresh_practice_readiness,
         guided_shortcut_test=sys.platform == "darwin",
         can_open=lambda: capture_idle() and not settings.microphoneTestBusy,
         identity=runtime.account.history_identity,
@@ -560,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
         audio_batch_controller=audio_batch,
         target_provider=quick_paste.capture_target,
         paste_runner=quick_paste.paste,
+        recording_setup=recording_setup,
         processing_allowed=lambda: (
             external_processing_allowed()
             and not voice_translation.active
@@ -719,13 +766,46 @@ def main(argv: list[str] | None = None) -> int:
             hotkeys.shortcutCaptured.connect(settings.setNativeHotkeyCapture)
         else:
             hotkeys = WindowsGlobalHotkeyBackend(app, settings=bindings, parent=app)
+
+    def dispatch_hotkey(action):
+        if updates.installing:
+            return False
+        if practice.open:
+            handled = practice.handle_hotkey(action)
+            if action in {"recording_hold_press", "recording_hold_lock"}:
+                return practice.holding_recording_shortcut
+            return handled
+        return bridge.handleHotkey(action)
+
+    shortcut = RecordingShortcut(dispatch_hotkey, parent=app)
+    if runtime.cue_player is not None:
+        shortcut.locked.connect(
+            lambda: scheduler.run_in_background(runtime.cue_player.play_lock)
+        )
     if hotkeys is not None:
+        was_holding = False
+        was_practicing = practice.open
 
         def sync_escape():
+            nonlocal was_holding, was_practicing
+            holding = (
+                practice.holding_recording_shortcut
+                if practice.open
+                else bridge.holding_recording_shortcut
+            )
+            recording_ended = was_holding and not holding
+            practice_changed = was_practicing != practice.open
+            was_holding, was_practicing = holding, practice.open
+            if recording_ended or practice_changed:
+                shortcut.reset()
             hotkeys.set_recording_active(
-                practice.busy or bridge.surface in {"recording", "translation_picker"}
+                shortcut.active
+                or practice.busy
+                or bridge.surface in {"recording", "translation_picker"}
             )
 
+        hotkeys.recordingShortcutReset.connect(shortcut.interrupt)
+        shortcut.changed.connect(sync_escape)
         bridge.surfaceChanged.connect(sync_escape)
         practice.subscribe(sync_escape)
         sync_escape()
@@ -821,10 +901,47 @@ def main(argv: list[str] | None = None) -> int:
         summary_provider=meeting_summary_provider,
         before_capture=settings.stopPlaybackBeforeRecording,
         copy=runtime.copy_result,
+        account=runtime.account,
     )
     web_settings = ElectronDesktopProcess(
         settings, bridge, status_pill, desktop_unavailable, app, app, meetings=meetings
     )
+    # Check persisted settings. Provider selection and unsaved drafts do not
+    # replace the saved recording route.
+    refresh_setup = QTimer(app)
+    refresh_setup.setSingleShot(True)
+    refresh_setup.timeout.connect(bridge.refreshRecordingSetup)
+    local_work_busy = settings.localAsrBusy or settings.localBenchmarkBusy
+
+    def on_provider_state():
+        nonlocal local_work_busy
+        busy = settings.localAsrBusy or settings.localBenchmarkBusy
+        if local_work_busy and not busy:
+            local_model.invalidate()
+        local_work_busy = busy
+        refresh_setup.start(0)
+
+    for changed in (
+        settings.configChanged,
+        settings.saved,
+        settings.textActionsChanged,
+        settings.accountStateChanged,
+        settings.chatgptStateChanged,
+        bridge.languageChanged,
+    ):
+        changed.connect(lambda: refresh_setup.start(0))
+    settings.providerStateChanged.connect(on_provider_state)
+
+    # Model files and Apple Intelligence can change outside the Settings process.
+    local_assets_timer = QTimer(app)
+    local_assets_timer.setInterval(3000)
+    local_assets_timer.timeout.connect(local_model.refresh_if_changed)
+    local_assets_timer.start()
+    apple_status_timer = QTimer(app)
+    apple_status_timer.setInterval(15000)
+    apple_status_timer.timeout.connect(apple_model.recheck)
+    apple_status_timer.start()
+    refresh_setup.start(0)
     quick_paste.excluded_executable = lambda: str(electron_path)
 
     runtime.recording_audio.before_recording = settings.stopPlaybackBeforeRecording
@@ -838,16 +955,12 @@ def main(argv: list[str] | None = None) -> int:
         visibility_hotkey_allowed=lambda: not bridge.recording and not practice.busy,
         parent=app,
     )
-    shell.hotkeyTriggered.connect(
-        lambda action: (
-            (practice.handle_hotkey(action) or bridge.handleHotkey(action))
-            if not updates.installing
-            else None
-        )
-    )
+    shell.hotkeyTriggered.connect(shortcut.handle)
     bridge.resultRequested.connect(shell.show_window)
     files_visibility = _AudioFilesWindowVisibility(bridge, window)
     bridge.settingsRequested.connect(web_settings.show)
+    bridge.recordingSetupRequested.connect(web_settings.show_recording_setup)
+    app.aboutToQuit.connect(shortcut.reset)
     app.aboutToQuit.connect(web_settings.shutdown)
     app.aboutToQuit.connect(meetings.shutdown)
     _ = files_visibility

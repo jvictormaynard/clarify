@@ -36,6 +36,18 @@ The JSON fields are:
 }
 ```
 
+`computer_name` is a label, not an identity: `computer_id` identifies the computer.
+The desktop sends the operating system's device name: the macOS Computer Name
+(`scutil --get ComputerName`), or the host name on Windows and Linux without a
+`.local` suffix. The user can replace it in Settings → Devices → Name on iPhone.
+An empty field returns to the device name, and "Clarify Computer" is the last
+fallback. Names have no control characters, at most 100 characters and at most
+128 UTF-8 bytes, which is the iPhone limit. The custom name is stored in
+`computer-name.json` next to `computer.sqlite3`. A rename applies to new QR codes
+and status replies. A paired iPhone saves the name from each validated status
+reply, so it shows the new name without pairing again. Off the LAN, the name
+travels only inside the phone-to-desktop TLS session or the sealed WebRTC channel.
+
 The bootstrap token expires after five minutes and can be used once. Creating a
 new QR invalidates the previous token. The app discards this token after pairing.
 Only the explicitly supplied routes can receive a pairing or device credential.
@@ -76,16 +88,36 @@ store. A Settings snapshot must not expose permanent device credentials.
 
 ## Internet access through WebRTC
 
-New hosts use direct WebRTC data channels with TURN fallback. They do not create
-Cloudflare tunnels. The desktop remains opt-in, and LAN pairing remains available
-without an account. The computer must remain awake and run Clarify.
+Internet access is the standard connection. There is no Wi-Fi mode and internet
+mode for the user to choose. The iPhone tries the paired LAN routes first and the
+WebRTC peer next. New hosts use direct WebRTC data channels with TURN fallback.
+They do not create Cloudflare tunnels. Mobile access itself stays opt-in on the
+desktop. The computer must remain awake and run Clarify.
 
-Configure the exact HTTPS `/signal` URL through `CLARIFY_WEBRTC_SIGNAL_URL` on
-desktop and `ClarifyWebRTCSignalURL` in the iOS containing app. Without this
-configuration, internet access remains disabled. A verified account authorizes
-signaling and short-lived TURN access. Pairing pins the computer's P-256 public
-key. The signed answer binds the ticket and SDP to that saved key; a discovered
-key cannot replace it. Each processing request still needs the paired device token.
+Both apps use the production signaling URL by default:
+`ClarifyWebRTCSignalURL` in `mobile/app.json` and `DEFAULT_SIGNAL_URL` in
+`clarify/desktop/computer_webrtc.py`. A contract test keeps them equal.
+`CLARIFY_WEBRTC_SIGNAL_URL` replaces the desktop endpoint for a test or private
+deployment; an empty value disables internet access. Relay (TURN) traffic is an
+operating cost of every signed-in user.
+
+A verified account authorizes signaling and short-lived TURN access. The phone
+and the computer must use the same Clarify account. Without an account, the
+phone works on the computer's LAN only; both apps show this as one limited state
+with a sign-in action. A desktop sign-in or sign-out pauses mobile access and
+starts it again with the new session; it keeps the start-at-login preference.
+
+Pairing pins the computer's P-256 public key from the QR code. The signed answer
+binds the ticket and SDP to that saved key; a discovered key cannot replace it.
+Each processing request still needs the paired device token.
+
+Pairing works from any network. If no QR route answers, the signed-in iPhone opens
+a peer with the QR key and sends the one-use pairing POST over that peer. The
+peer that paired stays open for the first status check. A phone that paired on
+the LAN before the computer signed in receives the key as `webrtc` in a status
+reply. It accepts that key only on a pinned LAN route, saves it once and never
+replaces a saved key. Remote registration (`/v1/computer/remote`) stays blocked
+on the peer.
 
 Electron main owns the hidden data-channel peer and its private Python pipe.
 Settings and pill renderers cannot access that pipe. The iOS containing app owns
@@ -120,6 +152,9 @@ processing retain the endpoints below.
 | `POST /v1/computer/text` | Legacy `{operation_id, action, text, language}`; action is `rewrite` or `translate`. Saved actions also require `action_id` and `action_revision`, with `action="text_action"` |
 | `DELETE /v1/computer/operations/<UUID>` | Cancels the caller's operation |
 | `DELETE /v1/computer/session` | Revokes the caller's credential |
+| `GET /v1/computer/library` | Returns `{schema_version, context}` and `{revision, count}` for `dictionary` and `snippets` |
+| `GET /v1/computer/library/<section>` | Returns `{schema_version, context, section, revision, entries}` for `dictionary` or `snippets` |
+| `PUT /v1/computer/library/<section>` | `{context, base_revision, entries}`; replaces that section and returns it like `GET` |
 
 All routes except pairing require `Authorization: Bearer <session_token>`.
 Dictation and text return
@@ -226,6 +261,36 @@ destinations invalidates old operations and recording ownership. An unavailable
 computer cannot silently select hosted processing. The computer identity owns
 its iPhone history independently of network addresses. Pairing the same computer
 after an address change preserves access to its existing records and deletion.
+
+## Library API
+
+The computer's dictionary and snippets are the only copy. They are the lists
+that the computer applies to iPhone dictation. The library routes read and
+replace persisted rows; they never return or save unsaved desktop Settings
+drafts. A `revision` is a hash of one section's rows. `context` is an opaque
+token for the computer's library owner: guest or the signed-in account.
+
+A `PUT` replaces one section only if `context` and `base_revision` still match.
+The desktop applies its Settings limits: at most 512 entries, unique terms or
+triggers, single-line text of up to 256 characters, snippet text of up to 4,096
+characters, and the 256 KiB account snippet limit. A section response must fit
+in 448 KiB, below the 512 KiB mobile response limit. A section that cannot be
+returned is not accepted for writing.
+
+| Error | Meaning and recovery |
+| --- | --- |
+| `409 library_changed` | The section changed after the read. Read it again; the app keeps the open edit. |
+| `409 library_context_changed` | The computer changed accounts after the read. Read it again. |
+| `409 library_draft_conflict` | The new rows cannot merge with unsaved desktop edits. Save or discard them on the computer. |
+| `400 invalid_library` | The rows exceed a limit or repeat a term or trigger. |
+| `413 library_too_large` | The section is too large for the mobile response limit. Edit it on the computer. |
+| `503 library_busy` | An account change or the desktop thread is busy. Try again. |
+| `503 library_unavailable` | The library owner is closed or the file cannot be read. |
+
+An older host returns `404 not_found`; the app asks the user to update the
+computer. A write rebases unsaved desktop edits on the new rows. When the desktop
+is signed in, the existing account library sync then sends the change to the
+server. The phone never writes to the account library directly.
 
 ## Delivery evidence
 

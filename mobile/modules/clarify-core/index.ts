@@ -95,7 +95,7 @@ export default requireNativeModule<{
   saveAccountTextActions(actions: AccountTextActionDefinition[], revision: string, lease: string, context: string): Promise<AccountTextActionLibrary>;
   getAccount(): Promise<AccountSnapshot>;
   accountCommand(action: string, value: string): Promise<AccountSnapshot>;
-  computerCommand(action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'disconnect'): Promise<AccountSnapshot>;
+  computerCommand(action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'refresh-internet' | 'disconnect'): Promise<AccountSnapshot>;
   processText(action: 'rewrite' | 'translate', text: string, language: string, context: string): Promise<string>;
   processTextAction(actionID: string, actionRevision: string, text: string, language: string, context: string): Promise<string>;
   getKeyboardAutocorrectEnabled(): Promise<boolean>;
@@ -123,6 +123,8 @@ export default requireNativeModule<{
   getSnippets(): Promise<Snippet[]>;
   saveSnippets(entries: Snippet[], base: Snippet[], context: string): Promise<void>;
   getDictionary(): Promise<VocabularyEntry[]>;
+  // Computer mode only: entry counts without reading the rows.
+  getLibrarySummary(): Promise<{ dictionary: number; snippets: number }>;
   saveDictionary(entries: VocabularyEntry[], base: VocabularyEntry[]): Promise<void>;
 }>('ClarifyCore');
 

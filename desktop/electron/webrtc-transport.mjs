@@ -10,7 +10,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function gather(pc, timeout = 10000) {
   if (pc.iceGatheringState === 'complete') return;
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { cleanup(); reject(fail('ice_timeout')); }, timeout);
+    const timer = setTimeout(() => {
+      cleanup();
+      // WebKit can still be gathering after it has an advertised TURN route.
+      // Continue with the bounded SDP only when that relay is already usable.
+      const sdp = pc.localDescription?.sdp ?? '';
+      if (pc.signalingState !== 'closed' && /^a=candidate:.* typ relay\b/m.test(sdp)) resolve();
+      else reject(fail('ice_timeout'));
+    }, timeout);
     const check = () => { if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); } };
     const cleanup = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', check); };
     pc.addEventListener('icegatheringstatechange', check); check();
@@ -114,7 +121,8 @@ export class ComputerChannel {
   }
 }
 
-const signedPayload = (ticket, host, sdp) => bytes({ticket, host, sdp});
+// Match the existing RTCSessionDescription wire order across native bridges.
+const signedPayload = (ticket, host, {type, sdp}) => bytes({ticket, host, sdp: {type, sdp}});
 export async function hostAnswer({ ticket, host, offer, privateKey, iceServers = [], relay = false, dispatch, onClose }) {
   const pc = new RTCPeerConnection({iceServers, iceTransportPolicy: relay ? 'relay' : 'all'});
   pc.ondatachannel = ({channel}) => {

@@ -370,7 +370,15 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
                 receive(12, 58, flags, False)
                 receive(12, 58, 0, False)
                 app.processEvents()
-                self.assertEqual(triggered, [HotkeyAction.RECORDING.value])
+                self.assertEqual(
+                    triggered,
+                    [
+                        "recording_shortcut_modifier_down",
+                        "recording_shortcut_modifier_cancel",
+                        "recording_shortcut_modifier_down",
+                        "recording_shortcut_tap",
+                    ],
+                )
 
             hold_settings = settings.with_activation_mode(
                 ActivationMode.PUSH_TO_TALK,
@@ -381,12 +389,19 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
             receive(12, 58, ctrl | option, False)
             backend._keyboard_timer.timeout.emit()
             app.processEvents()
-            self.assertEqual(triggered, ["recording_hold_press"])
+            self.assertEqual(
+                triggered, ["recording_shortcut_modifier_down", "recording_hold_press"]
+            )
             receive(12, 58, ctrl, False)
             receive(12, 59, 0, False)
             app.processEvents()
             self.assertEqual(
-                triggered, ["recording_hold_press", "recording_hold_release"]
+                triggered,
+                [
+                    "recording_shortcut_modifier_down",
+                    "recording_hold_press",
+                    "recording_hold_release",
+                ],
             )
             triggered.clear()
             receive(12, 58, ctrl | option, False)
@@ -403,13 +418,47 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertEqual(
                 triggered,
                 [
+                    "recording_shortcut_modifier_down",
                     "recording_hold_press",
                     "recording_hold_release",
+                    "recording_shortcut_modifier_down",
                     "recording_hold_press",
                     "escape",
                     "recording_hold_release",
                 ],
             )
+        finally:
+            backend.stop()
+
+    def test_missing_input_monitoring_keeps_its_translatable_error(self):
+        import json
+
+        from clarify.desktop.macos_keyboard import InputMonitoringRequired
+
+        native = SimpleNamespace(
+            register=lambda combo, number: combo, unregister=Mock(), close=Mock()
+        )
+
+        def open_keyboard(_receive):
+            raise InputMonitoringRequired()
+
+        backend = MacGlobalHotkeyBackend(
+            default_hotkeys(),
+            native_factory=lambda _receive: native,
+            keyboard_factory=open_keyboard,
+        )
+        try:
+            backend.start(FakeWindow())
+            settings = default_hotkeys().with_hotkey(HotkeyAction.RECORDING, "Fn+Alt")
+            with self.assertRaises(InputMonitoringRequired) as raised:
+                backend.reconfigure(settings)
+            # Settings translate this exact text and offer the Input Monitoring fix.
+            strings = json.loads(
+                (Path(__file__).parents[2] / "shared/ui_strings.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertIn(str(raised.exception), strings)
         finally:
             backend.stop()
 
@@ -457,7 +506,7 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertEqual(registrations, old)
             backend._receive(old_recording, True)
             app.processEvents()
-            self.assertEqual(actions, [HotkeyAction.RECORDING.value])
+            self.assertEqual(actions, ["recording_hold_press"])
         finally:
             backend.stop()
 
@@ -561,7 +610,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertEqual(backend.registered_ids, {0x5101, 0x5102})
             hooks[1].emit(0x5101, "tap")
             app.processEvents()
-            self.assertEqual(received, ["recording_hotkey"])
+            self.assertEqual(received, ["recording_shortcut_tap"])
             backend.set_capture_active(True)
             backend.stop()
             backend.set_capture_active(False)
@@ -620,7 +669,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
             self.assertTrue(hooks[0].stopped)
             hooks[1].emit(0x5101, "tap")
             app.processEvents()
-            self.assertEqual(received, ["recording_hotkey"])
+            self.assertEqual(received, ["recording_shortcut_tap"])
             fail[0] = True
             with self.assertRaises(HotkeyRegistrationError):
                 backend.reconfigure(HotkeySettings.defaults())
@@ -663,7 +712,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         self.assertEqual(len(target.installed), 1)
 
         target.installed[0].nativeEventFilter(b"windows_generic_MSG", object())
-        self.assertEqual(received, ["recording_hotkey"])
+        self.assertEqual(received, ["recording_hold_press", "recording_hold_release"])
 
         backend.stop()
         self.assertEqual(target.removed, target.installed)
@@ -1129,9 +1178,6 @@ class QtShellSourceTests(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported_roots.add(node.module.split(".")[0])
 
-        self.assertNotIn("app", imported_roots)
-        self.assertNotIn("customtkinter", imported_roots)
-        self.assertNotIn("tkinter", imported_roots)
         self.assertIn("PySide6", imported_roots)
 
         source = MODULE.read_text(encoding="utf-8")

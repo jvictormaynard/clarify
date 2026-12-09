@@ -8,11 +8,35 @@ from tests.support.workflows import (
     FakeAudio,
     FakeProvider,
     ImmediateScheduler,
+    ManualScheduler,
 )
 from clarify.desktop.dictation_practice import (
     PracticeController,
     practice_readiness,
 )
+from clarify.desktop.practice_local_model import LocalModelReadiness
+
+
+class LocalModelReadinessTests(unittest.TestCase):
+    def test_asset_change_invalidates_the_verified_result_until_rechecked(self):
+        scheduler = ManualScheduler()
+        installed = [True]
+        readiness = LocalModelReadiness(
+            scheduler,
+            status=lambda *_args: installed[0],
+            stamp=lambda *_args: installed[0],
+        )
+        self.assertIsNone(readiness.ready("ggml-small", "cpu"))
+        scheduler.background.pop()()
+        scheduler.soon.pop()()
+        self.assertIs(readiness.ready("ggml-small", "cpu"), True)
+
+        installed[0] = False
+        readiness.refresh_if_changed()
+        self.assertIsNone(readiness.ready("ggml-small", "cpu"))
+        scheduler.background.pop()()
+        scheduler.soon.pop()()
+        self.assertIs(readiness.ready("ggml-small", "cpu"), False)
 
 
 class PracticeSettingsTests(unittest.TestCase):

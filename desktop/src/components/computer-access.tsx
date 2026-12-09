@@ -1,16 +1,65 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LoaderCircle, Smartphone } from "lucide-react";
 import { t } from "../i18n";
-import { Button, Row, Section, SettingsDisclosure, Switch } from "./ui";
+import { Button, Input, Notice, Row, Section, Switch } from "./ui";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
 import { call, getComputerPairing } from "../settings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
+import type { ComputerState } from "../settings/bridge";
 
 const errors: Record<string, string> = {
   unavailable: "O acesso pelo celular não está disponível nesta versão.",
   qr_unavailable: "Não foi possível gerar o QR. Atualize o Clarify e tente novamente.",
   failed: "Não foi possível alterar o acesso do celular. Verifique a conexão e tente novamente.",
 };
+
+/**
+ * The label paired phones show. Empty means the device name people already know
+ * from AirDrop and system settings. Saves on Enter or when focus leaves.
+ */
+function ComputerNameRow({ access, busy, run }: {
+  access: ComputerState; busy: boolean;
+  run: SettingsPageProps["controller"]["run"];
+}) {
+  const id = useId();
+  const saved = access.customComputerName ?? "";
+  const [draft, setDraft] = useState(saved);
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) setDraft(saved); }, [saved]);
+  const save = () => {
+    editing.current = false;
+    const value = draft.trim();
+    setDraft(value);
+    if (value !== saved) void run("computerCommand", "name", value);
+  };
+  return <Row title={t("Nome no iPhone")} htmlFor={id} hintId={`${id}-hint`}
+    hint={t("Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.")}>
+    <Input id={id} aria-describedby={`${id}-hint`} value={draft} maxLength={100} disabled={busy && !editing.current}
+      placeholder={access.systemComputerName} autoComplete="off" spellCheck={false}
+      onFocus={() => { editing.current = true; }}
+      onChange={event => { editing.current = true; setDraft(event.target.value); }}
+      onBlur={save}
+      onKeyDown={event => {
+        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(saved); editing.current = false; }
+      }} />
+  </Row>;
+}
+
+const reachMessages = {
+  ready: "Os celulares pareados usam este computador em qualquer lugar.",
+  connecting: "Preparando a conexão pela internet…",
+  sign_in: "Os celulares só conectam na mesma rede Wi-Fi. Entre na sua conta para usar em qualquer lugar.",
+  unavailable: "A conexão pela internet não está disponível agora. Na mesma rede Wi-Fi, o iPhone continua conectando.",
+} as const;
+
+/** Older hosts report only the legacy relay. Treat a live relay as ready. */
+function reachOf(access?: ComputerState): keyof typeof reachMessages {
+  const value = access?.internet;
+  if (value === "ready" || value === "connecting" || value === "sign_in") return value;
+  if (!value && access?.relayConnected) return "ready";
+  return value ? "unavailable" : "sign_in";
+}
 
 export function ComputerAccess({ controller }: SettingsPageProps) {
   const { state, run, closing, settingsOpen } = controller;
@@ -76,42 +125,42 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
     void run("computerCommand", "pair", "");
   };
   const error = readError ? errors.failed : access?.error ? errors[access.error] ?? errors.failed : "";
+  const devices = access?.devices ?? [];
+  const reach = reachOf(access);
+  // One level of grouping: each Section is one panel of rows. Paired phones are
+  // a sibling panel, never a card nested inside the access card.
   return <><Section title={t("Acesso pelo celular")}>
     <Row title={t("Conectar celular")}
       hint={t("Use os modelos deste computador no iPhone.")}>
-      <Button variant={!access?.devices.length && !open ? "primary" : "default"} disabled={!access || access.error === "unavailable" || access.blocked || busy}
+      <Button variant={!devices.length && !open ? "primary" : "default"} disabled={!access || access.error === "unavailable" || access.blocked || busy}
         onClick={() => { setOpen(true); if (access?.running) pair(); }}>
         <Smartphone size={16} />{t("Conectar celular")}
       </Button>
     </Row>
     {access?.enabled && <>
-      <p className="hint" role="status">{!access.running ? t("O computador está offline. Pare o acesso e tente novamente.")
-        : access.relayConnected ? t("Acesso pela internet ativo.") : t("Acesso disponível na mesma rede Wi-Fi.")}</p>
-      {access.running && access.relayConfigured && !access.relayConnected && <p className="hint" role="status">
-        {t("Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.")}
-      </p>}
-      {access.devices.length > 0 && <p className="hint">{access.devices.length === 1
-        ? t("1 celular pareado") : t("{count} celulares pareados", { count: access.devices.length })}</p>}
-      <SettingsDisclosure title={t("Dispositivos e opções")}>
-      <div className="computer-options-content">
+      {/* One connection state. Internet access is the standard; the local
+          network is a fallback the user never has to choose. */}
+      <Notice action={access.running && reach === "sign_in" && <Button variant="text" onClick={() => void controller.navigate("account")}>{t("Entrar ou criar conta")}</Button>}>
+        {!access.running ? t("O computador está offline. Pare o acesso e tente novamente.") : t(reachMessages[reach])}
+      </Notice>
       <Row title={t("Manter acesso ao iniciar o Clarify")}>
         <Switch label={t("Manter acesso ao iniciar o Clarify")} checked={access.durable} disabled={busy}
           onChange={value => void run("computerCommand", "durable", String(value))} />
       </Row>
-      <Section title={t("Celulares pareados")}>
-        {access.devices.length === 0 ? <p className="hint">{t("Nenhum celular pareado.")}</p>
-          : <ul className="computer-devices">{access.devices.map(device => <li key={device.id}>
-            <span>{device.name || t("Celular")}</span>
-            <Button disabled={busy} aria-label={t("Revogar acesso de {name}", { name: device.name || t("Celular") })}
-              onClick={() => void run("computerCommand", "revoke", device.id)}>{t("Revogar")}</Button>
-          </li>)}</ul>}
-      </Section>
-      <Button disabled={busy} onClick={() => { close(); void run("computerCommand", "stop", ""); }}>{t("Parar acesso")}</Button>
-      </div>
-      </SettingsDisclosure>
+      <ComputerNameRow access={access} busy={busy} run={run} />
+      <Row title={t("Parar acesso")} hint={t("Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.")}>
+        <Button disabled={busy} onClick={() => { close(); void run("computerCommand", "stop", ""); }}>{t("Parar acesso")}</Button>
+      </Row>
     </>}
     {error && <p role="alert" className="error">{t(error)}</p>}
   </Section>
+  {access?.enabled && <Section title={t("Celulares pareados")}>
+    {devices.length === 0 ? <Notice>{t("Nenhum celular pareado.")}</Notice>
+      : devices.map(device => <Row key={device.id} title={device.name || t("Celular")}>
+        <Button disabled={busy} aria-label={t("Revogar acesso de {name}", { name: device.name || t("Celular") })}
+          onClick={() => void run("computerCommand", "revoke", device.id)}>{t("Revogar")}</Button>
+      </Row>)}
+  </Section>}
   <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
     <DialogPopup className="max-w-lg" bottomStickOnMobile={false}>
       <DialogHeader><DialogTitle>{t("Conectar celular")}</DialogTitle>
@@ -123,8 +172,9 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
           autoPair.current = true; void run("computerCommand", "enable", "");
         }}>{t("Ativar acesso e gerar QR")}</Button>
       </> : <>
-        <p>{t("No iPhone: Clarify → Conta → Meu computador → Ler QR do computador.")}</p>
-        <p className="hint">{t("Na primeira conexão, use a mesma rede Wi-Fi.")}</p>
+        <p>{t("No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.")}</p>
+        <p className="hint">{reach === "ready" ? t("Use a mesma conta Clarify no iPhone. A rede não importa.")
+          : t("Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.")}</p>
         {image && now < expires && <>
           <div className="computer-qr" ref={qrContainer}><img src={image} alt={t("QR para parear o iPhone")} width={256} height={256} /></div>
           <p role="status">{t("Expira em {seconds} s", { seconds: Math.max(0, Math.ceil(expires - now)) })}</p>

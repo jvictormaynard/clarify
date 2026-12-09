@@ -1,9 +1,10 @@
 from django.urls import include, path
 from allauth.headless.constants import Client
 from .service.accounts import ContinueWithEmailView
-from .service import admin_views, social, transparency
+from .service import admin_views, meeting_sync, social, transparency
 from .service.api import (
     AccountView,
+    SignalingAccountView,
     DictionaryView,
     DictationView,
     HistorySyncView,
@@ -61,10 +62,12 @@ urlpatterns = [
     ],
     path("_allauth/", include("allauth.headless.urls")),
     path("v1/account", AccountView.as_view()),
+    path("v1/account/signaling", SignalingAccountView.as_view()),
     path("v1/usage", UsageView.as_view()),
     path("v1/dictionary", DictionaryView.as_view()),
     path("v1/snippets", SnippetView.as_view()),
     path("v1/history/sync", HistorySyncView.as_view()),
+    path("v1/meetings/sync", meeting_sync.MeetingSyncView.as_view()),
     path("v1/dictations", DictationView.as_view()),
     path("v1/text", TextView.as_view()),
     path("v1/text-actions", TextActionsView.as_view()),

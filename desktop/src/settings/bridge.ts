@@ -2,7 +2,11 @@ import { electron } from "../platform";
 function invoke<T>(request: {method: string; args: unknown[]}): Promise<T> {
   const desktop = electron();
   if (!desktop) return Promise.reject(new Error("The Clarify desktop connection is unavailable"));
-  return desktop.call<T>("settings", request.method, request.args);
+  return desktop.call<T>("settings", request.method, request.args).catch((error: unknown) => {
+    // Electron wraps rejected IPC calls; keep only the backend text so t() can translate it.
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(message.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, ""));
+  });
 }
 import { t } from "../i18n";
 import type { RecordingControls } from "./recording";
@@ -58,8 +62,12 @@ export type ChatGPTState = {
 export type ComputerState = {
   enabled: boolean; running: boolean; durable: boolean; busy: boolean; blocked: boolean;
   relayConfigured?: boolean; relayConnected?: boolean;
+  /** How phones reach this computer: ready (anywhere), connecting, sign_in (local network only), failed or disabled. */
+  internet?: string;
   error: string; devices: { id: string; name: string }[];
   pairingReady: boolean; pairingExpiresAt: number;
+  /** The name paired phones show, the user's custom name, and the device name. */
+  computerName?: string; customComputerName?: string; systemComputerName?: string;
 };
 export type PersonalSetupState = {
   language: string; busy: boolean; error: string; cloudSpeechSetup?: boolean;
@@ -183,8 +191,6 @@ export interface Settings {
     key?: string;
     definition: { display: string };
   }[];
-  hotkeyActivationMode: string;
-  hotkeyPushToTalkSupported: boolean;
 }
 
 // Argument tuples keep every frontend call checked without changing the pipe protocol.
@@ -203,7 +209,7 @@ export type SettingsArguments = {
   cancelTextActionPreview: [];
   refreshTextActions: [];
   practiceCommand: [action: "open" | "close" | "done" | "start" | "stop" | "cancel" | "test-shortcut" | "leave-shortcut" | "finish-shortcut"];
-  computerCommand: [action: "enable" | "pair" | "stop" | "revoke" | "durable" | "close", value: string];
+  computerCommand: [action: "enable" | "pair" | "stop" | "revoke" | "durable" | "name" | "close", value: string];
   personalSetupCommand: [action: "interface_language" | "recommend" | "prepare_speech" | "configure" | "connect_opencode" | "complete" | "cancel" | "reset_text_choice" | "cuda_license", value: string];
   completeOnboarding: [mode: "account" | "byok" | "local" | "meetings" | "cloud-settings", key: string];
   accountCommand: [action: string, value: string];
@@ -255,7 +261,6 @@ export type SettingsArguments = {
   inputMonitoringCommand: [action: "check" | "request" | "open"];
   beginHotkeyCapture: [action: string];
   cancelHotkeyCapture: [];
-  setHotkeyActivationMode: [value: string];
   resetHotkey: [action: string];
   resetAllHotkeys: [];
   clearProvider: [];
@@ -275,7 +280,7 @@ export const preferenceMethods = [
   "setMode", "setLanguage", "setAutostart", "setHistoryEnabled", "setAutomaticUpdates",
   "selectMicrophone", "setRouteProviderId", "setRouteModelId", "setRouteEnabled",
   "setOpenCodeRouteModel",
-  "setLocalStreaming", "setLocalAsrCloudRefinement", "setHotkey", "setHotkeyActivationMode",
+  "setLocalStreaming", "setLocalAsrCloudRefinement", "setHotkey",
   "resetHotkey", "resetAllHotkeys", "useLocalAsr", "setRecordingVadEnabled",
 ] as const;
 export type PreferenceMethod = typeof preferenceMethods[number];

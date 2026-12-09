@@ -1,10 +1,119 @@
 import type { Page, Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { test, expect, settingsScenario } from "./settings-fixture";
-import { navigate, openSettings, closeSettings, openReviewSettings, openTranscriptionSettings, settingsDialog, openDisclosure, settingsSectionLabel } from "./settings-navigation";
+import { navigate, openSettings, closeSettings, openReviewSettings, openTranscriptionSettings, settingsDialog, openDisclosure, settingsSectionLabel, workspaceGroupFor, workspaceTitle } from "./settings-navigation";
 import type { Meeting, MeetingState } from "../src/meetings/bridge";
 
 settingsScenario({ locale: "en" }, () => {
+  test("one setup action tracks the models before enabling a new meeting", async ({ page }, testInfo) => {
+    await page.evaluate(() => {
+      const desktop = window.clarifyDesktop!;
+      desktop.separateMeetingWindow = true;
+      const rpc = desktop.call.bind(desktop);
+      const state: MeetingState = {
+        supported: true, setupReady: false, installStage: null, installProgress: 0,
+        active: null, partial: "", generating: null, summaryAvailable: false,
+        summaryPending: null, summaryError: null, summaryRevision: 0, libraryRevision: 0,
+        error: "", loopback: true,
+      };
+      const publish = (patch: Partial<MeetingState>) => {
+        Object.assign(state, patch);
+        (window as any).__testDesktop.state({ event: "meetings", state: { ...state } });
+      };
+      (window as any).__meetingSetup = publish;
+      desktop.call = async (channel, method, args) => {
+        if (channel !== "meetings") return rpc(channel, method, args);
+        if (method === "list") return [] as any;
+        if (method === "state") return { ...state } as any;
+        if (method === "install") {
+          publish({ installStage: "speech", installProgress: 25 });
+          return undefined as any;
+        }
+        throw new Error(`Unexpected meeting method: ${method}`);
+      };
+    });
+    await navigate(page, "Meetings");
+    const setup = page.getByRole("region", { name: "Set up meetings" });
+    const create = page.getByRole("button", { name: "New meeting" });
+    await expect(create).toBeHidden();
+    const download = setup.getByRole("button", { name: "Download models" });
+    await download.focus();
+    await page.keyboard.press("Enter");
+    await expect(setup.getByRole("progressbar", { name: "Downloading the transcription model…" })).toHaveAttribute("value", "25");
+
+    await page.evaluate(() => (window as any).__meetingSetup({ installStage: "speakers", installProgress: 45 }));
+    await expect(setup.getByRole("progressbar", { name: "Downloading the speaker model…" })).toHaveAttribute("value", "45");
+    await page.setViewportSize({ width: 640, height: 640 });
+    await expect(page.evaluate(() => document.documentElement.scrollWidth)).resolves.toBe(640);
+    await page.screenshot({ path: testInfo.outputPath("meetings-setup-compact.png") });
+
+    await page.evaluate(() => (window as any).__meetingSetup({ installStage: "overlap", installProgress: 70 }));
+    await expect(setup.getByRole("progressbar", { name: "Preparing models for overlapping speech…" })).toBeVisible();
+    await expect(create).toBeHidden();
+    await page.evaluate(() => (window as any).__meetingSetup({ installStage: null, setupReady: true, overlapInstalled: true }));
+    await expect(setup).toBeHidden();
+    await expect(create).toBeEnabled();
+    await expect(create).toBeFocused();
+  });
+
+  test("Meetings MCP setup copies connection details and returns keyboard focus", async ({ page }, testInfo) => {
+    await page.evaluate(() => {
+      const desktop = window.clarifyDesktop!;
+      const rpc = desktop.call.bind(desktop);
+      const state: MeetingState = {
+        supported: true, setupReady: true, installStage: null, installProgress: 0,
+        active: null, partial: "", generating: null, summaryAvailable: false,
+        summaryPending: null, summaryError: null, summaryRevision: 0, libraryRevision: 0,
+        error: "", loopback: true,
+      };
+      let failCopy = true;
+      (window as any).__mcpCopied = [];
+      desktop.call = async (channel, method, args) => {
+        if (channel !== "meetings") return rpc(channel, method, args);
+        if (method === "state") return state as any;
+        if (method === "list") return [] as any;
+        if (method === "copyMcpSetup") {
+          if (failCopy) {
+            failCopy = false;
+            throw new Error("clipboard unavailable");
+          }
+          (window as any).__mcpCopied.push(args[0]);
+          return undefined as any;
+        }
+        throw new Error(`Unexpected meeting method: ${method}`);
+      };
+    });
+    await navigate(page, "Meetings");
+    const trigger = page.getByRole("button", { name: "Set up MCP" });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Use meetings in an AI app" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("this profile");
+    for (const width of [640, 820, 1040]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect(page.evaluate(() => document.documentElement.scrollWidth)).resolves.toBe(width);
+      const bounds = await dialog.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(640);
+      await page.screenshot({ animations: "disabled", path: testInfo.outputPath(`meeting-mcp-${width}.png`) });
+    }
+    const codex = dialog.getByRole("button", { name: "Copy Codex command" });
+    await codex.click();
+    await expect(dialog.getByRole("alert")).toHaveText("Could not copy. Try again.");
+    await codex.click();
+    await expect(dialog.getByRole("status")).toHaveText("Copied to clipboard");
+    await dialog.getByRole("button", { name: "Copy configuration" }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__mcpCopied)).toEqual([
+      "codexCommand", "config",
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+
   test("meeting shortcut reopens the exact note from Home and summary requires an explicit stop choice", async ({ page }, testInfo) => {
     await page.evaluate(() => {
       const testWindow = window as any;
@@ -19,7 +128,7 @@ settingsScenario({ locale: "en" }, () => {
       };
       const other = { ...note, id: "other-note", title: "Other meeting", status: "completed" };
       let state: MeetingState = {
-        supported: true, installed: true, installing: false, installProgress: 0,
+        supported: true, setupReady: true, installStage: null, installProgress: 0,
         active: null, partial: "", generating: null, summaryAvailable: false,
         summaryPending: null, summaryError: null, summaryRevision: 0, libraryRevision: 0, error: "", loopback: false,
       };
@@ -63,7 +172,7 @@ settingsScenario({ locale: "en" }, () => {
     await expect(page.getByRole("textbox", { name: "My notes", exact: true })).toHaveValue("Keep this note.");
     await page.screenshot({ path: testInfo.outputPath("paused.png") });
     await page.evaluate(() => (window as any).__meetingStatus("recording"));
-    await expect(page.getByRole("button", { name: "Stop recording" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "End meeting" })).toBeEnabled();
     const notes = page.getByRole("tab", { name: "My notes" });
     await notes.focus();
     await page.keyboard.press("ArrowRight");
@@ -72,7 +181,7 @@ settingsScenario({ locale: "en" }, () => {
     await expect(page.getByText("The group approved the plan.", { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("recording.png") });
     await page.getByRole("tab", { name: "Generated notes" }).click();
-    const stopAndGenerate = page.getByRole("button", { name: "Stop & generate", exact: true });
+    const stopAndGenerate = page.getByRole("button", { name: "End & generate", exact: true });
     await expect(stopAndGenerate).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Model settings" })).toBeVisible();
     await page.evaluate(() => (window as any).__meetingState({ summaryAvailable: true }));
@@ -86,7 +195,8 @@ settingsScenario({ locale: "en" }, () => {
       ([method]: string[]) => ["stop", "stopAndGenerate", "summarize"].includes(method),
     ));
     expect(await stopRequests()).toEqual([]);
-    await page.getByLabel("Template").selectOption("decisions");
+    await page.getByRole("combobox", { name: "Template" }).click();
+    await page.getByRole("option", { name: "Decisions" }).click();
     await stopAndGenerate.click();
     expect(await stopRequests()).toEqual([["stopAndGenerate", "active-note", "decisions"]]);
     await expect(page.getByText("Saving the transcript before generating notes…")).toBeVisible();
@@ -99,6 +209,85 @@ settingsScenario({ locale: "en" }, () => {
     await page.evaluate(() => (window as any).__finishSummary());
     await expect(page.getByRole("heading", { name: "Decisions" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("generated.png") });
+  });
+
+  test("a missing Input Monitoring permission shows a translated error with its fix", async ({ page }, testInfo) => {
+    await page.evaluate(() => {
+      const testWindow = window as any;
+      const settings = testWindow.__testSettings;
+      const call = window.clarifyDesktop!.call.bind(window.clarifyDesktop!);
+      testWindow.__inputMonitoring = { status: "request", requests: [] as string[] };
+      const withStatus = (value: any) => value && typeof value === "object" && !Array.isArray(value)
+        ? { ...value, inputMonitoringStatus: testWindow.__inputMonitoring.status } : value;
+      testWindow.__testSettings = async (request: { method: string; args: unknown[] }) => {
+        if (request.method !== "inputMonitoringCommand") return withStatus(await settings(request));
+        testWindow.__inputMonitoring.requests.push(request.args[0]);
+        // macOS shows no prompt after an earlier denial; only System Settings can allow access.
+        if (request.args[0] === "request") testWindow.__inputMonitoring.status = "settings";
+        if (request.args[0] === "open" && testWindow.__inputMonitoring.grantOnOpen) testWindow.__inputMonitoring.status = "allowed";
+        return withStatus(await settings({ method: "snapshot", args: [] }));
+      };
+      window.clarifyDesktop!.call = async (channel, method, args) => {
+        if (channel === "settings" && (method === "savePreference" || method === "saveTextAction") && testWindow.__inputMonitoring.status !== "allowed") {
+          // Electron adds this prefix to every rejected IPC call.
+          throw new Error("Error invoking remote method 'clarify:call': Error: O macOS precisa da sua autorização para atalhos com Fn ou só modificadores.");
+        }
+        return call(channel, method, args);
+      };
+    });
+    await navigate(page, "Style");
+    await page.getByRole("combobox", { name: "Output language", exact: true }).click();
+    await page.getByRole("option", { name: "Español", exact: true }).click();
+    const alert = page.getByRole("alert");
+    const message = "macOS needs your permission for shortcuts that use Fn or only modifier keys.";
+    await expect(alert).toContainText(message);
+    await alert.getByRole("button", { name: "Allow global shortcuts" }).click();
+    // The notice stays until access is allowed, and the next step opens System Settings.
+    const open = alert.getByRole("button", { name: "Open Input Monitoring" });
+    await expect(open).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-error.png") });
+    await page.setViewportSize({ width: 640, height: 760 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-error-compact.png") });
+    await open.click();
+    await expect(open).toBeEnabled();
+    expect(await page.evaluate(() => (window as any).__inputMonitoring.requests)).toEqual(["request", "open"]);
+    await page.evaluate(() => { (window as any).__inputMonitoring.status = "allowed"; });
+    await expect(alert).toHaveCount(0);
+    // The failed change was not saved. The confirmation tells the user to make it again.
+    const allowed = page.locator(".settings-notice");
+    await expect(allowed).toHaveText("macOS allowed access. Make the change again.");
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-allowed-compact.png") });
+    await page.setViewportSize({ width: 1040, height: 760 });
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-allowed.png") });
+    await page.getByRole("combobox", { name: "Output language", exact: true }).click();
+    await page.getByRole("option", { name: "Español", exact: true }).click();
+    await expect(allowed).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Output language", exact: true })).toContainText("Español");
+
+    await page.evaluate(() => { (window as any).__inputMonitoring.status = "settings"; });
+    await navigate(page, "Actions");
+    await page.getByRole("button", { name: "New action", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New action", exact: true });
+    await editor.getByRole("textbox", { name: "Action name", exact: true }).fill("Summary");
+    await editor.getByRole("textbox", { name: "Action instructions", exact: true }).fill("Summarize the text.");
+    await editor.getByRole("button", { name: "Save action", exact: true }).click();
+    await expect(editor.getByRole("alert")).toContainText(message);
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-editor.png") });
+    // Access can be allowed before the click finishes. The confirmation must still appear.
+    await page.evaluate(() => { (window as any).__inputMonitoring.grantOnOpen = true; });
+    await editor.getByRole("button", { name: "Open Input Monitoring" }).click();
+    await expect(editor.locator(".settings-notice")).toHaveText("macOS allowed access. Make the change again.");
+    await page.screenshot({ path: testInfo.outputPath("input-monitoring-editor-allowed.png") });
+    // A newer local error replaces the confirmation.
+    const name = editor.getByRole("textbox", { name: "Action name", exact: true });
+    await name.fill("");
+    await editor.getByRole("button", { name: "Save action", exact: true }).click();
+    await expect(editor.getByRole("alert")).toBeVisible();
+    await expect(editor.locator(".settings-notice")).toHaveCount(0);
+    await name.fill("Summary");
+    await editor.getByRole("button", { name: "Save action", exact: true }).click();
+    await expect(editor.getByRole("alert")).toHaveCount(0);
   });
 });
 
@@ -164,7 +353,7 @@ for (const method of ["testMicrophone", "stopMicrophoneTest", "refreshMicrophone
       if (method === "refreshMicrophones" && await page.getByRole("combobox", { name: "Microfone", exact: true }).getAttribute("aria-expanded") === "true") await page.keyboard.press("Escape");
       await expect(navigation).toBeEnabled();
       await expect(navigation).toHaveCSS("opacity", before);
-      await expect(page.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeEnabled();
       await navigation.click();
       await expect(settingsDialog(page).getByRole("heading", { name: "Geral", exact: true })).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Microfone", exact: true })).toBeEnabled();
@@ -297,17 +486,17 @@ test("settings organization: tasks and action editors replace workflow destinati
   await closeSettings(page);
   const navigation = page.locator("aside nav");
   expect(await navigation.getByRole("button").evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label")))).toEqual([
-    "Início", "Reuniões", "Dicionário", "Snippets", "Estilo", "Ações", "Configurações",
+    "Início", "Biblioteca", "Escrita", "Reuniões", "Configurações",
   ]);
   await openSettings(page, "Ditado");
-  await expect(page.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeVisible();
   const settings = await openSettings(page, "Atalhos");
-  await expect(settings.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeVisible();
+  await expect(settings.getByText(/^Segure para ditar e solte para concluir/)).toBeVisible();
   await expect(settings.getByRole("heading", { name: "Atalhos do aplicativo", exact: true })).toBeVisible();
   await expect(settings.getByRole("button", { name: /^Atalho: (Reescrita|Tradução)$/ })).toHaveCount(0);
   await expect(settings.getByRole("combobox", { name: "Serviço", exact: true })).toHaveCount(0);
   await navigate(page, "Ditado");
-  await expect(page.getByRole("combobox", { name: "Modo de gravação", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeVisible();
 });
 
 test("settings organization: action Save and Cancel operate from the action catalog", async ({ page }) => {
@@ -372,7 +561,9 @@ test("settings organization: action Save and Cancel operate from the action cata
     await expect(settings.getByRole("button", { name: "Editar perfil de Reescrita" })).toBeVisible();
     await settings.getByRole("button", { name: "Configurar revisão na nuvem", exact: true }).click();
     await expect(settings.getByRole("combobox", { name: "Contexto da revisão", exact: true })).toContainText("Ditado na nuvem");
-    await settings.getByRole("tab", { name: "Serviços e modelos locais" }).click();
+    await page.evaluate(() => (window as any).__testDesktop.window("recording-setup", "services:groq"));
+    await expect(settings.getByRole("tab", { name: "Serviços e modelos locais" })).toHaveAttribute("aria-selected", "true");
+    await expect(settings.getByRole("combobox", { name: "Serviço na nuvem" })).toContainText("Groq");
     const sections = settings.getByRole("tabpanel").locator("section");
     await expect(sections.first()).toHaveAttribute("id", "local-models");
   });
@@ -912,7 +1103,7 @@ test("manual update is available in System and explains the pending restart", as
 
 test("integrated titlebar stays compact and close preserves unsaved changes", async ({ page }) => {
   await expect(page.locator(".sidebar-brand")).toContainText("Clarify");
-  await expect(page.locator(".sidebar-brand img")).toHaveCount(1);
+  await expect(page.locator(".sidebar-brand svg")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Minimizar", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Maximizar", exact: true })).toBeVisible();
   expect(await page.locator(".titlebar").evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await page.locator(".settings-window").evaluate(el => getComputedStyle(el).backgroundColor));
@@ -934,11 +1125,11 @@ test("page context stays in the header while tasks and Settings sections scroll"
   await page.setViewportSize({ width: 640, height: 520 });
   for (const name of ["Início", "Estilo", "Ações", "Dicionário", "Snippets"]) {
       await navigate(page, name);
-      const heading = page.getByRole("heading", { level: 1, name: name === "Início" ? "Bem-vindo de volta" : name, exact: true });
+      const heading = page.getByRole("heading", { level: 1, name: workspaceTitle(name), exact: true });
       const scroll = page.locator(".scroll-area");
       await expect(heading).toBeVisible();
       expect(await heading.evaluate(el => !!el.closest(".scroll-area"))).toBe(true);
-      const context = page.locator("aside nav").getByRole("button", { name, exact: true });
+      const context = page.locator("aside nav").getByRole("button", { name: workspaceGroupFor(name) ?? name, exact: true });
       await expect(context).toHaveAttribute("aria-current", "page");
       const top = (await context.boundingBox())!.y;
       await scroll.evaluate(el => { el.scrollTop = 100; });
@@ -1076,7 +1267,7 @@ test("microphone preview stops on navigation and all pages fit", async ({ page }
       for (const name of ["Ditado", "Estilo", "Ações", "Dicionário", "Snippets", "Início", "Geral", "Atalhos", "Modelos e serviços", "Privacidade", "Conta Clarify"]) {
             await navigate(page, name);
             const inSettings = await settingsDialog(page).isVisible();
-            await expect((inSettings ? settingsDialog(page) : page).getByRole("heading", { level: inSettings ? 2 : 1, name: inSettings ? settingsSectionLabel(name) : name === "Início" ? "Bem-vindo de volta" : name, exact: true })).toBeVisible();
+            await expect((inSettings ? settingsDialog(page) : page).getByRole("heading", { level: inSettings ? 2 : 1, name: inSettings ? settingsSectionLabel(name) : workspaceTitle(name), exact: true })).toBeVisible();
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
             if (inSettings) {
               const bounds = (await settingsDialog(page).boundingBox())!;
@@ -1112,7 +1303,7 @@ test("navigation preserves the page container, brightness and horizontal geometr
   });
   for (const name of ["Estilo", "Dicionário", "Snippets", "Início", "Estilo"]) {
       await navigate(page, name);
-      await expect(page.getByRole("heading", { level: 1, name: name === "Início" ? "Bem-vindo de volta" : name })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: workspaceTitle(name) })).toBeVisible();
       await expect(page.locator(".page")).toBeVisible();
     }
 
@@ -1493,7 +1684,7 @@ for (const dictionary of [true, false]) {
     await expect(search).toBeFocused();
     await search.fill("absent");
     await expect(page.getByText(dictionary ? "Nenhum termo encontrado." : "Nenhum snippet encontrado.", { exact: true })).toBeVisible();
-    await page.getByRole("heading", { level: 1, name: dictionary ? "Dicionário" : "Snippets", exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: "Biblioteca", exact: true }).click();
     await expect(search).toHaveCount(0);
     await expect(page.getByText("Signature", { exact: true })).toBeVisible();
     await searchToggle.click();

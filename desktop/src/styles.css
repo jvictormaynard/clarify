@@ -8,11 +8,23 @@
 @import "./styles/primitives.css";
 @import "./styles/provider-brands.css";
 
-@custom-variant dark (&:where(:root, :root *));
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) { @slot; }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+}
 
 @layer base {
   * { border-color: var(--border); }
   :where(svg.lucide[stroke-width="2"]) { stroke-width: 1.75; }
+}
+
+/* Clarify runs only in desktop windows. The control kit's phone sizes and
+   bottom-sheet dialogs below 640 px must not apply to a narrow desktop window,
+   such as the 540 px meeting window, so every window uses the desktop sizes. */
+@theme {
+  --breakpoint-sm: 0rem;
 }
 
 @theme inline {
@@ -32,11 +44,14 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-placeholder: var(--placeholder);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+  --color-destructive-solid: var(--destructive-solid);
   --color-destructive-foreground: var(--destructive);
   --color-icon-muted: var(--muted-foreground);
   --color-secondary-label: var(--muted-foreground);

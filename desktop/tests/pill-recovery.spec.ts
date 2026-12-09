@@ -70,4 +70,30 @@ test('pill recovery uses the current processing animation and distinct error pre
   await page.screenshot({ path: testInfo.outputPath('04-live-transcription.png'), omitBackground: true });
   await publish({ surface: 'processing', recording: false });
   await expect(partial).toHaveCount(0);
+
+  await page.setViewportSize({ width: 660, height: 272 });
+  await publish({ surface: 'idle', busy: false, recordingSetupAvailable: true,
+    recordingSetupMessage: 'recording_speech_install' });
+  await pill.focus();
+  const mic = pill.getByRole('button', { name: 'Iniciar gravação' });
+  await expect(mic).toBeDisabled();
+  await expect(mic).toHaveAccessibleDescription('Instale ou repare o modelo de transcrição local');
+  await pill.screenshot({ path: testInfo.outputPath('05-blocked-microphone.png'), omitBackground: true });
+
+  await publish({ feedbackVisible: true, recordingSetupFeedback: true, canOpenRecordingSetup: true,
+    feedbackOperationId: -1, feedbackTitle: 'recording_speech_install' });
+  const fix = pill.getByRole('button', { name: 'Corrigir configuração' });
+  await expect(fix).toBeVisible();
+  const label = pill.locator('.pill-feedback-label');
+  await expect(label).toHaveText('Instale ou repare o modelo de transcrição local');
+  await expect.poll(() => label.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await fix.focus();
+  await expect(fix).toBeFocused();
+  await pill.screenshot({ path: testInfo.outputPath('06-recording-setup.png'), omitBackground: true, animations: 'disabled' });
+  await page.keyboard.press('Enter');
+  expect(await calls()).toContain('openRecordingSetup');
+  await publish({ feedbackVisible: false, recordingSetupFeedback: false, recordingSetupAvailable: false,
+    recordingSetupMessage: '', canOpenRecordingSetup: false });
+  await pill.focus();
+  await expect(mic).toBeEnabled();
 });

@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import {
-  Settings2, Mic, Sparkles, Cpu, BookOpen, TextQuote, UserRound, House, Paintbrush, Shield, Smartphone, Info, NotebookPen,
+  Settings2, Mic, Sparkles, Cpu, BookOpen, TextQuote, UserRound, House, Paintbrush, Shield, Smartphone, Info, NotebookPen, PenLine,
 } from "lucide-react";
 import { meetingsLabel } from "../meetings/labels";
 
@@ -24,6 +24,21 @@ export const getSettingsSections = () => [
 ] as const;
 
 export type MainPageId = ReturnType<typeof getMainPages>[number]["id"];
+
+/**
+ * The sidebar shows task groups. A group with several pages shows them as tabs in
+ * its page header. Page IDs stay stable because preferences and commands use them.
+ */
+export const getNavigationGroups = () => [
+  { id: "home", label: t("Início"), icon: House, pages: ["history"] },
+  { id: "library", label: t("Biblioteca"), icon: BookOpen, pages: ["dictionary", "snippets"] },
+  { id: "writing", label: t("Escrita"), icon: PenLine, pages: ["style", "actions"] },
+  { id: "meetings", label: meetingsLabel("workspace"), icon: NotebookPen, pages: ["meetings"] },
+] as const satisfies readonly { id: string; label: string; icon: unknown; pages: readonly MainPageId[] }[];
+
+export type NavigationGroup = ReturnType<typeof getNavigationGroups>[number];
+export const navigationGroupOf = (page: MainPageId) =>
+  getNavigationGroups().find(group => (group.pages as readonly MainPageId[]).includes(page))!;
 export type SettingsSectionId = ReturnType<typeof getSettingsSections>[number]["id"];
 
 export type SettingsPage = ReturnType<typeof getMainPages>[number] | ReturnType<typeof getSettingsSections>[number];

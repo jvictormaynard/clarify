@@ -10,7 +10,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function gather(pc, timeout = 10000) {
   if (pc.iceGatheringState === 'complete') return;
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { cleanup(); reject(fail('ice_timeout')); }, timeout);
+    const timer = setTimeout(() => {
+      cleanup();
+      // WebKit can still be gathering after it has an advertised TURN route.
+      // Continue with the bounded SDP only when that relay is already usable.
+      const sdp = pc.localDescription?.sdp ?? '';
+      if (pc.signalingState !== 'closed' && /^a=candidate:.* typ relay\b/m.test(sdp)) resolve();
+      else reject(fail('ice_timeout'));
+    }, timeout);
     const check = () => { if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); } };
     const cleanup = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', check); };
     pc.addEventListener('icegatheringstatechange', check); check();
@@ -114,7 +121,8 @@ class ComputerChannel {
   }
 }
 
-const signedPayload = (ticket, host, sdp) => bytes({ticket, host, sdp});
+// Match the existing RTCSessionDescription wire order across native bridges.
+const signedPayload = (ticket, host, {type, sdp}) => bytes({ticket, host, sdp: {type, sdp}});
 async function hostAnswer({ ticket, host, offer, privateKey, iceServers = [], relay = false, dispatch, onClose }) {
   const pc = new RTCPeerConnection({iceServers, iceTransportPolicy: relay ? 'relay' : 'all'});
   pc.ondatachannel = ({channel}) => {
@@ -194,7 +202,7 @@ async function answerComputer({signal, ticket, host, privateKey, dispatch, relay
 
 let nativePeer;
 window.clarifyRTC = Object.freeze({
- async connect(host, key) {
+ async connect(host, key, relay) {
    if (nativePeer) throw Error('already_connected');
    let retired = false;
    const signal = (action, fields = {}) => window.webkit.messageHandlers.signal.postMessage({action, ...fields});
@@ -203,7 +211,7 @@ window.clarifyRTC = Object.freeze({
      retired = true; nativePeer = null;
      void window.webkit.messageHandlers.signal.postMessage({event:'closed'}).catch(() => {});
    };
-   const peer = await connectComputer({signal, host, pinnedPublicKey:key, onClose});
+   const peer = await connectComputer({signal, host, pinnedPublicKey:key, relay:relay === true, onClose});
    if (retired) { peer.pc.close(); throw Error('response_uncertain'); }
    nativePeer = peer;
  },

@@ -1,3 +1,4 @@
+import { RotateCcw } from "lucide-react";
 import { ShortcutButton } from "../components/shortcut-button";
 import { electron } from "../platform";
 import { t } from "../i18n";
@@ -13,15 +14,19 @@ export function ShortcutsPage({ controller }: SettingsPageProps) {
         {t("Atalhos indisponíveis ({v0})", {v0: state.hotkeyUnavailable.map(item => item.split("+").map(shortcutKeyName).join("+")).join(", ")})}
       </p>}
       {state.hotkeyActions.filter(item => !["rewrite_hotkey", "translation_hotkey"].includes(item.id)).map((item) => (
-        <Row key={item.id} title={t(item.id === "toggle_visibility" && electron() ? "Expandir / recolher dock" : item.label)}>
+        <Row key={item.id}
+          title={t(item.id === "toggle_visibility" && electron() ? "Expandir / recolher dock" : item.label)}
+          hint={item.id === "recording_hotkey" ? t("dictation_shortcut_hint") : undefined}>
           <div className="inline-actions">
             <ShortcutButton label={t(item.label)} display={item.display || item.definition?.display}
               onClick={event => setCapture(item.id, event.currentTarget)} />
             <Button
-              variant="ghost"
+              variant="quiet"
+              size="icon"
               aria-label={t("Restaurar {name}", { name: item.label })}
+              title={t("Restaurar")}
               onClick={() => void run("resetHotkey", item.id)}
-            >{t("Restaurar")}</Button>
+            ><RotateCcw aria-hidden="true" /></Button>
           </div>
         </Row>
       ))}

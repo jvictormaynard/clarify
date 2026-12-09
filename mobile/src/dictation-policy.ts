@@ -28,7 +28,8 @@ export function dictationPolicyOptions(policy: DictationPolicy | undefined, cata
   return {
     modes: dictationModes.map(mode => ({ ...mode, supported: !!capabilities?.explicit_dictation_policy &&
       capabilities.cleanup_levels?.includes(mode.value) === true })),
-    compatibilityLabel: mode && mode !== 'clarity' && mode !== 'preserve' ? dictationPolicyLabel(mode) : undefined,
+    // Action is a current choice with its own row; only retired modes need the read-only row.
+    compatibilityLabel: mode && mode !== 'clarity' && mode !== 'preserve' && mode !== 'action' ? dictationPolicyLabel(mode) : undefined,
     actionsSupported: capabilities?.dictation_actions === true,
     actions: catalog?.textActions.filter(action => action.enabled && action.kind !== 'translation')
       .map(action => ({ ...action, selectable: action.ready })) ?? [],

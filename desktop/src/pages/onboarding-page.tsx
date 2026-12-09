@@ -160,7 +160,7 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
       <div className="onboarding-heading">
         {step === "language" && <div className="setup-brand"><ClarifyLogo size={36} /><span>Clarify</span></div>}
         <h1 ref={heading} tabIndex={-1}>{t(titles[step])}</h1>
-        {step !== "speech" && <p className="hint">{t({ welcome: "setup_rewriting_hint", language: "setup_interface_hint", purpose: "setup_purpose_hint", account: "setup_clarify_account_hint", text: provider === "opencode" ? "setup_free_models_hint" : provider === "chatgpt" ? "setup_subscription_hint" : "setup_connect_hint", install: "setup_install_hint" }[step])}</p>}
+        <p className="hint">{t({ welcome: "setup_rewriting_hint", language: "setup_interface_hint", purpose: "setup_purpose_hint", account: "setup_clarify_account_hint", speech: cloudSpeechSetup ? "setup_cloud_speech_hint" : "setup_speech_hint", text: provider === "opencode" ? "setup_free_models_hint" : provider === "chatgpt" ? "setup_subscription_hint" : "setup_connect_hint", install: "setup_install_hint" }[step])}</p>
       </div>
       <div className="setup-body">
         {step !== "text" && (error || setup?.error) && <p className="error setup-error" role="alert">{t(error || setup?.error || "")}</p>}
@@ -196,7 +196,7 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
           ].map(({ id, title, hint, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={setupChoice === id} disabled={pending}
             className="setup-choice" onClick={() => setProvider(id === "openai" && setupChoice === "openai" ? provider : id)}><span className="setup-provider-brand"><Icon /></span><span><strong>{t(title)}</strong><small>{t(hint)}</small></span><span className="setup-radio" aria-hidden="true">{setupChoice === id && <Check size={12} />}</span></button>)}
         </div>}
-        {step === "speech" && (cloudSpeechSetup ? <p>{t("setup_cloud_speech_hint")}</p> : <>
+        {step === "speech" && !cloudSpeechSetup && <>
           <Picker label={t("setup_languages")} value={language} options={state.languages.map(id => ({ id, label: id === "auto" ? t("setup_auto_language") : new Intl.DisplayNames([state.uiLanguage || "en"], { type: "language" }).of(id) || id }))}
             onChange={async id => { if (id !== language && await command("recommend", { language: id })) setLanguage(id); }} disabled={pending} />
           <div className="setup-recommendation setup-speech-card">
@@ -215,7 +215,7 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
             {speechDescription && <p className="hint">{t(speechDescription)}</p>}
             <Button variant="text" disabled={pending} onClick={() => void command("recommend")}>{t("setup_check_again")}</Button>
           </SettingsDisclosure>
-        </>)}
+        </>}
         {step === "text" && <>
           <div className="setup-provider-section">
             <p className="setup-field-label" id="setup-provider-label">{t("setup_text_service")}</p>

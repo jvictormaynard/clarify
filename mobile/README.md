@@ -754,6 +754,12 @@ The mobile source and build workflows are in this repository. The existing
 `codex/ios-testflight` delivery branch remains available for manual checks.
 Release preparation and automatic validation use `main`.
 
+## Design system
+
+The [mobile design system](docs/design-system.md) defines the tokens, shared
+components, motion rules and composition rules for every app screen. Tokens are
+in `src/components/design-system.ts`; components are in `src/components/ui.tsx`.
+
 ## Development
 
 Google, Microsoft and GitHub use the same account form during setup and later

@@ -6,12 +6,11 @@ import base64
 import binascii
 from collections import deque
 from collections.abc import Callable
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from functools import partial
-import json
 import logging
 import os
 from pathlib import Path
@@ -24,6 +23,8 @@ import time
 import uuid
 
 import requests
+
+from clarify.mcp import meeting_setup
 
 from local_asr import (
     LocalASRCancelledError,
@@ -43,9 +44,12 @@ from provider_adapters import OpenAICompatibleAdapter, is_keyless_loopback_url
 from provider_http import CancellationToken, ProviderHttpClient
 from provider_types import ProviderConnection, RewriteRequest
 from workflow_config import WorkflowScope
+from workflows import SelectionDisposition
 
 try:
     from . import meeting_overlap
+    from .meeting_store import MeetingStore
+    from .meeting_sync import MeetingSync
     from .macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from .meeting_source_labels import (
         BIN_MS,
@@ -66,6 +70,8 @@ try:
     )
 except ImportError:
     import meeting_overlap
+    from meeting_store import MeetingStore
+    from meeting_sync import MeetingSync
     from macos_meeting_audio import SystemAudioError, SystemAudioTap, load_system_audio
     from meeting_source_labels import (
         BIN_MS,
@@ -87,7 +93,6 @@ except ImportError:
 
 
 LOG = logging.getLogger(__name__)
-ACTIVE = ("starting", "recording", "paused", "finalizing")
 WINDOW_SECONDS = 60
 MAX_SECONDS = 4 * 60 * 60
 MAX_TEXT = 64 * 1024
@@ -107,8 +112,6 @@ TEMPLATES = {
     "followup": "Write a concise follow-up with Overview and Action items. Give an owner "
     "and date only when the source gives them.",
 }
-COLUMNS = """id, title, created_at AS createdAt, updated_at AS updatedAt,
-    started_at AS startedAt, duration, status, source, error, summary <> '' AS hasSummary"""
 
 
 def windows_cpu_count():
@@ -129,6 +132,14 @@ def windows_cpu_count():
     return os.cpu_count() or 1
 
 
+def light_cpu_threads():
+    if sys.platform == "win32":
+        available = windows_cpu_count()
+        if available <= WINDOWS_LIGHT_CPU_LIMIT:
+            return available
+    return None
+
+
 def mix_pcm16(microphone, system):
     frames = len(system) // 2
     return struct.pack(
@@ -144,293 +155,6 @@ def mix_pcm16(microphone, system):
 
 class MeetingError(Exception):
     """A stable message code safe to send to the desktop renderer."""
-
-
-def now_ms():
-    return time.time_ns() // 1_000_000
-
-
-class MeetingStore:
-    def __init__(self, path: Path):
-        self.path = path
-        if os.name != "nt":
-            try:
-                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            except FileExistsError:
-                pass
-        with closing(self.connect()) as db, db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS meetings (
-                    id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
-                    notes TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',
-                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-                    started_at INTEGER, duration REAL NOT NULL DEFAULT 0,
-                    status TEXT NOT NULL DEFAULT 'draft', source TEXT NOT NULL DEFAULT 'mic',
-                    error TEXT NOT NULL DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS meetings_recent ON meetings(updated_at DESC, id);
-                CREATE TABLE IF NOT EXISTS meeting_segments (
-                    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
-                    start REAL NOT NULL, end REAL NOT NULL, text TEXT NOT NULL,
-                    speaker_turns TEXT NOT NULL DEFAULT '',
-                    PRIMARY KEY (meeting_id, start)
-                );
-                CREATE TABLE IF NOT EXISTS meeting_speakers (
-                    meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
-                    speaker INTEGER NOT NULL, name TEXT NOT NULL,
-                    PRIMARY KEY (meeting_id, speaker)
-                );
-                CREATE TABLE IF NOT EXISTS meeting_overlap_recovery (
-                    meeting_id TEXT PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
-                    view TEXT NOT NULL
-                );
-            """)
-            if not any(
-                column[1] == "speaker_turns"
-                for column in db.execute("PRAGMA table_info(meeting_segments)")
-            ):
-                db.execute(
-                    "ALTER TABLE meeting_segments ADD COLUMN speaker_turns TEXT NOT NULL DEFAULT ''"
-                )
-            db.execute(
-                "UPDATE meetings SET status = 'interrupted', error = 'capture_interrupted' "
-                "WHERE status IN (?, ?, ?, ?)",
-                ACTIVE,
-            )
-
-    def connect(self, *, timeout=2):
-        db = sqlite3.connect(self.path, timeout=timeout)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
-        db.execute("PRAGMA secure_delete = ON")
-        return db
-
-    @staticmethod
-    def entry(row):
-        return {**dict(row), "hasSummary": bool(row["hasSummary"])} if row else None
-
-    def list(self, query, offset):
-        # LIKE treats input as data, including '%' and '_'.
-        needle = (
-            "%"
-            + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            + "%"
-        )
-        with closing(self.connect()) as db:
-            rows = db.execute(
-                f"""SELECT {COLUMNS} FROM meetings
-                WHERE title LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\'
-                    OR summary LIKE ? ESCAPE '\\' OR EXISTS (
-                        SELECT 1 FROM meeting_segments s
-                        WHERE s.meeting_id = meetings.id AND s.text LIKE ? ESCAPE '\\'
-                    ) OR EXISTS (
-                        SELECT 1 FROM meeting_overlap_recovery r, json_each(r.view, '$.turns') t
-                        WHERE r.meeting_id = meetings.id
-                        AND json_extract(t.value, '$.text') LIKE ? ESCAPE '\\'
-                    )
-                ORDER BY updated_at DESC, id LIMIT 50 OFFSET ?""",
-                (needle, needle, needle, needle, needle, offset),
-            )
-            return [self.entry(row) for row in rows]
-
-    def get(self, meeting_id, *, detail=True, before=float("inf"), overlap=None):
-        columns = COLUMNS + (", notes, summary" if detail else "")
-        with closing(self.connect()) as db:
-            # Read the metadata and segment set from the same transaction.
-            db.execute("BEGIN")
-            row = self.entry(
-                db.execute(
-                    f"SELECT {columns} FROM meetings WHERE id = ?", (meeting_id,)
-                ).fetchone()
-            )
-            if row is not None and detail:
-                recovery = db.execute(
-                    "SELECT view FROM meeting_overlap_recovery WHERE meeting_id = ?",
-                    (meeting_id,),
-                ).fetchone()
-                view = meeting_overlap.merge_views(
-                    json.loads(recovery["view"]) if recovery else None, overlap
-                )
-                original, projected = [], []
-                for item in db.execute(
-                    """SELECT start, end, text, speaker_turns FROM meeting_segments
-                       WHERE meeting_id = ? AND start < ? ORDER BY start""",
-                    (meeting_id, before),
-                ):
-                    block = dict(item)
-                    turns = block.pop("speaker_turns")
-                    mixed = json.loads(turns) if turns else [block]
-                    original.extend(mixed)
-                    if view:
-                        projected.extend(view["blocks"].get(str(block["start"]), mixed))
-                if view:
-                    row["originalSegments"] = original
-                    row["segments"] = sorted(
-                        projected + view["turns"], key=lambda turn: turn["start"]
-                    )
-                else:
-                    row["segments"] = original
-                row["speakers"] = dict(
-                    db.execute(
-                        "SELECT speaker, name FROM meeting_speakers WHERE meeting_id = ?",
-                        (meeting_id,),
-                    )
-                )
-            return row
-
-    def create(self):
-        meeting_id = str(uuid.uuid4())
-        stamp = now_ms()
-        with closing(self.connect()) as db, db:
-            db.execute(
-                "INSERT INTO meetings(id, created_at, updated_at) VALUES (?, ?, ?)",
-                (meeting_id, stamp, stamp),
-            )
-        return self.get(meeting_id)
-
-    def save(self, meeting_id, patch):
-        # Only the coordinator's validated editable columns reach this statement.
-        fields = ", ".join(f"{key} = ?" for key in patch)
-        with closing(self.connect()) as db, db:
-            return (
-                db.execute(
-                    f"UPDATE meetings SET {fields}, updated_at = ? WHERE id = ?",
-                    (*patch.values(), now_ms(), meeting_id),
-                ).rowcount
-                == 1
-            )
-
-    def capture_state(
-        self, meeting_id, status, *, source=None, error="", recovery=None
-    ):
-        with closing(self.connect()) as db, db:
-            db.execute(
-                """UPDATE meetings SET status = ?, error = ?,
-                   source = coalesce(?, source), updated_at = ?,
-                   started_at = CASE WHEN ? = 'recording'
-                                THEN coalesce(started_at, ?) ELSE started_at END
-                   WHERE id = ?""",
-                (status, error, source, now_ms(), status, now_ms(), meeting_id),
-            )
-            if recovery is not None:
-                self._save_overlap(db, meeting_id, recovery)
-        return self.get(meeting_id, detail=False)
-
-    @staticmethod
-    def _save_overlap(db, meeting_id, recovery):
-        saved = db.execute(
-            "SELECT view FROM meeting_overlap_recovery WHERE meeting_id = ?",
-            (meeting_id,),
-        ).fetchone()
-        view = meeting_overlap.merge_views(
-            json.loads(saved["view"]) if saved else None, recovery
-        )
-        db.execute(
-            """INSERT INTO meeting_overlap_recovery(meeting_id, view) VALUES (?, ?)
-               ON CONFLICT(meeting_id) DO UPDATE SET view = excluded.view""",
-            (meeting_id, json.dumps(view, ensure_ascii=False)),
-        )
-
-    def save_overlap(self, meeting_id, recovery):
-        # Optional archival can retry at the next checkpoint if SQLite is busy.
-        with closing(self.connect(timeout=0.05)) as db, db:
-            self._save_overlap(db, meeting_id, recovery)
-
-    def checkpoint(self, meeting_id, start, duration, text, turns=()):
-        with closing(self.connect()) as db, db:
-            if text:
-                db.execute(
-                    """INSERT INTO meeting_segments(meeting_id, start, end, text, speaker_turns)
-                       VALUES (?, ?, ?, ?, ?)
-                       ON CONFLICT(meeting_id, start) DO UPDATE SET end = excluded.end,
-                           text = excluded.text, speaker_turns = excluded.speaker_turns""",
-                    (meeting_id, start, duration, text, self._turn_revision(turns)),
-                )
-            db.execute(
-                "UPDATE meetings SET duration = ? WHERE id = ?", (duration, meeting_id)
-            )
-
-    def annotate(self, meeting_id, start, end, text, turns):
-        with closing(self.connect()) as db, db:
-            db.execute(
-                """UPDATE meeting_segments SET speaker_turns = ?
-                   WHERE meeting_id = ? AND start = ? AND end = ? AND text = ?""",
-                (json.dumps(turns, ensure_ascii=False), meeting_id, start, end, text),
-            )
-
-    @staticmethod
-    def _turn_revision(turns):
-        return json.dumps(turns, ensure_ascii=False) if turns else ""
-
-    def revise_speakers(self, meeting_id, updates, accepts, *, status):
-        """Change only unchanged checkpoint rows while the capture owns them."""
-        with closing(self.connect(timeout=0.05)) as db, db:
-            # Acquire the writer slot before checking ownership. Stop and Resume
-            # use this database to change status, so they cannot overtake a commit.
-            db.execute("BEGIN IMMEDIATE")
-            if not accepts():
-                return []
-            revised = [
-                db.execute(
-                    """UPDATE meeting_segments SET speaker_turns = ?
-                       WHERE meeting_id = ? AND start = ? AND end = ? AND text = ?
-                         AND speaker_turns = ? AND EXISTS (
-                             SELECT 1 FROM meetings WHERE id = ? AND status = ?
-                         )""",
-                    (
-                        self._turn_revision(turns),
-                        meeting_id,
-                        start,
-                        end,
-                        text,
-                        self._turn_revision(previous),
-                        meeting_id,
-                        status,
-                    ),
-                ).rowcount
-                == 1
-                for start, end, text, previous, turns in updates
-            ]
-            if not accepts():
-                db.rollback()
-                return []
-            return revised
-
-    def name_speaker(self, meeting_id, speaker, name):
-        with closing(self.connect()) as db, db:
-            if name:
-                db.execute(
-                    """INSERT INTO meeting_speakers(meeting_id, speaker, name) VALUES (?, ?, ?)
-                       ON CONFLICT(meeting_id, speaker) DO UPDATE SET name = excluded.name""",
-                    (meeting_id, speaker, name),
-                )
-            else:
-                db.execute(
-                    "DELETE FROM meeting_speakers WHERE meeting_id = ? AND speaker = ?",
-                    (meeting_id, speaker),
-                )
-
-    def store_summary(self, meeting, summary):
-        with closing(self.connect()) as db, db:
-            return (
-                db.execute(
-                    """UPDATE meetings SET summary = ?, updated_at = ?
-                   WHERE id = ? AND title = ? AND notes = ? AND summary = ?""",
-                    (
-                        summary,
-                        now_ms(),
-                        meeting["id"],
-                        meeting["title"],
-                        meeting["notes"],
-                        meeting["summary"],
-                    ),
-                ).rowcount
-                == 1
-            )
-
-    def delete(self, meeting_id):
-        with closing(self.connect()) as db, db:
-            db.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
 
 
 def configured_summary(metadata, config):
@@ -556,6 +280,7 @@ class Capture:
     outcome: str = "completed"
     error: str = ""
     last_input: float = field(default_factory=time.monotonic)
+    level: float = 0.0
     worker: threading.Thread | None = None
     speaker_abort: threading.Event = field(default_factory=threading.Event)
     speaker_context: tuple | SourceContext = ()
@@ -596,6 +321,8 @@ class Meetings:
         installer=None,
         loopback=None,
         before_capture: Callable[[threading.Event], None] | None = None,
+        account=None,
+        sync=None,
     ):
         self.path = path
         self.backend = backend
@@ -613,8 +340,6 @@ class Meetings:
             path.parent / "meeting-models", self.installer
         )
         self.speaker_invalid = False
-        self.speaker_install = False
-        self.overlap_install = False
         self.overlap_assets = SpeakerAssets(
             path.parent / "meeting-models",
             self.installer,
@@ -645,7 +370,11 @@ class Meetings:
         self.partial = ""
         self.partial_turns = []
         self.install_job = None
+        self.install_stage = None
         self.install_progress = 0
+        self.install_error = ""
+        self.verified_models = {}
+        self.check_existing_models = False
         self.invalid_install = False
         self.summary_job = None
         self.summary_error = None
@@ -654,6 +383,31 @@ class Meetings:
         self.error = ""
         self.interrupted_id = None
         self.pending_recovery = {}
+        self.sync = sync
+        self.sync_revision = 0
+        if self.sync is None and account is not None:
+            self.sync = MeetingSync(
+                self._sync_store, account, changed=self._sync_changed
+            )
+            # Account deletion removes this device's synchronized copies.
+            account.meeting_sync = self.sync
+        if self.sync is not None:
+            self.sync.start()
+
+    def _sync_store(self):
+        # The first access creates and migrates the store; serialize it with
+        # the Qt thread so the worker cannot run a second initialization.
+        with self.lock:
+            return self.store
+
+    def _sync_changed(self):
+        with self.lock:
+            self.library_revision += 1
+            self.sync_revision += 1
+
+    def _sync_kick(self):
+        if self.sync is not None:
+            self.sync.kick()
 
     @property
     def store(self):
@@ -687,16 +441,14 @@ class Meetings:
 
     def state(self):
         with self.lock:
+            self._check_installed_models()
             return {
                 "supported": self.supported,
-                "installed": self.installed(),
-                "speakersInstalled": self.speakers_ready(),
-                "installingSpeakers": self.speaker_install,
-                "overlapSupported": self.overlap_supported(),
                 "overlapInstalled": self.overlap_ready(),
-                "installingOverlap": self.overlap_install,
-                "installing": self.install_job is not None,
+                "setupReady": self.setup_ready(),
+                "installStage": self.install_stage,
                 "installProgress": self.install_progress,
+                "installError": self.install_error,
                 "active": self.active,
                 "partial": self.partial,
                 "partialTurns": self.partial_turns,
@@ -717,8 +469,13 @@ class Meetings:
                 "libraryRevision": self.library_revision,
                 "error": self.error,
                 "captureId": self.capture.lease_id if self.capture else None,
+                "level": self.capture.level
+                if self.capture and not self.capture.end.is_set()
+                else 0,
                 "interruptedId": self.interrupted_id,
                 "releasing": bool(self.media_lease and not self.capture),
+                # Received meetings change the list without a local edit.
+                "syncRevision": self.sync_revision,
             }
 
     def list(self, query, offset):
@@ -783,7 +540,7 @@ class Meetings:
 
     def create(self):
         with self.lock:
-            meeting = self.store.create()
+            meeting = self.store.create(self.sync.owner() if self.sync else "")
             self.library_revision += 1
             return meeting
 
@@ -801,6 +558,7 @@ class Meetings:
             if not self.store.save(meeting_id, patch):
                 raise MeetingError("meeting_missing")
             self.library_revision += 1
+            self._sync_kick()
             return self.get(meeting_id)
 
     def delete(self, meeting_id):
@@ -815,16 +573,7 @@ class Meetings:
             self.pending_recovery.pop(meeting_id, None)
             if self.interrupted_id == meeting_id:
                 self.interrupted_id = None
-
-    def install(self):
-        with self.lock:
-            if not self.supported:
-                raise MeetingError("model_unsupported")
-            if self.busy or not self.allowed():
-                raise MeetingError("capture_busy")
-            self.error, self.install_progress = "", 0
-            cancel = self.install_job = threading.Event()
-            threading.Thread(target=self._install, args=(cancel,), daemon=True).start()
+            self._sync_kick()
 
     def speakers_ready(self):
         return (
@@ -844,67 +593,178 @@ class Meetings:
             and self.overlap_embedding_assets.available()
         )
 
-    def install_speakers(self):
-        self._install_meeting_model(overlap=False)
+    def model_stages(self):
+        yield "speech"
+        if light_cpu_threads() is None:
+            yield "speakers"
+        if self.overlap_supported():
+            yield "overlap"
 
-    def install_overlap(self):
-        self._install_meeting_model(overlap=True)
+    @staticmethod
+    def _model_signature(paths):
+        signature = []
+        for path in paths:
+            info = path.stat()
+            signature.append(
+                (
+                    info.st_dev,
+                    info.st_ino,
+                    info.st_size,
+                    info.st_mtime_ns,
+                    info.st_ctime_ns,
+                )
+            )
+        return tuple(signature)
 
-    def _install_meeting_model(self, *, overlap):
+    def missing_models(self):
+        for stage in self.model_stages():
+            if (stage == "speech" and self.invalid_install) or (
+                stage == "speakers" and self.speaker_invalid
+            ):
+                yield stage
+                continue
+            verified = self.verified_models.get(stage)
+            if verified:
+                paths, signature = verified
+                try:
+                    if signature == self._model_signature(paths):
+                        continue
+                except OSError:
+                    pass
+            yield stage
+
+    def setup_ready(self):
+        return (
+            self.supported
+            and self.install_job is None
+            and not any(self.missing_models())
+        )
+
+    def _initial_state(self):
         with self.lock:
-            if overlap and (not self.overlap_supported() or not self.speakers_ready()):
-                raise MeetingError("overlap_unavailable")
-            if not self.installed():
-                raise MeetingError("model_required")
+            if not self.verified_models and not self.install_error:
+                self.check_existing_models = True
+            return self.state()
+
+    def _check_installed_models(self):
+        # Defer the automatic check until the app is idle. Only the worker hashes files.
+        if not self.check_existing_models or self.busy or not self.allowed():
+            return
+        self.check_existing_models = False
+        if not self.installed():
+            return
+        stages = tuple(self.missing_models())
+        if (
+            stages
+            and ("speakers" not in stages or self.speakers_ready())
+            and ("overlap" not in stages or self.overlap_ready())
+        ):
+            self._begin_setup(stages, repair=False)
+
+    def install(self):
+        with self.lock:
+            if not self.supported:
+                raise MeetingError("model_unsupported")
             if self.busy or not self.allowed():
                 raise MeetingError("capture_busy")
-            self.error, self.install_progress = "", 0
-            cancel = self.install_job = threading.Event()
-            self.speaker_install = not overlap
-            self.overlap_install = overlap
-            threading.Thread(
-                target=self._download_meeting_model, args=(cancel, overlap), daemon=True
-            ).start()
+            stages = tuple(self.missing_models())
+            if stages:
+                self._begin_setup(stages, repair=True)
 
-    def _download_meeting_model(self, cancel, overlap):
+    def _begin_setup(self, stages, *, repair):
+        self.check_existing_models = False
+        self.error = self.install_error = ""
+        self.install_progress = 0
+        self.install_stage = stages[0] if repair else "verify"
+        cancel = self.install_job = threading.Event()
+        threading.Thread(
+            target=self._install,
+            args=(cancel, stages, repair),
+            name="MeetingModelSetup",
+            daemon=True,
+        ).start()
+
+    def _install(self, cancel, stages, repair):
+        errors = {
+            "speech": "model_install_failed",
+            "speakers": "speakers_install_failed",
+            "overlap": "overlap_install_failed",
+        }
+
         def progress(_stage, current, total):
             with self.lock:
                 self.install_progress = int(100 * current / total)
 
         try:
-            if overlap:
-                assets_to_install = (self.overlap_assets, self.overlap_embedding_assets)
-                total = sum(assets.model.size for assets in assets_to_install)
-                installed = 0
-                for assets in assets_to_install:
-                    try:
-                        assets.verify(cancel)
-                    except ValueError:
-                        assets.install(
-                            lambda stage, current, _size: progress(
-                                stage, installed + current, total
-                            ),
-                            cancel,
-                        )
-                    installed += assets.model.size
-                    progress("", installed, total)
-            else:
-                self.speaker_assets.install(progress, cancel)
+            for stage in stages:
+                if cancel.is_set():
+                    break
+                if repair:
+                    with self.lock:
+                        self.install_stage, self.install_progress = stage, 0
+                if stage == "speech":
+                    paths = self.installer.installation_paths()
+                    if repair:
+                        self._install_speech(cancel, progress)
+                        signature = self._model_signature(paths)
+                    else:
+                        signature = self._model_signature(paths)
+                        self.installer.verify(cancel_check=cancel.is_set)
+                else:
+                    assets = (
+                        (self.speaker_assets,)
+                        if stage == "speakers"
+                        else (self.overlap_assets, self.overlap_embedding_assets)
+                    )
+                    paths = tuple(asset.path for asset in assets)
+                    signature = self._prepare_assets(
+                        assets, cancel, progress if repair else None
+                    )
+                if cancel.is_set():
+                    break
+                if signature != self._model_signature(paths):
+                    raise OSError("Model files changed during verification")
+                with self.lock:
+                    self.verified_models[stage] = paths, signature
+                    if stage == "speech":
+                        self.invalid_install = False
+                    elif stage == "speakers":
+                        self.speaker_invalid = False
         except LocalASRCancelledError:
             pass
         except Exception:
             with self.lock:
-                self.error = (
-                    "overlap_install_failed" if overlap else "speakers_install_failed"
-                )
-        else:
-            if not overlap:
-                with self.lock:
-                    self.speaker_invalid = False
+                self.install_error = errors[stage] if repair else "model_check_failed"
         finally:
             with self.lock:
-                self.install_job = None
-                self.speaker_install = self.overlap_install = False
+                self.install_job = self.install_stage = None
+
+    def _prepare_assets(self, required, cancel, progress):
+        total = sum(assets.model.size for assets in required)
+        installed = 0
+        signatures = []
+        for assets in required:
+            if cancel.is_set():
+                raise LocalASRCancelledError("Meeting setup cancelled")
+            path = (assets.path,)
+            try:
+                signature = self._model_signature(path)[0]
+                assets.verify(cancel)
+            except (OSError, ValueError):
+                if progress is None:
+                    raise
+                assets.install(
+                    lambda stage, current, _size: progress(
+                        stage, installed + current, total
+                    ),
+                    cancel,
+                )
+                signature = self._model_signature(path)[0]
+            signatures.append(signature)
+            installed += assets.model.size
+            if progress is not None:
+                progress("", installed, total)
+        return tuple(signatures)
 
     def name_speaker(self, meeting_id, speaker, name):
         name = name.strip()
@@ -920,34 +780,21 @@ class Meetings:
             ):
                 raise MeetingError("speaker_missing")
             self.store.name_speaker(meeting_id, speaker, name)
+            self._sync_kick()
             return self.get(meeting_id)
 
-    def _install(self, cancel):
-        def progress(stage, current, total):
-            if stage.startswith("download:"):
-                name = stage.removeprefix("download:")
-                before = weights["runtime"] if name == "model" else 0
-                with self.lock:
-                    self.install_progress = int(
-                        99 * (before + current) / sum(weights.values())
-                    )
+    def _install_speech(self, cancel, progress):
+        weights = {
+            name: self.installer.asset(name).size for name in ("runtime", "model")
+        }
+        total = sum(weights.values())
 
-        try:
-            weights = {
-                name: self.installer.asset(name).size for name in ("runtime", "model")
-            }
-            self.installer.install(callback=progress, cancel_event=cancel)
-            with self.lock:
-                self.invalid_install = False
-                self.install_progress = 100
-        except LocalASRCancelledError:
-            pass
-        except Exception:
-            with self.lock:
-                self.error = "model_install_failed"
-        finally:
-            with self.lock:
-                self.install_job = None
+        def report(stage, current, _total):
+            if stage.startswith("download:"):
+                before = weights["runtime"] if stage == "download:model" else 0
+                progress(stage, 99 * (before + current), 100 * total)
+
+        self.installer.install(callback=report, cancel_event=cancel)
 
     def cancel_install(self):
         with self.lock:
@@ -960,7 +807,7 @@ class Meetings:
                 raise MeetingError("capture_busy")
             if self.summary_job and self.summary_job[0] == meeting_id:
                 raise MeetingError("summary_busy")
-            if not self.installed():
+            if not self.setup_ready():
                 raise MeetingError("model_required")
             if source != "mic" and not (source == "system" and self.loopback):
                 raise MeetingError("source_unsupported")
@@ -1000,13 +847,11 @@ class Meetings:
         capture.windows_channels = (
             sys.platform == "win32" and source == "system" and self.system_audio is None
         )
-        if capture.windows_channels or (sys.platform == "win32" and source == "mic"):
-            available = windows_cpu_count()
-            if available <= WINDOWS_LIGHT_CPU_LIMIT:
-                capture.light_threads = available
-                capture.packets = queue.Queue(WINDOWS_LIGHT_PENDING_PACKETS)
-                if capture.mix_windows_channels:
-                    self.active["lightMode"] = True
+        capture.light_threads = light_cpu_threads()
+        if capture.light_threads is not None:
+            capture.packets = queue.Queue(WINDOWS_LIGHT_PENDING_PACKETS)
+            if capture.mix_windows_channels:
+                self.active["lightMode"] = True
         if meeting["status"] == "paused" and capture.light_threads is None:
             capture.speaker_context = self.speaker_context
         capture.overlap = overlap
@@ -1104,6 +949,13 @@ class Meetings:
                     (pcm, microphone, valid_system_frames, received)
                 )
                 capture.last_input = received
+                peak = max(
+                    abs(sample)
+                    for channel in (pcm, microphone)
+                    if channel is not None
+                    for (sample,) in struct.iter_unpack("<h", channel)
+                )
+                capture.level = peak / 32768
                 if (
                     self.active["source"] == "system"
                     and system_audio
@@ -2130,6 +1982,7 @@ class Meetings:
                     self.interrupted_id = capture.meeting_id
             if outcome == "completed" and capture.summary:
                 self._summarize_saved_capture(capture.meeting_id, *capture.summary)
+            self._sync_kick()
 
     def generate(self, meeting_id, template):
         with self.lock:
@@ -2191,6 +2044,7 @@ class Meetings:
                 if not cancel.cancelled:
                     if self.store.store_summary(meeting, summary):
                         self.summary_revision += 1
+                        self._sync_kick()
                     else:
                         error = "summary_changed"
         except MeetingError as failure:
@@ -2217,6 +2071,8 @@ class Meetings:
             )
 
     def shutdown(self):
+        if self.sync is not None:
+            self.sync.stop()
         self.cancel_install()
         self.interrupt()
         with self.lock:
@@ -2229,15 +2085,13 @@ class Meetings:
     def dispatch(self, request):
         reply = {"id": request["id"]}
         methods = {
-            "state": (self.state, ()),
+            "state": (self._initial_state, ()),
             "list": (self.list, (str, int)),
             "get": (self.get, (str,)),
             "create": (self.create, ()),
             "save": (self.save, (str, dict)),
             "delete": (self.delete, (str,)),
             "install": (self.install, ()),
-            "installSpeakers": (self.install_speakers, ()),
-            "installOverlap": (self.install_overlap, ()),
             "nameSpeaker": (self.name_speaker, (str, int, str)),
             "cancelInstall": (self.cancel_install, ()),
             "start": (self.start, (str, str)),
@@ -2252,6 +2106,7 @@ class Meetings:
             "interrupt": (self.interrupt_from_renderer, (str, str, str)),
             "summarize": (self.generate, (str, str)),
             "copy": (self.copy_text, (str,)),
+            "copyMcpSetup": (self.copy_mcp_setup, (str,)),
         }
         method, args = request.get("method"), request.get("args")
         if (
@@ -2286,7 +2141,13 @@ class Meetings:
             if self.capture and self.capture.lease_id == lease_id:
                 self.interrupt(meeting_id, reason)
 
+    def copy_mcp_setup(self, target):
+        if target not in ("codexCommand", "config"):
+            raise MeetingError("invalid_meeting")
+        self.copy_text(meeting_setup(self.path.parent)[target])
+
     def copy_text(self, text):
         if len(text.encode("utf-8")) > 2 * 1024 * 1024 or "\x00" in text:
             raise MeetingError("meeting_text_limit")
-        self.copy(text)
+        if self.copy(text) == SelectionDisposition.PRESERVED:
+            raise MeetingError("meeting_copy_failed")

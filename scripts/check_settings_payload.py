@@ -61,6 +61,7 @@ def verify_computer_payload(executable: Path) -> None:
     required = {
         "computer_host",
         "computer_cloudflare",
+        "computer_library",
         "computer_processing",
         "computer_relay_client",
         "computer_relay_protocol",

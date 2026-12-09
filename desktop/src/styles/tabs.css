@@ -9,43 +9,76 @@
 }
 
 .segmented-tabs-list {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-shrink: 0;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  background: var(--secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  gap: 24px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+
+/* When the tabs do not fit, the edge that hides a tab fades out. */
+@property --tabs-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --tabs-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes segmented-tabs-fade {
+  from { --tabs-fade-start: 0px; --tabs-fade-end: 32px; }
+  to { --tabs-fade-start: 32px; --tabs-fade-end: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  .segmented-tabs-list {
+    mask-image: linear-gradient(to right, transparent, var(--foreground) var(--tabs-fade-start), var(--foreground) calc(100% - var(--tabs-fade-end)), transparent);
+    animation: segmented-tabs-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+  .segmented-tabs-list:has(:focus-visible) { mask-image: none; }
 }
 
 .segmented-tab {
-  flex: 1;
+  flex: 0 0 auto;
   min-width: 0;
-  min-height: 36px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  padding: 10px 0 12px;
+  border: 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-body);
-  font-weight: 500;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+  font-weight: 550;
+  line-height: 20px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: color var(--duration-hover) ease;
 }
 
 .segmented-tab:hover,
 .segmented-tab[data-active] { color: var(--foreground); }
-.segmented-tab[data-active] { background: var(--card); border-color: var(--border); }
+
+/* The same sliding underline as page tabs. */
+.segmented-tabs-indicator {
+  position: absolute;
+  bottom: -1px;
+  left: var(--active-tab-left);
+  width: var(--active-tab-width);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--foreground);
+  transition-property: left, width;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) { .segmented-tabs-indicator { transition: none; } }
 .segmented-tab:focus-visible,
 .segmented-tabs-panel:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .segmented-tabs-panel[hidden] { display: none; }
 
 
+/* The 2 px padding keeps focus rings visible. Negative margins put the padding
+   and the scrollbar lane outside the column, so cards align with the tab rule. */
 .segmented-tabs-panel {
   gap: var(--space-6);
   overflow: auto;
   overscroll-behavior: contain;
   padding: 2px;
+  margin-inline: -2px calc(-2px - var(--app-scrollbar-width));
   scrollbar-gutter: stable;
 }
 .segmented-tabs-panel > .settings-section { margin: 0; }

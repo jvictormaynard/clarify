@@ -3,7 +3,7 @@ import { Button, Confirm } from "../components/ui";
 import { setUiLanguage } from "../i18n";
 import { MeetingEditor, saveMeetingDrafts } from "../pages/meetings-page";
 import { meetingError, meetingText as m } from "../pages/meetings-copy";
-import { electron } from "../platform";
+import { electron, nativeTrafficLights } from "../platform";
 import { meetingStopFromDock, useMeetings } from "./bridge";
 
 export function MeetingQuitDialog() {
@@ -66,13 +66,16 @@ export function MeetingWindow() {
     return unsubscribe;
   }, []);
 
-  return <main className="meetings-page meeting-window scroll-area" lang={locale}>
+  const nativeChrome = nativeTrafficLights();
+  return <main className="meetings-page meeting-window scroll-area" lang={locale} data-native-chrome={nativeChrome || undefined}>
+    {nativeChrome && <div className="meeting-window-drag" data-desktop-drag-region aria-hidden="true" />}
     {error && <p className="error" role="alert">{meetingError(error)}</p>}
     {target && state && <MeetingEditor key={target} id={target} state={state}
       onDeleted={id => {
         setTarget(current => current === id ? undefined : current);
         void electron()?.window("closeMeeting", id).catch(() => {});
       }}
+      openSetup={() => void electron()?.window("meetingSetup").catch(() => setError("model_required"))}
       openModels={() => void electron()?.window("meetingModels").catch(() => setError("summary_setup"))} />}
     <MeetingQuitDialog />
   </main>;

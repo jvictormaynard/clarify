@@ -199,7 +199,9 @@ class KeyboardViewController: UIInputViewController {
   var keySizing: KeyboardKeySizing { .current }
   private lazy var keys = KeyGridView(frame: .zero, sizing: keySizing)
   private var requestedNumbersAndPunctuation = false
-  private let typing = TypingAssistant(autocorrectionEnabled: false)
+  private lazy var typing = TypingAssistant(autocorrectionEnabled: false, spelling: makeSpelling())
+  // Tests replace the system dictionaries, which a fresh simulator may not have loaded.
+  func makeSpelling() -> SpellingDictionary { SystemSpelling() }
   private var typingVocabularyRevision = -1
   private var typingVocabularyCheckedAt = Date.distantPast
   private let suggestions = UIStackView()

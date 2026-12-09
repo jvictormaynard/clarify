@@ -37,6 +37,15 @@ def signaling_server(address, control):
                 )
             except Exception:
                 status, value = 403, {"error": "signaling_rejected"}
+            self._send_json(status, value)
+
+        def do_GET(self):
+            if self.path == "/health":
+                self._send_json(200, {"status": "ok"})
+            else:
+                self._send_json(404, {"error": "not_found"})
+
+        def _send_json(self, status, value):
             encoded = json.dumps(value).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")

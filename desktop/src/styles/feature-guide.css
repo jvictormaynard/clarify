@@ -71,10 +71,10 @@
 @media(prefers-reduced-motion: reduce) { .feature-guide-dialog *, .guide-tooltip { animation: none !important; transition: none !important; } .guide-reveal { clip-path: none; } .guide-copy-icon { opacity: 0; } .guide-check-icon { opacity: 1; } }
 
 /* Compact horizontal introductions; examples are decorative, full guides remain under Info. */
-.feature-guide-card { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, .95fr); height: 252px; overflow: hidden; border: 0; border-radius: var(--radius-2xl); color: #fff; }
+.feature-guide-card { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, .95fr); height: 184px; overflow: hidden; border: 0; border-radius: var(--radius-card); color: #fff; }
 .guide-card-copy { position: relative; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; justify-content: center; }
 .guide-card-text { animation: guide-copy-in 180ms ease-out; }
-.guide-card-text h3 { margin: 0 0 8px; font-size: 20px; font-weight: 500; line-height: 1.3; text-wrap: balance; }
+.guide-card-text h3 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; text-wrap: balance; }
 .guide-card-text p { margin: 0; color: #e0e6e9; font-size: 13px; line-height: 1.6; }
 .guide-card-progress { display: flex; gap: 2px; margin-top: 12px; }
 .guide-card-progress button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius); cursor: pointer; outline-offset: 2px; }
@@ -82,8 +82,8 @@
 .guide-card-progress button span { width: 20px; height: 3px; background: #ffffff40; border-radius: 4px; transition: background 180ms ease; }
 .guide-card-progress button[aria-pressed="true"] span { background: #fff; }
 .guide-card-visual { position: relative; min-width: 0; overflow: hidden; }
-.guide-card-frame { position: absolute; width: 400px; height: 300px; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.8); }
+.guide-card-frame { position: absolute; width: 400px; height: 300px; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.6); }
 .guide-card-scene { height: 100%; animation: guide-step-next 220ms var(--interaction-spring-ease); }
 .guide-card-frame .guide-scene { padding: 24px; }
-@media(max-width:900px) { .feature-guide-card { grid-template-columns: minmax(0, 1fr) 220px; height: 240px; } .guide-card-copy { padding: 20px; } .guide-card-frame { transform: translate(-50%, -50%) scale(.62); } .guide-card-text h3 { font-size: 18px; } }
+@media(max-width:900px) { .feature-guide-card { grid-template-columns: minmax(0, 1fr) 220px; height: 184px; } .guide-card-copy { padding: 20px; } .guide-card-frame { top: calc(50% + 20px); transform: translate(-50%, -50%) scale(.46); } .guide-card-text h3 { font-size: 18px; } }
 @media(prefers-reduced-motion:reduce) { .feature-guide-card * { animation: none !important; transition: none !important; } }

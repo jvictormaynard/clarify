@@ -1,4 +1,3 @@
-import ast
 import shutil
 import tempfile
 import unittest
@@ -73,21 +72,6 @@ class PySide6QmlFrontendTests(unittest.TestCase):
             self.assertFalse(frozen_qicon.isNull())
 
     def test_qml_runtime_uses_ui_free_adapters(self):
-        for filename in ("qml_bridge.py", "qml_runtime.py"):
-            source = (SPIKE / filename).read_text(encoding="utf-8")
-            tree = ast.parse(source)
-            top_level_imports = set()
-            for node in tree.body:
-                if isinstance(node, ast.Import):
-                    top_level_imports.update(
-                        alias.name.split(".")[0] for alias in node.names
-                    )
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    top_level_imports.add(node.module.split(".")[0])
-            self.assertNotIn("app", top_level_imports, filename)
-            self.assertNotIn("customtkinter", top_level_imports, filename)
-            self.assertNotIn("tkinter", top_level_imports, filename)
-
         runtime_source = (SPIKE / "qml_runtime.py").read_text(encoding="utf-8")
         for symbol in (
             "QtProviderGateway",

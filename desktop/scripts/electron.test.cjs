@@ -160,7 +160,12 @@ test('meeting capture permission is scoped to an admitted recording and the work
     let display;
     e.handlers.display({frame:settings.webContents.mainFrame, audioRequested:true, videoRequested:true, userGesture:true}, value => display = value);
     assert.equal(display, null);
-    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first"}}\n');
+    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.2}}\n');
+    e.handlers['clarify:renderer-ready'](sender(pill));
+    const lastDockStatus = () => pill.messages.findLast(message => message.value?.event === 'meeting-status').value.state;
+    assert.deepEqual(lastDockStatus(), {id: 'one', status: 'recording', level: 0.2});
+    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.4}}\n');
+    assert.equal(lastDockStatus().level, 0.4);
     assert.equal(permit(settings), false);
     e.handlers['clarify:window'](sender(settings), 'meetingAudioReleased', 'first');
     const stale = e.handlers['clarify:call'](sender(settings), 'meetings', 'start', ['one', 'mic']);
@@ -192,7 +197,7 @@ test('early meeting open reaches the workspace with the latest note and dock sto
 });
 test('macOS retains one right-aligned meeting window as the only capture owner', async () => {
   const e = fakeElectron(), input = new PassThrough(), output = new PassThrough();
-  const {windows, bridge} = await startHost(e, input, output, e.passiveWindow, 'darwin', null);
+  const {windows, bridge} = await startHost(e, input, output, e.passiveWindow, 'darwin', null, null);
   const {settings, pill} = windows;
   const sender = win => ({sender: win.webContents, senderFrame: win.webContents.mainFrame});
   const ready = win => e.handlers['clarify:renderer-ready'](sender(win));
@@ -211,11 +216,24 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     assert.equal(e.app.activationPolicy, 'accessory');
     ready(settings);
     ready(pill);
-    input.write('{"window":"settings-show"}\n');
-    assert.equal(e.app.activationPolicy, 'regular');
     assert.equal(settings.options.title, 'Clarify Settings');
     assert.equal(settings.options.skipTaskbar, false);
-    command(settings, 'openMeeting', 'note-a');
+    assert.throws(() => command(settings, 'newMeeting'), /Invalid window control/);
+    assert.throws(() => command(pill, 'newMeeting', 'other-note'), /Invalid pill control/);
+    input.write('{"event":"meetings","state":{"setupReady":false,"active":null}}\n');
+    command(pill, 'newMeeting');
+    assert.deepEqual(JSON.parse(sent.trim().split('\n').at(-1)), {event: 'meetings-open'});
+    input.write('{"window":"meetings-show"}\n');
+    assert.equal(settings.isVisible(), true);
+    assert.equal(windows.meeting, undefined);
+    input.write('{"window":"settings-hide"}\n');
+    input.write('{"event":"meetings","state":{"setupReady":true,"active":null}}\n');
+    const create = command(pill, 'newMeeting');
+    assert.equal(command(pill, 'newMeeting'), create);
+    assert.equal(windows.meeting, undefined);
+    assert.deepEqual(JSON.parse(sent.trim().split('\n').at(-1)), {id: 1, channel: 'meetings', method: 'create', args: []});
+    input.write('{"id":1,"result":{"id":"note-a"}}\n');
+    await create;
     const editor = windows.meeting;
     assert.deepEqual(editor.getBounds(), {x: 1380, y: 0, width: 540, height: 820});
     assert.equal(editor.options.alwaysOnTop, false);
@@ -225,13 +243,17 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     assert.equal(editor.isVisible(), false);
     ready(editor);
     assert.equal(editor.isVisible(), true);
+    assert.equal(e.app.activationPolicy, 'regular');
+    assert.equal(settings.isVisible(), false);
+    assert.equal(permit(editor), false);
     assert.deepEqual(editor.messages.at(-1), {topic: 'clarify:window-event', value: 'meeting-editor', target: 'note-a'});
     for (const method of ['start', 'startWithOverlap', 'feed', 'stop', 'resume']) {
       assert.throws(() => call(settings, method, ['note-a', 'mic']), /Invalid renderer channel/);
     }
+    assert.throws(() => call(editor, 'install', []), /Invalid renderer channel/);
     assert.throws(() => call(editor, 'start', ['another-note', 'mic']), /capture_unavailable/);
     const opening = call(editor, 'startWithOverlap', ['note-a', 'system']);
-    input.write('{"event":"meetings","state":{"active":{"id":"note-a","status":"starting"},"captureId":"lease"}}\n{"id":1,"result":{"captureId":"lease"}}\n');
+    input.write('{"event":"meetings","state":{"active":{"id":"note-a","status":"starting"},"captureId":"lease"}}\n{"id":2,"result":{"captureId":"lease"}}\n');
     await opening;
     assert.match(sent, /"method":"startWithOverlap"/);
     assert.equal(permit(settings), false);
@@ -247,6 +269,12 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     assert.equal(prevented, true);
     assert.equal(editor.isVisible(), false);
     assert.equal(e.app.activationPolicy, 'accessory');
+    const beforeReopen = sent;
+    command(pill, 'newMeeting');
+    assert.equal(editor.isVisible(), true);
+    assert.equal(editor.messages.at(-1).target, 'note-a');
+    assert.equal(sent, beforeReopen);
+    editor.close();
     call(pill, 'open', []);
     assert.match(sent, /"event":"meetings-open"/);
     input.write('{"window":"meetings-show"}\n');
@@ -342,7 +370,13 @@ test('Windows puts a resizable meeting editor on the current monitor and restore
     assert.equal(editor.messages.at(-1).target, 'active-note');
     editor.close();
     const interruption = {event: 'meetings-interruption-opened', meetingId: 'active-note'};
-    send({event: 'meetings', state: {active: null, interruptedId: 'active-note'}});
+    const interrupted = {active: null, interruptedId: 'active-note'};
+    send({event: 'meetings', state: {...interrupted, setupReady: false}});
+    send({window: 'settings-hide'});
+    send({window: 'meetings-show'});
+    assert.equal(settings.isVisible(), true);
+    assert.equal(editor.isVisible(), false);
+    send({event: 'meetings', state: {...interrupted, setupReady: true}});
     assert.equal(editor.isVisible(), false);
     assert.equal(commands.some(({event}) => event === interruption.event), false);
     send({window: 'settings-hide'});
@@ -391,6 +425,11 @@ test('Windows grants microphone and loopback only to the detached editor and its
     for (const [method, args] of [['start', ['note', 'mic']], ['resume', ['note']], ['feed', ['note', 'AAE=', false, 'mic']]]) {
       assert.throws(() => call(settings, method, args), /Invalid renderer channel/);
     }
+    assert.throws(() => call(settings, 'copy', ['arbitrary text']), /Invalid renderer channel/);
+    assert.throws(() => call(editor, 'copyMcpSetup', ['config']), /Invalid renderer channel/);
+    const setupCopy = call(settings, 'copyMcpSetup', ['config']);
+    reply(null);
+    await setupCopy;
     assert.throws(() => call(editor, 'start', ['other', 'mic']), /capture_unavailable/);
     assert.equal(audio(editor), false);
     assert.equal(displayPermission(editor), false);
@@ -549,7 +588,7 @@ test('macOS pill follows the usable area when entering and leaving fullscreen', 
   const {windows: {pill}, bridge} = await startHost(e, input, output, null, 'darwin', id => {
     assert.equal(id, 42);
     return workArea;
-  });
+  }, null);
   try {
     assert.deepEqual(pill.workspaces, {
       visible: true,
@@ -587,8 +626,18 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   assert.equal(pill.options.focusable, false); assert.equal(pill.options.webPreferences.sandbox, true);
   input.write('{"event":"workflow","state":{"surface":"recording"}}\n');
   assert.equal(pill.focusable, false); assert.equal(pill.focused, undefined);
+  input.write('{"event":"workflow","state":{"surface":"idle","recordingSetupFeedback":true,"feedbackVisible":true}}\n');
+  assert.equal(pill.focusable, true); assert.equal(pill.focused, undefined);
+  input.write('{"event":"recording-setup","page":"services:groq"}\n');
+  assert.equal(settings.messages.at(-1).value, 'recording-setup');
+  assert.equal(settings.messages.at(-1).target, 'services:groq');
   input.write('{"event":"workflow","state":{"surface":"translation_picker"}}\n');
   assert.equal(pill.focusable, true); assert.equal(pill.focused, true);
+  input.write('{"event":"workflow","state":{"surface":"voice_result"}}\n');
+  input.write('{"event":"meetings","state":{"active":{"status":"recording","id":"note"}}}\n');
+  assert.equal(pill.focusable, false); assert.equal(pill.focused, false);
+  input.write('{"event":"meetings","state":{"active":null}}\n');
+  assert.equal(pill.focusable, true); assert.equal(pill.focused, false);
   input.write('{"event":"workflow","state":{"surface":"idle"}}\n');
   assert.equal(pill.focusable, false);
   input.write('{"window":"pill-hide"}\n'); assert.equal(pill.visible, true);
@@ -677,6 +726,17 @@ test('preload exposes the native meeting capability and revokes hidden-window pl
 });
 
 const webRTCModule = import('../electron/webrtc-transport.mjs');
+
+test('bounded ICE gathering keeps a relay candidate already in the SDP', async () => {
+  const { gather } = await webRTCModule;
+  const peer = candidate => Object.assign(new EventTarget(), {
+    iceGatheringState: 'gathering',
+    localDescription: { type: 'offer', sdp: 'v=0\r\n' + candidate + '\r\n' },
+  });
+  const relay = 'a=candidate:1 1 udp 100 192.0.2.1 50000 typ relay';
+  await gather(peer(relay), 0);
+  await assert.rejects(() => gather(peer(relay.replace('typ relay', 'typ host')), 0), /ice_timeout/);
+});
 
 class Channel {
   readyState='open'; bufferedAmount=0; sent=[];

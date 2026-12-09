@@ -73,7 +73,7 @@ function useClarifyState() {
     }
     finally { setAccountBusy(false); await refreshAccount(); }
   }, [refreshAccount]);
-  const computerCommand = useCallback(async (action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'disconnect') => {
+  const computerCommand = useCallback(async (action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'refresh-internet' | 'disconnect') => {
     const request = ++accountRequest.current;
     setAccountBusy(true);
     try {

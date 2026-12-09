@@ -27,7 +27,7 @@ export function LibraryEditor({ open, title, snippet = false, valid, error, dirt
           }
         }}>
         <div><DialogTitle className="library-editor-title">{title}</DialogTitle>
-          <DialogDescription className="library-editor-description">{t("Use Salvar para aplicar ou Descartar para cancelar.")}</DialogDescription></div>
+          <DialogDescription className="library-editor-description">{t("Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.")}</DialogDescription></div>
         <div className="library-editor-fields">{children}</div>
         {(error || closeBlocked) && <p className="error" role="alert">{error || t("Aplique ou cancele o editor antes de fechar.")}</p>}
         <div className="library-editor-actions">

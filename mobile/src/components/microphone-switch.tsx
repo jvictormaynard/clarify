@@ -4,10 +4,11 @@ import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import Core from '../../modules/clarify-core';
 import { t } from '../i18n';
 import { isBusy, report, useClarify } from '../state/clarify';
-import { Card, ui, usePalette } from './ui';
+import { Card, IconTile, space, type, ui, useLargeText, usePalette } from './ui';
 
-export function MicrophoneSwitch({ compact = false }: { compact?: boolean } = {}) {
+export function MicrophoneSwitch({ compact = false, bare = false }: { compact?: boolean; bare?: boolean } = {}) {
   const c = usePalette();
+  const large = useLargeText();
   const { state, account, accountBusy, activate, activating, refresh } = useClarify();
   const pending = useRef(false);
   const [requested, setRequested] = useState<boolean | null>(null);
@@ -26,16 +27,23 @@ export function MicrophoneSwitch({ compact = false }: { compact?: boolean } = {}
   const enabled = requested ?? state.sessionActive;
   const toggle = <Switch accessibilityLabel={t("Ativar Clarify")} accessibilityState={{ busy: changing }} value={enabled}
         disabled={blocked} onValueChange={value => void change(value)}
-        style={{ alignSelf: 'center', marginHorizontal: 8 }} />;
+        style={{ alignSelf: 'center' }} />;
   if (compact) return toggle;
-  return <Card style={{ paddingVertical: 12 }}>
-    <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={[ui.body, { fontWeight: '600', color: c.text }]}>{(enabled ? t('Microfone ativo') : t('Ativar Clarify'))}</Text>
+  const copy = <View style={{ flex: large ? undefined : 1, minWidth: 0, gap: 2 }}>
+        <Text style={[type.headline, { color: c.text }]}>{(enabled ? t('Microfone ativo') : t('Ativar Clarify'))}</Text>
         <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.muted }]}>{enabled ? t('O Clarify está ativo para receber ditados do teclado.') : t('Ative o Clarify antes de usar o microfone do teclado.')}</Text>
-      </View>
-      {toggle}
-      {changing && <ActivityIndicator size="small" color={c.accent} style={{ marginLeft: 4 }} />}
+      </View>;
+  // At accessibility sizes the text takes the full width and the switch moves under it.
+  const row = large
+    ? <View style={{ gap: space.sm, alignItems: 'flex-start' }}>
+      {copy}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>{toggle}{changing && <ActivityIndicator size="small" color={c.accent} />}</View>
     </View>
-  </Card>;
+    : <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+      <IconTile icon={enabled ? 'mic.fill' : 'mic.slash'} size={40} tint={enabled ? c.background : c.muted} background={enabled ? c.text : c.accentSoft} />
+      {copy}
+      {changing && <ActivityIndicator size="small" color={c.accent} />}
+      {toggle}
+    </View>;
+  return bare ? row : <Card style={{ paddingVertical: space.sm }}>{row}</Card>;
 }

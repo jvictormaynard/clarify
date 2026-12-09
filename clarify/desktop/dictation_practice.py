@@ -57,9 +57,16 @@ class PracticeController:
         self._pending_start = None
         self._guided_shortcut_test = guided_shortcut_test
         self._shortcut_test = "idle"
+        self._phase = workflow.state.phase
         workflow.subscribe(self._on_state)
 
     def _on_state(self, _state):
+        previous, self._phase = self._phase, _state.phase
+        if self._phase in {
+            WorkflowPhase.MICROPHONE_UNAVAILABLE,
+            WorkflowPhase.FAILED,
+        } or (previous is WorkflowPhase.RECORDING and self._phase is not previous):
+            self._held = False
         if self.open and self.identity() != self._identity:
             self._invalidate_identity()
         if _state.phase is WorkflowPhase.READY and self._pending_start is not None:
@@ -73,6 +80,8 @@ class PracticeController:
                 and not self.readiness()
             ):
                 self._start_now()
+            else:
+                self._held = False
         self._notify()
 
     def _invalidate_identity(self):
@@ -108,6 +117,10 @@ class PracticeController:
         ):
             return "practice_busy"
         return self.readiness()
+
+    @property
+    def holding_recording_shortcut(self) -> bool:
+        return self._held
 
     @property
     def busy(self) -> bool:
@@ -220,11 +233,12 @@ class PracticeController:
 
     def _start_now(self):
         generation = self._generation
-        if self.workflow.dispatch(StartDictation(None, "prompt", self.language())):
-            if generation == self._generation and self.identity() == self._identity:
-                self._operation_id = self.workflow.state.operation_id
-            else:
-                self.workflow.cancel_active()
+        if not self.workflow.dispatch(StartDictation(None, "prompt", self.language())):
+            self._held = False
+        elif generation == self._generation and self.identity() == self._identity:
+            self._operation_id = self.workflow.state.operation_id
+        else:
+            self.workflow.cancel_active()
 
     def handle_hotkey(self, action):
         if not self.open:
@@ -243,21 +257,26 @@ class PracticeController:
                 if self.workflow.state.phase is WorkflowPhase.RECORDING
                 else "start"
             )
-        elif action == "recording_hold_press" and not self._held:
+        elif action == "recording_hold_press" and not (
+            self._held or self.busy or self._blocked()
+        ):
             self._held = True
             self.command("start")
         elif action == "recording_hold_release":
             if self._held:
                 self._held = False
                 self.command("cancel" if self._pending_start is not None else "stop")
-        elif action == "escape":
+        elif action == "escape" or (action == "recording_hold_discard" and self._held):
             self.command("cancel")
         # Consume every workflow shortcut while this safe destination is open.
         return True
 
 
 def practice_readiness(
-    settings, can_start, local_model_ready=lambda _model, _device: False
+    settings,
+    can_start,
+    local_model_ready=lambda _model, _device: False,
+    recording_setup=None,
 ):
     """Read persisted route readiness without testing credentials or capturing audio."""
     if (
@@ -273,6 +292,18 @@ def practice_readiness(
     account = settings.accountState
     if account.get("busy") or account.get("pending") or settings.hotkeyCaptureAction:
         return "practice_busy"
+    if recording_setup is not None:
+        problem = recording_setup()
+        if problem is None:
+            return ""
+        message, page = problem
+        if not page:
+            return "practice_busy"
+        if page == "account":
+            return "practice_session"
+        if message == "recording_speech_install":
+            return "practice_model"
+        return "practice_configuration"
     if account.get("managed") or account.get("signedIn"):
         # The provider/account owner revalidates session and quota on processing.
         if not account.get("signedIn"):

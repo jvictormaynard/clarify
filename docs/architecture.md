@@ -208,7 +208,10 @@ host lock; changed file identities invalidate it. Full integrity verification
 still precedes native loading.
 
 Meetings use the same pinned Nemotron model and recognition language. The
-Electron workspace acquires audio only after the Qt engine accepts a user start
+Meetings page installs the missing transcription and speaker models in one
+operation. It also installs the overlap models on supported Mac computers.
+The controller verifies existing assets before it starts a new recording.
+Windows Light mode requires only the transcription model. The Electron workspace acquires audio only after the Qt engine accepts a user start
 or resume. It matches the configured microphone by its device name. The audio
 worklet sends bounded mono PCM packets over the local child pipe. On Windows,
 combined capture sends synchronized microphone and loopback packets. At Start
@@ -230,14 +233,34 @@ release the streams. Desktop dictation and meeting capture have mutually exclusi
 admission. Meetings reserve the native engine across transcript segments, so a
 paired phone cannot start a second session on the same model between segments.
 
-`clarify/desktop/meetings.py` owns capture, checkpoints and the profile's
-`meetings.sqlite3`. It saves transcripts and notes with no audio files.
+`clarify/desktop/meetings.py` owns capture and checkpoint timing.
+`clarify/desktop/meeting_store.py` owns the profile's `meetings.sqlite3` and the
+saved transcript view. It saves transcripts and notes with no audio files.
+The optional `clarify.mcp` subprocess uses the same reader with a read-only
+SQLite connection. Desktop builds route `--meeting-mcp` to this subprocess
+entry point before starting Qt or acquiring the desktop lock. Only the desktop
+writer initializes and recovers the store.
+Meeting sync runs in the background for a signed-in account, like account
+history; there is no setting. `clarify/desktop/meeting_sync.py` runs one worker
+thread for all network calls. The Qt thread only reads the signed-in account and
+schedules a sync at most every 15 seconds after local edits. Each upload is a
+version 1 meeting document, zlib-compressed and base64-encoded within the
+service's 320 KiB record limit. `server/cloud/service/meeting_sync.py` validates
+the document and keeps a per-account revision cursor and tombstones. At sign-in,
+local meetings without an account join the signed-in account. SQLite triggers
+advance a content version for each synchronized edit. Uploads, received copies
+and deletions use the same store transactions. The last accepted upload wins.
+A pending local edit or deletion is not replaced by a received copy or deletion.
+A deletion removes received copies; the computer that recorded the meeting keeps
+it as a local meeting. Received copies are visible only while their account is
+signed in. The desktop records that account in the database, so the MCP reader
+applies the same rule.
 Recognition finalizes short transcript segments during long meetings. Summary
 generation is explicit and uses an enabled OpenAI-compatible loopback text
 route. It uses no credentials or environment proxies. It saves the result
 only if the source note and summary still match the generation input.
 
-Meetings can download a pinned Sortformer model to label up to four voices
+Meetings use a pinned Sortformer model to label up to four voices
 per audio window. A separate worker adds labels from Nemotron token times.
 On macOS with both sources selected, it runs Sortformer on system audio alone
 every six seconds, with up to eight seconds of overlap. The pinned C API
@@ -267,7 +290,8 @@ unlabeled tail. Mac microphone-only recordings apply labels to completed
 transcript blocks. Clarify saves text and labels. User-assigned names apply
 only to their meeting.
 
-Optional Mac overlap recovery uses sub-second Sortformer updates to find
+Mac overlap recovery runs for every virtual meeting (microphone and system
+audio) when its models are installed; there is no separate option. It uses sub-second Sortformer updates to find
 two-speaker intervals in the system channel. One warm worker runs the pinned MossFormer2 ONNX
 model and decodes each separated stream with its own Nemotron model handle.
 The worker accepts up to two clips at a time, including the clip in progress.
@@ -370,7 +394,14 @@ Keychain credentials and scoped HTTPS or WebRTC transport. `ProcessingDestinatio
 requires that paired computer. The existing recorder and keyboard bridge remain
 authoritative. The keyboard receives no connection credential. Computer history
 stays in its own scope on the iPhone; it does not enter account synchronization.
-Computer dictation uses the computer's dictionary and snippets.
+Computer dictation uses the computer's dictionary and snippets. The iPhone can
+read and edit them through the host library routes; the computer remains the
+only copy. `computer_library.py` owns the wire contract. The desktop Settings
+controller owns each write on the Qt thread: it checks the persisted revision
+under the account/library guard, saves only that section, rebases unsaved
+Settings drafts and starts the existing account library sync. Host request
+threads wait a bounded time for that owner and report `library_busy` instead of
+writing late. The phone has no direct account-library route in computer mode.
 
 `clarify/desktop/computer_webrtc.py` owns the opt-in WebRTC lifecycle and bounded
 per-peer workers. Electron main owns the hidden data-channel renderer. The exact
@@ -673,8 +704,8 @@ URLs at rest. Its
 `test_workflow_configuration` result is local and diagnostic-safe: it makes no
 provider request and does not persist prompt text.
 
-`workflow_settings.py` is the UI-free settings controller used by the QML
-surface. It keeps an immutable typed draft, changes one scope at a time, and
+`workflow_settings.py` is a UI-free settings controller that only the legacy
+`app.py` window uses. It keeps an immutable typed draft, changes one scope at a time, and
 delegates Apply, Reset, and Test to `LocalConfigRepository` so validation and
 atomic persistence remain outside the Qt event loop. The controller exposes only redacted
 effective-route summaries (provider, model, endpoint, and local/cloud state).
@@ -731,7 +762,7 @@ originating operation's terminal snapshot, never the newer operation's state.
 
 `VoiceTranslationRuntime` connects this contract to one recording owner and
 the configurable dedicated Alt+V global action. It publishes only lifecycle
-snapshots to Tk and propagates the recording cancellation token through
+snapshots to the desktop shell and propagates the recording cancellation token through
 transcription and translation. The redacted execution summary exposes local
 ASR transcription, cloud translation, and the explicit local-ASR
 cloud-refinement opt-in independently. Packaged Windows testing across three
@@ -769,7 +800,7 @@ release waits for a blocked external gateway so the UI cannot announce `READY`
 before its effect has returned.
 
 ```text
-Qt/QML command bridge                 QML state renderer
+Qt/QML command bridge               React state renderer
           |                                  ^
           v                                  |
    WorkflowService ---- immutable WorkflowState
@@ -819,12 +850,11 @@ follow-up evidence, not a claim of this source integration.
 
 ### `microphone_controls.py`
 
-This module is the UI-free foundation for issue #52. It normalizes microphone
-inventories into stable identities that do not persist transient PortAudio
-indexes (while retaining a current-snapshot index for a future stream adapter),
-resolves a saved endpoint to `selected`, `default`, visible
-`fallback_default`, or explicit `unavailable` state, and serializes only the
-selected identity for a future configuration boundary. Ambiguous same-name
+This UI-free module normalizes microphone inventories into stable identities
+that do not persist transient PortAudio indexes (it keeps a current-snapshot
+index for the stream), resolves a saved endpoint to `selected`, `default`,
+visible `fallback_default`, or explicit `unavailable` state, and serializes
+only the selected identity. Ambiguous same-name
 endpoints without a backend-native ID fail closed instead of routing to an
 arbitrary device.
 
@@ -833,9 +863,7 @@ arbitrary device.
 provider-free. Hard duration limits and silence detection are opt-in; the
 defaults preserve the current no-auto-stop behavior. Policies report terminal
 reasons but do not stop streams, publish transcripts, or own temporary WAV
-cleanup. Settings integration, hot-plug handling, audio cues, and packaged
-Windows acceptance remain follow-up work so the existing `Recorder` and
-`RecordingSession` cleanup/cancellation contract is not duplicated here.
+cleanup; `Recorder` and `RecordingSession` keep that contract.
 
 ### `history_store.py` and `QtHistoryRecorder`
 
@@ -888,21 +916,25 @@ and mouse hooks for modifier keys and side buttons, and Ctrl-key synthesis. The
 typed `HotkeySettings` value in `hotkey_config.py` persists the five actions
 (recording, rewrite, selected-text translation, voice translation, and
 visibility) without coupling them to provider adapters. Legacy installations
-are normalised to Alt+L, Alt+K, Alt+T, Alt+V, and Alt+R. Conflicts are rejected
+are normalised to Alt+L, Alt+K, Alt+T, and Alt+R; voice translation has no
+legacy default. Conflicts are rejected
 before registration, and strict registration rolls back every accepted ID if
 Windows rejects one combination; settings therefore cannot leave a stale or
 partially active set.
 
 The Qt backend owns hook installation, replacement, polling, and cleanup.
-Callbacks queue action IDs to Qt and never record text. Standalone modifiers
-run on clean release, so ordinary chords do not trigger them. Modifier Hold
-recording starts after 200 ms and ends when released or used in a chord. Only
-configured side mouse buttons are consumed. Injected input is ignored.
+Callbacks queue input to Qt. A modifier recording shortcut waits 200 ms before
+starting a hold, and a clean tap is detected on release. Ordinary chords can
+still use the modifier. Only configured side mouse buttons are consumed.
+Injected input is ignored.
 
-`RegisterHotKey` delivers key-down notifications and has no key-up edge. The
-production Qt shell adds a scoped physical-key timer for Hold recording: key
-release ends the recording, and Escape cancels it while the shortcut remains
-held. Global Escape is also registered while the translation language picker
+`RegisterHotKey` delivers key-down notifications. The Qt shell uses a scoped
+physical-key timer to detect release. Both desktop backends send recording
+edges to a shared Qt gesture handler for dictation and practice. It keeps the
+same recording when a second quick press locks it for hands-free dictation.
+Stored bindings keep their key combinations when the old activation preference
+is present. Escape cancels while the shortcut is held. Global Escape is also
+registered while the translation language picker
 is open, so cancellation does not depend on Clarify taking keyboard focus.
 The binding is released after a language choice or cancellation.
 Selected-text translation always includes the chosen language's display name
@@ -917,6 +949,13 @@ the optional cross-platform `keyboard` module.
 Provides the Windows-only clipboard adapter. It snapshots and restores the
 supported global-memory formats (text, HTML, RTF, and DIB images) without
 attempting to read arbitrary clipboard formats.
+
+The workflow capture path requires a sequence-bearing snapshot; it retries
+transient snapshot contention and otherwise fails closed rather than falling
+back to an unsafe text-only check-and-set. The copy records the sequence before
+Ctrl+C and the sequence observed by that copy, then uses the adapter's atomic
+ownership check for restoration. A concurrent clipboard write therefore keeps
+the user's newer contents intact, even when the copied selection has no text.
 
 ### `local_asr.py` (optional Local Whisper provider and asset lifecycle)
 
@@ -936,13 +975,6 @@ module never downloads assets; the application starts the sidecar only after an
 explicit installed local route is selected. This product wiring does not by
 itself prove the packaged Windows, offline, quality, performance, or cleanup
 acceptance gates tracked in issue #23.
-
-The workflow capture path requires a sequence-bearing snapshot; it retries
-transient snapshot contention and otherwise fails closed rather than falling
-back to an unsafe text-only check-and-set. The copy records the sequence before
-Ctrl+C and the sequence observed by that copy, then uses the adapter's atomic
-ownership check for restoration. A concurrent clipboard write therefore keeps
-the user's newer contents intact, even when the copied selection has no text.
 
 ### `update_security.py`
 
@@ -1135,18 +1167,7 @@ executable plus a SHA-256 checksum. `scripts/deploy.ps1` is a maintainer tool fo
 updating an existing local installation from WSL; contributors normally use
 `scripts/build.ps1`.
 
-## Legacy prototype
-
-The earlier incomplete Electron prototype remains in Git history. It is separate
-from the current retained desktop host and is not a distribution input.
-
-
 ## Validation ownership
 
-`ci/` owns task selection and execution. Component runners own their tests;
-workflow YAML owns runner setup, services, permissions and artifacts. Python
-suites are separated by contract and platform under `tests/`, with reusable
-fixtures under `tests/support/`. Settings unit tests run without a browser;
-Playwright owns browser behavior and production bundle boot checks. Native iOS
-and Windows packaging are separate from source tests. See
-[validation and delivery](ci-delivery.md) for the dependency map and commands.
+See [validation and delivery](ci-delivery.md). `tests/policy/test_import_layers.py`
+enforces the layer boundaries described above.

@@ -904,16 +904,6 @@
     "en": "Check your settings, then try your voice.",
     "es": "Revisa los ajustes y prueba tu voz."
   },
-  "practice_shortcut_hold": {
-    "pt": "Segure {shortcut} para começar. Leia o texto que aparecer e solte para concluir.",
-    "en": "Hold {shortcut} to start. Read the text that appears, then release to finish.",
-    "es": "Mantén {shortcut} para empezar. Lee el texto que aparece y suelta para terminar."
-  },
-  "practice_shortcut_toggle": {
-    "pt": "Pressione {shortcut} para começar. Leia o texto e pressione novamente para concluir.",
-    "en": "Press {shortcut} to start. Read the text, then press it again to finish.",
-    "es": "Pulsa {shortcut} para empezar. Lee el texto y vuelve a pulsarlo para terminar."
-  },
   "practice_read_instruction": {
     "pt": "Leia o texto abaixo em voz alta.",
     "en": "Read the text below aloud.",
@@ -2118,6 +2108,11 @@
     "pt": "O macOS precisa da sua autorização para atalhos com Fn ou só modificadores.",
     "en": "macOS needs your permission for shortcuts that use Fn or only modifier keys.",
     "es": "macOS necesita tu permiso para los atajos con Fn o solo teclas modificadoras."
+  },
+  "O macOS permitiu o acesso. Faça a alteração novamente.": {
+    "pt": "O macOS permitiu o acesso. Faça a alteração novamente.",
+    "en": "macOS allowed access. Make the change again.",
+    "es": "macOS permitió el acceso. Vuelve a hacer el cambio."
   },
   "Permitir atalhos com Fn": {
     "pt": "Permitir atalhos com Fn",
@@ -7589,10 +7584,10 @@
     "en": "In Clarify on your computer, open the iPhone connection and generate a QR code. Keep the computer on and connected to the network.",
     "es": "En Clarify del equipo, abre la conexión con el iPhone y genera un QR. Mantén el equipo encendido y conectado a la red."
   },
-  "Não foi possível acessar o computador. Verifique se ele está ligado e conectado à rede.": {
-    "pt": "Não foi possível acessar o computador. Verifique se ele está ligado e conectado à rede.",
-    "en": "Could not reach the computer. Check that it is on and connected to the network.",
-    "es": "No se pudo acceder al equipo. Comprueba que esté encendido y conectado a la red."
+  "Não foi possível acessar o computador. Verifique se ele está ligado e com o Clarify aberto.": {
+    "pt": "Não foi possível acessar o computador. Verifique se ele está ligado e com o Clarify aberto.",
+    "en": "Could not reach the computer. Check that it is on and that Clarify is open.",
+    "es": "No se pudo acceder al ordenador. Comprueba que esté encendido y con Clarify abierto."
   },
   "Acesso pela internet ativo.": {
     "pt": "Acesso pela internet ativo.",
@@ -7729,6 +7724,41 @@
     "en": "Check activation",
     "es": "Comprobar activación"
   },
+  "Esta versão do Clarify não tem acesso fora do Wi-Fi configurado.": {
+    "pt": "Esta versão do Clarify não tem acesso fora do Wi-Fi configurado.",
+    "en": "Access away from Wi-Fi is not configured in this version of Clarify for iPhone.",
+    "es": "El acceso fuera de Wi-Fi no está configurado en esta versión de Clarify para iPhone."
+  },
+  "Configure o acesso pela internet no computador. Depois, use a mesma rede Wi-Fi e leia um novo QR.": {
+    "pt": "Configure o acesso pela internet no computador. Depois, use a mesma rede Wi-Fi e leia um novo QR.",
+    "en": "Set up internet access in Clarify on your computer. Then join the same Wi-Fi network and scan a new QR code.",
+    "es": "Configura el acceso por internet en Clarify en tu ordenador. Luego conéctate a la misma red Wi-Fi y escanea un nuevo código QR."
+  },
+  "Verificando a conexão pela internet…": {
+    "pt": "Verificando a conexão pela internet…",
+    "en": "Checking internet connection…",
+    "es": "Comprobando la conexión por internet…"
+  },
+  "Conectado pela internet.": {
+    "pt": "Conectado pela internet.",
+    "en": "Connected to your computer over the internet.",
+    "es": "Conectado a tu ordenador por internet."
+  },
+  "Não foi possível conectar pela internet. Abra o Clarify no computador e tente novamente.": {
+    "pt": "Não foi possível conectar pela internet. Abra o Clarify no computador e tente novamente.",
+    "en": "Could not connect to your computer over the internet. Open Clarify on your computer and try again.",
+    "es": "No se pudo conectar a tu ordenador por internet. Abre Clarify en tu ordenador y vuelve a intentarlo."
+  },
+  "Verifique se o computador está disponível pela internet.": {
+    "pt": "Verifique se o computador está disponível pela internet.",
+    "en": "Check whether your computer is reachable over the internet.",
+    "es": "Comprueba si puedes acceder a tu ordenador por internet."
+  },
+  "Verificar conexão pela internet": {
+    "pt": "Verificar conexão pela internet",
+    "en": "Check computer over internet",
+    "es": "Comprobar el ordenador por internet"
+  },
   "Prepare sua conta para esta versão de teste.": {
     "pt": "Prepare sua conta para esta versão de teste.",
     "en": "Set up your account for this test version.",
@@ -7744,10 +7774,10 @@
     "en": "Use this computer’s models on your iPhone.",
     "es": "Usa los modelos de este ordenador en el iPhone."
   },
-  "Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.": {
-    "pt": "Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.",
-    "en": "To connect away from Wi-Fi, open Account → My computer on your iPhone and enable internet access.",
-    "es": "Para conectar fuera del Wi-Fi, abre Cuenta → Mi ordenador en el iPhone y activa el acceso por internet."
+  "Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em {computer} e escolha Ativar acesso pela internet.": {
+    "pt": "Para usar fora do Wi-Fi, abra o menu do Clarify no iPhone, toque em {computer} e escolha Ativar acesso pela internet.",
+    "en": "To use it away from Wi-Fi, open the Clarify menu on your iPhone, tap {computer} and choose Enable internet access.",
+    "es": "Para usarlo fuera del Wi-Fi, abre el menú de Clarify en el iPhone, toca {computer} y elige Activar el acceso por internet."
   },
   "1 celular pareado": {
     "pt": "1 celular pareado",
@@ -7769,10 +7799,10 @@
     "en": "Allow paired phones to use this computer’s models.",
     "es": "Permite que los móviles emparejados usen los modelos de este ordenador."
   },
-  "No iPhone: Clarify → Conta → Meu computador → Ler QR do computador.": {
-    "pt": "No iPhone: Clarify → Conta → Meu computador → Ler QR do computador.",
-    "en": "On iPhone: Clarify → Account → My computer → Scan computer QR.",
-    "es": "En el iPhone: Clarify → Cuenta → Mi ordenador → Leer QR del ordenador."
+  "No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.": {
+    "pt": "No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.",
+    "en": "On your iPhone, open the Clarify menu, tap Connect your computer and choose Scan computer QR code.",
+    "es": "En el iPhone, abre el menú de Clarify, toca Conecta tu ordenador y elige Leer QR del ordenador."
   },
   "Dispositivos": {
     "pt": "Dispositivos",
@@ -8388,16 +8418,6 @@
     "pt": "Alterar atalho",
     "en": "Change shortcut",
     "es": "Cambiar atajo"
-  },
-  "Segure para falar. Solte para concluir.": {
-    "pt": "Segure para falar. Solte para concluir.",
-    "en": "Hold to speak. Release to finish.",
-    "es": "Mantén pulsado para hablar. Suelta para terminar."
-  },
-  "Pressione para falar. Pressione novamente para concluir.": {
-    "pt": "Pressione para falar. Pressione novamente para concluir.",
-    "en": "Press to speak. Press again to finish.",
-    "es": "Pulsa para hablar. Pulsa otra vez para terminar."
   },
   "E-mail de prática": {
     "pt": "E-mail de prática",
@@ -9190,9 +9210,9 @@
     "es": "Términos de licencia de NVIDIA CUDA"
   },
   "setup_speech_hint": {
-    "pt": "A recomendação considera os recursos disponíveis neste computador.",
-    "en": "The recommendation uses the resources available on this computer.",
-    "es": "La recomendación usa los recursos disponibles en este equipo."
+    "pt": "Escolha os idiomas que você fala. O Clarify indica um modelo que funciona neste computador.",
+    "en": "Choose the languages you speak. Clarify suggests a model that runs on this computer.",
+    "es": "Elige los idiomas que hablas. Clarify te sugiere un modelo que funciona en este equipo."
   },
   "setup_text_hint": {
     "pt": "Opcional. Você pode configurar depois.",
@@ -9320,14 +9340,14 @@
     "es": "Verificar y probar"
   },
   "setup_phone_title": {
-    "pt": "Use os modelos do PC no iPhone",
-    "en": "Use your PC models on iPhone",
-    "es": "Usa los modelos del PC en iPhone"
+    "pt": "Use os modelos do computador no iPhone",
+    "en": "Use your computer's models on iPhone",
+    "es": "Usa los modelos del ordenador en el iPhone"
   },
   "setup_phone_hint": {
-    "pt": "Conecte o iPhone ao Clarify no seu computador. O PC processa o áudio e precisa ficar ligado. A conta só é necessária para autorizar acesso fora do Wi-Fi.",
-    "en": "Connect iPhone to Clarify on your computer. The PC processes audio and must stay on. An account is only needed to authorize access outside Wi-Fi.",
-    "es": "Conecta el iPhone a Clarify en tu equipo. El PC procesa el audio y debe estar encendido. Solo necesitas una cuenta para autorizar el acceso fuera del Wi-Fi."
+    "pt": "Conecte o iPhone ao Clarify no seu computador. O computador precisa ficar ligado e com o Clarify aberto.",
+    "en": "Connect iPhone to Clarify on your computer. The computer must stay on with Clarify open.",
+    "es": "Conecta el iPhone a Clarify en tu ordenador. El ordenador debe estar encendido y con Clarify abierto."
   },
   "setup_pair_phone": {
     "pt": "Conectar iPhone",
@@ -9335,9 +9355,9 @@
     "es": "Conectar iPhone"
   },
   "setup_mobile_privacy": {
-    "pt": "O áudio e o texto são processados no computador pareado. As chaves dos provedores ficam no PC.",
-    "en": "Audio and text are processed on your paired computer. Provider keys stay on the PC.",
-    "es": "El audio y el texto se procesan en tu equipo vinculado. Las claves de los proveedores quedan en el PC."
+    "pt": "O áudio e o texto são processados no computador pareado. As chaves dos provedores ficam no computador.",
+    "en": "Audio and text are processed on your paired computer. Provider keys stay on the computer.",
+    "es": "El audio y el texto se procesan en tu ordenador vinculado. Las claves de los proveedores se quedan en el ordenador."
   },
   "setup_account_library": {
     "pt": "A conta sincroniza seu dicionário, snippets e histórico. Os modelos e as chaves pessoais continuam sob seu controle.",
@@ -9365,9 +9385,9 @@
     "es": "Tus modelos en tu equipo"
   },
   "setup_mobile_computer_hint": {
-    "pt": "O iPhone usa um PC pareado com o Clarify aberto.",
-    "en": "iPhone uses a paired PC with Clarify open.",
-    "es": "El iPhone usa un PC vinculado con Clarify abierto."
+    "pt": "O iPhone usa um computador pareado com o Clarify aberto.",
+    "en": "iPhone uses a paired computer with Clarify open.",
+    "es": "El iPhone usa un ordenador vinculado con Clarify abierto."
   },
   "Transcrição ao vivo": {
     "pt": "Transcrição ao vivo",
@@ -9768,5 +9788,390 @@
     "pt": "Acessibilidade também permite usar atalhos.",
     "en": "Accessibility also allows shortcuts.",
     "es": "Accesibilidad también permite usar atajos."
+  },
+  "Escrita": {
+    "pt": "Escrita",
+    "en": "Writing",
+    "es": "Escritura"
+  },
+  "Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.": {
+    "pt": "Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.",
+    "en": "Use {shortcut} to dictate in any app. The text appears at your cursor.",
+    "es": "Usa {shortcut} para dictar en cualquier app. El texto aparece donde está el cursor."
+  },
+  "Palavras e atalhos de texto que o Clarify escreve do seu jeito.": {
+    "pt": "Palavras e atalhos de texto que o Clarify escreve do seu jeito.",
+    "en": "Words and text shortcuts that Clarify writes your way.",
+    "es": "Palabras y atajos de texto que Clarify escribe a tu manera."
+  },
+  "Escolha como o Clarify ajusta o texto depois que você fala.": {
+    "pt": "Escolha como o Clarify ajusta o texto depois que você fala.",
+    "en": "Choose how Clarify edits your text after you speak.",
+    "es": "Elige cómo Clarify ajusta el texto después de hablar."
+  },
+  "Grave reuniões e mantenha a transcrição e as notas em um só lugar.": {
+    "pt": "Grave reuniões e mantenha a transcrição e as notas em um só lugar.",
+    "en": "Record meetings and keep the transcript and notes in one place.",
+    "es": "Graba reuniones y guarda la transcripción y las notas en un solo lugar."
+  },
+  "Ditar com {shortcut}. Alterar atalho": {
+    "pt": "Ditar com {shortcut}. Alterar atalho",
+    "en": "Dictate with {shortcut}. Change shortcut",
+    "es": "Dictar con {shortcut}. Cambiar atajo"
+  },
+  "O iPhone usa o Clarify do seu computador para transcrever e revisar seus textos.": {
+    "pt": "O iPhone usa o Clarify do seu computador para transcrever e revisar seus textos.",
+    "en": "Your iPhone uses Clarify on your computer to transcribe and edit your text.",
+    "es": "El iPhone usa Clarify en tu computadora para transcribir y revisar tus textos."
+  },
+  "Abra o Clarify no computador.": {
+    "pt": "Abra o Clarify no computador.",
+    "en": "Open Clarify on your computer.",
+    "es": "Abre Clarify en tu computadora."
+  },
+  "Leia o QR com este iPhone.": {
+    "pt": "Leia o QR com este iPhone.",
+    "en": "Scan the QR code with this iPhone.",
+    "es": "Escanea el código QR con este iPhone."
+  },
+  "O áudio e o texto são processados no seu computador. Nenhuma conta é necessária no Wi-Fi.": {
+    "pt": "O áudio e o texto são processados no seu computador. Nenhuma conta é necessária no Wi-Fi.",
+    "en": "Audio and text are processed on your computer. No account is needed on Wi-Fi.",
+    "es": "El audio y el texto se procesan en tu computadora. No se necesita una cuenta en Wi-Fi."
+  },
+  "Disponível": {
+    "pt": "Disponível",
+    "en": "Available",
+    "es": "Disponible"
+  },
+  "Indisponível": {
+    "pt": "Indisponível",
+    "en": "Unavailable",
+    "es": "No disponible"
+  },
+  "Pendente": {
+    "pt": "Pendente",
+    "en": "Pending",
+    "es": "Pendiente"
+  },
+  "Sua biblioteca fica no computador.": {
+    "pt": "Sua biblioteca fica no computador.",
+    "en": "Your library lives on your computer.",
+    "es": "Tu biblioteca está en tu computadora."
+  },
+  "Abra os Ajustes do iPhone.": {
+    "pt": "Abra os Ajustes do iPhone.",
+    "en": "Open iPhone Settings.",
+    "es": "Abre Ajustes del iPhone."
+  },
+  "Toque em Geral › Teclado › Teclados › Adicionar Novo Teclado e escolha Clarify.": {
+    "pt": "Toque em Geral › Teclado › Teclados › Adicionar Novo Teclado e escolha Clarify.",
+    "en": "Tap General › Keyboard › Keyboards › Add New Keyboard and choose Clarify.",
+    "es": "Toca General › Teclado › Teclados › Añadir teclado nuevo y elige Clarify."
+  },
+  "Toque em Clarify e ative “Acesso Total”.": {
+    "pt": "Toque em Clarify e ative “Acesso Total”.",
+    "en": "Tap Clarify and turn on “Allow Full Access”.",
+    "es": "Toca Clarify y activa “Permitir acceso total”."
+  },
+  "Em qualquer app, toque no globo e escolha Clarify.": {
+    "pt": "Em qualquer app, toque no globo e escolha Clarify.",
+    "en": "In any app, tap the globe and choose Clarify.",
+    "es": "En cualquier app, toca el globo y elige Clarify."
+  },
+  "Ativo": {
+    "pt": "Ativo",
+    "en": "On",
+    "es": "Activo"
+  },
+  "Desativado": {
+    "pt": "Desativado",
+    "en": "Off",
+    "es": "Desactivado"
+  },
+  "Não desliga por inatividade. Cada gravação pode durar até 5 minutos.": {
+    "pt": "Não desliga por inatividade. Cada gravação pode durar até 5 minutos.",
+    "en": "It does not turn off when idle. Each recording can last up to 5 minutes.",
+    "es": "No se apaga por inactividad. Cada grabación puede durar hasta 5 minutos."
+  },
+  "A lista mudou no computador. Revise a lista atualizada e salve novamente.": {
+    "pt": "A lista mudou no computador. Revise a lista atualizada e salve novamente.",
+    "en": "The list changed on the computer. Review the updated list and save again.",
+    "es": "La lista cambió en el ordenador. Revisa la lista actualizada y guarda de nuevo."
+  },
+  "A conta do computador mudou. Revise a lista atualizada e salve novamente.": {
+    "pt": "A conta do computador mudou. Revise a lista atualizada e salve novamente.",
+    "en": "The computer's account changed. Review the updated list and save again.",
+    "es": "La cuenta del ordenador cambió. Revisa la lista actualizada y guarda de nuevo."
+  },
+  "O computador tem alterações não salvas nesta lista. Salve ou descarte essas alterações no computador e tente novamente.": {
+    "pt": "O computador tem alterações não salvas nesta lista. Salve ou descarte essas alterações no computador e tente novamente.",
+    "en": "The computer has unsaved changes to this list. Save or discard them on the computer and try again.",
+    "es": "El ordenador tiene cambios sin guardar en esta lista. Guárdalos o descártalos en el ordenador e inténtalo de nuevo."
+  },
+  "O computador recusou estas entradas. Use itens únicos de até 256 caracteres e textos de até 4096 caracteres.": {
+    "pt": "O computador recusou estas entradas. Use itens únicos de até 256 caracteres e textos de até 4096 caracteres.",
+    "en": "The computer rejected these entries. Use unique items of up to 256 characters and text of up to 4096 characters.",
+    "es": "El ordenador rechazó estas entradas. Usa elementos únicos de hasta 256 caracteres y textos de hasta 4096 caracteres."
+  },
+  "Esta lista é grande demais para editar no iPhone. Edite no computador.": {
+    "pt": "Esta lista é grande demais para editar no iPhone. Edite no computador.",
+    "en": "This list is too large to edit on iPhone. Edit it on the computer.",
+    "es": "Esta lista es demasiado grande para editarla en el iPhone. Edítala en el ordenador."
+  },
+  "O computador está ocupado. Tente novamente em instantes.": {
+    "pt": "O computador está ocupado. Tente novamente em instantes.",
+    "en": "The computer is busy. Try again in a moment.",
+    "es": "El ordenador está ocupado. Inténtalo de nuevo en unos instantes."
+  },
+  "Não foi possível acessar a biblioteca do computador. Tente novamente.": {
+    "pt": "Não foi possível acessar a biblioteca do computador. Tente novamente.",
+    "en": "Could not open the computer's library. Try again.",
+    "es": "No se pudo abrir la biblioteca del ordenador. Inténtalo de nuevo."
+  },
+  "Atualize o Clarify no computador para editar a biblioteca pelo iPhone.": {
+    "pt": "Atualize o Clarify no computador para editar a biblioteca pelo iPhone.",
+    "en": "Update Clarify on the computer to edit the library from iPhone.",
+    "es": "Actualiza Clarify en el ordenador para editar la biblioteca desde el iPhone."
+  },
+  "Salvo em {computer}. O ditado no iPhone e no computador usa esta lista.": {
+    "pt": "Salvo em {computer}. O ditado no iPhone e no computador usa esta lista.",
+    "en": "Saved on {computer}. Dictation on iPhone and on the computer uses this list.",
+    "es": "Guardado en {computer}. El dictado en el iPhone y en el ordenador usa esta lista."
+  },
+  "Não foi possível acessar {computer}. Verifique se ele está ligado e com o Clarify aberto.": {
+    "pt": "Não foi possível acessar {computer}. Verifique se ele está ligado e com o Clarify aberto.",
+    "en": "Could not reach {computer}. Check that it is on and that Clarify is open.",
+    "es": "No se pudo acceder a {computer}. Comprueba que esté encendido y con Clarify abierto."
+  },
+  "No modo computador, esta lista fica no computador pareado. As alterações feitas aqui valem para o ditado no iPhone e no computador.": {
+    "pt": "No modo computador, esta lista fica no computador pareado. As alterações feitas aqui valem para o ditado no iPhone e no computador.",
+    "en": "In computer mode, this list is stored on the paired computer. Changes you make here apply to dictation on iPhone and on the computer.",
+    "es": "En el modo ordenador, esta lista se guarda en el ordenador vinculado. Los cambios que hagas aquí se aplican al dictado en el iPhone y en el ordenador."
+  },
+  "O dicionário e os snippets ficam em {computer}. As alterações feitas aqui valem para o ditado no iPhone e no computador.": {
+    "pt": "O dicionário e os snippets ficam em {computer}. As alterações feitas aqui valem para o ditado no iPhone e no computador.",
+    "en": "The dictionary and snippets are stored on {computer}. Changes you make here apply to dictation on iPhone and on the computer.",
+    "es": "El diccionario y los snippets se guardan en {computer}. Los cambios que hagas aquí se aplican al dictado en el iPhone y en el ordenador."
+  },
+  "1 palavra": {
+    "pt": "1 palavra",
+    "en": "1 word",
+    "es": "1 palabra"
+  },
+  "{count} palavras": {
+    "pt": "{count} palavras",
+    "en": "{count} words",
+    "es": "{count} palabras"
+  },
+  "1 snippet": {
+    "pt": "1 snippet",
+    "en": "1 snippet",
+    "es": "1 snippet"
+  },
+  "{count} snippets": {
+    "pt": "{count} snippets",
+    "en": "{count} snippets",
+    "es": "{count} snippets"
+  },
+  "Nome no iPhone": {
+    "pt": "Nome no iPhone",
+    "en": "Name on iPhone",
+    "es": "Nombre en el iPhone"
+  },
+  "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.": {
+    "pt": "Os celulares pareados mostram este nome. Deixe vazio para usar o nome deste computador.",
+    "en": "Paired phones show this name. Leave it empty to use this computer's name.",
+    "es": "Los móviles emparejados muestran este nombre. Déjalo vacío para usar el nombre de este ordenador."
+  },
+  "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.": {
+    "pt": "Os celulares pareados deixam de usar este computador até você ativar o acesso de novo.",
+    "en": "Paired phones stop using this computer until you turn access on again.",
+    "es": "Los móviles emparejados dejan de usar este ordenador hasta que vuelvas a activar el acceso."
+  },
+  "Os celulares pareados usam este computador em qualquer lugar.": {
+    "pt": "Os celulares pareados usam este computador em qualquer lugar.",
+    "en": "Paired phones can use this computer from anywhere.",
+    "es": "Los móviles emparejados usan este ordenador desde cualquier lugar."
+  },
+  "Preparando a conexão pela internet…": {
+    "pt": "Preparando a conexão pela internet…",
+    "en": "Preparing the internet connection…",
+    "es": "Preparando la conexión por internet…"
+  },
+  "Os celulares só conectam na mesma rede Wi-Fi. Entre na sua conta para usar em qualquer lugar.": {
+    "pt": "Os celulares só conectam na mesma rede Wi-Fi. Entre na sua conta para usar em qualquer lugar.",
+    "en": "Phones connect only on the same Wi-Fi network. Sign in to use it from anywhere.",
+    "es": "Los móviles solo se conectan en la misma red Wi-Fi. Inicia sesión para usarlo desde cualquier lugar."
+  },
+  "A conexão pela internet não está disponível agora. Na mesma rede Wi-Fi, o iPhone continua conectando.": {
+    "pt": "A conexão pela internet não está disponível agora. Na mesma rede Wi-Fi, o iPhone continua conectando.",
+    "en": "The internet connection is not available now. On the same Wi-Fi network, the iPhone still connects.",
+    "es": "La conexión por internet no está disponible ahora. En la misma red Wi-Fi, el iPhone sigue conectándose."
+  },
+  "Use a mesma conta Clarify no iPhone. A rede não importa.": {
+    "pt": "Use a mesma conta Clarify no iPhone. A rede não importa.",
+    "en": "Use the same Clarify account on the iPhone. Any network works.",
+    "es": "Usa la misma cuenta de Clarify en el iPhone. Cualquier red funciona."
+  },
+  "Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.": {
+    "pt": "Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.",
+    "en": "Use the same Wi-Fi network, or sign in to connect from anywhere.",
+    "es": "Usa la misma red Wi-Fi o inicia sesión para conectarte desde cualquier lugar."
+  },
+  "Entre com a mesma conta Clarify do computador para conectar de qualquer lugar. Ou use a mesma rede Wi-Fi.": {
+    "pt": "Entre com a mesma conta Clarify do computador para conectar de qualquer lugar. Ou use a mesma rede Wi-Fi.",
+    "en": "Sign in with the computer's Clarify account to connect from anywhere. Or use the same Wi-Fi network.",
+    "es": "Inicia sesión con la cuenta de Clarify del ordenador para conectarte desde cualquier lugar. O usa la misma red Wi-Fi."
+  },
+  "Funciona em qualquer rede.": {
+    "pt": "Funciona em qualquer rede.",
+    "en": "Works on any network.",
+    "es": "Funciona en cualquier red."
+  },
+  "Ativando o acesso em qualquer rede…": {
+    "pt": "Ativando o acesso em qualquer rede…",
+    "en": "Turning on access from any network…",
+    "es": "Activando el acceso desde cualquier red…"
+  },
+  "Funciona só na mesma rede Wi-Fi.": {
+    "pt": "Funciona só na mesma rede Wi-Fi.",
+    "en": "Works only on the same Wi-Fi network.",
+    "es": "Solo funciona en la misma red Wi-Fi."
+  },
+  "Usar em qualquer rede": {
+    "pt": "Usar em qualquer rede",
+    "en": "Use on any network",
+    "es": "Usar en cualquier red"
+  },
+  "Entre com a mesma conta Clarify do computador. Depois, o iPhone conecta por qualquer rede.": {
+    "pt": "Entre com a mesma conta Clarify do computador. Depois, o iPhone conecta por qualquer rede.",
+    "en": "Sign in with the computer's Clarify account. Then the iPhone connects over any network.",
+    "es": "Inicia sesión con la cuenta de Clarify del ordenador. Después, el iPhone se conecta por cualquier red."
+  },
+  "No computador, entre na sua conta Clarify. O iPhone recebe o acesso na próxima verificação na mesma rede Wi-Fi.": {
+    "pt": "No computador, entre na sua conta Clarify. O iPhone recebe o acesso na próxima verificação na mesma rede Wi-Fi.",
+    "en": "Sign in to Clarify on the computer. The iPhone gets access at its next check on the same Wi-Fi network.",
+    "es": "Inicia sesión en Clarify en el ordenador. El iPhone recibe el acceso en la próxima comprobación en la misma red Wi-Fi."
+  },
+  "Entre novamente para usar em qualquer rede. O pareamento será mantido.": {
+    "pt": "Entre novamente para usar em qualquer rede. O pareamento será mantido.",
+    "en": "Sign in again to use it on any network. The pairing stays.",
+    "es": "Vuelve a iniciar sesión para usarlo en cualquier red. El emparejamiento se mantiene."
+  },
+  "Este computador usa uma versão anterior do acesso pela internet. Ative-o uma vez.": {
+    "pt": "Este computador usa uma versão anterior do acesso pela internet. Ative-o uma vez.",
+    "en": "This computer uses an older version of internet access. Turn it on once.",
+    "es": "Este ordenador usa una versión anterior del acceso por internet. Actívalo una vez."
+  },
+  "Não foi possível confirmar o acesso em qualquer rede. A conexão na mesma rede Wi-Fi continua.": {
+    "pt": "Não foi possível confirmar o acesso em qualquer rede. A conexão na mesma rede Wi-Fi continua.",
+    "en": "Could not confirm access from any network. The connection on the same Wi-Fi network continues.",
+    "es": "No se pudo confirmar el acceso desde cualquier red. La conexión en la misma red Wi-Fi continúa."
+  },
+  "Atualize o Clarify no iPhone e no computador para usar em qualquer rede.": {
+    "pt": "Atualize o Clarify no iPhone e no computador para usar em qualquer rede.",
+    "en": "Update Clarify on the iPhone and the computer to use it on any network.",
+    "es": "Actualiza Clarify en el iPhone y en el ordenador para usarlo en cualquier red."
+  },
+  "Funciona em qualquer rede quando o computador usa a mesma conta Clarify.": {
+    "pt": "Funciona em qualquer rede quando o computador usa a mesma conta Clarify.",
+    "en": "Works on any network when the computer uses the same Clarify account.",
+    "es": "Funciona en cualquier red cuando el ordenador usa la misma cuenta de Clarify."
+  },
+  "Entre com a mesma conta Clarify do computador para usar em qualquer rede. Sem conta, funciona só na mesma rede Wi-Fi.": {
+    "pt": "Entre com a mesma conta Clarify do computador para usar em qualquer rede. Sem conta, funciona só na mesma rede Wi-Fi.",
+    "en": "Sign in with the computer's Clarify account to use it on any network. Without an account, it works only on the same Wi-Fi network.",
+    "es": "Inicia sesión con la misma cuenta de Clarify del ordenador para usarlo en cualquier red. Sin cuenta, solo funciona en la misma red Wi-Fi."
+  },
+  "O áudio e o texto são processados no seu computador.": {
+    "pt": "O áudio e o texto são processados no seu computador.",
+    "en": "Your computer processes the audio and text.",
+    "es": "Tu ordenador procesa el audio y el texto."
+  },
+  "Abre a lista de ações.": {
+    "pt": "Abre a lista de ações.",
+    "en": "Opens the list of actions.",
+    "es": "Abre la lista de acciones."
+  },
+  "Escolha a ação que o Clarify aplica depois de cada ditado.": {
+    "pt": "Escolha a ação que o Clarify aplica depois de cada ditado.",
+    "en": "Choose the action that Clarify applies after each dictation.",
+    "es": "Elige la acción que Clarify aplica después de cada dictado."
+  },
+  "Adicione uma ação para aplicar depois de cada ditado.": {
+    "pt": "Adicione uma ação para aplicar depois de cada ditado.",
+    "en": "Add an action to apply after each dictation.",
+    "es": "Añade una acción para aplicar después de cada dictado."
+  },
+  "Entre com a mesma conta Clarify aqui e no computador. Depois, o iPhone conecta por qualquer rede.": {
+    "pt": "Entre com a mesma conta Clarify aqui e no computador. Depois, o iPhone conecta por qualquer rede.",
+    "en": "Sign in with the same Clarify account here and on the computer. Then the iPhone connects over any network.",
+    "es": "Inicia sesión con la misma cuenta de Clarify aquí y en el ordenador. Después, el iPhone se conecta por cualquier red."
+  },
+  "Suas palavras e textos salvos.": {
+    "pt": "Suas palavras e textos salvos.",
+    "en": "Your words and saved text.",
+    "es": "Tus palabras y textos guardados."
+  },
+  "Mude qualquer texto com suas ações salvas.": {
+    "pt": "Mude qualquer texto com suas ações salvas.",
+    "en": "Change any text with your saved actions.",
+    "es": "Cambia cualquier texto con tus acciones guardadas."
+  },
+  "Sem instrução de tom.": {
+    "pt": "Sem instrução de tom.",
+    "en": "No tone instruction.",
+    "es": "Sin instrucción de tono."
+  },
+  "Onde ficam seus dados": {
+    "pt": "Onde ficam seus dados",
+    "en": "Where your data stays",
+    "es": "Dónde se guardan tus datos"
+  },
+  "A frase só funciona com as mesmas letras maiúsculas e minúsculas.": {
+    "pt": "A frase só funciona com as mesmas letras maiúsculas e minúsculas.",
+    "en": "The phrase works only with the same uppercase and lowercase letters.",
+    "es": "La frase solo funciona con las mismas mayúsculas y minúsculas."
+  },
+  "Depois de ativado, fica pronto até você desativar. Cada gravação pode durar até 5 minutos.": {
+    "pt": "Depois de ativado, fica pronto até você desativar. Cada gravação pode durar até 5 minutos.",
+    "en": "Once on, it stays ready until you turn it off. Each recording can last up to 5 minutes.",
+    "es": "Una vez activado, sigue listo hasta que lo desactives. Cada grabación puede durar hasta 5 minutos."
+  },
+  "Crie e edite as ações no Clarify de {computer}. O iPhone usa a lista de lá.": {
+    "pt": "Crie e edite as ações no Clarify de {computer}. O iPhone usa a lista de lá.",
+    "en": "Create and edit actions in Clarify on {computer}. The iPhone uses that list.",
+    "es": "Crea y edita las acciones en Clarify de {computer}. El iPhone usa esa lista."
+  },
+  "Ações em {computer}": {
+    "pt": "Ações em {computer}",
+    "en": "Actions on {computer}",
+    "es": "Acciones en {computer}"
+  },
+  "Pronta": {
+    "pt": "Pronta",
+    "en": "Ready",
+    "es": "Lista"
+  },
+  "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.": {
+    "pt": "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.",
+    "en": "Apply puts the change in the list. Then select Save to keep it.",
+    "es": "Aplicar pone el cambio en la lista. Después, selecciona Guardar para conservarlo."
+  },
+  "practice_shortcut": {
+    "pt": "Segure {shortcut} para ditar e solte para concluir. Ou pressione duas vezes rapidamente e mais uma vez para concluir.",
+    "en": "Hold {shortcut} to dictate and release to finish. Or press twice quickly, then press again to finish.",
+    "es": "Mantén {shortcut} para dictar y suelta para terminar. O pulsa dos veces rápido y vuelve a pulsar para terminar."
+  },
+  "dictation_shortcut_hint": {
+    "pt": "Segure para ditar e solte para concluir. Ou pressione duas vezes rapidamente para ditar sem segurar e mais uma vez para concluir.",
+    "en": "Hold to dictate and release to finish. Or press twice quickly for hands-free dictation, then press again to finish.",
+    "es": "Mantén pulsado para dictar y suelta para terminar. O pulsa dos veces rápido para dictar sin mantener pulsado y vuelve a pulsar para terminar."
+  },
+  "Controles de gravação": {
+    "pt": "Controles de gravação",
+    "en": "Recording controls",
+    "es": "Controles de grabación"
   }
 }

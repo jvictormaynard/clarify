@@ -28,11 +28,12 @@ from clarify.desktop.meetings import (
     configured_summary,
     local_summary,
 )
-from local_asr import LocalASRCancelledError
+from local_asr import LocalASRCancelledError, LocalASRInstallRequiredError
 from local_asr_live import MAX_CHUNK, RATE, LiveResult, TimedToken
 from provider_http import CancellationToken
 from repositories import AppConfig
 from workflow_config import WorkflowRoute, WorkflowScope
+from workflows import SelectionDisposition
 
 
 class FakeLive:
@@ -67,12 +68,26 @@ class MeetingsTests(unittest.TestCase):
         folder = Path(directory.name)
         self.path = folder / "meetings.sqlite3"
         executable, model = folder / "native", folder / "model"
-        executable.touch()
-        model.touch()
+        self.runtime_dependency = folder / "runtime_dependency"
+        install_paths = (executable, model, self.runtime_dependency)
+
+        def install(**_):
+            for path in install_paths:
+                path.touch()
+
+        def verify(**_):
+            if not all(path.is_file() for path in install_paths):
+                raise LocalASRInstallRequiredError("Missing runtime file")
+
+        install()
         installer = SimpleNamespace(
             platform_supported=lambda: True,
             executable_path=executable,
             model_path=model,
+            installation_paths=lambda: install_paths,
+            asset=lambda _name: SimpleNamespace(size=1),
+            install=Mock(side_effect=install),
+            verify=verify,
         )
         self.controller = Meetings(
             self.path,
@@ -90,6 +105,9 @@ class MeetingsTests(unittest.TestCase):
             copy=lambda _: None,
             installer=installer,
             loopback=False,
+        )
+        self.admitted_models = self.enterContext(
+            patch.object(self.controller, "missing_models", return_value=())
         )
         self.addCleanup(self.controller.shutdown)
         self.summarize = Mock(return_value="Generated summary")
@@ -109,6 +127,107 @@ class MeetingsTests(unittest.TestCase):
         self.controller.feed(
             meeting_id, base64.b64encode(b"\x11\x22" * (MAX_CHUNK // 2)).decode()
         )
+
+    def test_copy_reports_when_the_clipboard_keeps_its_previous_value(self):
+        self.controller.copy = Mock(return_value=SelectionDisposition.PRESERVED)
+        reply = self.controller.dispatch(
+            {"id": 1, "method": "copyMcpSetup", "args": ["config"]}
+        )
+        self.assertEqual(reply["error"], "meeting_copy_failed")
+
+    def test_existing_setup_checks_runtime_and_requires_only_speech_in_light_mode(self):
+        controller = self.controller
+        self.admitted_models.side_effect = lambda: Meetings.missing_models(controller)
+        meeting_id = controller.create()["id"]
+        self.runtime_dependency.unlink()
+        controller.allowed = Mock(return_value=False)
+
+        with (
+            patch.object(meetings, "sys", SimpleNamespace(platform="win32")),
+            patch.object(meetings, "windows_cpu_count", return_value=2),
+        ):
+            result = controller.dispatch({"id": 1, "method": "state", "args": []})
+            self.assertIsNone(result["result"]["installStage"])
+            controller.allowed.return_value = True
+            self.assertEqual(controller.state()["installStage"], "verify")
+            self.wait_for(lambda: controller.state()["installStage"] is None)
+            self.assertEqual(controller.state()["installError"], "model_check_failed")
+            with self.assertRaisesRegex(MeetingError, "model_required"):
+                controller.start(meeting_id, "mic")
+            controller.installer.install.assert_not_called()
+
+            controller.install()
+            self.wait_for(lambda: controller.state()["setupReady"])
+            controller.installer.install.assert_called_once()
+
+            self.runtime_dependency.unlink()
+            self.assertFalse(controller.state()["setupReady"])
+            with self.assertRaisesRegex(MeetingError, "model_required"):
+                controller.start(meeting_id, "mic")
+
+    def test_setup_retries_missing_assets_before_admitting_recording(self):
+        controller = self.controller
+        controller.system_audio = object()
+        self.admitted_models.side_effect = lambda: Meetings.missing_models(controller)
+        meeting_id = controller.create()["id"]
+        attempts = []
+
+        def fetch(assets):
+            attempts.append(assets)
+            if (
+                assets is controller.overlap_embedding_assets
+                and attempts.count(assets) == 1
+            ):
+                raise OSError("Download interrupted")
+            assets.path.parent.mkdir(parents=True, exist_ok=True)
+            assets.path.touch()
+
+        for assets in (
+            controller.speaker_assets,
+            controller.overlap_assets,
+            controller.overlap_embedding_assets,
+        ):
+            self.enterContext(
+                patch.object(assets, "available", side_effect=assets.path.is_file)
+            )
+
+            def verify(_cancel, assets=assets):
+                if not assets.available():
+                    raise ValueError("Missing model")
+
+            self.enterContext(patch.object(assets, "verify", side_effect=verify))
+            self.enterContext(
+                patch.object(
+                    assets,
+                    "install",
+                    side_effect=lambda _progress, _cancel, assets=assets: fetch(assets),
+                )
+            )
+
+        with self.assertRaisesRegex(MeetingError, "model_required"):
+            controller.start(meeting_id, "mic")
+        controller.install()
+        self.wait_for(lambda: controller.state()["installStage"] is None)
+        self.assertEqual(controller.state()["installError"], "overlap_install_failed")
+        with self.assertRaisesRegex(MeetingError, "model_required"):
+            controller.start(meeting_id, "mic")
+        self.assertEqual(controller.get(meeting_id)["status"], "draft")
+        self.assertIsNone(controller.media_lease)
+
+        controller.install()
+        self.wait_for(lambda: controller.state()["setupReady"])
+        self.assertEqual(
+            attempts,
+            [
+                controller.speaker_assets,
+                controller.overlap_assets,
+                controller.overlap_embedding_assets,
+                controller.overlap_embedding_assets,
+            ],
+        )
+        self.assertEqual(controller.state()["installError"], "")
+        controller.installer.install.assert_called_once()
+        self.assertIn("captureId", controller.start(meeting_id, "mic"))
 
     def test_windows_paired_turns_survive_pause_and_failed_stop_checkpoint(self):
         controller = self.controller
@@ -355,6 +474,7 @@ class MeetingsTests(unittest.TestCase):
                 [call.args[1] for call in feed.call_args_list], [microphone, system]
             )
             self.assertTrue(self.controller.state()["active"]["systemAudio"])
+            self.assertEqual(self.controller.state()["level"], 0x6655 / 32768)
 
             self.controller.release_media(admission["captureId"])
             first.close.assert_called_once_with()
@@ -362,10 +482,12 @@ class MeetingsTests(unittest.TestCase):
             self.wait_for(
                 lambda: self.controller.state()["active"]["status"] == "paused"
             )
+            self.assertEqual(self.controller.state()["level"], 0)
 
             resumed = self.controller.resume(meeting)
             self.assertEqual(factory.call_count, 1)
             self.begin_audio(meeting)
+            self.assertEqual(self.controller.state()["level"], 0x2211 / 32768)
             self.controller.release_media(admission["captureId"])
             second.close.assert_not_called()
             self.controller.stop(meeting)

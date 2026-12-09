@@ -1,12 +1,14 @@
 import { stopRecordingPlayback } from "./settings/recording-playback";
 import { t } from "./i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import logo from "../assets/clarify.png";
-import { AlertCircle, LoaderCircle, UserRound, PanelLeft } from "lucide-react";
+import { LoaderCircle, UserRound, PanelLeft } from "lucide-react";
 import { Titlebar } from "./components/titlebar";
 import { Button } from "./components/ui";
-import { SettingsNavigation } from "./components/settings-navigation";
+import { SettingsNavigation, shortcutKeys } from "./components/settings-navigation";
+import { WorkspaceHeader } from "./components/workspace-header";
+import { ClarifyLogo } from "./components/clarify-logo";
 import { SettingsDialog } from "./components/settings-dialog";
+import { SettingsError } from "./components/settings-error";
 import { TextActionEditor } from "./components/text-action-editor";
 import { TextProfileEditor } from "./components/text-profile-editor";
 import { HomePage } from "./pages/home-page";
@@ -22,7 +24,6 @@ import { StylePage } from "./pages/style-page";
 import { ActionsPage } from "./pages/actions-page";
 import { SnippetsPage } from "./pages/snippets-page";
 import { DictionaryPage } from "./pages/dictionary-page";
-import { getMainPages } from "./settings/navigation";
 import { SettingsDialogs } from "./settings/settings-dialogs";
 import { useSettings } from "./settings/use-settings";
 
@@ -53,6 +54,18 @@ export function App() {
       });
     }
     if (event === "meeting-models") void currentController.current.navigate("models");
+    if (event === "recording-setup") {
+      const settings = currentController.current;
+      if (target?.startsWith("services:")) {
+        void settings.openModelServices(target.slice("services:".length));
+      } else if (target === "transcription" || target === "profiles" || target === "services") {
+        void settings.openModelsTab(target);
+      } else if (target === "refinement" || target === "local_asr_refinement") {
+        void settings.openModelsTab("review", target);
+      } else if (target === "account" || target === "style") {
+        void settings.navigate(target);
+      }
+    }
   }), []);
   const canOpenMeeting = !!controller.state && !controller.state.onboardingRequired && !controller.state.practiceState?.open;
   useEffect(() => {
@@ -82,7 +95,7 @@ export function App() {
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
-  const { state, mainPage, settingsOpen, error, saved, saving, discardingDrafts } = controller;
+  const { state, mainPage, settingsOpen, saved, saving, discardingDrafts } = controller;
   useEffect(() => {
     if (state?.audioPlaybackStopRequest) void stopRecordingPlayback(state.audioPlaybackStopRequest).catch(() => {});
   }, [state?.audioPlaybackStopRequest]);
@@ -96,9 +109,8 @@ export function App() {
   useLayoutEffect(() => {
     if (scrollArea.current) scrollArea.current.scrollTop = 0;
   }, [mainPage]);
-  const pages = getMainPages();
   const Page = mainPage === "meetings" ? MeetingsPage : pageComponents[mainPage];
-  const info = pages.find(item => item.id === mainPage)!;
+  const dictationShortcut = state?.hotkeyActions.find(action => action.id === "recording_hotkey")?.display;
 
   return (
     <div className="settings-window" data-sidebar-collapsed={collapsed || compact} onClickCapture={event => {
@@ -114,21 +126,20 @@ export function App() {
       />
       {state?.onboardingRequired ? <OnboardingPage controller={{ ...controller, state }} onChoosePurpose={purpose => { setupPurpose.current = purpose; setupCloudSpeech.current = false; }} onCloudSpeechSetup={() => { setupCloudSpeech.current = true; }} /> : state?.practiceState?.open ? <DictationPractice controller={{ ...controller, state }} /> : <div className="app">
         <aside id="desktop-sidebar">
-          <div className="sidebar-brand"><img src={logo} alt="" /><span>Clarify</span></div>
-          <SettingsNavigation pages={pages} activePage={mainPage} settingsButtonRef={settingsButton}
+          <div className="sidebar-brand"><ClarifyLogo size={20} /><span>Clarify</span></div>
+          <SettingsNavigation activePage={mainPage} settingsButtonRef={settingsButton}
+            dictationShortcut={dictationShortcut}
             onNavigate={controller.navigate}
+            onOpenShortcut={() => void controller.navigate("dictation")}
             onOpenSettings={() => void controller.navigate(controller.settingsSection)} />
         </aside>
         <main>
           <div className="scroll-area" ref={scrollArea}>
             <div className="page">
-              {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && <header className="workspace-page-header"><info.icon size={24} aria-hidden /><h1>{mainPage === "history" ? t("Bem-vindo de volta") : info.label}</h1></header>}
-              {error && (
-                <div role="alert" className="error settings-error">
-                  <AlertCircle size={17} />
-                  <span>{t(error)}</span>
-                </div>
-              )}
+              {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && mainPage !== "meetings" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate}
+                title={mainPage === "history" ? t("Bem-vindo de volta") : undefined}
+                subtitle={mainPage === "history" ? t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut: shortcutKeys(dictationShortcut).join(" + ") || t("Atalho de ditado") }) : undefined} />}
+              <SettingsError controller={controller} />
               {!pageState ? (
                 <div className="connection" role="status">
                   <LoaderCircle className="spin" size={22} />{t("Conectando ao Clarify…")}</div>

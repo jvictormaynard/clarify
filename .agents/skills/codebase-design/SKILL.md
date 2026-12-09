@@ -3,8 +3,6 @@ name: codebase-design
 description: "Design module interfaces, ownership, dependencies, and test boundaries for a feature or refactor."
 ---
 
-Follow the [project workflow](../../../docs/agents/workflow.md); it defines scope, authorization, validation, and completion.
-
 # Design Clarify modules
 
 Read `CONTRIBUTING.md` and `docs/architecture.md`. Trace the real callers, adapters, state, and tests before choosing a design.

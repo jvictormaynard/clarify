@@ -2014,6 +2014,7 @@ class QtWorkflowRuntime:
         dictionary_service: DictionarySnippetService | None = None,
         account=None,
         practice_workflow=None,
+        dictation_setup=None,
         cue_player: DictationCuePlayer | None = None,
     ) -> None:
         self.workflow_service = workflow_service
@@ -2027,6 +2028,7 @@ class QtWorkflowRuntime:
         self.dictionary_service = dictionary_service
         self.account = account
         self.practice_workflow = practice_workflow
+        self.dictation_setup = dictation_setup
         self.cue_player = cue_player
         if cue_player is not None:
             scheduler.run_in_background(cue_player.prepare)
@@ -2174,6 +2176,14 @@ def create_real_workflow_runtime(
         active.config, account, chatgpt_session=chatgpt_session
     )
     account.desktop_text_actions = provider.text_actions
+
+    def dictation_setup(language, local_model_ready, apple_ready):
+        snapshot = provider.snapshot_dictation()
+        problem = provider.dictation_setup_problem(
+            language, local_model_ready, apple_ready, snapshot=snapshot
+        )
+        return problem, snapshot
+
     audio_batch_gateway = QtAudioFileGateway(provider)
     audio_batch_service = AudioFileBatchService(audio_batch_gateway)
     history_recorder = QtHistoryRecorder(active, scheduler, account=account)
@@ -2211,6 +2221,7 @@ def create_real_workflow_runtime(
         dictionary_service=dictionary_service,
         account=account,
         practice_workflow=practice_workflow,
+        dictation_setup=dictation_setup,
         cue_player=cue_player,
         provider_registry=provider.registry,
     )

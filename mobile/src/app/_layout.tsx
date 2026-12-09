@@ -3,7 +3,8 @@ import { t } from "../i18n";
 import { DarkTheme, DefaultTheme, ThemeProvider, Stack } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Button, usePalette, useReducedMotion } from '../components/ui';
+import { Button, space, usePalette, useReducedMotion } from '../components/ui';
+import { ClarifyLogo } from '../components/clarify-logo';
 import { ClarifyProvider, report, useClarify } from '../state/clarify';
 
 import { processingAvailable } from '../processing';
@@ -14,9 +15,10 @@ function Navigation() {
   const c = usePalette();
   const reducedMotion = useReducedMotion();
   const { account, onboardingRequired, setupError, refreshOnboarding, refreshAccount } = useClarify();
-  if (onboardingRequired === null || !account) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: c.background }}>
-    <ActivityIndicator />
-    {(setupError || !account) && <Button onPress={() => { void refreshOnboarding(); void refreshAccount().catch(report); }}>{t("Tentar carregar novamente")}</Button>}
+  if (onboardingRequired === null || !account) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.xl, padding: space.xl, backgroundColor: c.background }}>
+    <ClarifyLogo size={48} />
+    <ActivityIndicator color={c.muted} />
+    {(setupError || !account) && <View style={{ alignSelf: 'stretch' }}><Button onPress={() => { void refreshOnboarding(); void refreshAccount().catch(report); }}>{t("Tentar carregar novamente")}</Button></View>}
   </View>;
   const showOnboarding = onboardingRequired;
   const showSignIn = !showOnboarding && !processingAvailable(account);
@@ -30,7 +32,7 @@ function Navigation() {
       <Stack.Screen name="text-actions" options={{ headerRight: () => <FeatureInfo kind="actions" />, headerShown: true, title: t('Gerenciar ações'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="snippets" options={{ headerRight: () => <FeatureInfo kind="snippets" />, headerShown: true, title: t('Snippets'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="processing" options={{ headerShown: true, title: t('Processamento'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
-      <Stack.Screen name="output" options={{ headerRight: () => <FeatureInfo kind="style" />, headerShown: true, title: t('Saída do ditado'), presentation: 'formSheet', animation: reducedMotion ? 'none' : 'slide_from_bottom' }} />
+      <Stack.Screen name="output" options={{ headerRight: () => <FeatureInfo kind="style" />, headerShown: true, title: t('Estilo do ditado'), presentation: 'formSheet', animation: reducedMotion ? 'none' : 'slide_from_bottom' }} />
       <Stack.Screen name="microphone" options={{ headerShown: true, title: t('Microfone e teclado'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="privacy" options={{ headerShown: true, title: t('Histórico e privacidade'), animation: reducedMotion ? 'none' : 'slide_from_right' }} />
       <Stack.Screen name="settings" options={{ headerShown: false, title: t("Ajustes"), animation: reducedMotion ? 'none' : 'slide_from_right' }} />

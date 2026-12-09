@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 from audio_file_batch import FileTranscriptionSelection
 from provider_http import NetworkError, ProviderCancelledError
+from provider_registry import PROVIDER_REGISTRY
 from provider_types import (
     ProviderConnection,
     RewriteResult,
@@ -28,6 +29,63 @@ from tests.support.workflow_provider import (
 
 
 class WorkflowProviderTests(WorkflowProviderFixture, unittest.TestCase):
+    def test_dictation_setup_checks_the_saved_routes_that_will_run(self):
+        self.registry.adapter.side_effect = PROVIDER_REGISTRY.adapter
+        self.registry.canonical_audio_model.side_effect = (
+            PROVIDER_REGISTRY.canonical_audio_model
+        )
+        self.current = replace(
+            self.current,
+            onboarding_completed=True,
+            dictation_cleanup_level="clarity",
+        )
+        baseline = self.current
+
+        def problem(ready=True):
+            return self.service.dictation_setup_problem(
+                "auto", lambda _model, _device: ready, lambda _model: True
+            )
+
+        self.current = replace(baseline, openai=replace(baseline.openai, api_key=""))
+        self.assertEqual(problem(), ("recording_speech_key", "services:openai"))
+        self.current = replace(
+            self.current,
+            openai=replace(self.current.openai, base_url="http://localhost:8080"),
+        )
+        self.assertIsNone(problem())
+
+        self.current = replace(
+            baseline,
+            workflows=replace(
+                baseline.workflows, refinement=WorkflowRoute("groq", "editor")
+            ),
+        )
+        self.assertEqual(problem(), ("recording_rewrite_key", "services:groq"))
+        self.current = replace(self.current, dictation_cleanup_level="preserve")
+        self.assertIsNone(problem())
+        self.current = replace(
+            self.current,
+            dictation_cleanup_level="clarity",
+            workflows=replace(
+                self.current.workflows,
+                refinement=WorkflowRoute("groq", "editor", enabled=False),
+            ),
+        )
+        self.assertIsNone(problem())
+
+        self.current = replace(
+            baseline,
+            workflows=replace(
+                baseline.workflows,
+                transcription=WorkflowRoute("local_asr", "ggml-small"),
+            ),
+        )
+        self.assertEqual(problem(None), ("recording_speech_checking", ""))
+        self.assertEqual(problem(False), ("recording_speech_install", "services"))
+        self.assertIsNone(problem())
+        self.registry.transcribe.assert_not_called()
+        self.registry.rewrite.assert_not_called()
+
     def test_selected_text_never_publishes_a_completed_summary(self):
         source = "\n".join(
             f"Requirement {i}: Keep the complete audit record for recipient {i}."

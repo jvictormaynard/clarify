@@ -21,7 +21,7 @@ function fitMeeting(area, bounds = meetingSize, alignRight = false) {
 }
 
 async function startHost(
-  {app, BrowserWindow, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor},
+  {app, BrowserWindow, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor, nativeTheme},
   input = process.stdin,
   output = process.stdout,
   passiveWindow = process.platform === 'win32' ? require('./passive_window.node') : null,
@@ -37,12 +37,14 @@ async function startHost(
   const windows = {}, loaded = new Set(), wantsVisible = {settings: false, meeting: false};
   let tray, trayLocale, pillShown = false, pillFocusable = false, hitTimer, interactive = false, regions = [];
   let meetingState, meetingAdmission, meetingMedia, meetingReleaseTimer;
-  let meetingDraft = false, quitPending = false, meetingOpenPending = false, meetingTarget;
+  let meetingDraft = false, quitPending = false, meetingOpenPending = false, meetingTarget, meetingCreation;
   let activationPolicy, lastUserSurface = 'settings';
   const captureSurface = separateMeeting ? 'meeting' : 'settings';
   const captureWindow = () => windows[captureSurface];
   const meetingStatus = () => meetingState?.active?.status || (meetingState?.interruptedId ? 'interrupted' : undefined);
-  const meetingIndicator = () => ({status: meetingStatus(), id: meetingState?.active?.id});
+  const meetingIndicator = () => ({
+    status: meetingStatus(), id: meetingState?.active?.id, level: meetingState?.level ?? 0,
+  });
   let placementTimer;
   const index = path.resolve(__dirname, '../dist/index.html');
   const icon = path.resolve(__dirname, '../icon.png');
@@ -163,6 +165,20 @@ async function startHost(
     clearInterval(hitTimer);
     hitTimer = setInterval(hitTest, 25); hitTimer.unref();
   };
+  const syncPillFocus = () => {
+    const panel = !meetingState?.active && (
+      ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState?.surface)
+      || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
+    );
+    if (panel !== pillFocusable) {
+      // Hide the active panel before removing its ability to take focus.
+      if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
+      if (panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), false);
+      pillFocusable = panel; windows.pill.setFocusable(panel);
+      if (!panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), true);
+    }
+    syncPill();
+  };
   const clampPill = (display) => {
     const win = windows.pill, bounds = win.getBounds();
     display ??= screen.getDisplayNearestPoint({
@@ -231,7 +247,7 @@ async function startHost(
       if (action === 'meetings-show') {
         meetingOpenPending = true;
         if (!loaded.has(windows.settings)) return;
-        if (separateMeeting && (meetingState?.active?.id || meetingState?.interruptedId)) {
+        if (separateMeeting && (meetingState?.active?.id || (meetingState?.setupReady && meetingState.interruptedId))) {
           meetingOpenPending = false;
           showMeeting(meetingState.active?.id || meetingState.interruptedId);
           return;
@@ -243,7 +259,7 @@ async function startHost(
         meetingOpenPending = false;
         const target = meetingState?.active?.id || meetingState?.interruptedId;
         emit(windows.settings, 'clarify:window-event', 'meetings', target);
-        acknowledgeMeetingInterruption(target);
+        if (!separateMeeting) acknowledgeMeetingInterruption(target);
       }
     } else if (action === 'settings-hide') {
       // Workflow transitions hide presentation and retain local form drafts.
@@ -271,8 +287,13 @@ async function startHost(
       return;
     }
     if (message.window) { applyWindow(message.window); return; }
+    if (message.event === 'recording-setup') {
+      emit(windows.settings, 'clarify:window-event', 'recording-setup', message.page);
+      return;
+    }
     if (message.event === 'meetings' && message.state && typeof message.state === 'object') {
       const previous = meetingIndicator();
+      const wasActive = !!meetingState?.active;
       meetingState = message.state;
       if (meetingMedia && (meetingState.captureId !== meetingMedia.captureId || meetingState.active?.status !== 'starting')) {
         meetingMedia.expires = 0;
@@ -285,25 +306,18 @@ async function startHost(
         meetingReleaseTimer.unref();
       }
       const indicator = meetingIndicator();
-      if (previous.status !== indicator.status || previous.id !== indicator.id) {
+      if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level) {
         emit(windows.pill, 'clarify:state', {event: 'meeting-status', state: indicator});
       }
+      if (wasActive !== !!meetingState.active) syncPillFocus();
       return;
     }
     if (message.event === 'settings' && message.state && typeof message.state === 'object') settingsPatch = {...settingsPatch, ...message.state};
     else if (message.event === 'workflow' && message.state && typeof message.state === 'object') {
       const previous = workflowState?.surface;
       workflowState = message.state;
-      const panel = ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState.surface);
-      if (panel !== pillFocusable) {
-        // Hide the active panel before removing its ability to take focus.
-        if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
-        if (panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), false);
-        pillFocusable = panel; windows.pill.setFocusable(panel);
-        if (!panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), true);
-      }
-      syncPill();
-      if (loaded.has(windows.pill) && workflowState.surface === 'translation_picker' && previous !== workflowState.surface) {
+      syncPillFocus();
+      if (pillFocusable && loaded.has(windows.pill) && workflowState.surface === 'translation_picker' && previous !== workflowState.surface) {
         windows.pill.show(); windows.pill.focus();
       }
     }
@@ -389,13 +403,18 @@ async function startHost(
       title, ...bounds,
       minWidth: Math.min(bounds.width, meeting ? meetingMinimum.width : pill ? 100 : 640),
       minHeight: Math.min(bounds.height, meeting ? meetingMinimum.height : pill ? 50 : 480),
-      show: false, frame: meeting, transparent: pill, backgroundColor: pill ? '#00000000' : '#000000',
+      show: false, frame: meeting || (isMac && !pill), transparent: pill, backgroundColor: pill ? '#00000000' : meeting ? (nativeTheme?.shouldUseDarkColors ? '#0c0c0d' : '#ffffff')
+        : nativeTheme?.shouldUseDarkColors ? '#000000' : '#f4f4f5',
       alwaysOnTop: pill, skipTaskbar: pill, focusable: !pill, resizable: !pill,
       thickFrame: !pill, hasShadow: !pill,
       icon,
       // A macOS panel can take key focus without activating the app. The
       // passive pill also needs to receive the first click while inactive.
       ...(isMac && pill ? {type: 'panel', acceptFirstMouse: true, enableLargerThanScreen: true} : {}),
+      // macOS keeps the system traffic lights at their default inset over the app's
+      // opaque chrome; the renderer draws window controls only on Windows and Linux.
+      // The meeting window draws its own drag strip in the page color.
+      ...(isMac && !pill ? {titleBarStyle: 'hiddenInset'} : {}),
       webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, backgroundThrottling: false, devTools: false},
     });
     windows[surface] = win;
@@ -487,7 +506,10 @@ async function startHost(
         || (args[0] === 'setDictationWritingStyle' && ['', 'natural', 'formal', 'casual', 'very_casual', 'informal', 'organized'].includes(args[1][0])));
     if (!pillPreference && (surface === 'pill') !== (channel === 'workflow')) throw new Error('Invalid renderer channel');
     if (surface === 'meeting' && channel !== 'meetings') throw new Error('Invalid renderer channel');
-    if (separateMeeting && surface === 'settings' && channel === 'meetings' && !['state', 'list', 'create'].includes(method)) {
+    if (channel === 'meetings' && (
+      (surface === 'meeting' && ['install', 'cancelInstall', 'copyMcpSetup'].includes(method))
+      || (separateMeeting && surface === 'settings' && !['state', 'list', 'create', 'install', 'cancelInstall', 'copyMcpSetup'].includes(method))
+    )) {
       throw new Error('Invalid renderer channel');
     }
     validateRequest(channel, method, args);
@@ -565,6 +587,28 @@ async function startHost(
       return;
     }
     if (surface === 'pill') {
+      if (separateMeeting && method === 'newMeeting' && value === undefined) {
+        if (meetingCreation) return meetingCreation;
+        const existing = meetingState?.active?.id || meetingAdmission
+          || (meetingState?.setupReady && meetingState.interruptedId);
+        if (existing) {
+          showMeeting(existing, win);
+          return;
+        }
+        if (!meetingState?.setupReady) {
+          bridge.send({event: 'meetings-open'});
+          return;
+        }
+        meetingCreation = bridge.call('meetings', 'create', []).then(meeting => {
+          if (typeof meeting?.id !== 'string' || !meeting.id) throw new Error('meeting_missing');
+          if (!meetingState?.setupReady && !meetingState?.active) {
+            bridge.send({event: 'meetings-open'});
+            return;
+          }
+          showMeeting(meetingState?.interruptedId || meeting.id, win);
+        }).finally(() => { meetingCreation = undefined; });
+        return meetingCreation;
+      }
       if (method === 'stopMeeting' && typeof value === 'string' && value === meetingState?.active?.id
           && ['recording', 'paused'].includes(meetingState.active.status) && loaded.has(captureWindow())) {
         emit(captureWindow(), 'clarify:window-event', 'meeting-stop', value);
@@ -586,6 +630,9 @@ async function startHost(
         win.close();
       }
       return;
+    }
+    if (surface === 'meeting' && method === 'meetingSetup') {
+      return bridge.call('workflow', 'openSettings', []).then(() => applyWindow('meetings-show'));
     }
     if (surface === 'meeting' && method === 'meetingModels') {
       return bridge.call('workflow', 'openSettings', []).then(() => {

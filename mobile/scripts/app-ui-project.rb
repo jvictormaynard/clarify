@@ -24,7 +24,7 @@ connection.sub!(needle, <<~SWIFT.strip)
     guard let response = response as? HTTPURLResponse else { throw ComputerFailure.invalidResponse }
     return (data, HTTPURLResponse(url: original, statusCode: response.statusCode,
       httpVersion: nil, headerFields: nil)!)
-  })
+  }, isCellular: { false })
 SWIFT
 File.write(connection_file, connection)
 scanner_file = File.join(fixture_core, 'ComputerScanner.swift')

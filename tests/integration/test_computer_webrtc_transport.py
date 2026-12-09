@@ -1,9 +1,12 @@
 """Transport regressions using the existing fake computer processor."""
 
 import base64
+import json
 import unittest
+from unittest.mock import patch
 from tests.support.computer_host import ComputerHostFixture, audio
 from connect.webrtc.bridge import ComputerBridge
+from connect.webrtc.cloudflare_turn import CloudflareTurn
 from connect.webrtc.control import Control, Rejected
 
 
@@ -54,8 +57,94 @@ class BridgeTests(ComputerHostFixture, unittest.TestCase):
         self.assertEqual(request(self.text())["status"], 401)
         bridge.close()
 
+    def test_pairing_over_the_peer_needs_the_one_use_qr_token(self):
+        # Pairing works away from the computer's network, but the WebRTC
+        # ticket alone grants nothing: the QR token is still required once.
+        qr = self.pairing()
+        bridge = ComputerBridge(self.host)
+
+        def pair(token):
+            return bridge.request(
+                dict(
+                    method="POST",
+                    path="/v1/computer/pair",
+                    authorization="",
+                    body={"pairing_token": token, "device_name": "Remote iPhone"},
+                )
+            )
+
+        self.assertEqual(pair("x" * 43)["status"], 401)
+        qr = self.pairing()
+        reply = pair(qr["pairing_token"])
+        self.assertEqual(reply["status"], 200)
+        self.assertEqual(reply["body"]["computer_id"], qr["computer_id"])
+        self.assertEqual(pair(qr["pairing_token"])["status"], 401)
+        remote = bridge.request(
+            dict(
+                method="POST",
+                path="/v1/computer/remote",
+                authorization="Bearer " + reply["body"]["session_token"],
+                body={},
+            )
+        )
+        self.assertEqual(remote["status"], 403)
+        bridge.close()
+
 
 class ControlTests(unittest.TestCase):
+    def test_cloudflare_grant_is_scoped_and_reused_by_both_peers(self):
+        control = Control(
+            lambda token: token, turn_issuer=CloudflareTurn("key", "token")
+        )
+        control.hosts["a", "pc"] = {}
+
+        def call(action, token="a", **fields):
+            return control.call(token, dict(action=action, host="pc", **fields))
+
+        ticket = call("create")["ticket"]
+        stun = {"urls": ["stun:stun.cloudflare.com:3478"]}
+        turn = {
+            "urls": [
+                "turn:turn.cloudflare.com:3478?transport=udp",
+                "turns:turn.cloudflare.com:443?transport=tcp",
+            ],
+            "username": "username",
+            "credential": "credential",
+        }
+        with patch("connect.webrtc.cloudflare_turn.build_opener") as build:
+            opener = build.return_value
+            reply = opener.open.return_value.__enter__.return_value
+            reply.status = 201
+            provider_turn = {
+                **turn,
+                "urls": [*turn["urls"], "turn:turn.cloudflare.com:443?transport=udp"],
+            }
+            reply.read.return_value = json.dumps(
+                {"iceServers": [stun, provider_turn]}
+            ).encode()
+            with self.assertRaises(Rejected):
+                call("turn", token="b", ticket=ticket)
+            opener.open.assert_not_called()
+            grant = call("turn", ticket=ticket)
+            self.assertEqual(grant["iceServers"], [stun, turn])
+            self.assertEqual(call("turn", ticket=ticket), grant)
+            opener.open.assert_called_once()
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer token")
+            self.assertEqual(request.get_header("User-agent"), "Clarify-Signaling/1.0")
+            self.assertEqual(json.loads(request.data), {"ttl": 900})
+            second_ticket = call("create")["ticket"]
+
+            def revoke_during_issuance(*_args, **_kwargs):
+                call("revoke")
+                return reply
+
+            opener.open.return_value.__enter__.side_effect = revoke_during_issuance
+            with self.assertRaisesRegex(Rejected, "invalid_ticket"):
+                call("turn", ticket=second_ticket)
+            with self.assertRaises(Rejected):
+                call("turn", ticket=ticket)
+
     def test_account_host_binding_expiry_and_revocation(self):
         now = [1000]
 
@@ -167,6 +256,13 @@ class InjectedAdapterTests(unittest.TestCase):
             self.assertEqual(request.get_header("X-session-token"), "test-session")
             with self.assertRaises(Rejected):
                 validator("Bearer invalid\nheader")
+            allowed = AccountValidator("https://account.example", [identity])
+            self.assertEqual(
+                allowed("Bearer test-session"), "https://account.example/" + identity
+            )
+            other = AccountValidator("https://account.example", [str(uuid4())])
+            with self.assertRaisesRegex(Rejected, "unauthorized"):
+                other("Bearer test-session")
             response.status = 401
             with self.assertRaises(Rejected):
                 validator("Bearer expired")

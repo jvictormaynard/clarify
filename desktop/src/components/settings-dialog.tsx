@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from "react";
-import { AlertCircle } from "lucide-react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { getSettingsSections } from "../settings/navigation";
@@ -12,6 +11,7 @@ import { AccountPage } from "../pages/account-page";
 import { AboutPage } from "../pages/about-page";
 import { DevicesPage } from "../pages/devices-page";
 import { PracticeEntry } from "./dictation-practice";
+import { SettingsError } from "./settings-error";
 import { Button } from "./ui";
 import { Dialog, DialogPopup, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
 
@@ -44,10 +44,10 @@ export function SettingsDialog({ controller: c, returnFocus }: SettingsPageProps
             </button>)}
         </nav>
         <div className="settings-dialog-content" ref={content}>
-          <header className="workspace-page-header settings-page-header"><info.icon size={24} aria-hidden /><h2>{info.label}</h2></header>
-          {c.error && <div role="alert" className="error settings-error"><AlertCircle size={17} /><span>{t(c.error)}</span></div>}
+          <header className="settings-page-header"><h2>{info.label}</h2></header>
+          <SettingsError controller={c} />
           <div className="page-content"><Page controller={c} />
-            {(section === "general" || section === "dictation") && <PracticeEntry controller={c} />}
+            {section === "dictation" && <PracticeEntry controller={c} />}
           </div>
         </div>
       </div>

@@ -4,14 +4,13 @@ import { t } from "../i18n";
 import { Button } from "./ui";
 import { PageSearch } from "./page-search";
 import { FeatureGuide, FeatureGuideCard, type GuideKind } from "./feature-guide";
+import { WorkspaceHeader } from "./workspace-header";
+import type { PageId } from "../settings/navigation";
 import "../styles/libraries.css";
 
-export function LibraryPageHeader({ kind, title, children }: { kind: GuideKind; title: string; children: ReactNode }) {
+export function LibraryPageHeader({ kind, onNavigate, children }: { kind: GuideKind; onNavigate: (id: PageId) => Promise<unknown>; children: ReactNode }) {
   return <>
-    <header className="workspace-page-header library-page-header">
-      <div className="workspace-page-heading"><h1>{title}</h1><FeatureGuide kind={kind} /></div>
-      {children}
-    </header>
+    <WorkspaceHeader page={kind} onNavigate={onNavigate} info={<FeatureGuide kind={kind} />} actions={children} />
     <FeatureGuideCard kind={kind} />
   </>;
 }

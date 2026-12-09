@@ -28,20 +28,37 @@ test("computer: explicit consent, private QR, replacement, expiry, devices and s
   await pairing.getByRole("button", { name: "Fechar", exact: true }).click();
   await expect(qr).toHaveCount(0);
   await expect.poll(() => rpc("getComputerPairing")).toEqual({});
-  await expect(page.getByText("Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Manter acesso ao iniciar o Clarify", exact: true })).toBeHidden();
-  const options = page.getByRole("button", { name: "Dispositivos e opções", exact: true });
-  await options.focus();
-  await expect(options).toBeFocused();
-  await options.press("Enter");
+  // Not signed in: one state that says what works now and offers sign-in.
+  await expect(page.getByText("Os celulares só conectam na mesma rede Wi-Fi. Entre na sua conta para usar em qualquer lugar.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entrar ou criar conta", exact: true })).toBeVisible();
+  // Options and paired phones are visible rows in two sibling panels, not a
+  // disclosure with a card nested inside the access card.
+  const devices = page.locator("section.settings-section").filter({ has: page.getByRole("heading", { name: "Celulares pareados", exact: true }) });
+  await expect(devices.getByText("Nenhum celular pareado.", { exact: true })).toBeVisible();
+  await expect(page.locator(".section-content .section-content")).toHaveCount(0);
   for (const width of [640, 820, 1040]) {
     await page.setViewportSize({ width, height: 760 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    await options.scrollIntoViewIfNeeded();
+    await devices.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`computer-options-${width}.png`) });
   }
   await page.getByRole("switch", { name: "Manter acesso ao iniciar o Clarify", exact: true }).click();
   await expect(page.getByRole("switch", { name: "Manter acesso ao iniciar o Clarify", exact: true })).toBeChecked();
+  // Empty uses the device name. Enter saves; Escape restores the saved name.
+  const computerName = page.getByRole("textbox", { name: "Nome no iPhone", exact: true });
+  await expect(computerName).toHaveAttribute("placeholder", "Fixture Mac");
+  await computerName.fill("  Studio ");
+  await computerName.press("Enter");
+  await expect.poll(async () => (await rpc("snapshot")).computerState.computerName).toBe("Studio");
+  await expect(computerName).toHaveValue("Studio");
+  await computerName.fill("Discarded");
+  await computerName.press("Escape");
+  await expect(computerName).toHaveValue("Studio");
+  await computerName.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("computer-name.png") });
+  await computerName.fill("");
+  await computerName.press("Enter");
+  await expect.poll(async () => (await rpc("snapshot")).computerState.computerName).toBe("Fixture Mac");
   await page.getByRole("button", { name: "Conectar celular", exact: true }).click();
   await expect(qr).toBeVisible();
   await rpc("testComputer", ["expire"]);
@@ -49,21 +66,18 @@ test("computer: explicit consent, private QR, replacement, expiry, devices and s
   await expect(page.getByText("Gere um novo QR para conectar o celular.", { exact: true })).toBeVisible();
   await rpc("testComputer", ["paired"]);
   await pairing.getByRole("button", { name: "Fechar", exact: true }).click();
-  await expect(page.getByText("Fixture iPhone", { exact: true })).toBeVisible();
-  await expect(page.getByText("1 celular pareado", { exact: true })).toBeVisible();
+  await expect(devices.getByText("Fixture iPhone", { exact: true })).toBeVisible();
   await rpc("testComputer", ["internet"]);
-  await expect(page.getByText("Acesso pela internet ativo.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Para usar fora do Wi-Fi, abra Conta → Meu computador no iPhone e ative o acesso pela internet.", { exact: true })).toBeHidden();
-  await options.focus();
-  await options.press("Enter");
-  await expect(page.getByRole("button", { name: "Revogar acesso de Fixture iPhone", exact: true })).toBeHidden();
+  await expect(page.getByText("Os celulares pareados usam este computador em qualquer lugar.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entrar ou criar conta", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Wi-Fi/)).toHaveCount(0);
   const connection = page.locator("section.settings-section").filter({ has: page.getByRole("heading", { name: "Acesso pelo celular", exact: true }) });
   for (const width of [640, 820, 1040]) {
     await page.setViewportSize({ width, height: 760 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await connection.screenshot({ path: testInfo.outputPath(`computer-connected-${width}.png`) });
+    await devices.screenshot({ path: testInfo.outputPath(`computer-devices-${width}.png`) });
   }
-  await options.press("Enter");
   await page.getByRole("button", { name: "Revogar acesso de Fixture iPhone", exact: true }).click();
   await expect(page.getByText("Nenhum celular pareado.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Conectar celular", exact: true }).click();

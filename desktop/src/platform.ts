@@ -2,6 +2,7 @@ export type DesktopMessage = {event: 'settings' | 'workflow' | 'meetings' | 'mee
 type PermissionGuideRequest = {permission: 'accessibility' | 'shortcuts'; locale: string};
 export interface ElectronBridge {
   separateMeetingWindow?: boolean;
+  nativeTrafficLights?: boolean;
   dragInstalledApp?(): void;
   call<T>(channel: 'settings' | 'workflow' | 'meetings', method: string, args: unknown[]): Promise<T>;
   window(method: string, value?: boolean | string | PermissionGuideRequest | {x: number; y: number; width: number; height: number}[]): Promise<boolean | void>;
@@ -17,6 +18,8 @@ export async function windowAction(method: 'minimize' | 'toggleMaximize' | 'isMa
 }
 
 export const isMacDesktop = () => nativeWindow() && navigator.userAgent.includes("Macintosh");
+/** The Electron host reports native traffic lights; browser fixtures never do. */
+export const nativeTrafficLights = () => !!electron()?.nativeTrafficLights;
 
 export function shortcutKey(event: Pick<KeyboardEvent, "key" | "code">) {
   // On macOS Option can produce a character or dead key instead of a letter.
