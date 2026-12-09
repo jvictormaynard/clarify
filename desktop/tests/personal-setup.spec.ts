@@ -309,7 +309,16 @@ test.describe("resumed subscription setup", () => {
     await expect(dialog.getByRole("button", { name: "Refresh ChatGPT models", exact: true })).toBeEnabled();
     await dialog.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole("combobox", { name: "Rewriting model", exact: true })).toContainText("First account model");
+    const model = page.getByRole("combobox", { name: "Rewriting model", exact: true });
+    const speed = page.getByRole("combobox", { name: "Model speed", exact: true });
+    await expect(model).toContainText("First account model");
+    await expect(speed).toHaveCount(0);
+    await model.click();
+    await page.getByRole("option", { name: "Second account model", exact: true }).click();
+    await expect(speed).toHaveText("Standard");
+    await speed.click();
+    await page.getByRole("option", { name: "Ultrafast", exact: true }).click();
+    await expect(speed).toHaveText("Ultrafast");
     await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
   });
 });

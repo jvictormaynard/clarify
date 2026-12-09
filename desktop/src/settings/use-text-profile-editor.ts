@@ -9,7 +9,7 @@ type ProfileDraft = { value: TextActionProfileWrite; baseline: TextActionProfile
 type ModelRequest = { id: string; generation?: number; profileId: string; providerId: string; endpoint: string; context: string; revision: string; instance: string };
 const profileDirty = (draft: ProfileDraft | null) => !!draft && !settingsValuesEqual(draft.value, draft.baseline);
 
-const profileValue = ({ id, providerId, modelId, customEndpoint, enabled }: TextActionProfile): TextActionProfileWrite => ({ id, providerId, modelId, customEndpoint, enabled });
+const profileValue = ({ id, providerId, modelId, customEndpoint, enabled, serviceTier }: TextActionProfile): TextActionProfileWrite => ({ id, providerId, modelId, customEndpoint, enabled, serviceTier: serviceTier ?? "" });
 
 export function useTextProfileEditor(state: Settings | undefined, run: Runner) {
   const current = useRef(state); current.current = state;
@@ -68,7 +68,11 @@ export function useTextProfileEditor(state: Settings | undefined, run: Runner) {
     return catalog;
   };
   const needsVerifiedModel = (draft: ProfileDraft) => draft.value.providerId === "chatgpt" &&
-    (draft.baseline.providerId !== "chatgpt" || draft.value.modelId !== draft.baseline.modelId);
+    (draft.baseline.providerId !== "chatgpt" || draft.value.modelId !== draft.baseline.modelId ||
+      (!!draft.value.serviceTier && draft.value.serviceTier !== draft.baseline.serviceTier));
+  const matchesCatalog = (draft: ProfileDraft, catalog: TextActionProfileModels | null) =>
+    catalog?.status === "ready" && catalog.models.some(model => model.id === draft.value.modelId &&
+      (!draft.value.serviceTier || model.serviceTiers?.includes(draft.value.serviceTier)));
   const save = async () => {
     const captured = live.current;
     if (!captured || !profileDirty(captured)) return true;
@@ -77,7 +81,7 @@ export function useTextProfileEditor(state: Settings | undefined, run: Runner) {
       setError(t("A conta mudou. Abra o perfil novamente antes de salvar.")); return false;
     }
     const catalog = activeCatalog();
-    if (needsVerifiedModel(captured) && (catalog?.status !== "ready" || !catalog.models.some(model => model.id === captured.value.modelId))) {
+    if (needsVerifiedModel(captured) && !matchesCatalog(captured, catalog)) {
       setError(t("Escolha um modelo do catálogo atual antes de salvar.")); return false;
     }
     savingRef.current = true; renderSaving(true); setError("");
@@ -100,7 +104,7 @@ export function useTextProfileEditor(state: Settings | undefined, run: Runner) {
   const catalog = activeCatalog();
   const models = catalog?.models ?? [];
   const status = catalog?.status ?? (modelRequest && modelRequest.generation === undefined ? "loading" : modelRequest ? "stale" : "idle");
-  const canSaveModel = !editor || !needsVerifiedModel(editor) || (catalog?.status === "ready" && models.some(model => model.id === editor.value.modelId));
+  const canSaveModel = !editor || !needsVerifiedModel(editor) || matchesCatalog(editor, catalog);
   return { editor, dirty: profileDirty(editor), isDirty: () => profileDirty(live.current), saving, error, models, modelStatus: status, canSaveModel, loadModels,
     discardRequested, setDiscardRequested, open, change, close, save };
 }

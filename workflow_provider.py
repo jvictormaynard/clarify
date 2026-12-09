@@ -278,6 +278,7 @@ class WorkflowProviderService:
             registry=self.registry,
             custom_endpoint=route.custom_endpoint,
             account_id=route.account_id,
+            service_tier=route.service_tier,
         )
 
     def dictation_setup_problem(

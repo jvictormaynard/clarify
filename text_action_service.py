@@ -24,7 +24,7 @@ from text_actions import (
 from apple_clarity_provider import PROVIDER_ID as APPLE_CLARITY_PROVIDER_ID
 from workflow_config import DEFAULT_WORKFLOW_PROMPTS, validate_workflow_route
 from shared.dictation_policy import DictationCleanupPolicy, cleanup_level
-from provider_types import ProviderCapability, ProviderConnection
+from provider_types import CHATGPT_SPEED_TIERS, ProviderCapability, ProviderConnection
 from provider_registry import PROVIDER_REGISTRY
 from provider_adapters import is_keyless_loopback_url
 
@@ -310,6 +310,11 @@ class TextActionService:
                         "sourceScope": profile.source_scope,
                         "providerId": route.provider_id,
                         "modelId": route.model_id,
+                        **(
+                            {"serviceTier": route.service_tier}
+                            if route.provider_id == "chatgpt"
+                            else {}
+                        ),
                         "customEndpoint": route.custom_endpoint,
                         "enabled": route.enabled,
                         "managed": False,
@@ -730,7 +735,11 @@ class TextActionService:
         if (
             type(value) is not dict
             or not required <= set(value)
-            or set(value) - (required | {"name", "managed", "available", "sourceScope"})
+            or set(value)
+            - (
+                required
+                | {"name", "managed", "available", "sourceScope", "serviceTier"}
+            )
         ):
             raise ValueError("Invalid text profile fields")
         if (
@@ -739,6 +748,10 @@ class TextActionService:
                 for key in ("id", "providerId", "modelId", "customEndpoint")
             )
             or type(value["enabled"]) is not bool
+            or (
+                "serviceTier" in value
+                and value["serviceTier"] not in ("", *CHATGPT_SPEED_TIERS)
+            )
             or any(
                 type(value[key]) is not bool
                 for key in ("managed", "available")
@@ -773,8 +786,17 @@ class TextActionService:
                 ):
                     raise ValueError("Conecte o ChatGPT e permita o uso do plano.")
                 account_id = state["accountId"]
+            model_changed = (
+                value["providerId"] != before.provider_id
+                or value["modelId"] != before.model_id
+            )
+            service_tier = (
+                value.get("serviceTier", "" if model_changed else before.service_tier)
+                if value["providerId"] == "chatgpt"
+                else ""
+            )
             if value["providerId"] == "chatgpt" and (
-                before.provider_id != "chatgpt" or value["modelId"] != before.model_id
+                model_changed or service_tier and service_tier != before.service_tier
             ):
                 request = self.profile_model_request(
                     value["id"], "chatgpt", value["customEndpoint"], context, revision
@@ -784,6 +806,10 @@ class TextActionService:
                     or request.status != "idle"
                     or model_catalog[0] != request.request_key
                     or value["modelId"] not in model_catalog[1]
+                    or (
+                        service_tier
+                        and service_tier not in model_catalog[1][value["modelId"]]
+                    )
                 ):
                     raise ValueError(
                         "Escolha um modelo do catálogo deste perfil e desta conta."
@@ -797,6 +823,7 @@ class TextActionService:
                     custom_endpoint=value["customEndpoint"],
                     enabled=value["enabled"],
                     account_id=account_id,
+                    service_tier=service_tier,
                 ),
                 "rewrite",
             )

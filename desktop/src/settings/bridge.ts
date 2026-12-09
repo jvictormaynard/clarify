@@ -11,7 +11,7 @@ function invoke<T>(request: {method: string; args: unknown[]}): Promise<T> {
 import { t } from "../i18n";
 import type { RecordingControls } from "./recording";
 
-export type Option = { id: string; label: string };
+export type Option = { id: string; label: string; serviceTiers?: string[] };
 export type DictationCleanupLevel = "preserve" | "light" | "clarity";
 export type WritingStyle = "formal" | "casual" | "very_casual" | "natural" | "informal" | "organized";
 export type HotkeyDefinition = { modifiers: string[]; key: string };
@@ -25,9 +25,9 @@ export type TextActionWrite = Omit<TextAction, "revision">;
 export type TextActionProfile = {
   id: string; name: string; providerId: string; modelId: string;
   sourceScope?: "" | "refinement" | "rewrite" | "translation";
-  customEndpoint: string; enabled: boolean; managed: boolean; available: boolean;
+  customEndpoint: string; enabled: boolean; managed: boolean; available: boolean; serviceTier?: string;
 };
-export type TextActionProfileWrite = Pick<TextActionProfile, "id" | "providerId" | "modelId" | "customEndpoint" | "enabled">;
+export type TextActionProfileWrite = Pick<TextActionProfile, "id" | "providerId" | "modelId" | "customEndpoint" | "enabled" | "serviceTier">;
 export type TextActionPreview = {
   generation?: number;
   busy?: boolean; text?: string; error?: string;
@@ -149,6 +149,7 @@ export interface Settings {
   selectedScope: string;
   routeProviderId: string;
   routeModelId: string;
+  routeServiceTier?: string;
   routeModelOptions: Option[];
   routeModelStatus: string;
   routePrompt: string;
@@ -288,7 +289,7 @@ export const preferenceMethods = [
   "resetHotkey", "resetAllHotkeys", "useLocalAsr", "setRecordingVadEnabled",
   "setMeetingPrompts",
 ] as const;
-export type PreferenceMethod = typeof preferenceMethods[number];
+export type PreferenceMethod = typeof preferenceMethods[number] | "setRouteServiceTier";
 export type SettingsCall = <M extends SettingsMethod>(method: M, ...args: SettingsArguments[M]) => Promise<Settings>;
 
 export class SettingsOperationError extends Error {

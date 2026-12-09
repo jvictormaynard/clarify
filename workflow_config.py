@@ -19,7 +19,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from apple_clarity_provider import PROVIDER_ID as APPLE_CLARITY_PROVIDER_ID
 from provider_registry import PROVIDER_REGISTRY
-from provider_types import ProviderCapability, ProviderError
+from provider_types import CHATGPT_SPEED_TIERS, ProviderCapability, ProviderError
 
 
 class WorkflowScope(str, Enum):
@@ -183,6 +183,7 @@ class WorkflowRoute:
     independent: bool = False
     # OAuth model selections belong to one local account registration.
     account_id: str = ""
+    service_tier: str = ""
 
     @property
     def provider(self) -> str:
@@ -246,6 +247,7 @@ class WorkflowRoute:
             enabled=enabled,
             independent=independent,
             account_id=text("account_id", fallback_value=fallback.account_id),
+            service_tier=text("service_tier", fallback_value=fallback.service_tier),
         )
 
     def to_mapping(self) -> dict[str, Any]:
@@ -259,6 +261,8 @@ class WorkflowRoute:
         }
         if self.account_id:
             values["account_id"] = self.account_id
+        if self.provider_id == "chatgpt":
+            values["service_tier"] = self.service_tier
         return values
 
     def without_prompt(self) -> dict[str, Any]:
@@ -643,6 +647,13 @@ def validate_workflow_route(
         account_id=(
             str(route.account_id or "").strip()
             if getattr(metadata, "authentication", "api_key") == "oauth" and model
+            else ""
+        ),
+        service_tier=(
+            route.service_tier
+            if provider == "chatgpt"
+            and model
+            and route.service_tier in CHATGPT_SPEED_TIERS
             else ""
         ),
     )
