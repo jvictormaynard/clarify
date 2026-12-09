@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from enum import Enum
@@ -31,6 +32,10 @@ from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
 from shared.localization import translate  # noqa: E402
+from meeting_prompts import PREFIX as MEETING_PROMPT_PREFIX  # noqa: E402
+from meeting_prompts import with_prompt_shortcuts  # noqa: E402
+
+LOG = logging.getLogger(__name__)
 
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
@@ -615,10 +620,28 @@ def main(argv: list[str] | None = None) -> int:
         parent=app,
     )
     hotkeys = None
+    # Saved meeting prompt shortcuts join the bindings only while a meeting
+    # records or is paused. A registered shortcut takes the key from every
+    # app, so it must not exist outside a meeting.
+    base_bindings = None
+    meeting_prompt_state = None
+    meetings = None
+
+    def meeting_shortcuts_active():
+        active = meetings.active if meetings is not None else None
+        return bool(active and active.get("status") in ("recording", "paused"))
 
     def apply_qml_hotkeys(settings) -> None:
-        if hotkeys is not None:
-            hotkeys.reconfigure(settings)
+        nonlocal base_bindings
+        base_bindings = settings
+        if hotkeys is None:
+            return
+        if meeting_shortcuts_active():
+            try:
+                settings = with_prompt_shortcuts(settings, meeting_prompts()[0])
+            except ValueError:
+                LOG.warning("Saved meeting prompt shortcuts were not registered")
+        hotkeys.reconfigure(settings)
 
     def capture_qml_hotkeys(active: bool) -> bool | None:
         if hotkeys is not None:
@@ -760,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
             if settings.textActionContext
             else native_bindings(repositories.config.load(), ())
         )
+        base_bindings = bindings
         if sys.platform == "darwin":
             hotkeys = MacGlobalHotkeyBackend(bindings, parent=app)
             hotkeys.availabilityChanged.connect(settings.setUnavailableHotkeys)
@@ -768,6 +792,10 @@ def main(argv: list[str] | None = None) -> int:
             hotkeys = WindowsGlobalHotkeyBackend(app, settings=bindings, parent=app)
 
     def dispatch_hotkey(action):
+        if str(action).startswith(MEETING_PROMPT_PREFIX):
+            return meetings is not None and meetings.assistant.shortcut(
+                str(action)[len(MEETING_PROMPT_PREFIX) :]
+            )
         if updates.installing:
             return False
         if practice.open:
@@ -851,8 +879,10 @@ def main(argv: list[str] | None = None) -> int:
         failure_dialog.open()
 
     try:
+        from .meeting_assistant import configured_assistant
         from .meetings import Meetings, MODEL_ID, configured_summary
     except ImportError:
+        from meeting_assistant import configured_assistant
         from meetings import Meetings, MODEL_ID, configured_summary
 
     config_path = Path(repositories.config.path)
@@ -871,6 +901,38 @@ def main(argv: list[str] | None = None) -> int:
             return meeting_summary_for_revision((revision.st_ino, revision.st_mtime_ns))
         except (OSError, ValueError):
             return None
+
+    @lru_cache(maxsize=1)
+    def meeting_assistant_for_revision(_revision):
+        return configured_assistant(
+            repositories.config.load(), runtime.provider_registry
+        )
+
+    def meeting_assistant_route():
+        try:
+            revision = config_path.stat()
+            return meeting_assistant_for_revision(
+                (revision.st_ino, revision.st_mtime_ns)
+            )
+        except (OSError, ValueError):
+            return None
+
+    @lru_cache(maxsize=1)
+    def meeting_prompts_for_revision(_revision):
+        config = repositories.config.load()
+        return config.meeting_prompts, config.ui.language
+
+    def meeting_prompts():
+        try:
+            revision = config_path.stat()
+            return meeting_prompts_for_revision((revision.st_ino, revision.st_mtime_ns))
+        except (OSError, ValueError):
+            return (), "en"
+
+    def record_meeting_assistant_usage(route, source, result):
+        usage_statistics.record_meeting_assistant(
+            route.provider_id, route.model_id, source, result
+        )
 
     def meeting_microphone():
         selected = repositories.config.load().microphone.selected_id
@@ -899,6 +961,9 @@ def main(argv: list[str] | None = None) -> int:
             and not updates.installing
         ),
         summary_provider=meeting_summary_provider,
+        assistant_route=meeting_assistant_route,
+        record_assistant_usage=record_meeting_assistant_usage,
+        saved_prompts=meeting_prompts,
         before_capture=settings.stopPlaybackBeforeRecording,
         copy=runtime.copy_result,
         account=runtime.account,
@@ -906,6 +971,20 @@ def main(argv: list[str] | None = None) -> int:
     web_settings = ElectronDesktopProcess(
         settings, bridge, status_pill, desktop_unavailable, app, app, meetings=meetings
     )
+
+    def refresh_meeting_shortcuts():
+        # Register the prompt shortcuts when a meeting starts or the saved
+        # prompts change, and remove them when it ends.
+        nonlocal meeting_prompt_state
+        current = (meeting_shortcuts_active(), meeting_prompts()[0])
+        if current != meeting_prompt_state and base_bindings is not None:
+            meeting_prompt_state = current
+            apply_qml_hotkeys(base_bindings)
+
+    meeting_shortcut_timer = QTimer(app)
+    meeting_shortcut_timer.setInterval(500)
+    meeting_shortcut_timer.timeout.connect(refresh_meeting_shortcuts)
+    meeting_shortcut_timer.start()
     # Check persisted settings. Provider selection and unsaved drafts do not
     # replace the saved recording route.
     refresh_setup = QTimer(app)

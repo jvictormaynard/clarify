@@ -309,6 +309,7 @@ foreach ($backendModule in @(
     "local_asr_streaming.py",
     "transcription_performance.py",
     "local_asr_product.py",
+    "meeting_prompts.py",
     "microphone_controls.py",
     "opencode_acp.py",
     "opencode_provider.py",

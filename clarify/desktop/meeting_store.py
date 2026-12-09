@@ -10,6 +10,33 @@ import uuid
 
 
 ACTIVE = ("starting", "recording", "paused", "finalizing")
+# Version 1 adds the meeting assistant tables. A database from a newer
+# release opens read-only, so this release cannot damage what it cannot read.
+SCHEMA_VERSION = 1
+# The assistant chat stays on this computer. These tables have no sync
+# triggers, and a received document never replaces them.
+ASSISTANT_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS meeting_assistant_messages (
+        meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'done', error TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (meeting_id, seq)
+    );
+    CREATE TABLE IF NOT EXISTS meeting_assistant_me (
+        meeting_id TEXT PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
+        speaker INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS meeting_assistant_consent (
+        route TEXT PRIMARY KEY, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS meeting_assistant_digests (
+        meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+        hash TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL,
+        PRIMARY KEY (meeting_id, hash)
+    );
+"""
 COLUMNS = """id, title, created_at AS createdAt, updated_at AS updatedAt,
     started_at AS startedAt, duration, status, source, error, summary <> '' AS hasSummary,
     EXISTS (SELECT 1 FROM meeting_segments s WHERE s.meeting_id = meetings.id)
@@ -225,11 +252,18 @@ class MeetingReader:
 class MeetingStore(MeetingReader):
     def __init__(self, path: Path):
         super().__init__(path)
+        self.read_only = False
         if os.name != "nt":
             try:
                 os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
             except FileExistsError:
                 pass
+        with closing(self.connect()) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            # Every later write fails in SQLite instead of in a newer format.
+            self.read_only = True
+            return
         with closing(self.connect()) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS meetings (
@@ -269,6 +303,8 @@ class MeetingStore(MeetingReader):
                 if name not in present:
                     db.execute(f"ALTER TABLE meetings ADD COLUMN {name} {definition}")
             db.executescript(SYNC_SCHEMA)
+            db.executescript(ASSISTANT_SCHEMA)
+            db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             db.execute(
                 "UPDATE meetings SET status = 'interrupted', error = 'capture_interrupted' "
                 "WHERE status IN (?, ?, ?, ?)",
@@ -276,11 +312,119 @@ class MeetingStore(MeetingReader):
             )
 
     def connect(self, *, timeout=2):
-        db = sqlite3.connect(self.path, timeout=timeout)
+        if getattr(self, "read_only", False):
+            db = sqlite3.connect(
+                self.path.absolute().as_uri() + "?mode=ro", uri=True, timeout=timeout
+            )
+        else:
+            db = sqlite3.connect(self.path, timeout=timeout)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA secure_delete = ON")
         return db
+
+    # Meeting assistant. Messages, the user's speaker and route consent are
+    # local data. They do not change updated_at or the sync version.
+
+    def assistant_messages(self, meeting_id, limit=200):
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                """SELECT seq, role, text, status, error, provider, model,
+                   created_at AS createdAt FROM (
+                       SELECT * FROM meeting_assistant_messages WHERE meeting_id = ?
+                       ORDER BY seq DESC LIMIT ?
+                   ) ORDER BY seq""",
+                (meeting_id, limit),
+            )
+            return [dict(row) for row in rows]
+
+    def add_assistant_message(
+        self, meeting_id, role, text, *, status="done", error="", provider="", model=""
+    ):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                f"SELECT 1 FROM meetings WHERE id = ? AND {VISIBLE}", (meeting_id,)
+            ).fetchone():
+                return None
+            seq = db.execute(
+                """SELECT coalesce(max(seq), 0) + 1 FROM meeting_assistant_messages
+                   WHERE meeting_id = ?""",
+                (meeting_id,),
+            ).fetchone()[0]
+            db.execute(
+                """INSERT INTO meeting_assistant_messages(meeting_id, seq, role, text,
+                       status, error, provider, model, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (meeting_id, seq, role, text, status, error, provider, model, now_ms()),
+            )
+            return seq
+
+    def clear_assistant(self, meeting_id):
+        with closing(self.connect()) as db, db:
+            db.execute(
+                "DELETE FROM meeting_assistant_messages WHERE meeting_id = ?",
+                (meeting_id,),
+            )
+
+    def assistant_me(self, meeting_id):
+        with closing(self.connect()) as db:
+            row = db.execute(
+                "SELECT speaker FROM meeting_assistant_me WHERE meeting_id = ?",
+                (meeting_id,),
+            ).fetchone()
+            return row["speaker"] if row else None
+
+    def set_assistant_me(self, meeting_id, speaker):
+        with closing(self.connect()) as db, db:
+            if speaker is None:
+                db.execute(
+                    "DELETE FROM meeting_assistant_me WHERE meeting_id = ?",
+                    (meeting_id,),
+                )
+            else:
+                db.execute(
+                    """INSERT INTO meeting_assistant_me(meeting_id, speaker) VALUES (?, ?)
+                       ON CONFLICT(meeting_id) DO UPDATE SET speaker = excluded.speaker""",
+                    (meeting_id, speaker),
+                )
+
+    def assistant_digests(self, meeting_id, hashes):
+        """Stored summaries of transcript chunks, by the hash of the chunk text."""
+        if not hashes:
+            return {}
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                f"""SELECT hash, text FROM meeting_assistant_digests
+                   WHERE meeting_id = ? AND hash IN ({",".join("?" * len(hashes))})""",
+                (meeting_id, *hashes),
+            )
+            return {row["hash"]: row["text"] for row in rows}
+
+    def save_assistant_digest(self, meeting_id, digest_hash, text):
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """INSERT INTO meeting_assistant_digests(meeting_id, hash, text, created_at)
+                   SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM meetings WHERE id = ?)
+                   ON CONFLICT(meeting_id, hash) DO UPDATE SET text = excluded.text""",
+                (meeting_id, digest_hash, text, now_ms(), meeting_id),
+            )
+
+    def assistant_consented(self, route):
+        with closing(self.connect()) as db:
+            return bool(
+                db.execute(
+                    "SELECT 1 FROM meeting_assistant_consent WHERE route = ?", (route,)
+                ).fetchone()
+            )
+
+    def consent_assistant(self, route):
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """INSERT OR IGNORE INTO meeting_assistant_consent(route, created_at)
+                   VALUES (?, ?)""",
+                (route, now_ms()),
+            )
 
     def _connect(self):
         return self.connect()

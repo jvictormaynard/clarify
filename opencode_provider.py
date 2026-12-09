@@ -480,8 +480,8 @@ class OpenCodeAdapter(ProviderAdapter):
             if client is not None:
                 client.close()
 
-    def _run_acp(self, prompt, model, runtime, token, authorize, reuse):
-        options = {"timeout": self.timeout, "cancel_token": token}
+    def _run_acp(self, prompt, model, runtime, token, authorize, reuse, on_delta=None):
+        options = {"timeout": self.timeout, "cancel_token": token, "on_delta": on_delta}
         if not reuse or runtime is None or not self._acp_lock.acquire(blocking=False):
             with self._open_acp(runtime) as (client, work):
                 return client.generate(
@@ -550,12 +550,19 @@ class OpenCodeAdapter(ProviderAdapter):
         expected_runtime=None,
         authorize_prompt=None,
         reuse=False,
+        on_delta=None,
     ):
         if self._stopping.is_set():
             raise ProviderCancelledError(provider="opencode")
         if args == ["acp"]:
             return self._run_acp(
-                prompt, model, expected_runtime, cancel_token, authorize_prompt, reuse
+                prompt,
+                model,
+                expected_runtime,
+                cancel_token,
+                authorize_prompt,
+                reuse,
+                on_delta,
             )
         with self._launch(args, prompt, expected_runtime) as (
             process,
@@ -717,7 +724,7 @@ class OpenCodeAdapter(ProviderAdapter):
                 )
             yield self._catalog_completed
 
-    def _generate(self, request, connection, cancel_token):
+    def _generate(self, request, connection, cancel_token, on_delta=None):
         if cancel_token is not None:
             cancel_token.raise_if_cancelled()
         runtime = _runtime_identity(self.executable or opencode_runtime.executable())
@@ -748,6 +755,7 @@ class OpenCodeAdapter(ProviderAdapter):
                 expected_runtime=runtime,
                 authorize_prompt=authorize_prompt,
                 reuse=True,
+                on_delta=on_delta,
             )
         except (
             ProviderConfigurationError,
@@ -764,6 +772,13 @@ class OpenCodeAdapter(ProviderAdapter):
     def rewrite(self, request, connection, cancel_token=None):
         return RewriteResult(
             self._generate(request, connection, cancel_token), "opencode", request.model
+        )
+
+    def stream_text(self, request, connection, on_delta, cancel_token=None):
+        return RewriteResult(
+            self._generate(request, connection, cancel_token, on_delta),
+            "opencode",
+            request.model,
         )
 
     def translate(self, request, connection, cancel_token=None):

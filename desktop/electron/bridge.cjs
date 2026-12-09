@@ -3,7 +3,7 @@ const MAX_FRAME = 64 * 1024 * 1024;
 const workflowMethods = new Set(['startRecordingFromButton', 'stopRecording', 'cancelRecording', 'chooseTranslation', 'cancelTranslation', 'openSettings', 'openFiles', 'showResult', 'copyResult', 'finish', 'reset', 'undoCancellation', 'dismissFeedback', 'retryTranscription', 'pasteLastTranscription', 'toggleWindow', 'quit', 'runTextAction', 'selectQuickMicrophone', 'refreshMicrophones', 'installUpdate']);
 // Explicit settings API, shared with the existing Settings client. Python owns validation.
 const settingsMethods = new Set(require('./settings-methods.json'));
-const meetingMethods = new Set(['state', 'list', 'get', 'create', 'save', 'delete', 'install', 'nameSpeaker', 'cancelInstall', 'start', 'startWithOverlap', 'mediaReady', 'feed', 'feedChannels', 'pause', 'resume', 'stop', 'stopAndGenerate', 'interrupt', 'summarize', 'copyMcpSetup', 'copy']);
+const meetingMethods = new Set(['state', 'list', 'get', 'create', 'save', 'delete', 'install', 'nameSpeaker', 'cancelInstall', 'start', 'startWithOverlap', 'mediaReady', 'feed', 'feedChannels', 'pause', 'resume', 'stop', 'stopAndGenerate', 'interrupt', 'summarize', 'copyMcpSetup', 'copy', 'assistantAsk', 'assistantStop', 'assistantHistory', 'assistantClear', 'assistantConsent', 'assistantSetMe', 'assistantPrompt', 'assistantDismiss']);
 function validateRequest(channel, method, args) {
   const methods = channel === 'settings' ? settingsMethods : channel === 'workflow' ? workflowMethods : channel === 'meetings' ? meetingMethods : null;
   if (!Array.isArray(args) || args.length > 8 || typeof method !== 'string' ||

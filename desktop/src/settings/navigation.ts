@@ -49,10 +49,11 @@ export const isSettingsSection = (id: PageId): id is SettingsSectionId =>
 
 export const reviewScopes = ["refinement", "local_asr_refinement"] as const;
 export type ReviewScope = typeof reviewScopes[number];
-export const dictationModelScopes = ["transcription", ...reviewScopes] as const;
+export const dictationModelScopes = ["transcription", ...reviewScopes, "meeting_assistant"] as const;
 
-export type ModelsTab = "services" | "transcription" | "review" | "profiles";
+export type ModelsTab = "services" | "transcription" | "review" | "assistant" | "profiles";
 export type ModelsView =
   | { tab: "services" | "profiles" }
   | { tab: "transcription"; scope: "transcription" }
-  | { tab: "review"; scope: ReviewScope };
+  | { tab: "review"; scope: ReviewScope }
+  | { tab: "assistant"; scope: "meeting_assistant" };

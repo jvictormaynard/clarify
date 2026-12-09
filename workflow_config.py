@@ -9,6 +9,7 @@ keeps these public types available as compatibility imports.
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -29,6 +30,7 @@ class WorkflowScope(str, Enum):
     REWRITE = "rewrite"
     TRANSLATION = "translation"
     LOCAL_ASR_REFINEMENT = "local_asr_refinement"
+    MEETING_ASSISTANT = "meeting_assistant"
 
 
 WORKFLOW_SCOPES = tuple(scope.value for scope in WorkflowScope)
@@ -48,6 +50,7 @@ WORKFLOW_CAPABILITIES = {
     WorkflowScope.REWRITE.value: ProviderCapability.TEXT_GENERATION,
     WorkflowScope.TRANSLATION.value: ProviderCapability.TEXT_GENERATION,
     WorkflowScope.LOCAL_ASR_REFINEMENT.value: ProviderCapability.TEXT_GENERATION,
+    WorkflowScope.MEETING_ASSISTANT.value: ProviderCapability.TEXT_GENERATION,
 }
 DEFAULT_WORKFLOW_PROMPTS = {
     WorkflowScope.TRANSCRIPTION.value: "Transcribe this audio.",
@@ -62,6 +65,9 @@ DEFAULT_WORKFLOW_PROMPTS = {
     ),
     WorkflowScope.LOCAL_ASR_REFINEMENT.value: (
         "Rewrite the local transcript clearly while preserving its meaning."
+    ),
+    WorkflowScope.MEETING_ASSISTANT.value: (
+        "Answer questions about the meeting accurately and concisely."
     ),
 }
 _SENSITIVE_ENDPOINT_QUERY_KEYS = frozenset(
@@ -297,6 +303,14 @@ class WorkflowConfig(Mapping[str, WorkflowRoute]):
             enabled=False,
         )
     )
+    # Until the user chooses a route, meetings use the local summary route.
+    # ``independent`` marks a chosen route; no cloud route is ever implied.
+    meeting_assistant: WorkflowRoute = field(
+        default_factory=lambda: WorkflowRoute(
+            prompt=DEFAULT_WORKFLOW_PROMPTS[WorkflowScope.MEETING_ASSISTANT.value],
+            enabled=False,
+        )
+    )
 
     @classmethod
     def from_mapping(
@@ -455,9 +469,17 @@ def validate_workflow_route(
             capability=capability,
             field="provider_id",
         ) from error
+    # Apple's small on-device model is for dictation review. A developer can
+    # try it for the meeting assistant with CLARIFY_EXPERIMENTAL_APPLE_ASSISTANT=1;
+    # it is not a product route.
+    apple_experiment = (
+        normalized_scope == WorkflowScope.MEETING_ASSISTANT.value
+        and os.environ.get("CLARIFY_EXPERIMENTAL_APPLE_ASSISTANT") == "1"
+    )
     if (
         provider == APPLE_CLARITY_PROVIDER_ID
         and normalized_scope not in APPLE_CLARITY_SCOPES
+        and not apple_experiment
     ):
         raise WorkflowConfigurationError(
             normalized_scope,

@@ -45,6 +45,14 @@ test('JSON lines preserve split UTF-8, route concurrent replies and fail calls o
   const pending = bridge.call('settings', 'snapshot', []); input.end();
   await assert.rejects(pending, /disconnected/); assert.equal(ended, true); assert.equal(bridge.pending.size, 0);
 });
+test('the meeting window can reach the meeting assistant', () => {
+  for (const [method, args] of [['assistantAsk', ['m', 'When?']], ['assistantStop', ['r']], ['assistantHistory', ['m']],
+    ['assistantClear', ['m']], ['assistantConsent', ['openai|api.openai.com']], ['assistantSetMe', ['m', 2]],
+    ['assistantPrompt', ['m', 'next']], ['assistantDismiss', []]]) {
+    assert.doesNotThrow(() => validateRequest('meetings', method, args), method);
+  }
+});
+
 test('bridge bounds frames, arguments and call lifetime', async () => {
   for (const value of [['workflow','eval',[]], ['settings','constructor',[]], ['settings','setApplicationWritingStyle',['C:\\Apps\\Editor.exe','formal']], ['shell','snapshot',[]], ['workflow','chooseTranslation',[9]], ['workflow','dismissFeedback',['2']], ['workflow','quit',[1]]]) assert.throws(() => validateRequest(...value));
   const input = new PassThrough(), output = new PassThrough(); output.resume(); let ended = false;
@@ -705,6 +713,55 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   assert.deepEqual(settings.open({url:'https://example.com'}), {action:'deny'});
   e.handlers['clarify:call'](event(pill), 'workflow', 'quit', []); assert.match(sent, /"event":"quit"/);
   bridge.end(); assert.ok(e.app.quits);
+});
+
+test('the pill assistant reaches only the active meeting and takes focus only while the user types', async () => {
+  const e = fakeElectron(), input = new PassThrough(), output = new PassThrough(); let sent = ''; output.on('data', c => sent += c);
+  const {windows: {settings, pill}, bridge} = await startHost(e, input, output, e.passiveWindow, 'linux');
+  const event = win => ({sender: win.webContents, senderFrame: win.webContents.mainFrame});
+  e.handlers['clarify:renderer-ready'](event(settings)); e.handlers['clarify:renderer-ready'](event(pill));
+  const call = (method, args) => e.handlers['clarify:call'](event(pill), 'meetings', method, args);
+  const control = (method, value) => e.handlers['clarify:window'](event(pill), method, value);
+
+  // Without an active meeting the pill has no assistant and cannot take focus.
+  assert.throws(() => call('assistantAsk', ['note', 'When?']), /channel/);
+  control('assistantFocus', true);
+  assert.equal(pill.focusable, false);
+
+  const assistant = {route: {key: 'openai|api.openai.com'}, job: {requestId: 'r1', status: 'streaming'}, revision: 3};
+  input.write(JSON.stringify({event: 'meetings', state: {active: {status: 'recording', id: 'note'}, assistant}}) + '\n');
+  assert.deepEqual(pill.messages.at(-1).value.state.assistant, assistant);
+  for (const [method, args] of [['assistantAsk', ['note', 'When?']], ['assistantHistory', ['note']], ['assistantStop', ['r1']],
+    ['assistantConsent', ['openai|api.openai.com']], ['copy', ['Friday']], ['assistantPrompt', ['note', 'next']], ['assistantDismiss', []]]) {
+    const reply = call(method, args);
+    const request = JSON.parse(sent.trim().split('\n').at(-1));
+    assert.deepEqual([request.channel, request.method, request.args], ['meetings', method, args]);
+    input.write(JSON.stringify({id: request.id, result: null}) + '\n'); await reply;
+  }
+  for (const [method, args] of [['assistantAsk', ['other', 'When?']], ['assistantPrompt', ['other', 'next']], ['assistantStop', ['r0']], ['assistantConsent', ['groq|api.groq.com']],
+    ['assistantClear', ['note']], ['save', ['note', {notes: ''}]], ['get', ['note']]]) {
+    assert.throws(() => call(method, args), /channel/, method);
+  }
+
+  control('assistantFocus', true);
+  assert.equal(pill.focusable, true); assert.equal(pill.focused, true);
+  assert.equal(e.passiveWindow.changes.at(-1), false);
+  control('assistantFocus', false);
+  assert.equal(pill.focusable, false);
+  assert.equal(e.passiveWindow.changes.at(-1), true, 'the pill is passive again');
+
+  control('assistantHeight', 300);
+  assert.deepEqual(pill.getBounds(), {x: 630, y: 1080 - 572, width: 660, height: 572});
+  control('assistantHeight', 2000);
+  assert.equal(pill.getBounds().height, 272 + 432, 'the card stays within 40% of the screen');
+  assert.throws(() => control('assistantHeight', -1), /Invalid/);
+  assert.throws(() => control('assistantFocus', 'yes'), /Invalid/);
+
+  control('assistantFocus', true);
+  input.write('{"event":"meetings","state":{"active":null}}\n');
+  assert.equal(pill.focusable, false, 'an ended meeting releases the pill');
+  assert.equal(pill.getBounds().height, 272);
+  bridge.end();
 });
 
 test('preload exposes the native meeting capability and revokes hidden-window playback before capture', () => {

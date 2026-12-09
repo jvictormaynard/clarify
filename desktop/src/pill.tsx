@@ -7,11 +7,58 @@ import { setUiLanguage } from './i18n';
 import { pillText as t } from './pill-labels';
 import { meetingsLabel, type MeetingActivity } from './meetings/labels';
 import { meetingText } from './pages/meetings-copy';
+import { PillAskButton, PillCard, PillComposer, PillPrompts, usePillAssistant } from './meetings/pill-assistant';
+import type { AssistantState } from './meetings/bridge';
 import './styles/pill.css';
 import type { WritingStyle } from './settings/bridge';
 
+/**
+ * Bars that start between device pixels are drawn with soft edges, and bars
+ * with different offsets then look different in width. Snap the bar width and
+ * gap to whole device pixels, and shift each bar so it starts on one.
+ */
+function useSnappedMeter(meter: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const element = meter.current;
+    if (!element) return;
+    const snap = () => {
+      const bars = Array.from(element.children) as HTMLElement[];
+      element.style.removeProperty('--meter-bar');
+      element.style.removeProperty('--meter-gap');
+      bars.forEach(bar => bar.style.removeProperty('--bar-x'));
+      const ratio = devicePixelRatio || 1;
+      const style = getComputedStyle(element);
+      const device = (value: string) => `${Math.max(1, Math.round((parseFloat(value) || 0) * ratio)) / ratio}px`;
+      element.style.setProperty('--meter-bar', device(style.getPropertyValue('--meter-bar')));
+      element.style.setProperty('--meter-gap', device(style.getPropertyValue('--meter-gap')));
+      // Layout keeps sizes in 1/64 px, so gaps can drift at scales such as 125%.
+      // Shift each bar on its own; the error cannot add up from bar to bar.
+      bars.forEach(bar => {
+        const offset = bar.getBoundingClientRect().x * ratio;
+        const shift = (Math.round(offset) - offset) / ratio;
+        if (Math.abs(shift) > .001) bar.style.setProperty('--bar-x', `${shift}px`);
+      });
+    };
+    snap();
+    // The pill changes width and moves its layers; snap again when it settles.
+    const pill = element.closest<HTMLElement>('.workflow-pill');
+    const observer = new ResizeObserver(snap);
+    if (pill) observer.observe(pill);
+    pill?.addEventListener('transitionend', snap);
+    const scale = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    scale.addEventListener('change', snap);
+    window.addEventListener('resize', snap);
+    return () => {
+      observer.disconnect();
+      pill?.removeEventListener('transitionend', snap);
+      scale.removeEventListener('change', snap);
+      window.removeEventListener('resize', snap);
+    };
+  }, [meter]);
+}
+
 /** One frame-rate envelope owns motion; unscaled radii keep quiet bars rounded. */
-function CaptureWave({level, active}: {level: number; active: boolean}) {
+function CaptureWave({level, active, bars: count = 12}: {level: number; active: boolean; bars?: number}) {
   const bars = useRef<HTMLDivElement>(null);
   const latest = useRef(level);
   latest.current = level;
@@ -32,17 +79,25 @@ function CaptureWave({level, active}: {level: number; active: boolean}) {
       const response = Math.abs(target - smoothed) < .06 ? 80 : target > smoothed ? 28 : 65;
       smoothed += (target - smoothed) * (1 - Math.exp(-elapsed / response));
       const phase = motion.matches ? 0 : (now - start) * .0032;
+      const ratio = devicePixelRatio || 1;
       Array.from(bars.current?.children ?? []).forEach((bar, index) => {
-        const envelope = .58 + .42 * Math.sin(index / 11 * Math.PI);
+        const envelope = .58 + .42 * Math.sin(index / (count - 1) * Math.PI);
         const amplitude = smoothed * 1.6 * envelope * (1 + .04 * Math.sin(phase + index * .82));
-        (bar as HTMLElement).style.height = `${Math.max(4, Math.min(22, 4 + 18 * amplitude))}px`;
+        // Whole device pixels keep both ends sharp. An odd margin in the 22 px row
+        // centers the bar on half a pixel, so move it up by that half pixel.
+        // Rounding to even heights instead would stop small motion at a steady level.
+        const height = Math.round(Math.max(4, Math.min(22, 4 + 18 * amplitude)) * ratio);
+        const odd = (Math.round(22 * ratio) - height) % 2 !== 0;
+        (bar as HTMLElement).style.height = `${height / ratio}px`;
+        (bar as HTMLElement).style.setProperty('--bar-y', odd ? `${-.5 / ratio}px` : '0px');
       });
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [active]);
-  return <div ref={bars} className="pill-meter" aria-hidden="true">{Array.from({length:12}, (_, index) => <i key={index} />)}</div>;
+  }, [active, count]);
+  useSnappedMeter(bars);
+  return <div ref={bars} className="pill-meter" aria-hidden="true">{Array.from({length: count}, (_, index) => <i key={index} />)}</div>;
 }
 
 export interface WorkflowState {
@@ -63,14 +118,16 @@ export interface WorkflowState {
   dictationWritingStyle: WritingStyle | ''; writingStyleRefinementAllowed: boolean;
 }
 type Method = 'startRecordingFromButton' | 'stopRecording' | 'cancelRecording' | 'chooseTranslation' | 'cancelTranslation' | 'openSettings' | 'openRecordingSetup' | 'resolveRecordingSetup' | 'openFiles' | 'showResult' | 'copyResult' | 'finish' | 'reset' | 'undoCancellation' | 'dismissFeedback' | 'retryTranscription' | 'pasteLastTranscription' | 'toggleWindow' | 'quit' | 'runTextAction' | 'selectQuickMicrophone' | 'refreshMicrophones' | 'installUpdate';
-type MeetingIndicator = { status?: MeetingActivity; id?: string; level?: number };
+type MeetingIndicator = { status?: MeetingActivity; id?: string; level?: number; assistant?: AssistantState | null };
 function languageName(code: string, locale: string) {
   const name = new Intl.DisplayNames([locale], {type:'language'}).of(code) || code;
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 }
 export function Pill() {
   const [state, setState] = useState<Partial<WorkflowState>>({surface: 'idle'});
-  const [{ status: meetingActivity, id: meetingId, level: meetingLevel }, setMeeting] = useState<MeetingIndicator>({});
+  const [{ status: meetingActivity, id: meetingId, level: meetingLevel, assistant: meetingAssistant }, setMeeting] = useState<MeetingIndicator>({});
+  // The meeting assistant lives in the pill while a meeting records or is paused.
+  const assistant = usePillAssistant(meetingActivity === "recording" || meetingActivity === "paused" ? meetingId : undefined, meetingAssistant);
   const meetingActive = !!meetingActivity && meetingActivity !== "interrupted";
   const result = !meetingActive && !state.recordingSetupFeedback && ['result', 'voice_result', 'voice_error'].includes(state.surface || '');
   const translation = !meetingActive && state.surface === 'translation_picker';
@@ -232,7 +289,7 @@ export function Pill() {
     // Menu entrance motion translates the bounds without changing their size.
     if (menu || languageMenu) frame = requestAnimationFrame(animateRegions);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', update); };
-  }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, state.feedbackVisible, meetingActivity, meetingId]);
+  }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, state.feedbackVisible, meetingActivity, meetingId, assistant.asking, assistant.showCard, assistant.available, !assistant.chat.draft.trim(), assistant.chat.streaming]);
   const button = (label: string, icon: React.ReactNode, method: Method, disabled = false) => <button type="button" aria-label={t(label)} disabled={disabled} onClick={() => run(method)}>{icon}<span className="pill-tooltip">{method === 'startRecordingFromButton' ? <>{t('Ditar')}{state.recordingShortcut && <kbd>{state.recordingShortcut}</kbd>}</> : t(label)}</span></button>;
   const processing = state.busy || state.transitionPending || state.surface === 'processing' || state.surface === 'voice_processing';
   const feedback = retainedFeedback.current;
@@ -245,7 +302,7 @@ export function Pill() {
   const meetingRecording = meeting === "recording";
   const collapsed = !dock.expanded && !capture && !result && !translation && !meeting && !menu && !languageMenu && !error;
   return <main className="pill-stage" onPointerDownCapture={dock.press} onPointerUpCapture={dock.release} onPointerCancelCapture={dock.release}>
-    <section data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined} data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible} data-setup-feedback={!!state.recordingSetupFeedback} data-feedback-problem={problem} data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording} data-meeting={meeting} className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${meeting ? ' pill-meeting' : ''}${collapsed ? ' pill-collapsed' : ''}`} aria-label={meeting ? meetingsLabel(meeting) : t(state.status || 'Clarify')} aria-busy={!!starting}
+    <section data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined} data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible} data-setup-feedback={!!state.recordingSetupFeedback} data-feedback-problem={problem} data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording} data-meeting={meeting} data-asking={!!meeting && assistant.asking} data-assistant={!!meeting && assistant.available} className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${meeting ? ' pill-meeting' : ''}${collapsed ? ' pill-collapsed' : ''}`} aria-label={meeting ? meetingsLabel(meeting) : t(state.status || 'Clarify')} aria-busy={!!starting}
       style={{ width: capture && !result && !translation ? width : undefined }}
       tabIndex={!meeting && !capture && !result && !translation ? 0 : undefined}
       onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave}
@@ -297,11 +354,17 @@ export function Pill() {
           </div>
         </div>
       </> : <>
-        {meeting && <>
+        {meeting && assistant.asking && <PillComposer assistant={assistant} wave={
           <button type="button" className="pill-meeting-open" aria-label={meetingRecording ? meetingsLabel("workspace") : undefined}
             onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
-            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active /> : <span>{meetingsLabel(meeting)}</span>}
+            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active bars={8} /> : <span>{meetingsLabel(meeting)}</span>}
+          </button>} />}
+        {meeting && !assistant.asking && <>
+          <button type="button" className="pill-meeting-open" aria-label={meetingRecording ? meetingsLabel("workspace") : undefined}
+            onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
+            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active bars={8} /> : <span>{meetingsLabel(meeting)}</span>}
           </button>
+          {assistant.available && <PillAskButton assistant={assistant} />}
           {meetingId && (meetingRecording || meeting === "paused") &&
             <button type="button" className="pill-meeting-stop" aria-label={meetingsLabel("stop")}
               onClick={() => void electron()?.window("stopMeeting", meetingId).catch(error => setError(String(error)))}>
@@ -328,6 +391,8 @@ export function Pill() {
       </>}
       </div>
     </section>
+    {meeting && <PillCard assistant={assistant} />}
+    {meeting && <PillPrompts assistant={assistant} />}
     {capture && state.recording && state.liveTranscript && <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}>{state.liveTranscript}</div>}
     {languageMenu && <nav data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
       {['auto', 'en', 'pt', 'es', 'de', 'ru'].map(code => <button key={code} aria-pressed={state.language === code} onClick={() => {

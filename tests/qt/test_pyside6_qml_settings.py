@@ -197,6 +197,43 @@ class QmlSettingsControllerTests(unittest.TestCase):
             self.assertFalse(controller.dirty)
             self.assertTrue(controller.load())
 
+    def test_meeting_prompts_save_at_once_and_reject_a_taken_shortcut(self):
+        with TemporaryDirectory() as directory:
+            controller = self._preference_controller(directory)
+            repo = controller.repositories.config
+            self.assertEqual(
+                [prompt["id"] for prompt in controller.meetingPrompts],
+                ["summary", "actions", "missed", "next"],
+            )
+            prompts = [
+                {
+                    "id": "next",
+                    "name": "",
+                    "text": "What now?",
+                    "shortcut": "Ctrl+Shift+N",
+                },
+                {
+                    "id": "c1",
+                    "name": "Risks",
+                    "text": "List the risks.",
+                    "shortcut": None,
+                },
+            ]
+            self.assertTrue(controller.savePreference("setMeetingPrompts", [prompts]))
+            saved = repo.load().meeting_prompts
+            self.assertEqual([prompt.id for prompt in saved], ["next", "c1"])
+            self.assertEqual(saved[0].shortcut.display, "Ctrl+Shift+N")
+            self.assertEqual(
+                controller.meetingPrompts[0]["shortcutLabel"], "Ctrl+Shift+N"
+            )
+            # Alt+L starts dictation. A prompt cannot take it, even outside a meeting.
+            taken = [{"id": "c2", "name": "Taken", "text": "Hi", "shortcut": "Alt+L"}]
+            self.assertFalse(controller.savePreference("setMeetingPrompts", [taken]))
+            self.assertEqual(controller.lastError, "meeting_prompt_conflict")
+            self.assertEqual(
+                [prompt.id for prompt in repo.load().meeting_prompts], ["next", "c1"]
+            )
+
     def test_library_context_slots_keep_legacy_save_order_and_accept_context(self):
         with TemporaryDirectory() as directory:
             controller = self._preference_controller(directory)

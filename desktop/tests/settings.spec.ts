@@ -56,6 +56,69 @@ settingsScenario({ locale: "en" }, () => {
     await expect(create).toBeFocused();
   });
 
+  test("saved meeting prompts save at once, record a shortcut and refuse a taken one", async ({ page }) => {
+    await page.evaluate(() => {
+      const desktop = window.clarifyDesktop!;
+      desktop.separateMeetingWindow = true;
+      const rpc = desktop.call.bind(desktop);
+      const state: MeetingState = {
+        supported: true, setupReady: true, installStage: null, installProgress: 0,
+        active: null, partial: "", generating: null, summaryAvailable: false,
+        summaryPending: null, summaryError: null, summaryRevision: 0, libraryRevision: 0,
+        error: "", loopback: true,
+        assistant: { route: null, job: null, revision: 0, prompts: [
+          { id: "summary", label: "Summarize so far" }, { id: "actions", label: "Action items" },
+          { id: "missed", label: "What did I miss?" }, { id: "next", label: "What should I say next?" },
+        ] },
+      };
+      desktop.call = async (channel, method, args) => {
+        if (channel !== "meetings") return rpc(channel, method, args);
+        if (method === "list") return [] as any;
+        if (method === "state") return { ...state } as any;
+        throw new Error(`Unexpected meeting method: ${method}`);
+      };
+    });
+    await navigate(page, "Meetings");
+    const section = page.getByRole("region", { name: "Saved prompts" });
+    for (const name of ["Summarize so far", "Action items", "What did I miss?", "What should I say next?"]) {
+      await expect(section.getByText(name, { exact: true })).toBeVisible();
+    }
+    await section.getByRole("button", { name: "Edit prompt: What should I say next?" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit prompt" });
+    await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveAttribute("placeholder", "What should I say next?");
+    await dialog.getByRole("button", { name: "Set shortcut" }).click();
+    const capture = dialog.getByRole("textbox", { name: "Shortcut" });
+    await expect(capture).toBeFocused();
+    await page.keyboard.press("Control+Shift+N");
+    await expect(dialog.getByRole("button", { name: "Remove shortcut" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(section.getByRole("button", { name: /Shortcut: Ctrl\+Shift\+N/ })).toBeVisible();
+
+    // Alt+L starts dictation, so a prompt cannot take it.
+    await section.getByRole("button", { name: "Add prompt" }).click();
+    const create = page.getByRole("dialog", { name: "New prompt" });
+    await create.getByRole("textbox", { name: "Name" }).fill("Risks");
+    await create.getByRole("textbox", { name: "Prompt" }).fill("List the risks raised so far.");
+    await create.getByRole("button", { name: "Set shortcut" }).click();
+    await expect(create.getByRole("textbox", { name: "Shortcut" })).toBeFocused();
+    // Press the keys one by one: a combined Alt+L types "¬" on a macOS test host.
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("KeyL");
+    await page.keyboard.up("Alt");
+    await create.getByRole("button", { name: "Save" }).click();
+    await expect(create.getByRole("alert")).toHaveText("Another Clarify shortcut uses this key combination. Choose a different one.");
+    await create.getByRole("button", { name: "Remove shortcut" }).click();
+    await create.getByRole("button", { name: "Save" }).click();
+    await expect(create).toBeHidden();
+    await expect(section.getByText("Risks", { exact: true })).toBeVisible();
+
+    await section.getByRole("button", { name: "Edit prompt: Risks" }).click();
+    await page.getByRole("dialog", { name: "Edit prompt" }).getByRole("button", { name: "Delete prompt" }).click();
+    await expect(section.getByText("Risks", { exact: true })).toHaveCount(0);
+    await expect(section.getByText("What should I say next?", { exact: true })).toBeVisible();
+  });
+
   test("Meetings MCP setup copies connection details and returns keyboard focus", async ({ page }, testInfo) => {
     await page.evaluate(() => {
       const desktop = window.clarifyDesktop!;
