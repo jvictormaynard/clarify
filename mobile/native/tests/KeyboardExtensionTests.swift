@@ -116,13 +116,19 @@ final class KeyboardExtensionTests: XCTestCase {
     // Wait for either input view before deciding whether a switch is needed.
     let inputReady = expectation(for: NSPredicate { _, _ in keyboard.exists || globe.exists }, evaluatedWith: nil)
     wait(for: [inputReady], timeout: 30)
-    if !keyboard.exists {
-      XCTAssertTrue(globe.exists, app.debugDescription)
-      globe.press(forDuration: 1)
-      let clarify = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Clarify")).firstMatch
+    let clarify = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Clarify")).firstMatch
+    // On a cold CI simulator the system menu once highlighted Clarify, stayed
+    // open, then closed on the Apple keyboard. Choose Clarify again in that case.
+    for attempt in 0..<2 where !keyboard.exists {
+      if !clarify.exists {
+        XCTAssertTrue(globe.exists, app.debugDescription)
+        globe.press(forDuration: 1)
+      }
       XCTAssertTrue(clarify.waitForExistence(timeout: 5), app.debugDescription); clarify.tap()
+      if keyboard.waitForExistence(timeout: 20) { return }
+      captureKeyboardAppearance("keyboard-switch-missed-\(attempt)", in: app)
     }
-    XCTAssertTrue(keyboard.waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 10), app.debugDescription)
   }
   private func performKeySlide(_ name: String, from sourceElement: XCUIElement, to destinationElement: XCUIElement, in app: XCUIApplication) throws {
     let field = app.textFields["composer"]
@@ -560,7 +566,10 @@ final class KeyboardExtensionTests: XCTestCase {
       app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "123")).firstMatch.tap()
       let mark = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", punctuation)).firstMatch
       let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: mark)
-      guard XCTWaiter.wait(for: [ready], timeout: 5) == .completed else {
+      // One accessibility snapshot took almost 4 s on a CI simulator while the
+      // page was already visible. Allow more than one query of the element.
+      guard XCTWaiter.wait(for: [ready], timeout: 15) == .completed else {
+        captureKeyboardAppearance("numeric-page-missing-\(punctuation)", in: app)
         XCTFail("The numeric page must show a usable \(punctuation) key")
         return
       }

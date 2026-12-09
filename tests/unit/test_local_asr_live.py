@@ -132,6 +132,26 @@ class LiveSafetyTests(unittest.TestCase):
             live.feed(b"\0\0")
         self.assertEqual(live.queue.qsize(), 1)
 
+    def test_wav_recognition_accepts_provider_cancellation_token(self):
+        engine = NativeEngine(None)
+        audio = wav_bytes(b"\0\0")
+        token = CancellationToken()
+        live = LiveSession(engine, "pt", None)
+        live.result = LiveResult("Olá.", "Olá.", True, 1)
+        live.done.set()
+        with patch.object(engine, "open_live_session", return_value=live):
+            self.assertEqual(
+                engine.transcribe("fixture.wav", "pt", token, audio_bytes=audio),
+                "Olá.",
+            )
+
+        token.cancel()
+        live = LiveSession(engine, "pt", None)
+        with patch.object(engine, "open_live_session", return_value=live):
+            with self.assertRaises(LocalASRCancelledError):
+                engine.transcribe("fixture.wav", "pt", token, audio_bytes=audio)
+        self.assertTrue(live.queue.empty())
+
     def test_capture_backlog_fails_before_feeding_future_or_skipping_samples(self):
         class FakeSession:
             def __init__(self):

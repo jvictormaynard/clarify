@@ -25,7 +25,7 @@ function useSnappedMeter(meter: React.RefObject<HTMLDivElement | null>) {
       const bars = Array.from(element.children) as HTMLElement[];
       element.style.removeProperty('--meter-bar');
       element.style.removeProperty('--meter-gap');
-      bars.forEach(bar => { bar.style.translate = ''; });
+      bars.forEach(bar => bar.style.removeProperty('--bar-x'));
       const ratio = devicePixelRatio || 1;
       const style = getComputedStyle(element);
       const device = (value: string) => `${Math.max(1, Math.round((parseFloat(value) || 0) * ratio)) / ratio}px`;
@@ -36,7 +36,7 @@ function useSnappedMeter(meter: React.RefObject<HTMLDivElement | null>) {
       bars.forEach(bar => {
         const offset = bar.getBoundingClientRect().x * ratio;
         const shift = (Math.round(offset) - offset) / ratio;
-        if (Math.abs(shift) > .001) bar.style.translate = `${shift}px 0`;
+        if (Math.abs(shift) > .001) bar.style.setProperty('--bar-x', `${shift}px`);
       });
     };
     snap();
@@ -83,10 +83,13 @@ function CaptureWave({level, active, bars: count = 12}: {level: number; active: 
       Array.from(bars.current?.children ?? []).forEach((bar, index) => {
         const envelope = .58 + .42 * Math.sin(index / (count - 1) * Math.PI);
         const amplitude = smoothed * 1.6 * envelope * (1 + .04 * Math.sin(phase + index * .82));
-        // Whole device pixels, with an even margin in the 22 px row, keep both ends sharp.
-        let height = Math.round(Math.max(4, Math.min(22, 4 + 18 * amplitude)) * ratio);
-        if ((Math.round(22 * ratio) - height) % 2) height += 1;
+        // Whole device pixels keep both ends sharp. An odd margin in the 22 px row
+        // centers the bar on half a pixel, so move it up by that half pixel.
+        // Rounding to even heights instead would stop small motion at a steady level.
+        const height = Math.round(Math.max(4, Math.min(22, 4 + 18 * amplitude)) * ratio);
+        const odd = (Math.round(22 * ratio) - height) % 2 !== 0;
         (bar as HTMLElement).style.height = `${height / ratio}px`;
+        (bar as HTMLElement).style.setProperty('--bar-y', odd ? `${-.5 / ratio}px` : '0px');
       });
       frame = requestAnimationFrame(draw);
     };

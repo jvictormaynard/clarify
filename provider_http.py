@@ -70,6 +70,10 @@ class CancellationToken:
     def cancelled(self) -> bool:
         return self._event.is_set()
 
+    def is_set(self) -> bool:
+        """Expose the event check used by local transcription backends."""
+        return self.cancelled
+
     def wait(self, timeout: float) -> bool:
         return self._event.wait(timeout)
 
