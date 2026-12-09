@@ -153,7 +153,6 @@ REPOSITORY_INPUTS = {
     ".gitignore",
     ".gitattributes",
     ".github/CODEOWNERS",
-    ".agents/skills/upstream-lock.json",
 }
 
 
@@ -181,6 +180,10 @@ def path_components(path: str) -> set[str]:
         return {"desktop", "settings", "desktop_shell"}
     if path.startswith("tests/policy/"):
         return set()
+    if path.startswith(".agents/"):
+        # Agent guidance ships in no product. The policy job always checks skills,
+        # links and the release preflight; scripts still need lint and types.
+        return {"static"} if path.endswith(".py") else set()
     if path in POLICY_TOOLS:
         return {"static"}
     if path.startswith(("desktop/unit-tests/", "desktop/test-support/")) or path in {

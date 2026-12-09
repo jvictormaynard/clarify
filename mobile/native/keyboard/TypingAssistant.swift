@@ -1,7 +1,33 @@
 import UIKit
 import NaturalLanguage
 
+// Spelling data the assistant reads. The keyboard uses the system dictionaries.
+protocol SpellingDictionary {
+  var languages: [String] { get }
+  func isWord(_ word: String, language: String) -> Bool
+  func guesses(forWordRange range: NSRange, in text: String, language: String) -> [String]
+}
+
 // UITextChecker supplies the local dictionaries. This adapter never does I/O.
+final class SystemSpelling: SpellingDictionary {
+  private let checker = UITextChecker()
+  let languages: [String] = {
+    let available = UITextChecker.availableLanguages
+    return [available.first { $0 == "pt_BR" } ?? available.first { $0.hasPrefix("pt") },
+      available.first { $0 == "en_US" } ?? available.first { $0.hasPrefix("en") },
+      available.first { $0 == "es_ES" } ?? available.first { $0.hasPrefix("es") }].compactMap { $0 }.sorted {
+        $0.hasPrefix(ClarifyLocale.language) && !$1.hasPrefix(ClarifyLocale.language)
+      }
+  }()
+  func isWord(_ word: String, language: String) -> Bool {
+    let range = NSRange(word.startIndex..<word.endIndex, in: word)
+    return checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language).location == NSNotFound
+  }
+  func guesses(forWordRange range: NSRange, in text: String, language: String) -> [String] {
+    checker.guesses(forWordRange: range, in: text, language: language) ?? []
+  }
+}
+
 final class TypingAssistant {
   struct Suggestion {
     var title: String
@@ -12,9 +38,9 @@ final class TypingAssistant {
   var autocorrectionEnabled: Bool {
     didSet { if oldValue != autocorrectionEnabled { correction.reset() } }
   }
-  init(autocorrectionEnabled: Bool = true,
+  init(autocorrectionEnabled: Bool = true, spelling: SpellingDictionary = SystemSpelling(),
        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
-    self.autocorrectionEnabled = autocorrectionEnabled; self.now = now
+    self.autocorrectionEnabled = autocorrectionEnabled; self.spelling = spelling; self.now = now
   }
   private let now: () -> TimeInterval
   private var pendingSpace: (context: TypingContext, time: TimeInterval)?
@@ -25,18 +51,11 @@ final class TypingAssistant {
   }
   private var cursorSnapshots: [CursorSnapshot] = []
   private var inputGeneration: UInt = 0
-  private let checker = UITextChecker()
+  private let spelling: SpellingDictionary
   private var correction = TypingCorrection()
   private var protectedWords = Set<String>()
   private var vocabularyWords = Set<String>()
-  private let languages: [String] = {
-    let available = UITextChecker.availableLanguages
-    return [available.first { $0 == "pt_BR" } ?? available.first { $0.hasPrefix("pt") },
-      available.first { $0 == "en_US" } ?? available.first { $0.hasPrefix("en") },
-      available.first { $0 == "es_ES" } ?? available.first { $0.hasPrefix("es") }].compactMap { $0 }.sorted {
-        $0.hasPrefix(ClarifyLocale.language) && !$1.hasPrefix(ClarifyLocale.language)
-      }
-  }()
+  private var languages: [String] { spelling.languages }
 
   func protect(_ lexicon: UILexicon) {
     protectedWords = Set(lexicon.entries.flatMap { [$0.documentText.lowercased(), $0.userInput.lowercased()] })
@@ -132,11 +151,8 @@ final class TypingAssistant {
   }
   private func guesses(_ word: String, context: TypingContext) -> [String] {
     guard !protectedWords.contains(word.lowercased()), !vocabularyWords.contains(word.lowercased()), !languages.isEmpty else { return [] }
-    let range = NSRange(word.startIndex..<word.endIndex, in: word)
     // Do not correct a valid word in any supported language.
-    if languages.contains(where: {
-      checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: $0).location == NSNotFound
-    }) { return [] }
+    if languages.contains(where: { spelling.isWord(word, language: $0) }) { return [] }
     var results: [String] = []
     let preceding = String(context.before.dropLast(word.count).suffix(200))
     let language = preceding.count >= 8 ? NLLanguageRecognizer.dominantLanguage(for: preceding)?.rawValue : nil
@@ -144,7 +160,7 @@ final class TypingAssistant {
     let fullText = preceding + word
     let fullRange = NSRange(location: (preceding as NSString).length, length: (word as NSString).length)
     for language in ordered {
-      for guess in (checker.guesses(forWordRange: fullRange, in: fullText, language: language) ?? []).prefix(8) {
+      for guess in spelling.guesses(forWordRange: fullRange, in: fullText, language: language).prefix(8) {
         let value = word.first?.isUppercase == true ? guess.prefix(1).uppercased() + guess.dropFirst() : guess
         if value != word, value.allSatisfy({ $0.isLetter }), !results.contains(value) { results.append(value) }
       }
