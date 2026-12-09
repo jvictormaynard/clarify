@@ -310,7 +310,11 @@ class TextActionService:
                         "sourceScope": profile.source_scope,
                         "providerId": route.provider_id,
                         "modelId": route.model_id,
-                        "serviceTier": route.service_tier,
+                        **(
+                            {"serviceTier": route.service_tier}
+                            if route.provider_id == "chatgpt"
+                            else {}
+                        ),
                         "customEndpoint": route.custom_endpoint,
                         "enabled": route.enabled,
                         "managed": False,

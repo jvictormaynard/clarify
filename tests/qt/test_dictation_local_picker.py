@@ -25,7 +25,7 @@ class LocalPickerTests(unittest.TestCase):
 
             def installer(model, device):
                 return Mock(
-                    status=lambda: {
+                    status=lambda *, cancel_check: {
                         "state": "installed" if model in installed else "not_installed"
                     }
                 )
