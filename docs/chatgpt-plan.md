@@ -21,6 +21,15 @@ model IDs and endpoints are unavailable on this route. Add or switch saved
 accounts in Models and services. Switching accounts or signing out clears old
 model selections; select an available model again.
 
+Select **Model speed** below a ChatGPT model in setup, Dictation cleanup,
+Meeting assistant, or an Action models profile. The signed-in account's catalog determines whether
+Fast and Ultrafast are available for the selected model. A new model selection
+starts at Standard. Faster speeds can use more of your plan allowance.
+
+The separate voice translation route is configured in `config.json`. Its
+`voice_translation.route.service_tier` accepts `priority` for Fast or
+`ultrafast` for Ultrafast when the model and account support that speed.
+
 Text is sent to OpenAI. Eligible Plus and Pro plans use their existing limits;
 connecting does not create another allowance. For Plus, usage shares the
 five-hour limit across apps. That five-hour limit does not apply to Pro. Open

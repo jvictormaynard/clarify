@@ -1,4 +1,34 @@
 {
+  "chatgpt_speed": {
+    "pt": "Velocidade do modelo",
+    "en": "Model speed",
+    "es": "Velocidad del modelo"
+  },
+  "chatgpt_speed_standard": {
+    "pt": "Padrão",
+    "en": "Standard",
+    "es": "Estándar"
+  },
+  "chatgpt_speed_fast": {
+    "pt": "Rápida",
+    "en": "Fast",
+    "es": "Rápida"
+  },
+  "chatgpt_speed_ultrafast": {
+    "pt": "Ultrarrápida",
+    "en": "Ultrafast",
+    "es": "Ultrarrápida"
+  },
+  "chatgpt_speed_hint": {
+    "pt": "Velocidades maiores podem consumir mais do seu limite de uso.",
+    "en": "Higher speeds can use more of your plan allowance.",
+    "es": "Las velocidades más altas pueden consumir más de tu límite de uso."
+  },
+  "chatgpt_speed_unavailable": {
+    "pt": "Velocidade indisponível",
+    "en": "Speed unavailable",
+    "es": "Velocidad no disponible"
+  },
   "Aplicar uma ação salva": {
     "pt": "Aplicar uma ação salva",
     "en": "Apply a saved action",

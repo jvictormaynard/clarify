@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button, Field, Notice, Picker, Row, SettingsDisclosure } from "./ui";
+import { ChatGPTSpeedPicker } from "./chatgpt-speed-picker";
 import type { SettingsPageProps } from "../settings/use-settings";
 
 export function WorkflowRoute({ controller }: SettingsPageProps) {
@@ -17,6 +18,8 @@ export function WorkflowRoute({ controller }: SettingsPageProps) {
   const pendingOpenCode = openCodeDraftScope === state.selectedScope && state.routeProviderId !== "opencode";
   const openCode = state.personalSetupState?.textOptions.find(option => option.id === "opencode");
   const appleClarity = !pendingOpenCode && state.routeProviderId === "apple_clarity";
+  const chatgpt = !pendingOpenCode && state.routeProviderId === "chatgpt" ? state.chatgptState : undefined;
+  const chatgptModel = chatgpt && state.routeModelOptions.find(model => model.id === state.routeModelId);
   const loadOpenCode = () => run("personalSetupCommand", "connect_opencode", "{}");
   const chooseProvider = (provider: string) => {
     if (provider === "opencode" && state.routeProviderId !== provider) {
@@ -73,6 +76,15 @@ export function WorkflowRoute({ controller }: SettingsPageProps) {
           }
         />
       </Row>
+      {chatgpt && chatgptModel && (chatgptModel.serviceTiers?.length || state.routeServiceTier) ? (
+        <Row title={t("chatgpt_speed")} hint={t("chatgpt_speed_hint")}>
+          <ChatGPTSpeedPicker model={chatgptModel} value={state.routeServiceTier ?? ""}
+            disabled={state.routeModelStatus === "loading"}
+            onChange={tier => void run("savePreference", "setRouteServiceTier", [
+              state.selectedScope, chatgptModel.id, tier, chatgpt.accountId, chatgpt.generation,
+            ])} />
+        </Row>
+      ) : null}
       {pendingOpenCode && state.personalSetupState?.error && (
         <p role="status" className="hint">{t(state.personalSetupState.error)}</p>
       )}

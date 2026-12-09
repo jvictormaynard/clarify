@@ -18,6 +18,7 @@ from provider_http import (
     chatgpt_response_error,
 )
 from provider_types import (
+    CHATGPT_SPEED_TIERS,
     ModelCatalog,
     ProviderCapability,
     ProviderConfigurationError,
@@ -154,7 +155,28 @@ class ChatGPTPlanAdapter(ProviderAdapter):
             and entry.get("slug") in models
             and isinstance(entry.get("display_name"), str)
         }
-        return ModelCatalog(text_models=models, display_names=names)
+        service_tiers = {}
+        for entry in payload["models"]:
+            if (
+                not isinstance(entry, Mapping)
+                or entry.get("visibility") != "list"
+                or entry.get("slug") not in models
+                or not isinstance(entry.get("service_tiers"), list)
+            ):
+                continue
+            advertised = [
+                tier.get("id")
+                for tier in entry["service_tiers"]
+                if isinstance(tier, Mapping)
+            ]
+            supported = tuple(
+                tier for tier in CHATGPT_SPEED_TIERS if tier in advertised
+            )
+            if supported:
+                service_tiers[entry["slug"]] = supported
+        return ModelCatalog(
+            text_models=models, display_names=names, service_tiers=service_tiers
+        )
 
     @staticmethod
     def _completed_text(event, streamed_output=()):
@@ -191,6 +213,15 @@ class ChatGPTPlanAdapter(ProviderAdapter):
         credential = self._session_call(session.credential, cancel_token=cancel_token)
         if not connection.account_id or connection.account_id != credential.account_id:
             raise InvalidModelError(provider="chatgpt", operation="text_generation")
+        body = {
+            "model": model,
+            "instructions": request.instruction,
+            "input": [{"role": "user", "content": request.source_message}],
+            "store": False,
+            "stream": True,
+        }
+        if connection.service_tier in CHATGPT_SPEED_TIERS:
+            body["service_tier"] = connection.service_tier
         response = self.http.request(
             "POST",
             f"{CHATGPT_BASE_URL}/responses",
@@ -202,13 +233,7 @@ class ChatGPTPlanAdapter(ProviderAdapter):
                 "Authorization": f"Bearer {credential.access_token}",
                 "Accept": "text/event-stream",
             },
-            json={
-                "model": model,
-                "instructions": request.instruction,
-                "input": [{"role": "user", "content": request.source_message}],
-                "store": False,
-                "stream": True,
-            },
+            json=body,
             stream=True,
             allow_redirects=False,
         )

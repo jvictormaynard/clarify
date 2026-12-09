@@ -271,6 +271,7 @@ def configured_connection(
     registry: ProviderRegistry,
     custom_endpoint: str = "",
     account_id: str = "",
+    service_tier: str = "",
 ) -> ProviderConnection:
     """Resolve saved credentials, defaults and a validated route endpoint once."""
     metadata = registry.describe(provider_id)
@@ -282,6 +283,7 @@ def configured_connection(
             or str(metadata.default_base_url or "").strip()
         ),
         account_id=account_id,
+        service_tier=service_tier if provider_id == "chatgpt" else "",
     )
     return registry.connection_for_route(provider_id, connection, custom_endpoint)
 

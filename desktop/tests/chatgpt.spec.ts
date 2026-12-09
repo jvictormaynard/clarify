@@ -229,8 +229,38 @@ test("ChatGPT connects without API keys, refreshes account catalogs and persists
   await page.getByRole("option", { name: "Second account model", exact: true }).click();
   await expect(page.locator('[data-slot="combobox-popup"]')).toHaveCount(0);
   expect((await snapshot(page)).routeModelId).toBe("personal-a");
+  const speed = page.getByRole("combobox", { name: "Model speed", exact: true });
+  await expect(speed).toHaveText("Standard");
+  await speed.press("Enter");
+  await expect(page.getByRole("option")).toHaveText(["Standard", "Fast", "Ultrafast"]);
+  await expect(page.getByRole("combobox", { name: "Search model speed", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(speed).toBeFocused();
+  await speed.click();
+  await page.getByRole("option", { name: "Fast", exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).routeServiceTier).toBe("priority");
+  for (const width of [640, 820, 1040]) {
+    await page.setViewportSize({ width, height: 760 });
+    await speed.scrollIntoViewIfNeeded();
+    await expect(speed).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: info.outputPath(`chatgpt-speed-${width}.png`), fullPage: true });
+  }
   await expect(page.getByText("Custom model and endpoint", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("chatgpt-text-synthetic.png"), fullPage: true });
+  const modelSettings = await openSettings(page, "Models and services");
+  await modelSettings.getByRole("tab", { name: "Meeting assistant", exact: true }).click();
+  await modelSettings.getByRole("switch", { name: "Use a chosen model", exact: true }).click();
+  await modelSettings.getByRole("combobox", { name: "Service", exact: true }).click();
+  await page.getByRole("option", { name: "ChatGPT (subscription)", exact: true }).click();
+  await modelSettings.getByRole("combobox", { name: "Model", exact: true }).click();
+  await page.getByRole("option", { name: "Second account model", exact: true }).click();
+  await speed.click();
+  await page.getByRole("option", { name: "Ultrafast", exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).routeServiceTier).toBe("ultrafast");
+  await page.screenshot({ path: info.outputPath("chatgpt-meeting-speed.png"), fullPage: true });
+  await openReviewSettings(page, "en");
+  await expect(speed).toHaveText("Fast");
   await navigate(page, "Models and services");
   await menu.click();
   await page.getByRole("menuitem", { name: "Add ChatGPT account", exact: true }).click();
@@ -247,6 +277,7 @@ test("ChatGPT connects without API keys, refreshes account catalogs and persists
   await page.getByRole("combobox", { name: "Model", exact: true }).click();
   await page.getByRole("option", { name: "First account model", exact: true }).click();
   expect((await snapshot(page)).routeModelId).toBe("personal-z");
+  await expect(speed).toHaveCount(0);
   await navigate(page, "Models and services");
   await menu.click();
   await page.getByRole("menuitem", { name: "Sign out of ChatGPT", exact: true }).click();
@@ -367,13 +398,17 @@ test("ChatGPT profile models stay available without changing the review draft", 
   await expect(page.getByRole("option", { name: "First account model", exact: true })).toBeVisible();
   await expect(page.getByRole("option", { name: "Second account model", exact: true })).toBeVisible();
   await page.getByRole("option", { name: "Second account model", exact: true }).click();
+  await editor.getByRole("combobox", { name: "Model speed", exact: true }).click();
+  await page.getByRole("option", { name: "Ultrafast", exact: true }).click();
   await page.screenshot({ path: info.outputPath("chatgpt-profile-catalog.png") });
   await editor.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect(editor).toBeHidden();
   const saved = await snapshot(page);
   expect(saved.selectedScope).toBe("refinement");
   expect(saved.routePrompt).not.toBe("Keep this review draft.");
-  expect(saved.textActionProfiles.find(profile => profile.id === "legacy-rewrite").modelId).toBe("personal-a");
+  expect(saved.textActionProfiles.find(profile => profile.id === "legacy-rewrite")).toMatchObject({
+    modelId: "personal-a", serviceTier: "ultrafast",
+  });
   await openReviewSettings(page, "en");
   await expect(prompt).toHaveValue("Keep this review draft.");
 });

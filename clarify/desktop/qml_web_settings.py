@@ -74,6 +74,7 @@ PROPERTIES = (
     "selectedScope",
     "routeProviderId",
     "routeModelId",
+    "routeServiceTier",
     "routeModelOptions",
     "routeModelStatus",
     "routePrompt",

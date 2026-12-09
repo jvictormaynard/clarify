@@ -248,6 +248,7 @@ class QmlVoiceTranslationProvider(VoiceTranslationProvider):
                 registry=self._registry,
                 custom_endpoint=route.custom_endpoint,
                 account_id=route.account_id,
+                service_tier=route.service_tier,
             ),
             _registry_cancel_token(request.cancel_event),
         )

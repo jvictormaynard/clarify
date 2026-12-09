@@ -2151,6 +2151,46 @@ class QmlSettingsControllerTests(unittest.TestCase):
             finally:
                 controller.shutdown()
 
+    def test_local_model_discovery_skips_unpackaged_models(self):
+        from local_asr import LocalASRIntegrityError
+        from local_asr_product import LocalASRProductState
+        from unittest.mock import Mock
+
+        def installer_for(model, _device):
+            if model == "parakeet-v3-int8":
+                raise LocalASRIntegrityError(
+                    "Batch recognition is not packaged for this platform"
+                )
+            return Mock(
+                status=Mock(
+                    return_value={
+                        "state": "installed"
+                        if model == "nemotron-3.5-streaming"
+                        else "not_installed"
+                    }
+                )
+            )
+
+        with TemporaryDirectory() as directory:
+            controller = self._controller(
+                _repositories(directory),
+                local_product=Mock(state=LocalASRProductState("missing"), busy=False),
+            )
+            try:
+                controller.setRouteProviderId("local_asr")
+                with patch(
+                    "local_asr_catalog.installer_for", side_effect=installer_for
+                ):
+                    self.assertTrue(controller.loadRouteModels())
+                    self._wait_models(controller)
+                self.assertEqual(controller.routeModelStatus, "ready")
+                self.assertEqual(
+                    [model["id"] for model in controller.routeModelOptions],
+                    ["nemotron-3.5-streaming"],
+                )
+            finally:
+                controller.shutdown()
+
     def test_model_discovery_handles_missing_credentials_empty_and_failure(self):
         with TemporaryDirectory() as directory:
             repositories = _repositories(directory)
