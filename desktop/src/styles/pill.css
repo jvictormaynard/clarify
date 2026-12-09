@@ -66,7 +66,7 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-target-icon { position: absolute; left: 10px; top: 6px; width: 22px; height: 22px; object-fit: contain; }
 /* Whole-pixel bars and gaps; the wave component snaps them to device pixels. */
 .pill-meter { --meter-bar: 2.5px; --meter-gap: 1.5px; display: flex; align-items: center; justify-content: center; gap: var(--meter-gap); width: 48px; height: 22px; }
-.pill-meter i { display: block; flex: none; width: var(--meter-bar); height: 4px; border-radius: 999px; background: var(--pill-foreground); }
+.pill-meter i { display: block; flex: none; width: var(--meter-bar); height: 4px; border-radius: 999px; background: var(--pill-foreground); translate: var(--bar-x, 0px) var(--bar-y, 0px); }
 .workflow-pill[data-recording="true"]:has(.pill-stop) .pill-motion-layer:has(.pill-meter) { left: calc(50% - 26px); }
 .pill-motion-layer:has(.pill-typing) { left: 0; width: 100%; }
 .workflow-pill[data-target="true"] .pill-motion-layer:has(.pill-typing) { left: 38px; width: calc(100% - 38px); }
