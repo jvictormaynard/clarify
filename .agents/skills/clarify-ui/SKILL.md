@@ -8,6 +8,15 @@ desktop work or the [mobile guide](../../../mobile/AGENTS.md) for mobile work.
 
 ## Emil workflows
 
+**Run the Emil flow for every UI change, before you write UI code and without
+waiting for the user to ask: [`emil-design-eng`](../emil-design-eng/SKILL.md),
+then [`animate`](../animate/SKILL.md) for each motion decision, then
+[`break-ui`](../break-ui/SKILL.md), then
+[`review-animations`](../review-animations/SKILL.md), then
+[`learn-taste`](../learn-taste/SKILL.md) for the user's corrections.** Report
+`break-ui` findings and `learn-taste` rules before you change them.
+<!-- 2026-12-06: "Use Emil's skills to design it" and "Use Emils skills and workflows. Ensure everything follows it." -->
+
 Use the [upstream workflow map](../ask-emil/SKILL.md) to choose the route.
 For new UI, follow the applicable build and verification steps in its main
 flow. For existing UI, use the matching review, troubleshooting, or upkeep

@@ -147,6 +147,11 @@ wrap. Icon swaps, such as Copy to Check, cross-fade with a 2 px blur and a
 0.8 scale. Switch tracks change over 100 ms and thumbs travel over 150 ms with
 `--interaction-spring-ease`.
 
+**An auto-dismiss timer shows only a bar that drains from full to empty. It
+never shows a seconds label.** Why: a number pulls the eye, for example during
+a call.
+<!-- 2026-12-06: "I dont think a label is necessary, just a 'progress bar', but reverted" -->
+
 Use CSS transitions, not keyframes, for state that the user can interrupt.
 Animate only `transform`, `scale`, `opacity`, `filter` and colors. Keep Base UI's
 lifecycle attributes on the animated popup so close transitions finish before it
@@ -174,6 +179,16 @@ T3's compiler-specific rules do not apply to Clarify.
   action, quiet secondary actions and visible state. Add borders, cards, icons
   and motion only when they explain grouping, action or state. Follow the task
   navigation defined here; do not add navigation for unsupported features.
+- **Chat and assistant surfaces (composers, their cards and card headers) show
+  no decorative mark: never an AI sparkle and never the Clarify logo. An icon
+  appears only inside a button, for that button's action.**
+  Why: a mark adds noise and says nothing about state or action.
+  Lint blocks `Sparkles` in `src/meetings/`.
+  <!-- 2026-12-06: "Remove that ai icon. instead, use clarify icon", then "remove the clarify icons, actually." -->
+- **A card or dialog never has a header that only repeats where the user
+  already is. When a card holds a question, the question is its heading.**
+  Why: a repeated title takes space and attention and gives no new information.
+  <!-- 2026-12-06: "Why this this dialog has this assistente de reuniao heading? it does not add anything" -->
 - Keep keyboard operation, accessible names, focus return and reduced motion.
   Check empty, loading, disabled, error, long-content and translated states where
   applicable. Verify the full flow in its real container, including cancel and undo.
@@ -212,7 +227,8 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   actions, default button type, loading state and disabled handling. `quiet` is a
   muted ghost for secondary row tools, such as edit, remove and restore. It
   turns to the foreground color on hover. Use `size="icon"` for a 36 px square
-  icon button. Give every icon button an accessible name and a `title`.
+  icon button. Use `size="inline-icon"` (24 px, 14 px icon, 44 px
+  on touch) for a tool under a line of body text, such as Copy under an answer. Give every icon button an accessible name and a `title`.
   `danger` is a filled red button (`--destructive-solid`, white text) for the
   one action that ends a live session, such as End meeting. It never shares
   the look of the reversible action beside it, such as Pause. Use at most one
@@ -665,6 +681,24 @@ backend installation check. Opening setup does not request audio, install a
 model or connect a provider. The user starts each action.
 Live speech appears in a bounded panel above the pill while recording. Partials
 are display-only and clear when capture ends.
+
+**A composer row holds only its text field and the field's actions. Status
+or route text, such as "Sends to" a provider, never sits in the input row; the
+field keeps the full width.** Why: such a label squeezed the field and broke
+the layout. The one-time consent already tells the user where text goes.
+<!-- 2026-12-06: "remove this 'envia para opencode Zen' label from the composer. Broke everything" -->
+
+The meeting assistant composer rests at the bottom of the meeting editor on
+every tab. It holds only the question field and Send or Stop. The first
+question to a cloud provider needs a confirmation that names the provider once,
+in its title. Answers stream into a card above the composer. An answer's tools (Copy, Add to notes) sit right under its text and show on hover or focus; it shows no response time. In the meeting window a citation such as [12:40, Ana] is a quiet button: it closes the card, opens Transcript and marks the cited line, which then fades. The pill shows citations as text. The card
+uses at most 60% of the window height and scrolls inside, with the newest
+message at the bottom. Escape and the close button collapse the card to the
+composer and return focus to the field. New chat deletes the conversation only
+after a confirmation. Generated notes and answers share one Markdown renderer
+in `meetings/markdown.tsx`. It renders text nodes only, never HTML, and hides
+an unclosed marker while text streams in. Tables and code scroll sideways in
+their own box; citations and paragraphs set their own text direction.
 
 Account Settings uses the shared sign-in method selector. Show Google, Microsoft
 and GitHub when the configured server advertises their browser sign-in flows.

@@ -264,6 +264,7 @@ export function ModelsPage({ controller }: SettingsPageProps) {
           <SettingsTabs.Tab value="transcription">{t("Transcrição de áudio")}</SettingsTabs.Tab>
           <SettingsTabs.Tab value="review">{t("Revisão do ditado")}</SettingsTabs.Tab>
           <SettingsTabs.Tab value="profiles">{t("Modelos das ações")}</SettingsTabs.Tab>
+          <SettingsTabs.Tab value="assistant">{t("Assistente da reunião")}</SettingsTabs.Tab>
         </SettingsTabs.List>
         <SettingsTabs.Panel value="services">
           {localFirst ? localSection : cloudSection}
@@ -273,6 +274,9 @@ export function ModelsPage({ controller }: SettingsPageProps) {
           <DictationModelSettings controller={controller} />
         </SettingsTabs.Panel>
         <SettingsTabs.Panel value="review">
+          <DictationModelSettings controller={controller} />
+        </SettingsTabs.Panel>
+        <SettingsTabs.Panel value="assistant">
           <DictationModelSettings controller={controller} />
         </SettingsTabs.Panel>
         <SettingsTabs.Panel value="profiles">

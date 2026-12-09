@@ -41,8 +41,7 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-stage .pill-meeting-stop svg { width: 10px; height: 10px; fill: currentColor; }
 .pill-meeting[data-meeting="recording"] button { min-height: 24px; }
 .pill-meeting:is([data-meeting="starting"], [data-meeting="recording"]) .pill-meeting-open:hover { background: transparent; }
-.pill-meeting[data-meeting="recording"] .pill-meter { width: 38px; transform: scaleY(.58); opacity: .72; }
-.pill-meeting[data-meeting="recording"] .pill-meter i { width: 2px; }
+.pill-meeting[data-meeting="recording"] .pill-meter { --meter-bar: 2px; --meter-gap: 1px; width: 23px; transform: scaleY(.58); opacity: .72; }
 .pill-meeting[data-meeting="recording"] .pill-meeting-stop svg { width: 7px; height: 7px; opacity: .8; }
 .pill-meeting[data-meeting="recording"] button:is(:hover, :focus-visible) :is(.pill-meter, svg) { opacity: 1; }
 .pill-live-layer, .pill-feedback-layer, .pill-motion-layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 180ms cubic-bezier(.215,.61,.355,1), translate 180ms cubic-bezier(.215,.61,.355,1); }
@@ -65,8 +64,9 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-language-menu button[aria-pressed="true"] { background: var(--pill-selection); }
 .language-selected { margin-left: auto; color: var(--muted-foreground); width: 14px !important; height: 14px !important; }
 .pill-target-icon { position: absolute; left: 10px; top: 6px; width: 22px; height: 22px; object-fit: contain; }
-.pill-meter { display: flex; align-items: center; justify-content: space-around; width: 48px; height: 22px; }
-.pill-meter i { display: block; width: 2.5px; height: 4px; border-radius: 999px; background: var(--pill-foreground); }
+/* Whole-pixel bars and gaps; the wave component snaps them to device pixels. */
+.pill-meter { --meter-bar: 2.5px; --meter-gap: 1.5px; display: flex; align-items: center; justify-content: center; gap: var(--meter-gap); width: 48px; height: 22px; }
+.pill-meter i { display: block; flex: none; width: var(--meter-bar); height: 4px; border-radius: 999px; background: var(--pill-foreground); translate: var(--bar-x, 0px) var(--bar-y, 0px); }
 .workflow-pill[data-recording="true"]:has(.pill-stop) .pill-motion-layer:has(.pill-meter) { left: calc(50% - 26px); }
 .pill-motion-layer:has(.pill-typing) { left: 0; width: 100%; }
 .workflow-pill[data-target="true"] .pill-motion-layer:has(.pill-typing) { left: 38px; width: calc(100% - 38px); }
@@ -142,3 +142,73 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
 .pill-stage .pill-problem-icon { position: absolute; left: 10px; top: 6px; width: 22px; height: 22px; color: var(--destructive); }
 .workflow-pill[data-feedback-problem="true"] .pill-feedback-layer { padding-left: 40px; }
 .workflow-pill[data-feedback-problem="true"] .pill-feedback-label { color: var(--destructive); }
+
+/* Meeting assistant. The small recording pill gains an Ask button; asking
+   widens it into a composer, and the card opens above it. */
+.pill-meeting[data-meeting="recording"][data-assistant="true"] { width: 112px; }
+.workflow-pill.pill-meeting[data-asking="true"] { width: min(440px, calc(100% - 16px)); height: auto; min-height: 40px; background: var(--pill-background); }
+.pill-assistant-composer { display: flex; align-items: flex-end; gap: 4px; width: 100%; padding-block: 6px; }
+.pill-assistant-composer .pill-meeting-open { flex: none; }
+/* A long question wraps to three lines, then scrolls, so the user can read it. */
+.pill-assistant-composer textarea {
+  flex: 1; min-width: 0; min-height: 20px; max-height: 60px; field-sizing: content; padding: 4px; border: 0; outline: none; resize: none;
+  background: transparent; color: inherit; font: 13px/20px var(--font-sans); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto;
+}
+.pill-assistant-composer textarea::placeholder { color: var(--muted-foreground); }
+.pill-stage .pill-assistant-send:not(:disabled) { background: var(--pill-foreground); color: var(--pill-background); }
+.pill-stage .pill-assistant-ask svg { width: 14px; height: 14px; opacity: .8; }
+.pill-meeting[data-meeting="recording"] .pill-assistant-ask { min-height: 24px; }
+.pill-assistant-card {
+  position: absolute; bottom: calc(var(--pill-composer-height, 40px) + 12px); left: 50%; translate: -50% 0;
+  width: min(520px, calc(100% - 16px)); max-height: var(--pill-assistant-max, 360px);
+  color: var(--foreground); font-size: 13px;
+}
+.pill-assistant-card { grid-template-rows: minmax(0, 1fr); }
+.pill-stage .pill-assistant-close { position: absolute; top: 8px; right: 8px; z-index: 1; color: var(--muted-foreground); }
+.pill-stage .pill-assistant-close:hover { color: var(--foreground); }
+.pill-stage .pill-assistant-close svg { width: 14px; height: 14px; }
+/* The first message keeps clear of the close button. */
+.pill-assistant-card .meeting-assistant-log > :first-child { margin-right: 32px; }
+/* Inside the pill the card moves like the pill menus: a 4 px rise and a fade,
+   180 ms on the pill curve, as a transition so it can be interrupted. */
+.pill-stage .pill-assistant-card {
+  transform-origin: bottom center;
+  transition: opacity 180ms cubic-bezier(.215,.61,.355,1), transform 180ms cubic-bezier(.215,.61,.355,1);
+}
+@starting-style {
+  .pill-stage .pill-assistant-card { opacity: 0; transform: translateY(4px); }
+}
+.pill-stage .pill-assistant-card[data-instant] { transition: none; }
+.pill-assistant-consent { display: grid; gap: var(--space-2); padding: var(--space-4); }
+.pill-assistant-consent p { margin: 0; color: var(--muted-foreground); line-height: 1.5; }
+.pill-assistant-consent > div { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.pill-stage .pill-assistant-consent button { padding-inline: 12px; border: 1px solid var(--border); }
+.pill-stage .pill-assistant-primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+/* Quick prompts float above the composer, in the pill's own button style. */
+.pill-assistant-prompt-row {
+  position: absolute; bottom: calc(var(--pill-composer-height, 40px) + 12px); left: 50%; translate: -50% 0;
+  width: min(440px, calc(100% - 16px));
+}
+.pill-assistant-prompts { display: flex; justify-content: safe center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.pill-assistant-prompts > * { flex: none; }
+/* One row over the call. The edge that hides a prompt fades, as in the
+   segmented tabs; the fade follows scrolling, so reduced motion keeps it. */
+@supports (animation-timeline: scroll()) {
+  .pill-stage .pill-assistant-prompts {
+    mask-image: linear-gradient(to right, transparent, var(--foreground) var(--tabs-fade-start), var(--foreground) calc(100% - var(--tabs-fade-end)), transparent);
+    animation: segmented-tabs-fade linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
+  .pill-stage .pill-assistant-prompts:has(:focus-visible) { mask-image: none; }
+}
+.pill-stage .pill-assistant-prompts button {
+  min-height: 28px; padding: 4px 12px; border: 1px solid var(--pill-border); border-radius: 14px;
+  background: var(--pill-background); color: var(--pill-foreground); font-size: 12px;
+}
+.pill-stage .pill-assistant-prompts button:hover:not(:disabled) { background: var(--pill-action-hover); }
+/* A shortcut answer's countdown: a thin bar on the card's bottom edge that
+   drains from full to empty. The component drives it with WAAPI. */
+.pill-assistant-countdown {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: var(--muted-foreground); opacity: .7; transform-origin: left center;
+}

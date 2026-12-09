@@ -31,6 +31,54 @@ export type Meeting = MeetingEntry & {
   originalSegments?: TranscriptTurn[];
   overlapRevision?: number;
   speakers?: Record<number, string>;
+  /** The speaker the user marked as Me, for the meeting assistant. */
+  assistantMe?: number | null;
+};
+export type AssistantRoute = {
+  provider: string;
+  model: string;
+  /** "Local" for a route on this computer, otherwise the provider name. */
+  label: string;
+  local: boolean;
+  /** Consent belongs to one provider and host. */
+  key: string;
+  consented: boolean;
+};
+export type AssistantJob = {
+  meetingId: string;
+  requestId: string;
+  /** "shortcut" when a global shortcut asked: the pill closes it after a countdown. */
+  origin?: "typed" | "shortcut";
+  /** "summarizing" while older parts of a long meeting are summarized first. */
+  phase?: "" | "summarizing";
+  /** [done, total] summaries in this phase. */
+  progress?: [number, number];
+  question: string;
+  status: "streaming" | "done" | "stopped" | "error";
+  text: string;
+  error: string;
+  durationMs: number | null;
+};
+/** A saved prompt shown as a quick prompt; the label is already translated. */
+export type AssistantPrompt = { id: string; label: string };
+/** A shortcut that could not ask, for example because a cloud route needs consent. */
+export type AssistantNotice = { meetingId: string; promptId: string; code: string };
+export type AssistantState = {
+  route: AssistantRoute | null;
+  job: AssistantJob | null;
+  revision: number;
+  prompts?: AssistantPrompt[];
+  notice?: AssistantNotice | null;
+};
+export type AssistantMessage = {
+  seq: number;
+  role: "user" | "assistant";
+  text: string;
+  status: "done" | "stopped" | "error";
+  error: string;
+  provider: string;
+  model: string;
+  createdAt: number;
 };
 export type MeetingState = {
   supported: boolean;
@@ -57,6 +105,9 @@ export type MeetingState = {
   releasing?: boolean;
   /** Increases when account sync changes the list without a local edit. */
   syncRevision?: number;
+  /** A newer Clarify release changed the meeting database. */
+  readOnly?: boolean;
+  assistant?: AssistantState;
 };
 type CaptureAdmission = {
   captureId: string;
@@ -127,6 +178,15 @@ export const meetingCancelInstall = () => call<void>("cancelInstall");
 export const meetingSummarize = (id: string, template: Template) => call<void>("summarize", id, template);
 export const meetingCopyMcpSetup = (target: "codexCommand" | "config") => call<void>("copyMcpSetup", target);
 export const meetingCopy = (text: string) => call<void>("copy", text);
+export const assistantAsk = (id: string, question: string) => call<{ requestId: string }>("assistantAsk", id, question);
+export const assistantStop = (requestId: string) => call<void>("assistantStop", requestId);
+export const assistantHistory = (id: string) => call<AssistantMessage[]>("assistantHistory", id);
+export const assistantClear = (id: string) => call<void>("assistantClear", id);
+export const assistantConsent = (key: string) => call<void>("assistantConsent", key);
+export const assistantPrompt = (id: string, promptId: string) => call<{ requestId: string }>("assistantPrompt", id, promptId);
+export const assistantDismiss = () => call<void>("assistantDismiss");
+/** Speaker 0 clears the mark. */
+export const assistantSetMe = (id: string, speaker: number) => call<void>("assistantSetMe", id, speaker);
 
 let capture: MeetingCapture | null = null;
 let finishing = false;

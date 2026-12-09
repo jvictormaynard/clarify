@@ -180,7 +180,7 @@ class ChatGPTPlanAdapter(ProviderAdapter):
                         parts.append(text)
         return "".join(parts).strip()
 
-    def _generate_text(self, request, connection, cancel_token):
+    def _generate_text(self, request, connection, cancel_token, on_delta=None):
         self._require_connection(connection)
         model = str(request.model or "").strip()
         if not model:
@@ -278,6 +278,12 @@ class ChatGPTPlanAdapter(ProviderAdapter):
                 if not isinstance(event, Mapping):
                     raise invalid()
                 kind = event.get("type")
+                if kind == "response.output_text.delta" and on_delta is not None:
+                    # A piece to show at once; response.completed stays the result.
+                    delta = event.get("delta")
+                    if isinstance(delta, str) and delta:
+                        on_delta(delta)
+                    continue
                 if kind == "response.output_item.done":
                     item, index = event.get("item"), event.get("output_index")
                     if not isinstance(item, Mapping):
@@ -336,6 +342,10 @@ class ChatGPTPlanAdapter(ProviderAdapter):
 
     def rewrite(self, request, connection, cancel_token=None):
         text = self._generate_text(request, connection, cancel_token)
+        return RewriteResult(text, "chatgpt", request.model)
+
+    def stream_text(self, request, connection, on_delta, cancel_token=None):
+        text = self._generate_text(request, connection, cancel_token, on_delta)
         return RewriteResult(text, "chatgpt", request.model)
 
     def translate(self, request, connection, cancel_token=None):

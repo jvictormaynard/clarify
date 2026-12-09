@@ -25,8 +25,28 @@ export function DictationModelSettings({ controller: c }: SettingsPageProps) {
       ? <div className="connection" role="status"><LoaderCircle size={22} className="spin" />{t("Carregando…")}</div>
       : state.selectedScope !== scope
         ? <Button onClick={() => void c.openModelsTab(tab, tab === "review" ? scope : undefined)}>{t("Tentar novamente")}</Button>
-        : <RouteEditor controller={c} key={scope} review={tab === "review"} />}
+        : tab === "assistant"
+          ? <AssistantRouteEditor controller={c} key={scope} />
+          : <RouteEditor controller={c} key={scope} review={tab === "review"} />}
   </Section>;
+}
+
+/**
+ * The meeting assistant's model. Off, it uses the local model that writes
+ * generated notes. On, it uses only the chosen model and never another one.
+ */
+function AssistantRouteEditor({ controller: c }: SettingsPageProps) {
+  const { state } = c;
+  return <>
+    <Toggle title={t("Usar um modelo escolhido")}
+      hint={t("Desligado, o assistente usa o modelo local das notas geradas.")}
+      checked={state.routeEnabled} onChange={value => void c.run("setRouteEnabled", value)} />
+    {state.routeEnabled && <WorkflowRoute controller={c} />}
+    <SettingsDisclosure title={t("Instruções do assistente")}>
+      <Row title={t("Instruções")}><TextArea aria-label={t("Instruções do assistente")} className="prompt min-h-35"
+        value={c.prompt} onChange={event => c.setPrompt(event.target.value)} /></Row>
+    </SettingsDisclosure>
+  </>;
 }
 
 function RouteEditor({ controller: c, review }: SettingsPageProps & { review: boolean }) {

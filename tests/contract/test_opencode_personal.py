@@ -416,6 +416,7 @@ class OpenCodePersonalTests(unittest.TestCase):
         launches=1,
         free_mib=4096,
         expire=False,
+        on_delta=None,
     ):
         """Run the production transport against a bounded fake ACP process."""
         peer = r"""import json, sys, time
@@ -543,6 +544,7 @@ for line in sys.stdin:
                                 model="opencode/example-free",
                                 expected_runtime=_runtime_identity(runtime),
                                 reuse=turns > 1,
+                                on_delta=on_delta,
                             )
                             if expire and turn + 1 < turns:
                                 self.assertIsNotNone(adapter._idle_acp)
@@ -607,8 +609,11 @@ for line in sys.stdin:
             self.acp_peer("managed-added", turns=2)
 
     def test_acp_pins_model_and_accepts_only_completed_text(self):
-        text, messages = self.acp_peer()
+        pieces = []
+        text, messages = self.acp_peer(on_delta=pieces.append)
         self.assertEqual(text, "OK")
+        # The meeting assistant shows each chunk as OpenCode sends it.
+        self.assertEqual(pieces, ["OK"])
         calls = [message for message in messages if "method" in message]
         self.assertEqual(
             [m["method"] for m in calls],

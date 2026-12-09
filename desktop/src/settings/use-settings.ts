@@ -684,6 +684,7 @@ export function useSettings() {
   const navigate = (id: PageId) => navigateTo(id);
   const openModelsTab = (tab: ModelsTab, reviewScope?: ReviewScope) => {
     if (tab === "transcription") return navigateTo("models", { tab, scope: "transcription" });
+    if (tab === "assistant") return navigateTo("models", { tab, scope: "meeting_assistant" });
     if (tab === "review") {
       const scope = reviewScope ?? (current.current?.textActionDictationContext === "local_asr" ? "local_asr_refinement" : "refinement");
       return navigateTo("models", { tab, scope });

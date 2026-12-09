@@ -111,6 +111,7 @@ PROPERTIES = (
     "inputMonitoringStatus",
     "dictationPermissions",
     "hotkeyUnavailable",
+    "meetingPrompts",
 )
 
 METHODS = frozenset(

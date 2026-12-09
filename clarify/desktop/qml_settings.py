@@ -96,6 +96,7 @@ from workflow_config import (
 )
 from text_action_service import TextActionService, TextActionMutation
 from text_actions import settings_for, native_bindings, validate_input
+from meeting_prompts import MeetingPromptError, check_conflicts, parse_prompts
 
 
 AUTOSTART_REGISTRY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -2340,6 +2341,17 @@ class QmlSettingsController(QObject):
     @Slot(result=bool)
     def installUpdate(self) -> bool:
         return self._updates is not None and self._updates.install()
+
+    @Property("QVariantList", notify=configChanged)
+    def meetingPrompts(self) -> list[dict[str, Any]]:
+        """Saved meeting prompts; a default prompt has an empty name."""
+        return [
+            {
+                **prompt.to_mapping(),
+                "shortcutLabel": prompt.shortcut.display if prompt.shortcut else "",
+            }
+            for prompt in self._config.meeting_prompts
+        ]
 
     @Property("QVariant", notify=configChanged)
     def historyRetentionDays(self) -> int | None:
@@ -5454,6 +5466,9 @@ class QmlSettingsController(QObject):
                         candidate, before
                     )
                     draft = self._text_actions.sync_legacy_hotkeys(draft, self._config)
+            except MeetingPromptError as error:
+                self._set_error(error)
+                return False
             except (TypeError, ValueError):
                 self._set_error(ValueError("Invalid settings value"))
                 return False
@@ -5559,10 +5574,18 @@ class QmlSettingsController(QObject):
                 and type(args[0]) is str
                 and isinstance(args[1], (str, dict))
             )
+        elif method == "setMeetingPrompts":
+            valid = len(args) == 1 and isinstance(args[0], list)
         else:
             valid = method in {"resetAllHotkeys", "useLocalAsr"} and not args
         if not valid:
             raise ValueError("Invalid settings value")
+        if method == "setMeetingPrompts":
+            # A prompt shortcut must not repeat a dictation or text action
+            # shortcut, even though it is registered only during a meeting.
+            prompts = parse_prompts(args[0])
+            check_conflicts(prompts, self._text_actions.bindings())
+            return lambda config: replace(config, meeting_prompts=prompts)
         if method == "setDictationCleanupLevel":
             from shared.dictation_policy import cleanup_level
 

@@ -1803,6 +1803,14 @@ class QtStatisticsGateway:
     ) -> None:
         self._record(_build_qt_rewrite_usage_event(provider, model, source, result))
 
+    def record_meeting_assistant(
+        self, provider: str, model: str, source: str, result: str
+    ) -> None:
+        event = _build_qt_rewrite_usage_event(provider, model, source, result)
+        event.update({"type": "meeting_assistant", "mode": "meeting_assistant"})
+        event["models"][0]["purpose"] = "meeting_assistant"
+        self._record(event)
+
     def record_translation(
         self,
         provider: str,

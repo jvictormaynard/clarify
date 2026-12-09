@@ -15,6 +15,7 @@ export type Option = { id: string; label: string };
 export type DictationCleanupLevel = "preserve" | "light" | "clarity";
 export type WritingStyle = "formal" | "casual" | "very_casual" | "natural" | "informal" | "organized";
 export type HotkeyDefinition = { modifiers: string[]; key: string };
+export type MeetingPromptSetting = { id: string; name: string; text: string; shortcut: HotkeyDefinition | null; shortcutLabel?: string };
 export type TextActionKind = "rewrite" | "translation" | "custom";
 export type TextAction = {
   id: string; name: string; prompt: string; kind: TextActionKind; enabled: boolean; revision: number;
@@ -80,6 +81,8 @@ export interface Settings {
   textActionProfiles?: TextActionProfile[];
   textActionProviders?: (Option & { defaultModel: string; supportsCustomEndpoint: boolean })[];
   textActionContext?: string;
+  /** Saved meeting prompts. A default prompt has an empty name and shows a translated one. */
+  meetingPrompts?: MeetingPromptSetting[];
   textActionsRevision?: string;
   textActionsBusy?: boolean;
   textActionsError?: string;
@@ -270,6 +273,7 @@ export type SettingsArguments = {
   save: [context?: string];
   load: [];
   savePreference: [method: PreferenceMethod, args: unknown[]];
+  setMeetingPrompts: [prompts: MeetingPromptSetting[]];
   saveLibraryPreference: [library: "dictionary" | "snippets", identity: DictionaryEntry | Snippet, field: "enabled" | "case_sensitive", value: boolean, context: string];
 };
 export type SettingsMethod = keyof SettingsArguments;
@@ -282,6 +286,7 @@ export const preferenceMethods = [
   "setOpenCodeRouteModel",
   "setLocalStreaming", "setLocalAsrCloudRefinement", "setHotkey",
   "resetHotkey", "resetAllHotkeys", "useLocalAsr", "setRecordingVadEnabled",
+  "setMeetingPrompts",
 ] as const;
 export type PreferenceMethod = typeof preferenceMethods[number];
 export type SettingsCall = <M extends SettingsMethod>(method: M, ...args: SettingsArguments[M]) => Promise<Settings>;
