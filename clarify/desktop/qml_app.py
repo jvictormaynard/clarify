@@ -627,11 +627,6 @@ def main(argv: list[str] | None = None) -> int:
         ),
         parent=app,
     )
-    # Settings shows the same blocker as the pill, before the user dictates.
-    settings.bindRecordingSetup(
-        lambda: bridge.recording_problem, bridge.recordingSetupRequested.emit
-    )
-    bridge.recordingSetupChanged.connect(settings.recordingSetupChanged)
     hotkeys = None
     # Saved meeting prompt shortcuts join the bindings only while a meeting
     # records or is paused. A registered shortcut takes the key from every
@@ -705,6 +700,11 @@ def main(argv: list[str] | None = None) -> int:
             workflow_service, voice_translation, audio_batch, practice
         ),
     )
+    # Settings shows the same blocker as the pill, before the user dictates.
+    settings.bindRecordingSetup(
+        lambda: bridge.recording_problem, bridge.recordingSetupRequested.emit
+    )
+    bridge.recordingSetupChanged.connect(settings.recordingSetupChanged)
     settings.bindPractice(practice)
     app.applicationStateChanged.connect(
         lambda state: (
