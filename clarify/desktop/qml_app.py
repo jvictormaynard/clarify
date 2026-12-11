@@ -1102,5 +1102,36 @@ def main(argv: list[str] | None = None) -> int:
     return app.exec()
 
 
+EXIT_WATCHDOG_SECONDS = 10.0
+
+
+def _arm_exit_watchdog() -> None:
+    """End the process if interpreter finalization stops progressing.
+
+    Shutdown handlers have already run when ``main`` returns.  On macOS,
+    sounddevice's ``atexit`` handler calls ``Pa_Terminate``, which can deadlock
+    in CoreAudio when an output stream is still stopping.  The process then
+    keeps the single-instance guard and every later launch exits silently.
+    faulthandler's watchdog is a native thread that needs no GIL.
+    """
+
+    import faulthandler
+
+    stream = sys.__stderr__
+    try:
+        stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        # A windowed bundle has no stderr. faulthandler keeps this reference.
+        stream = open(os.devnull, "w")
+    faulthandler.dump_traceback_later(EXIT_WATCHDOG_SECONDS, exit=True, file=stream)
+
+
+def run() -> None:
+    try:
+        raise SystemExit(main())
+    finally:
+        _arm_exit_watchdog()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run()
