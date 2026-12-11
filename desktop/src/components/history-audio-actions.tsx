@@ -57,7 +57,7 @@ export function HistoryAudioActions({ recording, busy, canUndo = false, onRetry,
   };
   return <>
     <div className="history-audio-actions">
-      {retryVisible && <Button variant="ghost" className="history-retry-action" disabled={busy || processing} aria-label={t("Tentar transcrição novamente")} onClick={onRetry}>
+      {retryVisible && <Button variant="quiet" className="history-retry-action" disabled={busy || processing} aria-label={t("Tentar transcrição novamente")} onClick={onRetry}>
         {processing ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <RotateCcw size={15} aria-hidden="true" />}
         {t(processing ? "Processando…" : "Tentar novamente")}
       </Button>}
