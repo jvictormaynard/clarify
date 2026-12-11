@@ -28,7 +28,7 @@ import hashlib
 import math
 import threading
 import unicodedata
-from typing import Any, Protocol
+from typing import Any
 
 
 MICROPHONE_SCHEMA_VERSION = 1
@@ -559,10 +559,6 @@ class MicrophoneInventory:
             "devices": [device.to_mapping() for device in self.devices],
             "error_code": self.error_code,
         }
-
-
-class MicrophoneInventorySource(Protocol):
-    def snapshot(self) -> MicrophoneInventory: ...
 
 
 class SoundDeviceMicrophoneInventory:

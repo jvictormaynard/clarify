@@ -742,6 +742,22 @@ def main():
                     ),
                     encoding="utf-8",
                 )
+        if "--recording-setup" in sys.argv:
+            # The pill's blocker and a taken shortcut, as qml_app binds them.
+            problem = [("recording_speech_key", "services:groq")]
+
+            def fixed(_page):
+                problem.clear()
+                settings.recordingSetupChanged.emit()
+
+            settings.bindRecordingSetup(lambda: problem[0] if problem else None, fixed)
+            settings.setUnavailableHotkeys(
+                [
+                    item["display"]
+                    for item in settings.hotkeyActions
+                    if item["id"] == "recording_hotkey"
+                ]
+            )
         dispatcher = Dispatcher(SettingsProtocol(settings))
 
         def read():

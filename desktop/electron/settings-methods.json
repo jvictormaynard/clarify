@@ -26,8 +26,6 @@
   "setSnippets",
   "setDictionaryEntries",
   "setMode",
-  "setDictationCleanupLevel",
-  "setDictationWritingStyle",
   "setDictationPostProcessing",
   "setAutostart",
   "setAutomaticUpdates",
@@ -65,7 +63,6 @@
   "inputMonitoringCommand",
   "dictationPermissionCommand",
   "cancelHotkeyCapture",
-  "setHotkeyActivationMode",
   "resetHotkey",
   "resetAllHotkeys",
   "clearProvider",
@@ -86,5 +83,7 @@
   "getHistoryTextPart",
   "historyCorrection",
   "copyHistoryText",
-  "getComputerPairing"
+  "getComputerPairing",
+  "copyTextActionPreview",
+  "openRecordingSetup"
 ]

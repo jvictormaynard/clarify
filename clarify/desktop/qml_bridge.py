@@ -169,6 +169,16 @@ class QmlWorkflowBridge(QObject):
         "provider_chatgpt_plan_permission": "Autorize o aplicativo a usar seu plano ChatGPT e conecte novamente.",
         "provider_chatgpt_identity": "Não foi possível validar sua identidade ChatGPT. Verifique a conta selecionada nas configurações.",
     }
+    # A retry cannot fix these. The user must change a setting first.
+    _FAILURE_SETUP_PAGES = {
+        "account_authentication_required": "account",
+        "provider_authentication": "services",
+        "provider_invalid_model": "services",
+        "provider_invalid_request": "services",
+        "provider_chatgpt_identity": "services:chatgpt",
+        "provider_chatgpt_plan_permission": "services:chatgpt",
+        "provider_chatgpt_plan_ineligible": "services:chatgpt",
+    }
     _ERROR_PHASES = frozenset(
         {
             WorkflowPhase.MICROPHONE_UNAVAILABLE,
@@ -384,6 +394,21 @@ class QmlWorkflowBridge(QObject):
         return self._state.phase is WorkflowPhase.COMPLETED and bool(
             self._state.result_text
         )
+
+    @Property(str, notify=surfaceChanged)
+    def failureSetupPage(self) -> str:
+        """The Settings page that fixes this failure, when a setting causes it."""
+        if self._state.phase is WorkflowPhase.MICROPHONE_UNAVAILABLE:
+            return "dictation"
+        if self._state.phase is not WorkflowPhase.FAILED:
+            return ""
+        return self._FAILURE_SETUP_PAGES.get(self._state.status_key or "", "")
+
+    @Slot()
+    def openFailureSetup(self) -> None:
+        page = self.failureSetupPage
+        if page:
+            self._open_settings(page)
 
     @Property(bool, notify=surfaceChanged)
     def canRetryTranscription(self) -> bool:
@@ -819,6 +844,11 @@ class QmlWorkflowBridge(QObject):
     @Property(str, notify=recordingSetupChanged)
     def recordingSetupMessage(self) -> str:
         return self._recording_problem[0] if self._recording_problem else ""
+
+    @property
+    def recording_problem(self) -> tuple[str, str] | None:
+        """The cached blocker as a message key and a Settings destination."""
+        return self._recording_problem
 
     @Property(bool, notify=recordingSetupChanged)
     def recordingSetupAvailable(self) -> bool:
@@ -1311,13 +1341,6 @@ class QmlWorkflowBridge(QObject):
         except Exception:
             self.quickPasteCompleted.emit("failed")
         return True
-
-    @Slot(str)
-    def showQuickNotice(self, text: str) -> None:
-        self._setup_feedback = None
-        self._quick_feedback_id -= 1
-        self._quick_feedback = text
-        self._notify_all()
 
     @Slot(str)
     def _finish_quick_paste(self, result: str) -> None:

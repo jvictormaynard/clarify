@@ -169,10 +169,6 @@ class QmlAudioFileImportController(QObject):
     def results(self) -> list[dict[str, Any]]:
         return self._file_maps()
 
-    @Property("QVariantList", notify=resultsChanged)
-    def fileResults(self) -> list[dict[str, Any]]:
-        return self._file_maps()
-
     @Property(bool, notify=runningChanged)
     def running(self) -> bool:
         with self._lock:
@@ -362,11 +358,6 @@ class QmlAudioFileImportController(QObject):
         """QML-friendly alias for retrying with the previous typed selection."""
 
         return self.retryFailed()
-
-    @Slot(str, result=str)
-    def statusFor(self, path: str) -> str:
-        item = self._item_for(path)
-        return item.status.value if item is not None else ""
 
     @Slot(str, result=str)
     def textFor(self, path: str) -> str:

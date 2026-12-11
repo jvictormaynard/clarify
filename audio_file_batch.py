@@ -582,12 +582,6 @@ class AudioBatchResult:
             item for item in self.files if item.status is AudioFileStatus.FAILED
         )
 
-    @property
-    def cancelled_files(self) -> tuple[AudioFileResult, ...]:
-        return tuple(
-            item for item in self.files if item.status is AudioFileStatus.CANCELLED
-        )
-
 
 @dataclass(frozen=True)
 class _PreparedAudio:
@@ -1019,17 +1013,6 @@ class AudioFileBatchService:
         on_update: ProgressCallback | None = None,
     ) -> AudioBatchResult:
         return self.start(paths, selection, on_update=on_update).wait()
-
-    def _transcribe_one(
-        self,
-        path: Path,
-        selection: FileTranscriptionSelection,
-        cancel_token: CancellationToken,
-    ) -> TranscriptionResult:
-        """Transcribe one file for callers that do not need retries."""
-
-        with self._prepare_audio(path, cancel_token) as prepared:
-            return self._transcribe_prepared(prepared, selection, cancel_token)
 
     def _transcribe_prepared(
         self,

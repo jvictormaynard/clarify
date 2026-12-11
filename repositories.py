@@ -1822,9 +1822,8 @@ class LocalUsageStatsRepository(UsageStatsRepository):
             )
 
 
-# Descriptive aliases for callers that prefer the storage implementation name.
+# Descriptive alias for callers that prefer the storage implementation name.
 JsonConfigRepository = LocalConfigRepository
-JsonUsageStatsRepository = LocalUsageStatsRepository
 
 
 @dataclass(frozen=True)

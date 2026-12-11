@@ -29,17 +29,8 @@
   overflow: hidden;
 }
 .settings-navigation-content { display: flex; flex-direction: column; gap: var(--sidebar-control-gap); }
-.navigation-groups { display: flex; flex: 1; flex-direction: column; gap: 16px; }
 .navigation-group { display: flex; flex-direction: column; gap: 2px; }
-.navigation-group-personalization { border-top: 1px solid var(--border); padding-top: 16px; }
 .navigation-group-account { margin-top: auto; flex-shrink: 0; }
-.navigation-group-label {
-  padding: 0 var(--sidebar-content-inset);
-  color: color-mix(in srgb, var(--sidebar-muted-foreground) 80%, transparent);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
-}
 .navigation-item {
   display: flex;
   align-items: center;
@@ -113,7 +104,7 @@
 .scroll-area [tabindex="-1"]:focus { outline: 2px solid var(--ring); outline-offset: 4px; }
 
 @media (max-width: 767px) {
-  .navigation-group-label, .navigation-item > span, .titlebar-brand > span { display: none; }
+  .navigation-item > span, .titlebar-brand > span { display: none; }
   .navigation-item { justify-content: center; width: 40px; padding: 6px; }
   .navigation-group + .navigation-group, .navigation-group-account { border-top: 1px solid var(--border); padding-top: 16px; }
   .titlebar-brand { padding-left: 18px; }

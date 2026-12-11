@@ -13,6 +13,21 @@ from clarify.desktop.dictation_practice import (
 from clarify.desktop.qml_runtime import QtWorkflowScheduler
 
 
+def recording_setup(settings, local_model_ready):
+    """The production dictation check over the fixture's saved settings."""
+    from types import SimpleNamespace
+
+    from workflow_provider import WorkflowProviderService
+
+    service = WorkflowProviderService(
+        SimpleNamespace(current=settings.repositories.config.load),
+        SimpleNamespace(state=SimpleNamespace(snippets=())),
+    )
+    return lambda: service.dictation_setup_problem(
+        settings.language, local_model_ready, lambda _model: True
+    )
+
+
 def bind_practice(settings, app):
     class Audio(FakeAudio):
         def attach_worker(self, worker):
@@ -60,7 +75,10 @@ def bind_practice(settings, app):
         readiness=lambda: practice_readiness(
             settings,
             lambda: True,
-            lambda _model, _device: "--practice-missing-model" not in sys.argv,
+            recording_setup(
+                settings,
+                lambda _model, _device: "--practice-missing-model" not in sys.argv,
+            ),
         ),
         stop_microphone_test=settings.stopMicrophoneTest,
     )

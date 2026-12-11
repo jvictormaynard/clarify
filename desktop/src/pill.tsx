@@ -104,7 +104,7 @@ export interface WorkflowState {
   liveTranscript?: string;
   surface: string; status: string; result: string; busy: boolean; recording: boolean;
   showRecordingStop: boolean; refinementFailed: boolean; canShowResult: boolean;
-  recoveryResultVisible: boolean; canRetryTranscription: boolean; cancellationVisible: boolean; canUndoCancellation: boolean;
+  recoveryResultVisible: boolean; canRetryTranscription: boolean; failureSetupPage?: string; cancellationVisible: boolean; canUndoCancellation: boolean;
   feedbackVisible: boolean; feedbackOperationId: number; feedbackTitle: string; completionId: string; recordingShortcut: string;
   recordingSetupMessage: string; recordingSetupAvailable: boolean; recordingSetupFeedback: boolean; canOpenRecordingSetup: boolean;
   transitionPending: boolean; writingStyleCaption: string; writingStyleFinished: boolean;
@@ -117,7 +117,7 @@ export interface WorkflowState {
   updateAvailable: boolean; updateBusy: boolean; updateVersion: string;
   dictationWritingStyle: WritingStyle | ''; writingStyleRefinementAllowed: boolean;
 }
-type Method = 'startRecordingFromButton' | 'stopRecording' | 'cancelRecording' | 'chooseTranslation' | 'cancelTranslation' | 'openSettings' | 'openRecordingSetup' | 'resolveRecordingSetup' | 'openFiles' | 'showResult' | 'copyResult' | 'finish' | 'reset' | 'undoCancellation' | 'dismissFeedback' | 'retryTranscription' | 'pasteLastTranscription' | 'toggleWindow' | 'quit' | 'runTextAction' | 'selectQuickMicrophone' | 'refreshMicrophones' | 'installUpdate';
+type Method = 'startRecordingFromButton' | 'stopRecording' | 'cancelRecording' | 'chooseTranslation' | 'cancelTranslation' | 'openSettings' | 'openRecordingSetup' | 'resolveRecordingSetup' | 'openFiles' | 'showResult' | 'copyResult' | 'finish' | 'reset' | 'undoCancellation' | 'dismissFeedback' | 'retryTranscription' | 'openFailureSetup' | 'pasteLastTranscription' | 'toggleWindow' | 'quit' | 'runTextAction' | 'selectQuickMicrophone' | 'refreshMicrophones' | 'installUpdate';
 type MeetingIndicator = { status?: MeetingActivity; id?: string; level?: number; assistant?: AssistantState | null };
 function languageName(code: string, locale: string) {
   const name = new Intl.DisplayNames([locale], {type:'language'}).of(code) || code;
@@ -192,7 +192,7 @@ export function Pill() {
     const layout = feedbackLayer.current && getComputedStyle(feedbackLayer.current);
     const inset = layout ? parseFloat(layout.paddingLeft) + parseFloat(layout.paddingRight) + parseFloat(layout.columnGap) : 60;
     setFeedbackWidth(Math.min(620, Math.max(120, Math.ceil((feedbackLabel.current?.getBoundingClientRect().width || 0) + (feedbackActions.current?.getBoundingClientRect().width || 0) + inset + 2))));
-  }, [meetingActive, state.feedbackVisible, state.feedbackTitle, state.canUndoCancellation, state.canRetryTranscription, state.canShowResult, state.recoveryResultVisible, state.refinementFailed, state.recordingSetupFeedback, state.canOpenRecordingSetup, state.surface, state.uiLanguage, state.targetIcon]);
+  }, [meetingActive, state.feedbackVisible, state.feedbackTitle, state.canUndoCancellation, state.canRetryTranscription, state.canShowResult, state.recoveryResultVisible, state.refinementFailed, state.recordingSetupFeedback, state.canOpenRecordingSetup, state.failureSetupPage, state.surface, state.uiLanguage, state.targetIcon]);
   useLayoutEffect(() => {
     if (completion && doneContent.current) setDoneWidth(Math.max(72, Math.ceil(doneContent.current.getBoundingClientRect().width) + 24));
   }, [completion, meetingActive, state.uiLanguage]);
@@ -258,10 +258,10 @@ export function Pill() {
     return () => clearTimeout(timer);
   }, [state.completionId, state.busy, state.recording, state.transitionPending, state.feedbackVisible]);
   useEffect(() => {
-    if (!state.feedbackVisible || state.canRetryTranscription || state.recoveryResultVisible || state.recordingSetupFeedback) return;
+    if (!state.feedbackVisible || state.canRetryTranscription || state.recoveryResultVisible || state.recordingSetupFeedback || state.failureSetupPage) return;
     const timer = setTimeout(() => run('dismissFeedback', state.feedbackOperationId), state.cancellationVisible || state.refinementFailed ? 5000 : 3200);
     return () => clearTimeout(timer);
-  }, [state.feedbackVisible, state.feedbackOperationId, state.canRetryTranscription, state.recoveryResultVisible, state.cancellationVisible, state.refinementFailed, state.recordingSetupFeedback]);
+  }, [state.feedbackVisible, state.feedbackOperationId, state.canRetryTranscription, state.recoveryResultVisible, state.cancellationVisible, state.refinementFailed, state.recordingSetupFeedback, state.failureSetupPage]);
   // Native hit testing must follow the painted edges throughout expansion.
   useLayoutEffect(() => {
     const host = electron();
@@ -348,6 +348,7 @@ export function Pill() {
               <button aria-label={t('Fechar')} disabled={!state.feedbackVisible} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
             </> : feedback.cancellationVisible ? <button className="pill-undo" disabled={!state.feedbackVisible || !state.canUndoCancellation} onClick={() => run('undoCancellation')}>{t('Desfazer')}</button> : <>
               {feedback.recoveryResultVisible ? button('Copiar', <Copy />, 'copyResult', !state.feedbackVisible) : feedback.canShowResult && button('Ver resultado', <Copy />, 'showResult', !state.feedbackVisible)}
+              {feedback.failureSetupPage && <button className="pill-undo" disabled={!state.feedbackVisible} onClick={() => run('openFailureSetup')}>{t('recording_fix_setup')}</button>}
               {feedback.canRetryTranscription && button('Tentar novamente', <RotateCcw />, 'retryTranscription', !state.feedbackVisible)}
               <button aria-label={t('Fechar')} disabled={!state.feedbackVisible} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
             </>}

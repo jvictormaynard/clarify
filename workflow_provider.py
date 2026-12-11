@@ -266,10 +266,6 @@ class WorkflowProviderService:
             raise RuntimeError(f"No model configured for {scope.value}")
         return route
 
-    def _uses_account(self):
-        # Account authority is for sync and remote authorization only.
-        return False
-
     def _connection(self, route, *, current: AppConfig | None = None):
         current = current if current is not None else self.config.current()
         return configured_connection(

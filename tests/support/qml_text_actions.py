@@ -20,7 +20,7 @@ from local_asr_product import LocalASRProductState
 from microphone_controls import MicrophoneInventory
 
 
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 
 from tests.support.settings import _repositories

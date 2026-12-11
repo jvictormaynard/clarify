@@ -390,5 +390,14 @@
   "Aplicar coloca a alteração na lista. Depois, selecione Salvar para mantê-la.",
   "practice_shortcut",
   "dictation_shortcut_hint",
-  "Controles de gravação"
+  "Controles de gravação",
+  "setup_attention_title",
+  "setup_shortcut_unavailable",
+  "setup_shortcut_in_use",
+  "setup_change_shortcut",
+  "setup_choose_microphone",
+  "setup_paste_hint",
+  "Aguardando o macOS…",
+  "setup_home_subtitle",
+  "setup_permissions_shortcut_hint"
 ]

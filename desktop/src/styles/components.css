@@ -55,12 +55,9 @@
 .action-editor-recovery > [data-slot="button"] { flex-shrink: 0; }
 .action-editor-restore { margin: calc(-1 * var(--space-3)) 0 16px; }
 .settings-dialog-label { padding: 8px 12px 12px; color: var(--muted-foreground); font-size: 13px; font-weight: 500; line-height: 20px; }
-.settings-dialog-section-title { margin: 0 0 24px; font-size: 16px; font-weight: 600; }
 .settings-dialog .page-content,
 .text-action-editor .page-content { gap: 24px; }
 .settings-dialog-unsaved { margin-right: auto; color: var(--muted-foreground); font-size: 12px; }
-.page-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
-.page-description { flex: 1; min-width: min(240px, 100%); margin: 0; color: var(--muted-foreground); font-size: 14px; line-height: 1.625; }
 /* The action name is a ghost button with 8 px padding; the row inset puts its text on the list's 16 px edge. */
 .text-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; min-width: 0; min-height: 60px; padding: 12px 12px 12px 8px; }
 .library-list > * + .text-action-row { border-top: 1px solid var(--border-subtle); }

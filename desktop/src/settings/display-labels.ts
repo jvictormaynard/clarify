@@ -1,6 +1,6 @@
 import { isMacDesktop } from "../platform";
 import { t } from "../i18n";
-import type { HotkeyDefinition, TextAction } from "./bridge";
+import type { TextAction } from "./bridge";
 
 export const profileName = (id: string) => t(id === "default" ? "Serviço de texto" : id === "legacy-rewrite" ? "Reescrita" : id === "legacy-translation" ? "Tradução" : id);
 
@@ -13,9 +13,4 @@ export function shortcutKeyName(key: string) {
     fn: "Fn", shift: "Shift", win: isMacDesktop() ? "Command" : "Win",
   };
   return names[key.toLowerCase()] || key;
-}
-
-export function hotkeyLabel(value: HotkeyDefinition | null | undefined) {
-  if (!value) return "";
-  return [...value.modifiers, value.key].map(shortcutKeyName).join("+");
 }

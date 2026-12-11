@@ -55,7 +55,7 @@ from provider_types import RewriteResult, TranslationResult
 
 from repositories import AppConfig, ProviderConfig
 
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 from text_actions import TextAction, TextActionProfile, TextActionSettings
 

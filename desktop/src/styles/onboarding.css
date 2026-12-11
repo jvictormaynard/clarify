@@ -9,7 +9,6 @@
   background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 65%), var(--background);
 }
 .onboarding-flow .onboarding-content { max-width: 600px; position: relative; flex-shrink: 0; animation: onboarding-step-in 220ms ease-out; }
-.onboarding-flow.onboarding-account .onboarding-content { max-width: 400px; }
 .onboarding-flow .onboarding-heading { text-align: center; margin-bottom: 32px; }
 .onboarding-flow .onboarding-heading > svg { margin-inline: auto; }
 .onboarding-flow .onboarding-heading h1 {
@@ -17,10 +16,6 @@
   margin: 20px 0 12px; font-weight: 600; outline: none;
 }
 .onboarding-flow .onboarding-heading > .hint { font-size: 14px; line-height: 1.6; text-wrap: balance; }
-.onboarding-flow .onboarding-panel { background: var(--card); padding: 24px; border-color: var(--border); }
-.onboarding-flow .onboarding-panel.onboarding-auth { padding: 0; background: transparent; }
-.onboarding-flow .onboarding-panel .button { min-height: 40px; }
-.onboarding-flow .onboarding-auth .button { min-height: 44px; }
 .onboarding-flow[data-phase="setup"] .onboarding-content { max-width: 560px; }
 .onboarding-setup { padding: 0; }
 .onboarding-setup-row { display: grid; grid-template-columns: 144px minmax(0, 1fr); align-items: start; gap: 24px; padding: 24px 0; }

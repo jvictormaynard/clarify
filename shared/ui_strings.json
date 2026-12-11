@@ -10193,5 +10193,50 @@
     "pt": "Instruções do assistente",
     "en": "Assistant instructions",
     "es": "Instrucciones del asistente"
+  },
+  "setup_attention_title": {
+    "pt": "O ditado precisa de atenção",
+    "en": "Dictation needs attention",
+    "es": "El dictado necesita atención"
+  },
+  "setup_shortcut_unavailable": {
+    "pt": "O atalho {shortcut} não está funcionando",
+    "en": "The {shortcut} shortcut is not working",
+    "es": "El atajo {shortcut} no funciona"
+  },
+  "setup_shortcut_in_use": {
+    "pt": "Outro app pode estar usando esse atalho. Escolha outro.",
+    "en": "Another app may be using it. Choose a different shortcut.",
+    "es": "Otra app puede estar usándolo. Elige otro atajo."
+  },
+  "setup_change_shortcut": {
+    "pt": "Alterar atalho",
+    "en": "Change shortcut",
+    "es": "Cambiar atajo"
+  },
+  "setup_choose_microphone": {
+    "pt": "Escolher microfone",
+    "en": "Choose microphone",
+    "es": "Elegir micrófono"
+  },
+  "setup_paste_hint": {
+    "pt": "Sem esse acesso, o texto fica só na área de transferência.",
+    "en": "Without this access, your text only goes to the clipboard.",
+    "es": "Sin este acceso, el texto solo queda en el portapapeles."
+  },
+  "Aguardando o macOS…": {
+    "pt": "Aguardando o macOS…",
+    "en": "Waiting for macOS…",
+    "es": "Esperando a macOS…"
+  },
+  "setup_home_subtitle": {
+    "pt": "Resolva os itens abaixo para começar a ditar.",
+    "en": "Fix the items below to start dictating.",
+    "es": "Resuelve los puntos de abajo para empezar a dictar."
+  },
+  "setup_permissions_shortcut_hint": {
+    "pt": "Permita o microfone para testar o ditado. Seu atalho também precisa de acesso para funcionar em outros apps.",
+    "en": "Allow the microphone to test dictation. Your shortcut also needs access to work in other apps.",
+    "es": "Permite el micrófono para probar el dictado. Tu atajo también necesita acceso para funcionar en otras apps."
   }
 }

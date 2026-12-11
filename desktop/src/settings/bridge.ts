@@ -137,6 +137,7 @@ export interface Settings {
   microphoneInventoryBusy: boolean;
   selectedMicrophoneId: string | null;
   microphoneStatus: string;
+  microphoneStatusKind?: "ok" | "info" | "warning" | "error";
   microphoneTestBusy: boolean;
   microphoneTestLevel: number;
   microphoneTestStatus: string;
@@ -187,6 +188,8 @@ export interface Settings {
   inputMonitoringStatus?: "" | "request" | "settings" | "allowed";
   nativeHotkeyCapture?: { active?: boolean; serial?: number; shortcut?: HotkeyDefinition };
   hotkeyUnavailable?: string[];
+  /** The dictation blocker that the pill shows, as a message key and a Settings page. */
+  recordingSetup?: { message?: string; page?: string };
   hotkeyActions: {
     id: string;
     label: string;
@@ -261,6 +264,7 @@ export type SettingsArguments = {
   setLocalAsrCloudRefinement: [value: boolean];
   setHotkey: [action: string, definition: { modifiers: string[]; key: string }];
   dictationPermissionCommand: [action: "check" | "accessibility" | "microphone"];
+  openRecordingSetup: [];
   inputMonitoringCommand: [action: "check" | "request" | "open"];
   beginHotkeyCapture: [action: string];
   cancelHotkeyCapture: [];

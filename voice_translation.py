@@ -712,15 +712,6 @@ class VoiceTranslationStateMachine:
                 raw_transcript=transcript,
             )
 
-    def translation_started(self, operation_id: int) -> VoiceTranslationState:
-        with self._lock:
-            self._require_operation(operation_id)
-            self._require_phase(
-                VoiceTranslationPhase.TRANSCRIBING,
-                VoiceTranslationPhase.TRANSLATING,
-            )
-            return self._set(phase=VoiceTranslationPhase.TRANSLATING)
-
     def translation_received(
         self, text: str, operation_id: int
     ) -> VoiceTranslationState:

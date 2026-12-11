@@ -539,6 +539,7 @@ class QmlSettingsController(QObject):
     microphoneLevelChanged = Signal()
     hotkeyChanged = Signal()
     dictationPermissionsChanged = Signal()
+    recordingSetupChanged = Signal()
     _providerValidationFinished = Signal(str, int, bool, object)
     _localBenchmarkPublished = Signal(str)
     _microphoneTestFinished = Signal(int, bool, object)
@@ -574,6 +575,8 @@ class QmlSettingsController(QObject):
         self._updates = None
         self._practice = None
         self._practice_unsubscribe = None
+        self._recording_setup = lambda: None
+        self._open_recording_setup = lambda _page: None
         self._computer = None
         self.repositories = repositories
         self._default_hotkeys = HotkeySettings.from_mapping(
@@ -737,7 +740,6 @@ class QmlSettingsController(QObject):
         self._microphone_test_cancel = threading.Event()
         self._microphone_test_thread: threading.Thread | None = None
         self._microphone_test_status = ""
-        self._microphone_test_kind = "info"
         self._provider_activity: dict[str, dict[str, Any]] = {}
         self._provider_tokens: dict[str, CancellationToken] = {}
         self._provider_generations: dict[str, int] = {}
@@ -1930,12 +1932,6 @@ class QmlSettingsController(QObject):
         self.modelCatalogChanged.emit()
 
     @Property("QStringList", constant=True)
-    def workflowScopes(self) -> list[str]:
-        """Canonical route identifiers available to the settings form."""
-
-        return list(WORKFLOW_SCOPES)
-
-    @Property("QStringList", constant=True)
     def modes(self) -> list[str]:
         return list(SUPPORTED_UI_MODES)
 
@@ -2220,10 +2216,6 @@ class QmlSettingsController(QObject):
     def localAsrDetail(self) -> str:
         return self._local_state.detail
 
-    @Property(str, notify=providerStateChanged)
-    def localAsrRequirements(self) -> str:
-        return _format_local_requirements(self._local_state.requirements or {})
-
     @Property(float, notify=providerStateChanged)
     def localAsrProgress(self) -> float:
         return self._local_state.fraction
@@ -2397,17 +2389,6 @@ class QmlSettingsController(QObject):
             )
         return options
 
-    @Property(int, notify=microphoneChanged)
-    def microphoneSelectionIndex(self) -> int:
-        selected = self._config.microphone.selected_id
-        if selected:
-            for index, option in enumerate(self.microphoneDevices):
-                if option.get("id") == selected:
-                    return index
-        # A stale or backend-unsafe identity is deliberately shown as the
-        # recoverable System default option until the user chooses a new one.
-        return 0
-
     @Property("QVariantMap", notify=microphoneChanged)
     def microphoneInventory(self) -> dict[str, Any]:
         return self._microphone_inventory.to_mapping()
@@ -2428,10 +2409,6 @@ class QmlSettingsController(QObject):
     def microphoneTestStatus(self) -> str:
         return self._microphone_test_status
 
-    @Property(str, notify=microphoneTestChanged)
-    def microphoneTestStatusKind(self) -> str:
-        return self._microphone_test_kind
-
     @Property(bool, notify=microphoneTestChanged)
     def microphoneTestBusy(self) -> bool:
         return self._microphone_test_busy
@@ -2443,10 +2420,6 @@ class QmlSettingsController(QObject):
     @Property(float, notify=microphoneLevelChanged)
     def microphoneTestLevel(self) -> float:
         return self._microphone_test_level
-
-    @Property(bool, notify=microphoneTestChanged)
-    def microphoneTestStopping(self) -> bool:
-        return self._microphone_test_busy and self._microphone_test_cancel.is_set()
 
     @Property("QVariantMap", notify=microphoneChanged)
     def recordingControls(self) -> dict[str, Any]:
@@ -3338,14 +3311,12 @@ class QmlSettingsController(QObject):
         selection = self._microphone_selection_for_test()
         if selection is None or not selection.can_record:
             self._microphone_test_status = "No safe microphone to test."
-            self._microphone_test_kind = "error"
             self.microphoneTestChanged.emit()
             return False
 
         backend_test = getattr(self._microphone_backend, "test_microphone", None)
         if not callable(backend_test):
             self._microphone_test_status = "Input test unavailable without PortAudio."
-            self._microphone_test_kind = "info"
             self.microphoneTestChanged.emit()
             return False
 
@@ -3357,7 +3328,6 @@ class QmlSettingsController(QObject):
         self._microphone_test_level = 0.0
         self.microphoneLevelChanged.emit()
         self._microphone_test_status = "Speak into this microphone · stops after 30 seconds. Audio is not saved or sent."
-        self._microphone_test_kind = "info"
         self.microphoneTestChanged.emit()
         inventory = self._microphone_inventory
 
@@ -4338,10 +4308,6 @@ class QmlSettingsController(QObject):
             "pairingExpiresAt": 0,
         }
 
-    @Property(str, notify=computerStateChanged)
-    def computerPairingImage(self):
-        return self._computer.pairingImage if self._computer is not None else ""
-
     @Slot(str, str, result=bool)
     def computerCommand(self, action, value=""):
         if self._computer is None or not self._computer.command(action, value):
@@ -4701,6 +4667,29 @@ class QmlSettingsController(QObject):
             self.practiceStateChanged.emit
         )
         self.practiceStateChanged.emit()
+
+    def bindRecordingSetup(self, problem, open_page):
+        """Read the dictation blocker that the pill uses, so both agree."""
+        self._recording_setup = problem
+        self._open_recording_setup = open_page
+        self.recordingSetupChanged.emit()
+
+    @Slot(result=bool)
+    def openRecordingSetup(self) -> bool:
+        """Open the page that fixes the current blocker, as the pill does."""
+        problem = self._recording_setup()
+        if not problem or not problem[1]:
+            return False
+        self._open_recording_setup(problem[1])
+        return True
+
+    @Property("QVariantMap", notify=recordingSetupChanged)
+    def recordingSetup(self):
+        problem = self._recording_setup()
+        if not problem:
+            return {}
+        message, page = problem
+        return {"message": message, "page": page}
 
     @Property("QVariantMap", notify=practiceStateChanged)
     def practiceState(self):
@@ -6304,7 +6293,6 @@ class QmlSettingsController(QObject):
         self.microphoneLevelChanged.emit()
         if self._microphone_test_cancel.is_set():
             self._microphone_test_status = "Test stopped."
-            self._microphone_test_kind = "info"
         elif success:
             try:
                 peak = float(payload)
@@ -6315,7 +6303,6 @@ class QmlSettingsController(QObject):
                 if peak > 0.01
                 else "No input detected. Check your microphone or choose another input."
             )
-            self._microphone_test_kind = "ok" if peak > 0.01 else "warning"
         else:
             from shared.localization import translate
 
@@ -6323,7 +6310,6 @@ class QmlSettingsController(QObject):
             self._microphone_test_status = translate(
                 "Input test failed: {message}", message=translate(message)
             )
-            self._microphone_test_kind = "error"
         self.microphoneTestChanged.emit()
 
     def _selected_route(self) -> WorkflowRoute:

@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 from repositories import LocalConfigRepository
 
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 from text_actions import TextAction
 

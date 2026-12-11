@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from repositories import LocalConfigRepository
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 
 class OnboardingPersistenceTests(unittest.TestCase):

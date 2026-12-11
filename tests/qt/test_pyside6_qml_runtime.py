@@ -1375,6 +1375,24 @@ class QmlWorkflowBridgeTests(unittest.TestCase):
             self.assertNotIn(phrase, bridge.status)
             self.assertNotEqual(bridge.status, "The dictation could not be completed")
 
+    def test_failures_that_a_setting_causes_open_the_page_that_fixes_them(self):
+        service = DeterministicWorkflowService()
+        bridge = QmlWorkflowBridge(service)
+        pages = []
+        bridge.recordingSetupRequested.connect(pages.append)
+        for key, page in (
+            ("provider_authentication", "services"),
+            ("provider_chatgpt_identity", "services:chatgpt"),
+            ("account_authentication_required", "account"),
+            ("provider_network", ""),
+        ):
+            service.publish(WorkflowState(phase=WorkflowPhase.FAILED, status_key=key))
+            self.assertEqual(bridge.failureSetupPage, page)
+            bridge.openFailureSetup()
+        service.publish(WorkflowState(phase=WorkflowPhase.MICROPHONE_UNAVAILABLE))
+        self.assertEqual(bridge.failureSetupPage, "dictation")
+        self.assertEqual(pages, ["services", "services:chatgpt", "account"])
+
     def test_bridge_hydrates_saved_mode_and_language(self):
         service = DeterministicWorkflowService()
         service._config = SimpleNamespace(

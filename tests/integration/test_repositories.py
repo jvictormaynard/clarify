@@ -20,8 +20,8 @@ from repositories import (
     migrate_config_payload,
 )
 from microphone_controls import MicrophoneSettings, RecordingControls, VADSettings
+from tests.support.secret_store import MemorySecretStore
 from secret_store import (
-    MemorySecretStore,
     SecretStore,
     SecretStoreCorruptedError,
     SecretStoreUnavailableError,

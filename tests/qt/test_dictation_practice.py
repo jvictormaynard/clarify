@@ -103,24 +103,21 @@ class PracticeSettingsTests(unittest.TestCase):
         self.assertEqual(repo.path.read_bytes(), before)
 
     def test_local_readiness_blocks_missing_model_and_pending_download(self):
+        from tests.support.practice_settings_fixture import recording_setup
+
         self.settings.completeOnboarding("local", "")
-
-        def unavailable(_model, _device):
-            return False
-
+        setup = recording_setup(self.settings, lambda _model, _device: False)
         self.assertEqual(
-            practice_readiness(self.settings, lambda: True, unavailable),
-            "practice_model",
+            practice_readiness(self.settings, lambda: True, setup), "practice_model"
         )
-        self.settings._local_state = SimpleNamespace(status="installed")
         self.assertEqual(
-            practice_readiness(self.settings, lambda: False, unavailable),
-            "practice_busy",
+            practice_readiness(self.settings, lambda: False, setup), "practice_busy"
         )
 
     def test_local_readiness_uses_saved_route_and_device_instead_of_browsed_model(self):
         from dataclasses import replace
         from unittest.mock import Mock
+        from tests.support.practice_settings_fixture import recording_setup
 
         self.settings.completeOnboarding("local", "")
         repo = self.settings.repositories.config
@@ -135,14 +132,17 @@ class PracticeSettingsTests(unittest.TestCase):
         )
         repo.apply(config)
         self.settings._local_profile = "ggml-medium"
-        self.settings._local_state = SimpleNamespace(status="missing")
         ready = Mock(return_value=True)
-        self.assertEqual(practice_readiness(self.settings, lambda: True, ready), "")
+        setup = recording_setup(self.settings, ready)
+        self.assertEqual(practice_readiness(self.settings, lambda: True, setup), "")
         ready.assert_called_once_with("ggml-small", "cuda:1")
-        self.settings._local_state = SimpleNamespace(status="installed")
         ready.return_value = False
         self.assertEqual(
-            practice_readiness(self.settings, lambda: True, ready), "practice_model"
+            practice_readiness(self.settings, lambda: True, setup), "practice_model"
+        )
+        ready.return_value = None
+        self.assertEqual(
+            practice_readiness(self.settings, lambda: True, setup), "practice_busy"
         )
 
     def test_idle_practice_can_capture_shortcut_without_unlocking_account_changes(self):
@@ -186,23 +186,6 @@ class PracticeSettingsTests(unittest.TestCase):
         self.assertTrue(self.settings.beginHotkeyCapture("recording_hotkey"))
         self.assertFalse(self.settings._account_can_change())
         self.settings.cancelHotkeyCapture()
-
-    def test_readiness_keeps_expired_managed_session_out_of_personal_route(self):
-        self.settings.completeOnboarding("byok", "gsk_test_only")
-        self.settings._account.snapshot = lambda: {"managed": True, "signedIn": False}
-        self.assertEqual(
-            practice_readiness(self.settings, lambda: True), "practice_session"
-        )
-        self.settings._account.snapshot = lambda: {"managed": True, "signedIn": True}
-        self.assertEqual(practice_readiness(self.settings, lambda: True), "")
-        self.settings._account.snapshot = lambda: {
-            "managed": True,
-            "signedIn": True,
-            "usage": {"schema_version": 2, "hosted_available": False},
-        }
-        self.assertEqual(
-            practice_readiness(self.settings, lambda: True), "practice_quota"
-        )
 
     def test_protocol_allowlist_and_window_close_cancel_practice(self):
         from clarify.desktop.qml_web_settings import (

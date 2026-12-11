@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import x25519
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 import computer_cloudflare as cf
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 import tests.support.computer_host as host_tests
 
 

@@ -541,6 +541,17 @@ class QmlEntrypointIntegrationTests(unittest.TestCase):
             start=Mock(side_effect=RuntimeError("hotkey setup failed"))
         )
         self.assertIs(_start_shell_if_available(shell), ShellStartResult.SETUP_FAILED)
+        from windows_hotkeys import HotkeyRegistrationError
+
+        reported = []
+        collision = SimpleNamespace(
+            start=Mock(side_effect=HotkeyRegistrationError(["recording_hotkey"]))
+        )
+        self.assertIs(
+            _start_shell_if_available(collision, reported.append),
+            ShellStartResult.SETUP_FAILED,
+        )
+        self.assertEqual(reported, [("recording_hotkey",)])
         self.assertIs(
             _start_shell_if_available(SimpleNamespace(start=lambda: True)),
             ShellStartResult.STARTED,

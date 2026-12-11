@@ -15,7 +15,7 @@ from repositories import (
     LocalUsageStatsRepository,
 )
 
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 
 ROOT = Path(__file__).resolve().parents[2]

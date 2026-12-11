@@ -32,10 +32,6 @@ function Dialog<Payload>(props: DialogPrimitive.Root.Props<Payload>) {
 
 const DialogPortal = DialogPrimitive.Portal;
 
-function DialogClose(props: DialogPrimitive.Close.Props) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
-}
-
 function DialogBackdrop({ className, ...props }: DialogPrimitive.Backdrop.Props) {
   return <DialogPrimitive.Backdrop forceRender className={cn(DIALOG_BACKDROP_CLASS, className)} data-slot="dialog-backdrop" {...props} />;
 }
@@ -130,4 +126,4 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
   );
 }
 
-export { Dialog, DialogClose, DialogPopup, DialogHeader, DialogFooter, DialogTitle, DialogDescription };
+export { Dialog, DialogPopup, DialogHeader, DialogFooter, DialogTitle, DialogDescription };
