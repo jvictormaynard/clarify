@@ -28,7 +28,7 @@ from repositories import (
     test_workflow_configuration,
     validate_workflow_config,
 )
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 
 class WorkflowConfigurationTests(unittest.TestCase):

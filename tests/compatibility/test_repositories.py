@@ -9,10 +9,8 @@ from repositories import (
     LocalConfigRepository,
     LocalUsageStatsRepository,
 )
-from secret_store import (
-    MemorySecretStore,
-    SecretStoreUnavailableError,
-)
+from secret_store import SecretStoreUnavailableError
+from tests.support.secret_store import MemorySecretStore
 
 
 class DeleteUnavailableStore(MemorySecretStore):

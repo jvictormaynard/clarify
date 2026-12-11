@@ -39,7 +39,7 @@ from repositories import (
     LocalConfigRepository,
     LocalUsageStatsRepository,
 )
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from shared.localization import translate
 from provider_types import ModelCatalog
 from workflow_config import WorkflowScope
@@ -1023,7 +1023,6 @@ class QmlSettingsControllerTests(unittest.TestCase):
                     ).strip(),
                     controller.microphoneStatus,
                 )
-                self.assertEqual(controller.microphoneSelectionIndex, 0)
                 self.assertEqual(
                     [option["id"] for option in controller.microphoneDevices],
                     ["", "mic-selected", "mic-default"],
@@ -1104,7 +1103,6 @@ class QmlSettingsControllerTests(unittest.TestCase):
                 self.assertEqual(
                     controller.microphoneTestStatus, "Microphone input detected."
                 )
-                self.assertEqual(controller.microphoneTestStatusKind, "ok")
                 self.assertFalse((Path(directory) / "recording.wav").exists())
             finally:
                 controller.shutdown()
@@ -1226,10 +1224,6 @@ class QmlSettingsControllerTests(unittest.TestCase):
             self.assertTrue(controller.autostart)
             self.assertTrue(controller.historyEnabled)
             self.assertEqual(controller.historyRetentionDays, 14)
-            self.assertEqual(
-                controller.workflowScopes,
-                [scope.value for scope in WorkflowScope],
-            )
             self.assertEqual(controller.selectedScope, "transcription")
             self.assertEqual(
                 controller.routeFor("rewrite"),

@@ -13,7 +13,7 @@ from repositories import (
     UnsupportedSchemaVersionError,
     migrate_config_payload,
 )
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from shared.dictation_policy import (
     DictationCleanupLevel,
     DictationCleanupPolicy,

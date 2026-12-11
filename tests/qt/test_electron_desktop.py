@@ -472,6 +472,21 @@ class ElectronDesktopTests(unittest.TestCase):
             open_settings.assert_not_called()
             show_pill.assert_called_with(True)
 
+    def test_fix_setup_before_the_window_is_ready_opens_the_page_when_ready(self):
+        self.host.show_recording_setup("services:groq")
+        self.assertNotIn(
+            {"event": "recording-setup", "page": "services:groq"}, self.messages
+        )
+        self.host._receive({"event": "ready"})
+        self.assertIn(
+            {"event": "recording-setup", "page": "services:groq"}, self.messages
+        )
+        self.messages.clear()
+        self.host._receive({"event": "ready"})
+        self.assertNotIn(
+            {"event": "recording-setup", "page": "services:groq"}, self.messages
+        )
+
     def test_history_stamp_refresh_does_not_read_full_settings_library(self):
         self.host._ready = True
         self.host._visible = True

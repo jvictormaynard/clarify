@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import uuid
 
 from clarify_account import AccountError, AccountService, SECRET_ID
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 
 class SocialAccountTests(unittest.TestCase):

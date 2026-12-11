@@ -115,7 +115,8 @@ export function DictationPermissions({ controller, progress, onContinue, onSkip 
       <div className="onboarding-heading">
         <span className="permission-brand" role="img" aria-label="Clarify"><ClarifyLogo size={48} /></span>
         <h1 ref={heading} tabIndex={-1}>{t("Permissões para ditar")}</h1>
-        <p className="hint">{t("Permita o microfone para testar o ditado. Os outros acessos são opcionais.")}</p>
+        <p className="hint">{t(shortcutUnavailable && status.shortcuts !== "allowed" && status.accessibility !== "allowed"
+          ? "setup_permissions_shortcut_hint" : "Permita o microfone para testar o ditado. Os outros acessos são opcionais.")}</p>
       </div>
       <div className="permission-list">
         {permissions.map(({ id, icon: Icon, title, description }) => {

@@ -14,7 +14,7 @@ from rest_framework.test import APIClient
 import requests
 
 from clarify_account import AccountError, AccountService
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from .test_social import PROVIDERS, SocialFlowMixin
 
 

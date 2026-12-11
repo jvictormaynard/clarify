@@ -12,7 +12,7 @@ from repositories import (
     LocalConfigRepository,
     WorkflowScope,
 )
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 
 
 class WorkflowConfigurationTests(unittest.TestCase):

@@ -23,7 +23,7 @@ from tempfile import TemporaryDirectory
 fixture = Path(sys.argv[1])
 sys.path.insert(0, str(fixture.parent.parent))
 from chatgpt_auth import ChatGPTPlanError, ChatGPTPlanSession
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from tests.support.chatgpt_oauth import Listener, OAuthServer, rsa
 from tests.support import chatgpt_settings as test_chatgpt_settings
 from tests import web_settings_fixture

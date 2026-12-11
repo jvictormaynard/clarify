@@ -150,6 +150,13 @@ skip clears the pending state. Window closure and shutdown preserve it.
 Desktop practice uses the existing workflow with a safe text destination. Workflow
 and readiness changes publish Settings notifications, including asynchronous local
 model checks; the Electron renderer does not poll for practice state.
+`WorkflowProviderService.dictation_setup_problem` is the one dictation
+readiness check. It returns a message key and the Settings page that fixes the
+problem. The pill, practice and the Settings home page all read it. The home
+page adds macOS access, a shortcut that did not register and an unusable
+microphone, and gives each problem one Fix action. A failed dictation whose
+cause is a setting, such as a rejected API key, offers the same Fix action in
+the pill. When Windows cannot register a startup shortcut, Settings reports it.
 Legacy profiles retain their choices. The iOS app stores separate app-only
 presentation and setup preferences. General onboarding appears once when first
 shown and can be dismissed. Existing signed-in installations and legacy setup

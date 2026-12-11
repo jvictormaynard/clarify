@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from repositories import AppConfig, LocalConfigRepository, migrate_config_payload
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from shared.writing_style_policy import WritingStyle
 import tests.support.workflow_provider as provider_fixture
 import tests.support.workflows as workflow_fixture

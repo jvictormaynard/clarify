@@ -109,6 +109,8 @@ export function DictationPractice({ controller }: SettingsPageProps) {
   };
   const configure = async () => {
     await run("practiceCommand", "close");
+    // The shared dictation check knows the exact page, such as one provider's key.
+    if (practice?.blocked && practice.phase !== "microphone_unavailable" && state.recordingSetup?.page && await run("openRecordingSetup")) return;
     await navigate(practice?.phase === "microphone_unavailable" ? "dictation" : practice?.blocked === "practice_model" ? "models" : practice?.blocked === "practice_session" || state.accountState?.managed ? "account" : "models");
   };
   const status = (!active && practice?.blocked) || practice?.status || (practice?.phase === "microphone_unavailable" ? "practice_microphone" : "");

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from repositories import AppConfig, LocalConfigRepository, UnsupportedSchemaVersionError
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from text_actions import TextAction
 from workflow_config import WorkflowRoute
 from hotkey_config import HotkeyConflictError, HotkeyDefinition

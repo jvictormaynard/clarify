@@ -39,6 +39,7 @@ WORKFLOW_PROPERTIES = (
     "refinementFailed",
     "canShowResult",
     "canRetryTranscription",
+    "failureSetupPage",
     "recoveryResultVisible",
     "cancellationVisible",
     "canUndoCancellation",
@@ -76,9 +77,8 @@ WORKFLOW_METHODS = {
     "undoCancellation": (),
     "dismissFeedback": (int,),
     "retryTranscription": (),
+    "openFailureSetup": (),
     "pasteLastTranscription": (),
-    "setLanguage": (str,),
-    "setMode": (str,),
     "runTextAction": (str,),
 }
 LIBRARY_PROPERTIES = frozenset(
@@ -195,6 +195,7 @@ class ElectronDesktopProcess(QObject):
         self._last_workflow = None
         self._last_settings = None
         self._ready = False
+        self._pending_setup_page = ""
         self._accepted_close = True
         self._pill_settings = None
         self._accepting_close = False
@@ -320,10 +321,15 @@ class ElectronDesktopProcess(QObject):
         return True
 
     def show_recording_setup(self, page):
-        if self._ready:
-            if page == "services":
-                self.settings.browse_saved_transcription_model()
-            self._send({"event": "recording-setup", "page": page})
+        if not self._ready:
+            # The window is still starting. Open the page when it is ready,
+            # so "Fix setup" never lands on the wrong page.
+            self._pending_setup_page = page
+            return
+        self._pending_setup_page = ""
+        if page == "services":
+            self.settings.browse_saved_transcription_model()
+        self._send({"event": "recording-setup", "page": page})
 
     def _sync_settings_visibility(self):
         if self._visible and self.bridge.surface != "settings":
@@ -349,13 +355,20 @@ class ElectronDesktopProcess(QObject):
             return
         if self.settings.historyState != self._last_settings.get("historyState"):
             self._mark_settings({"historyState"})
-        if sys.platform == "darwin" and self.settings.practiceState.get("open"):
-            # macOS can update access while System Settings still has focus.
-            if self.settings.dictationPermissions != self._last_settings.get(
-                "dictationPermissions"
+        if sys.platform == "darwin":
+            # macOS can change access while System Settings has focus, and the
+            # user can revoke it at any time. The setup card must follow it.
+            published = self._last_settings.get("dictationPermissions")
+            if (
+                published is not None
+                and self.settings.dictationPermissions != published
             ):
                 self._mark_settings({"dictationPermissions"})
-            self.settings.refresh_input_monitoring()
+            if (
+                self.settings.practiceState.get("open")
+                or self.settings.hotkeyUnavailable
+            ):
+                self.settings.refresh_input_monitoring()
 
     def _window_command(self, action):
         if action == "hide" and self._accepting_close:
@@ -610,6 +623,8 @@ class ElectronDesktopProcess(QObject):
             self._window_command("show" if self._visible else "hide")
             self._workflow_dirty = True
             self._flush()
+            if self._pending_setup_page:
+                self.show_recording_setup(self._pending_setup_page)
             if self.meetings is not None:
                 self._last_meetings = None
                 self._publish_meetings()

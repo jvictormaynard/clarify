@@ -62,6 +62,7 @@ PROPERTIES = (
     "microphoneInventoryBusy",
     "selectedMicrophoneId",
     "microphoneStatus",
+    "microphoneStatusKind",
     "microphoneTestBusy",
     "microphoneTestLevel",
     "microphoneTestStatus",
@@ -111,6 +112,7 @@ PROPERTIES = (
     "inputMonitoringStatus",
     "dictationPermissions",
     "hotkeyUnavailable",
+    "recordingSetup",
     "meetingPrompts",
 )
 
@@ -139,6 +141,7 @@ METHODS = frozenset(
         "beginHotkeyCapture",
         "inputMonitoringCommand",
         "dictationPermissionCommand",
+        "openRecordingSetup",
         "cancelHotkeyCapture",
         "accountCommand",
         "chatgptCommand",

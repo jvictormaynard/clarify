@@ -272,13 +272,8 @@ class PracticeController:
         return True
 
 
-def practice_readiness(
-    settings,
-    can_start,
-    local_model_ready=lambda _model, _device: False,
-    recording_setup=None,
-):
-    """Read persisted route readiness without testing credentials or capturing audio."""
+def practice_readiness(settings, can_start, recording_setup):
+    """Read the shared dictation blocker without testing keys or capturing audio."""
     if (
         not can_start()
         or settings.microphoneTestBusy
@@ -292,43 +287,15 @@ def practice_readiness(
     account = settings.accountState
     if account.get("busy") or account.get("pending") or settings.hotkeyCaptureAction:
         return "practice_busy"
-    if recording_setup is not None:
-        problem = recording_setup()
-        if problem is None:
-            return ""
-        message, page = problem
-        if not page:
-            return "practice_busy"
-        if page == "account":
-            return "practice_session"
-        if message == "recording_speech_install":
-            return "practice_model"
-        return "practice_configuration"
-    if account.get("managed") or account.get("signedIn"):
-        # The provider/account owner revalidates session and quota on processing.
-        if not account.get("signedIn"):
-            return "practice_session"
-        usage = account.get("usage")
-        if (
-            isinstance(usage, dict)
-            and usage.get("schema_version") == 2
-            and usage.get("hosted_available") is False
-        ):
-            return "practice_quota"
+    # The pill and the Settings home page read the same check.
+    problem = recording_setup()
+    if problem is None:
         return ""
-    config = settings.repositories.config.load()
-    route = config.workflow("transcription")
-    if not route.enabled or not route.model_id:
-        return "practice_configuration"
-    if route.provider_id == "local_asr":
-        ready = local_model_ready(route.model_id, config.local_asr_device)
-        return (
-            ""
-            if ready is True
-            else "practice_busy"
-            if ready is None
-            else "practice_model"
-        )
-    if not getattr(getattr(config, route.provider_id), "api_key", ""):
-        return "practice_configuration"
-    return ""
+    message, page = problem
+    if not page:
+        return "practice_busy"
+    if page == "account":
+        return "practice_session"
+    if message == "recording_speech_install":
+        return "practice_model"
+    return "practice_configuration"

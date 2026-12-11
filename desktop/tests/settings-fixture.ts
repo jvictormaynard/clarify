@@ -24,6 +24,7 @@ export type SettingsScenario = {
   historyReview?: boolean;
   historyLarge?: boolean;
   initialPage?: "style";
+  recordingSetup?: boolean;
 };
 
 type Fixtures = { settingsApp: void; releaseUsage: () => Promise<void> };
@@ -58,6 +59,7 @@ export const test = base.extend<Fixtures & { settingsScenario: SettingsScenario 
     if (scenario.socialAll) args.push("--social-all");
     if (scenario.librarySync) args.push("--library-sync");
     if (scenario.history) args.push("--history");
+    if (scenario.recordingSetup) args.push("--recording-setup");
     if (scenario.historyReview) args.push("--history-review");
     if (scenario.recordingRecovery) args.push("--recording-recovery");
     if (scenario.historyLarge) args.push("--history-large");

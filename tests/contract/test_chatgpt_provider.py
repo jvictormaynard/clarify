@@ -29,7 +29,7 @@ from provider_types import (
     UnsupportedCapabilityError,
 )
 from repositories import AppConfig, LocalConfigRepository
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from workflow_config import (
     WorkflowConfigurationError,
     WorkflowRoute,

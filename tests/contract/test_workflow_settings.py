@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from repositories import LocalConfigRepository, WorkflowScope
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from workflow_settings import WorkflowSettingsController
 
 

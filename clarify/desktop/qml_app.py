@@ -203,15 +203,23 @@ class ShellStartResult(Enum):
     SETUP_FAILED = "setup_failed"
 
 
-def _start_shell_if_available(shell) -> ShellStartResult:
+def _start_shell_if_available(
+    shell, hotkeys_unavailable=lambda _actions: None
+) -> ShellStartResult:
     """Start single-instance and hotkey ownership independently of presentation."""
     try:
         if not shell.start():
             return ShellStartResult.SECONDARY_INSTANCE
     except Exception as error:
+        # Another app can own a shortcut. Tell Settings which ones failed, so
+        # the user sees why the key does nothing and can choose another one.
+        failed = getattr(error, "failed_actions", ())
+        if failed:
+            hotkeys_unavailable(tuple(failed))
         # QtShell.start() has already removed any partially-created tray or
         # hotkey resources.  It deliberately keeps the instance guard owned so
         # this fallback runtime remains single-instance until shutdown.
+        LOG.warning("Clarify shell unavailable: %s", type(error).__name__)
         print(
             f"Clarify QML shell unavailable: {error}",
             file=sys.stderr,
@@ -578,7 +586,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         except AccountError:
             return ("recording_account_sign_in", "account"), None
-        except (OSError, ProviderError, ValueError):
+        except (OSError, ProviderError, ValueError) as error:
+            # Keep the cause in the diagnostics log; never the message, which
+            # can contain a provider response.
+            LOG.warning("Dictation setup check failed: %s", type(error).__name__)
             return ("recording_setup_unavailable", "transcription"), None
 
     def refresh_practice_readiness():
@@ -590,10 +601,7 @@ def main(argv: list[str] | None = None) -> int:
         runtime.practice_workflow,
         language=lambda: repositories.config.load().ui.language,
         readiness=lambda: practice_readiness(
-            settings,
-            practice_can_start,
-            local_model.ready,
-            lambda: recording_setup()[0],
+            settings, practice_can_start, lambda: recording_setup()[0]
         ),
         refresh_readiness=refresh_practice_readiness,
         guided_shortcut_test=sys.platform == "darwin",
@@ -692,6 +700,11 @@ def main(argv: list[str] | None = None) -> int:
             workflow_service, voice_translation, audio_batch, practice
         ),
     )
+    # Settings shows the same blocker as the pill, before the user dictates.
+    settings.bindRecordingSetup(
+        lambda: bridge.recording_problem, bridge.recordingSetupRequested.emit
+    )
+    bridge.recordingSetupChanged.connect(settings.recordingSetupChanged)
     settings.bindPractice(practice)
     app.applicationStateChanged.connect(
         lambda state: (
@@ -1055,7 +1068,19 @@ def main(argv: list[str] | None = None) -> int:
     if macos:
         app.aboutToQuit.connect(shell.stop)
 
-    shell_result = _start_shell_if_available(shell)
+    def report_unavailable_hotkeys(actions):
+        settings.setUnavailableHotkeys(
+            [
+                item["display"]
+                for item in settings.hotkeyActions
+                if item["id"] in actions
+            ]
+        )
+
+    if not macos and hotkeys is not None:
+        # A later shortcut change restarts the backend after a collision.
+        hotkeys.restarted.connect(lambda: settings.setUnavailableHotkeys([]))
+    shell_result = _start_shell_if_available(shell, report_unavailable_hotkeys)
     if shell_result is ShellStartResult.SECONDARY_INSTANCE:
         runtime.shutdown()
         return 0

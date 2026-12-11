@@ -10,7 +10,7 @@ from repositories import (
     LocalConfigRepository,
     LocalUsageStatsRepository,
 )
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from workflows import WorkflowState, WorkflowPhase, WorkflowKind
 
 

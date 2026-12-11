@@ -9,6 +9,7 @@ import { WorkspaceHeader } from "./components/workspace-header";
 import { ClarifyLogo } from "./components/clarify-logo";
 import { SettingsDialog } from "./components/settings-dialog";
 import { SettingsError } from "./components/settings-error";
+import { setupIssues } from "./components/setup-status";
 import { TextActionEditor } from "./components/text-action-editor";
 import { TextProfileEditor } from "./components/text-profile-editor";
 import { HomePage } from "./pages/home-page";
@@ -62,7 +63,7 @@ export function App() {
         void settings.openModelsTab(target);
       } else if (target === "refinement" || target === "local_asr_refinement") {
         void settings.openModelsTab("review", target);
-      } else if (target === "account" || target === "style") {
+      } else if (target === "account" || target === "style" || target === "dictation") {
         void settings.navigate(target);
       }
     }
@@ -138,7 +139,8 @@ export function App() {
             <div className="page">
               {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && mainPage !== "meetings" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate}
                 title={mainPage === "history" ? t("Bem-vindo de volta") : undefined}
-                subtitle={mainPage === "history" ? t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut: shortcutKeys(dictationShortcut).join(" + ") || t("Atalho de ditado") }) : undefined} />}
+                subtitle={mainPage !== "history" ? undefined : state && setupIssues(state, controller).length ? t("setup_home_subtitle")
+                  : t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut: shortcutKeys(dictationShortcut).join(" + ") || t("Atalho de ditado") })} />}
               <SettingsError controller={controller} />
               {!pageState ? (
                 <div className="connection" role="status">

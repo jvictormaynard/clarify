@@ -12,7 +12,7 @@ from unittest.mock import patch
 import app
 from provider_types import RewriteResult
 from repositories import LocalConfigRepository, WorkflowScope
-from secret_store import MemorySecretStore
+from tests.support.secret_store import MemorySecretStore
 from workflow_settings import WorkflowSettingsController
 
 

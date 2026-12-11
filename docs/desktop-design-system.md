@@ -363,7 +363,14 @@ opens General to change it. Settings stays below the main entries;
 Account also opens from the top bar. The sidebar can collapse to a 60 px rail.
 
 Home shows date-grouped history without shortcut, practice, microphone setup or
-synchronization controls above it. All workspace search controls use the shared PageSearch component. History
+synchronization controls above it. The one exception is a problem that stops
+dictation. Then Home shows a "Dictation needs attention" `Section` above the
+history, with one `Row` per problem and the action that fixes it. Only the first
+action is `primary`. The subtitle tells the user to fix the problems, and the
+iPhone card is hidden. The section does not animate: Home opens many times a
+day, and each problem disappears when it is fixed.
+<!-- 2026-12-11: "if some settings are wrong, or not set up, should be extremely easy for the user to know what's up, and to fix it" -->
+ All workspace search controls use the shared PageSearch component. History
 queries are debounced and keep cursor pagination; closing search clears its filter.
 History search shares the first visible date
 heading row. Clear history lives in Settings → Data & Privacy and retains its

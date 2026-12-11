@@ -16,7 +16,8 @@ from urllib.parse import urlencode, urlsplit
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from chatgpt_auth import ChatGPTPlanError, ChatGPTPlanSession, get_chatgpt_session
-from secret_store import DpapiSecretStore, MemorySecretStore, create_secret_store
+from secret_store import DpapiSecretStore, create_secret_store
+from tests.support.secret_store import MemorySecretStore
 
 
 from tests.support.chatgpt_oauth import (
