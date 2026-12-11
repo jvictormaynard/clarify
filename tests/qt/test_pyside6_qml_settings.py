@@ -150,7 +150,7 @@ class QmlSettingsControllerTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             applied = []
             controller = self._preference_controller(
-                directory, hotkey_applier=applied.append
+                directory, hotkey_applier=lambda keys, **_: applied.append(keys)
             )
             repo = controller.repositories.config
             original = repo.load().hotkeys
@@ -272,7 +272,7 @@ class QmlSettingsControllerTests(unittest.TestCase):
             applied = []
             fail = [True]
 
-            def apply(settings):
+            def apply(settings, **_):
                 applied.append(settings)
                 if fail[0]:
                     fail[0] = False
@@ -308,7 +308,7 @@ class QmlSettingsControllerTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             applied = []
             controller = self._preference_controller(
-                directory, hotkey_applier=applied.append
+                directory, hotkey_applier=lambda keys, **_: applied.append(keys)
             )
             repo = controller.repositories.config
             original = repo.load()
@@ -332,6 +332,36 @@ class QmlSettingsControllerTests(unittest.TestCase):
             )
             self.assertNotEqual(repo.load().hotkeys, original.hotkeys)
             self.assertEqual(repo.load().ui.language, original.ui.language)
+
+    def test_failed_save_does_not_keep_a_replacement_for_a_busy_key(self):
+        from clarify.desktop.qt_shell import WindowsGlobalHotkeyBackend
+        from tests.support.native_hotkeys import _User32
+        from tests.support.native_shell import FakeNativeEventTarget, FakeWindow
+
+        with TemporaryDirectory() as directory:
+            user32 = _User32(fail_keys={ord("L")})
+            backend = WindowsGlobalHotkeyBackend(FakeNativeEventTarget(), user32=user32)
+            self.addCleanup(backend.stop)
+            controller = self._preference_controller(
+                directory,
+                hotkey_applier=backend.reconfigure,
+                hotkey_capture_changed=backend.set_capture_active,
+            )
+            backend.availabilityChanged.connect(controller.setUnavailableHotkeys)
+            repo = controller.repositories.config
+            backend.reconfigure(controller._text_actions.bindings_for(repo.load()))
+            before = backend.start(FakeWindow())
+            self.assertEqual(controller.hotkeyUnavailable, ["Alt+L"])
+            self.assertTrue(controller.beginHotkeyCapture("recording_hotkey"))
+            with patch.object(repo, "apply", side_effect=OSError("disk full")):
+                self.assertFalse(
+                    controller.savePreference(
+                        "setHotkey", ["recording_hotkey", "Ctrl+B"]
+                    )
+                )
+            self.assertEqual(backend.registered_ids, before)
+            self.assertEqual(controller.hotkeyUnavailable, ["Alt+L"])
+            self.assertNotIn((0x5101, ord("B")), user32.registered)
 
     def test_preference_hotkey_failed_rollback_can_reapply_the_saved_value(self):
         from unittest.mock import Mock
@@ -1433,7 +1463,7 @@ class QmlSettingsControllerTests(unittest.TestCase):
             repositories = _repositories(directory)
             controller = self._controller(
                 repositories,
-                hotkey_applier=applied.append,
+                hotkey_applier=lambda keys, **_: applied.append(keys),
             )
             try:
                 self.assertTrue(
@@ -1466,26 +1496,31 @@ class QmlSettingsControllerTests(unittest.TestCase):
             try:
                 self.assertTrue(controller.selectProvider("openai"))
                 self.assertFalse(controller.providerHasApiKey)
-                controller.setProviderApiKey("onboarding-test-key")
-                self.assertTrue(controller.providerDirty)
-
+                catalog = ModelCatalog(
+                    audio_models=("whisper-1",), text_models=("gpt-test",)
+                )
                 with patch.object(
                     qml_settings.PROVIDER_REGISTRY,
                     "discover_models",
-                    return_value=ModelCatalog(
-                        audio_models=("whisper-1",),
-                        text_models=("gpt-test",),
-                    ),
+                    side_effect=[ValueError("Invalid key"), catalog],
                 ):
-                    self.assertTrue(controller.validateProvider())
-                    for _ in range(100):
-                        self.qt_app.processEvents()
-                        if controller.providerStatus == "active":
-                            break
-                        time.sleep(0.01)
+                    for key, status in (
+                        ("rejected-key", "error"),
+                        ("onboarding-test-key", "active"),
+                    ):
+                        controller.setProviderApiKey(key)
+                        self.assertTrue(controller.providerDirty)
+                        self.assertFalse(controller.providerHasApiKey)
+                        self.assertTrue(controller.validateProvider())
+                        deadline = time.monotonic() + 2
+                        while controller.providerBusy and time.monotonic() < deadline:
+                            self.qt_app.processEvents()
+                            time.sleep(0.001)
+                        self.assertEqual(controller.providerStatus, status)
+                        self.assertEqual(
+                            controller.providerHasApiKey, status == "active"
+                        )
 
-                self.assertEqual(controller.providerStatus, "active")
-                self.assertTrue(controller.providerHasApiKey)
                 self.assertEqual(secret_store.get("openai"), "onboarding-test-key")
                 self.assertEqual(controller.providerApiKey, "")
                 self.assertFalse(controller.providerDirty)

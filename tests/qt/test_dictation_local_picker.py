@@ -2,76 +2,73 @@
 
 import time
 import unittest
-from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
-from PySide6.QtWidgets import QApplication
-from tests.support.settings import _repositories
-from clarify.desktop.qml_settings import QmlSettingsController
-from local_asr_product import LocalASRProductState
+
+from local_asr import LocalASRIntegrityError
+from tests.support.qml_text_actions import QmlTextActionFixture
 
 
-class LocalPickerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+class LocalPickerTests(QmlTextActionFixture, unittest.TestCase):
+    def wait_for_models(self):
+        controller = self.settings
+        deadline = time.monotonic() + 5
+        while controller.routeModelStatus == "loading" and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
 
     def test_lists_installed_profiles_and_persists_selection_without_download(self):
-        with TemporaryDirectory() as directory:
-            product = Mock(state=LocalASRProductState("missing"))
-            controller = QmlSettingsController(
-                _repositories(directory), local_product=product
+        controller = self.settings
+        installed = {"ggml-base", "ggml-medium", "nemotron-3.5-streaming"}
+
+        def installer(model, device):
+            if model == "parakeet-v3-int8":
+                from local_asr_batch_assets import installer_for_batch
+
+                with patch("platform.system", return_value="Darwin"):
+                    return installer_for_batch(model)
+            return Mock(
+                status=lambda *, cancel_check: {
+                    "state": "installed"
+                    if not cancel_check() and model in installed
+                    else "not_installed"
+                }
             )
-            installed = {"ggml-base", "ggml-medium"}
 
-            def installer(model, device):
-                return Mock(
-                    status=lambda: {
-                        "state": "installed" if model in installed else "not_installed"
-                    }
-                )
+        controller.selectWorkflow("transcription")
+        controller.setRouteProviderId("local_asr")
+        with (
+            patch("local_asr_catalog.installer_for", side_effect=installer),
+            patch(
+                "clarify.desktop.qml_settings.PROVIDER_REGISTRY.discover_models"
+            ) as cloud,
+        ):
+            self.assertTrue(controller.loadRouteModels())
+            self.wait_for_models()
+            self.assertEqual(controller.routeModelStatus, "ready")
+            self.assertEqual(
+                [x["id"] for x in controller.routeModelOptions],
+                sorted(installed),
+            )
+            self.assertIn("Medium", controller.routeModelOptions[1]["label"])
+            self.assertTrue(controller.setRouteModelId("nemotron-3.5-streaming"))
+            self.assertTrue(controller.save())
+            self.assertEqual(
+                controller.repositories.config.load().local_asr.audio_model,
+                "nemotron-3.5-streaming",
+            )
+            cloud.assert_not_called()
+            controller._local_product.install_async.assert_not_called()
+            installed.clear()
+            self.assertTrue(controller.refreshRouteModels())
+            self.wait_for_models()
+            self.assertEqual(controller.routeModelOptions, [])
+            self.assertEqual(controller.routeModelStatus, "empty")
+            self.assertEqual(controller.routeModelId, "nemotron-3.5-streaming")
 
-            try:
-                controller.selectWorkflow("transcription")
-                controller.setRouteProviderId("local_asr")
-                with (
-                    patch("local_asr_catalog.installer_for", side_effect=installer),
-                    patch(
-                        "clarify.desktop.qml_settings.PROVIDER_REGISTRY.discover_models"
-                    ) as cloud,
-                ):
-                    self.assertTrue(controller.loadRouteModels())
-                    deadline = time.monotonic() + 5
-                    while (
-                        controller.routeModelStatus == "loading"
-                        and time.monotonic() < deadline
-                    ):
-                        self.app.processEvents()
-                        time.sleep(0.01)
-                    self.assertEqual(controller.routeModelStatus, "ready")
-                    self.assertEqual(
-                        [x["id"] for x in controller.routeModelOptions],
-                        ["ggml-base", "ggml-medium"],
-                    )
-                    self.assertIn("Medium", controller.routeModelOptions[1]["label"])
-                    self.assertTrue(controller.setRouteModelId("ggml-medium"))
-                    self.assertTrue(controller.save())
-                    self.assertEqual(
-                        controller.repositories.config.load().local_asr.audio_model,
-                        "ggml-medium",
-                    )
-                    cloud.assert_not_called()
-                    product.install_async.assert_not_called()
-                    installed.clear()
-                    self.assertTrue(controller.refreshRouteModels())
-                    deadline = time.monotonic() + 5
-                    while (
-                        controller.routeModelStatus == "loading"
-                        and time.monotonic() < deadline
-                    ):
-                        self.app.processEvents()
-                        time.sleep(0.01)
-                    self.assertEqual(controller.routeModelOptions, [])
-                    self.assertEqual(controller.routeModelStatus, "empty")
-                    self.assertEqual(controller.routeModelId, "ggml-medium")
-            finally:
-                controller.shutdown()
+            with patch(
+                "local_asr_catalog.installer_for",
+                side_effect=LocalASRIntegrityError("Invalid manifest"),
+            ):
+                self.assertTrue(controller.refreshRouteModels())
+                self.wait_for_models()
+                self.assertEqual(controller.routeModelStatus, "error")

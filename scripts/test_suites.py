@@ -37,6 +37,19 @@ SUITE_BY_NAME = {suite.name: suite for suite in SUITES}
 EXTENDED_QT_SCALES = ("1", "1.25", "1.5", "2")
 STANDARD_QT_SCALES = ("1", "2")
 
+# Stable CI and preview packaging both run the complete Qt suite.
+FIRST_DICTATION_TESTS = frozenset(
+    f"tests.qt.test_first_dictation.FirstDictationTests.test_{case}"
+    for case in (
+        "fresh_profile",
+        "missing_key",
+        "missing_model",
+        "shortcut_conflict",
+        "denied_permission",
+        "disconnected_microphone",
+    )
+)
+
 
 def inventory(root):
     """Fail on test files outside a suite or below a non-package directory."""

@@ -91,7 +91,10 @@ export const test = base.extend<Fixtures & { settingsScenario: SettingsScenario 
         };
         (window as any).__testSettings = async (request: unknown) => {
           const response = await fetch("/__test_rpc", { method: "POST", body: JSON.stringify(request) });
-          const result = await response.json(); if (result.error) throw result.error; return result.result;
+          const result = await response.json();
+          if (result.error) throw result.error;
+          if (result.setupPage) windowListeners.forEach(listener => listener("recording-setup", result.setupPage));
+          return result.result;
         };
         (window as any).clarifyDesktop = {
           call: async (_channel: string, method: string, args: unknown[]) => (window as any).__testSettings({ method, args }),

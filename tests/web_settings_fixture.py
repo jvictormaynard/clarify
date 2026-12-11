@@ -269,6 +269,7 @@ class Dispatcher(QObject):
     def __init__(self, protocol):
         super().__init__()
         self.protocol = protocol
+        self.setup_page = ""
         self.request.connect(self.dispatch, Qt.QueuedConnection)
 
     @Slot(object)
@@ -346,7 +347,10 @@ class Dispatcher(QObject):
                 }
             )
             return
-        emit_fixture(self.protocol.dispatch(request))
+        reply = self.protocol.dispatch(request)
+        if self.setup_page:
+            reply["setupPage"], self.setup_page = self.setup_page, ""
+        emit_fixture(reply)
 
 
 def main():
@@ -360,7 +364,8 @@ def main():
             "shared.localization.device_language",
             return_value=os.environ.get("CLARIFY_TEST_UI_LANGUAGE", "pt"),
         ),
-        patch("clarify.desktop.qml_settings._is_windows", return_value=False),
+        # Keep native permissions and startup settings out of the browser fixture.
+        patch("clarify.desktop.qml_settings.sys", Mock(wraps=sys, platform="linux")),
         patch.object(
             QmlSettingsController,
             "_requires_cloud_speech_setup",
@@ -569,8 +574,22 @@ def main():
                 patch.object(LocalASRSidecarManager, "start", return_value=0.0)
             )
             local_product = LocalASRProductController(installer=setup_installer)
+        hotkeys = None
+        if "--recording-setup" in sys.argv:
+            from clarify.desktop.qt_shell import WindowsGlobalHotkeyBackend
+            from tests.support.native_hotkeys import _User32
+            from tests.support.native_shell import FakeNativeEventTarget, FakeWindow
+
+            hotkeys = WindowsGlobalHotkeyBackend(
+                FakeNativeEventTarget(),
+                settings=repositories.config.load().hotkeys,
+                user32=_User32(fail_keys={ord("L")}),
+            )
+            fixtures.callback(hotkeys.stop)
         settings = QmlSettingsController(
             repositories,
+            hotkey_applier=hotkeys.reconfigure if hotkeys else None,
+            hotkey_capture_changed=hotkeys.set_capture_active if hotkeys else None,
             account_service=OnboardingAccount(directory)
             if onboarding or "--signed-in" in sys.argv or "--social-wait" in sys.argv
             else None,
@@ -742,23 +761,23 @@ def main():
                     ),
                     encoding="utf-8",
                 )
-        if "--recording-setup" in sys.argv:
-            # The pill's blocker and a taken shortcut, as qml_app binds them.
-            problem = [("recording_speech_key", "services:groq")]
-
-            def fixed(_page):
-                problem.clear()
-                settings.recordingSetupChanged.emit()
-
-            settings.bindRecordingSetup(lambda: problem[0] if problem else None, fixed)
-            settings.setUnavailableHotkeys(
-                [
-                    item["display"]
-                    for item in settings.hotkeyActions
-                    if item["id"] == "recording_hotkey"
-                ]
-            )
         dispatcher = Dispatcher(SettingsProtocol(settings))
+        if hotkeys is not None:
+            from provider_registry import PROVIDER_REGISTRY
+            from provider_types import ModelCatalog
+            from tests.support.practice_settings_fixture import recording_setup
+
+            fixtures.enter_context(
+                patch.object(
+                    PROVIDER_REGISTRY, "discover_models", return_value=ModelCatalog()
+                )
+            )
+            settings.bindRecordingSetup(
+                recording_setup(settings, lambda *_: True),
+                lambda page: setattr(dispatcher, "setup_page", page),
+            )
+            hotkeys.availabilityChanged.connect(settings.setUnavailableHotkeys)
+            hotkeys.start(FakeWindow())
 
         def read():
             for line in sys.stdin:

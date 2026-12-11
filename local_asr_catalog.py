@@ -14,43 +14,55 @@ import shutil
 import subprocess
 import threading
 
+from typing import NamedTuple
+
 from transcription_performance import memory_bytes
 
-MODELS = (
-    "ggml-base",
-    "parakeet-v3-int8",
-    "granite-5-turboctc",
-    "ggml-turbo-q5",
-    "nemotron-3.5-streaming",
-    "ggml-small",
-    "ggml-medium",
-)
-PROFILE_LABELS = (
-    "Whisper Base (small-memory fallback)",
-    "Parakeet v3 INT8 (CPU, provisional)",
-    "Granite TurboCTC multilingual (CPU, provisional)",
-    "Whisper Turbo q5 (NVIDIA GPU candidate)",
-    "Nemotron 3.5 Streaming (provisional)",
-    "Whisper Small (compatibility)",
-    "Whisper Medium (compatibility)",
-)
-BATCH_MODELS = frozenset({"parakeet-v3-int8", "granite-5-turboctc"})
+
+class Profile(NamedTuple):
+    label: str
+    description: str
+
+
+PROFILES = {
+    "ggml-base": Profile(
+        "Whisper Base (small-memory fallback)",
+        "Small-memory fallback. Recognition finishes after recording stops; accuracy can be lower.",
+    ),
+    "parakeet-v3-int8": Profile(
+        "Parakeet v3 INT8 (CPU, provisional)",
+        "Accuracy-focused CPU candidate. Transcribes after recording stops. Native acceptance is pending.",
+    ),
+    "granite-5-turboctc": Profile(
+        "Granite TurboCTC multilingual (CPU, provisional)",
+        "Lower-memory multilingual CPU candidate. Transcribes after recording stops. Native acceptance is pending.",
+    ),
+    "ggml-turbo-q5": Profile(
+        "Whisper Turbo q5 (NVIDIA GPU candidate)",
+        "Quantized Whisper candidate for NVIDIA GPUs. Native acceptance is pending. Processing during recording is a separate experiment.",
+    ),
+    "nemotron-3.5-streaming": Profile(
+        "Nemotron 3.5 Streaming (provisional)",
+        "Provisional native streaming on CPU. Shows text during recording. Native acceptance is pending.",
+    ),
+    "ggml-small": Profile(
+        "Whisper Small (compatibility)",
+        "Compatibility model. Existing selections remain available; this is no longer a main recommendation.",
+    ),
+    "ggml-medium": Profile(
+        "Whisper Medium (compatibility)",
+        "Compatibility model. Existing selections remain available; this is no longer a main recommendation.",
+    ),
+}
+MODELS = tuple(PROFILES)
 BATCH_LANGUAGES = {
     "parakeet-v3-int8": frozenset(
         "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split()
     ),
     "granite-5-turboctc": frozenset("en fr de es pt it ja".split()),
 }
+BATCH_MODELS = frozenset(BATCH_LANGUAGES)
 CPU_ONLY_MODELS = BATCH_MODELS | {"nemotron-3.5-streaming"}
-PROFILE_DESCRIPTIONS = {
-    "ggml-base": "Small-memory fallback. Recognition finishes after recording stops; accuracy can be lower.",
-    "parakeet-v3-int8": "Accuracy-focused CPU candidate. Transcribes after recording stops. Native acceptance is pending.",
-    "granite-5-turboctc": "Lower-memory multilingual CPU candidate. Transcribes after recording stops. Native acceptance is pending.",
-    "ggml-turbo-q5": "Quantized Whisper candidate for NVIDIA GPUs. Native acceptance is pending. Processing during recording is a separate experiment.",
-    "nemotron-3.5-streaming": "Provisional native streaming on CPU. Shows text during recording. Native acceptance is pending.",
-    "ggml-small": "Compatibility model. Existing selections remain available; this is no longer a main recommendation.",
-    "ggml-medium": "Compatibility model. Existing selections remain available; this is no longer a main recommendation.",
-}
 
 
 def model_device(model, device):
@@ -136,6 +148,33 @@ def installer_for(model, device="cpu"):
     return installer
 
 
+def _candidate_installer(model, device):
+    """An unavailable pack must not hide other models during discovery."""
+    from local_asr import LocalASRUnsupportedPlatformError
+
+    try:
+        return installer_for(model, device)
+    except LocalASRUnsupportedPlatformError:
+        return None
+
+
+def installed_models(device, token) -> tuple[str, ...]:
+    installed = []
+    for model in MODELS:
+        selected = model_device(model, device)
+        for target in ("cpu", selected) if selected.startswith("cuda:") else ("cpu",):
+            token.raise_if_cancelled()
+            installer = _candidate_installer(model, target)
+            if (
+                installer
+                and installer.status(cancel_check=lambda: token.cancelled)["state"]
+                == "installed"
+            ):
+                installed.append(model)
+                break
+    return tuple(installed)
+
+
 def _free_install_disk():
     from local_asr import default_install_root
 
@@ -182,7 +221,9 @@ def recommend_model(language, automatic_languages, token):
         # Fall back to Base with a resource warning if no candidate fits.
         if model in BATCH_LANGUAGES and not needed_languages <= BATCH_LANGUAGES[model]:
             continue
-        installer = installer_for(model, device)
+        installer = _candidate_installer(model, device)
+        if installer is None:
+            continue
         requirements = installer.requirements()
         memory = requirements.get("memory_bytes", 0)
         disk = requirements.get("disk_bytes", 0)
@@ -207,7 +248,7 @@ def recommend_model(language, automatic_languages, token):
         return {
             "providerId": "local_asr",
             "modelId": model,
-            "label": PROFILE_LABELS[MODELS.index(model)],
+            "label": PROFILES[model].label,
             "reason": reason,
             "reasonValues": {
                 "v0": gpu["label"] if device.startswith("cuda:") else cores,
@@ -223,7 +264,7 @@ def recommend_model(language, automatic_languages, token):
             "executionDevice": device,
             "downloadBytes": requirements.get("download_bytes", 0),
             "requirements": requirements,
-            "description": PROFILE_DESCRIPTIONS[model],
+            "description": PROFILES[model].description,
             "installed": installed,
         }
 
@@ -248,7 +289,7 @@ class ModelInstaller:
         if self.model in CPU_ONLY_MODELS:
             return result
         gpu = len(self.inventory) > 2
-        if gpu and self.model not in CPU_ONLY_MODELS:
+        if gpu:
             extra = installer_for(self.model, "cuda:0").requirements()
             result["download_bytes"] += max(
                 0, extra.get("download_bytes", 0) - self.cpu.asset("model").size

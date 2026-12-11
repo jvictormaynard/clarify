@@ -76,7 +76,8 @@ class PersonalSetupTests(QmlTextActionFixture, unittest.TestCase):
         }
 
         def fake_installer(model, device):
-            pack = installer_for(model, device)
+            with patch("platform.system", return_value="Windows"):
+                pack = installer_for(model, device)
             return Mock(
                 platform_supported=lambda: True,
                 requirements=pack.requirements,
@@ -238,6 +239,7 @@ class PersonalSetupTests(QmlTextActionFixture, unittest.TestCase):
         released = threading.Event()
 
         class Product:
+            installer = Mock(platform_supported=lambda: True)
             started = False
             cancel = Mock()
             unsubscribe = Mock()

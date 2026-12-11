@@ -326,8 +326,8 @@ class MacGlobalHotkeyBackend(QObject):
     def start(self, _window):
         return self._configure(self._settings, allow_unavailable=True)
 
-    def reconfigure(self, settings):
-        return self._configure(settings)
+    def reconfigure(self, settings, *, restore=False):
+        return self._configure(settings, allow_unavailable=restore)
 
     def _configure(self, settings, *, allow_unavailable=False):
         bindings, unsupported = _bindings(settings)

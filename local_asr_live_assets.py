@@ -6,6 +6,7 @@ import tarfile
 
 from local_asr import (
     LocalASRInstaller,
+    LocalASRUnsupportedPlatformError,
     LocalASRIntegrityError,
     LocalASRCancelledError,
     default_install_root,
@@ -69,7 +70,7 @@ class NativeInstaller(LocalASRInstaller):
 def installer_for_native():
     target = NATIVE_TARGETS.get(platform.system().lower())
     if target is None:
-        raise LocalASRIntegrityError(
+        raise LocalASRUnsupportedPlatformError(
             "Native streaming is not packaged for this platform"
         )
     name, _, _ = target
