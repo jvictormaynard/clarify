@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { t } from "../i18n";
 import { Button } from "./ui";
 import { PageSearch } from "./page-search";
-import { FeatureGuide, FeatureGuideCard, type GuideKind } from "./feature-guide";
+import { FeatureGuide, type GuideKind } from "./feature-guide";
 import { WorkspaceHeader } from "./workspace-header";
 import type { PageId } from "../settings/navigation";
 import "../styles/libraries.css";
@@ -11,7 +11,6 @@ import "../styles/libraries.css";
 export function LibraryPageHeader({ kind, onNavigate, children }: { kind: GuideKind; onNavigate: (id: PageId) => Promise<unknown>; children: ReactNode }) {
   return <>
     <WorkspaceHeader page={kind} onNavigate={onNavigate} info={<FeatureGuide kind={kind} />} actions={children} />
-    <FeatureGuideCard kind={kind} />
   </>;
 }
 

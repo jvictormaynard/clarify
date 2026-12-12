@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 import csv
+from contextlib import contextmanager
+import wave
 import io
 import json
 import platform
@@ -158,6 +160,12 @@ def _candidate_installer(model, device):
         return None
 
 
+def model_supported(model):
+    """Check the packaged runtime without inspecting the user's installation."""
+    installer = _candidate_installer(model, "cpu")
+    return bool(installer and installer.platform_supported())
+
+
 def installed_models(device, token) -> tuple[str, ...]:
     installed = []
     for model in MODELS:
@@ -201,24 +209,58 @@ def _turbo_gpu(inventory):
     return max(eligible, key=lambda gpu: gpu["memory_mb"], default=None)
 
 
-def recommend_model(language, automatic_languages, token):
+SPEECH_PRIORITIES = ("balanced", "speed", "accuracy", "live")
+LIVE_MODEL = "nemotron-3.5-streaming"
+
+
+def apple_silicon():
+    return platform.system() == "Darwin" and platform.machine().lower() in {
+        "arm64",
+        "aarch64",
+    }
+
+
+def recommend_model(language, automatic_languages, token, priority="balanced"):
     """Choose a candidate from local hardware and the pinned pack requirements."""
+    if priority not in SPEECH_PRIORITIES:
+        raise ValueError("Unknown speech priority.")
     total, available = memory_bytes() or (0, 0)
     free_disk = _free_install_disk()
     cores = os.cpu_count() or 1
     gib = 1024**3
     gpu = _turbo_gpu(devices())
+    apple = apple_silicon()
+    parakeet = ("parakeet-v3-int8", "cpu", "setup_recommend_parakeet")
+    granite = ("granite-5-turboctc", "cpu", "setup_recommend_granite")
+    fallback = ("ggml-base", "cpu", "setup_recommend_base")
+    live = (
+        LIVE_MODEL,
+        "cpu",
+        "setup_recommend_apple" if apple else "setup_recommend_live",
+    )
     candidates = []
-    if gpu:
-        candidates.append(("ggml-turbo-q5", gpu["id"], "setup_recommend_gpu"))
-    if cores >= 4 and total >= 4 * gib:
-        candidates.append(("parakeet-v3-int8", "cpu", "setup_recommend_parakeet"))
-    candidates.append(("granite-5-turboctc", "cpu", "setup_recommend_granite"))
-    candidates.append(("ggml-base", "cpu", "setup_recommend_base"))
+    if apple:
+        # The Windows Whisper fallback cannot run on Apple silicon.
+        candidates.append(live)
+    else:
+        if priority == "live":
+            candidates.append(live)
+        if gpu:
+            candidates.append(("ggml-turbo-q5", gpu["id"], "setup_recommend_gpu"))
+        if priority == "speed":
+            candidates.append(granite)
+        if cores >= 4 and total >= 4 * gib:
+            if priority == "accuracy":
+                candidates.insert(0, parakeet)
+            else:
+                candidates.append(parakeet)
+        if priority != "speed":
+            candidates.append(granite)
+        candidates.append(fallback)
     needed_languages = set(automatic_languages) if language == "auto" else {language}
     for model, device, reason in candidates:
         token.raise_if_cancelled()
-        # Fall back to Base with a resource warning if no candidate fits.
+        last_resort = model == candidates[-1][0]
         if model in BATCH_LANGUAGES and not needed_languages <= BATCH_LANGUAGES[model]:
             continue
         installer = _candidate_installer(model, device)
@@ -227,12 +269,10 @@ def recommend_model(language, automatic_languages, token):
         requirements = installer.requirements()
         memory = requirements.get("memory_bytes", 0)
         disk = requirements.get("disk_bytes", 0)
-        if model != "ggml-base" and (
-            not installer.platform_supported()
-            or not memory
-            or total < memory
-            or not disk
-            or free_disk is None
+        if not installer.platform_supported():
+            continue
+        if not last_resort and (
+            not memory or total < memory or not disk or free_disk is None
         ):
             continue
         installed = (
@@ -240,12 +280,13 @@ def recommend_model(language, automatic_languages, token):
             == "installed"
         )
         shortage = disk and free_disk is not None and free_disk < disk and not installed
-        if model != "ggml-base" and shortage:
+        if not last_resort and shortage:
             continue
         # GPU process RAM was below 400 MiB in the comparison. Allow setup
         # headroom while keeping the pinned 8 GiB total-system RAM requirement.
         free_memory_needed = 2 * gib if device.startswith("cuda:") else memory
         return {
+            "priority": priority,
             "providerId": "local_asr",
             "modelId": model,
             "label": PROFILES[model].label,
@@ -267,6 +308,7 @@ def recommend_model(language, automatic_languages, token):
             "description": PROFILES[model].description,
             "installed": installed,
         }
+    raise ValueError("No compatible speech model is available on this computer.")
 
 
 class ModelInstaller:
@@ -373,6 +415,7 @@ class ModelInstaller:
             return status
         if callback:
             callback("Measuring CPU/GPU speed", 0, 0)
+        speed = None
         try:
             result = calibrate(
                 self.pool,
@@ -380,6 +423,7 @@ class ModelInstaller:
                 default_manifest_path().parent / "assets" / "asr-benchmark.wav",
                 token,
             )
+            speed = speed_result(self.model, result["median_ms"][result["selected"]])
             detail = "Ready. Automatic selected " + result["selected"] + "." + warning
         except LocalASRCancelledError:
             raise
@@ -390,6 +434,7 @@ class ModelInstaller:
             )
         status = self.cpu.status()
         status["detail"] = detail
+        status["speed"] = speed
         status["requirements"] = self.requirements()
         return status
 
@@ -508,17 +553,13 @@ def _calibrate(pool, model, audio, cancel_token):
     for item in inventory[1:]:
         cancel_token.raise_if_cancelled()
         engine = pool.get(model, item["id"])
-        if engine.installer.status().get("state") != "installed":
+        if (
+            engine.installer.status(cancel_check=cancel_token.is_set).get("state")
+            != "installed"
+        ):
             continue
         try:
-            engine.transcribe(audio, "en", cancel_event=cancel_token)  # warmup
-            times = []
-            for _ in range(3):
-                cancel_token.raise_if_cancelled()
-                started = time.perf_counter()
-                engine.transcribe(audio, "en", cancel_event=cancel_token)
-                times.append((time.perf_counter() - started) * 1000)
-            scores[item["id"]] = statistics.median(times)
+            scores[item["id"]] = _sample_ms(engine, audio, cancel_token)
         except Exception:
             cancel_token.raise_if_cancelled()
         finally:
@@ -547,7 +588,8 @@ def _calibrate(pool, model, audio, cancel_token):
     return result
 
 
-def calibrate(pool, model, audio, cancel_token):
+@contextmanager
+def _measurement(pool, cancel_token):
     """Recording requests cancel measurement before starting their own engine."""
     from local_asr import LocalASRSidecarManager
 
@@ -558,14 +600,113 @@ def calibrate(pool, model, audio, cancel_token):
         for engine in pool._engines.values():
             if isinstance(engine, LocalASRSidecarManager):
                 with engine._lock:
-                    if engine._active_cancellations:
+                    if (
+                        engine._active_cancellations
+                        or engine._startup_cancel is not None
+                    ):
                         raise ValueError(
                             "Finish the current dictation before measuring."
                         )
+            elif (
+                getattr(engine, "_abort", None) is not None
+                or getattr(engine, "_sessions", None)
+                or getattr(engine, "_reservation", None) is not None
+            ):
+                raise ValueError("Finish the current dictation before measuring.")
         pool._measurement = (threading.get_ident(), cancel_token, completed)
     try:
-        return _calibrate(pool, model, audio, cancel_token)
+        yield
     finally:
         with pool._lock:
             pool._measurement = None
             completed.set()
+
+
+def calibrate(pool, model, audio, cancel_token):
+    with _measurement(pool, cancel_token):
+        return _calibrate(pool, model, audio, cancel_token)
+
+
+def _sample_ms(engine, audio, token):
+    """Use the same sample and median for device and model comparisons."""
+    token.raise_if_cancelled()
+    engine.transcribe(audio, "en", cancel_event=token)
+    times = []
+    for _ in range(3):
+        token.raise_if_cancelled()
+        started = time.perf_counter()
+        text = engine.transcribe(audio, "en", cancel_event=token)
+        token.raise_if_cancelled()
+        if not text or not str(text).strip():
+            raise ValueError("The speed check returned no text.")
+        times.append((time.perf_counter() - started) * 1000)
+    return statistics.median(times)
+
+
+def speed_result(model, milliseconds):
+    from local_asr import default_manifest_path
+
+    with wave.open(
+        str(default_manifest_path().parent / "assets" / "asr-benchmark.wav"), "rb"
+    ) as sample:
+        seconds = sample.getnframes() / sample.getframerate()
+    return {"modelId": model, "sampleSeconds": seconds, "elapsedMs": milliseconds}
+
+
+def check_speech_speed(pool, model, device, languages, token, *, compare=False):
+    """Measure the selected pack. Only compare already installed, compatible packs."""
+    from local_asr import default_manifest_path
+
+    audio = default_manifest_path().parent / "assets" / "asr-benchmark.wav"
+    targets = [model]
+    if compare and model != LIVE_MODEL:
+        targets.extend(
+            other
+            for other in MODELS
+            if other != model
+            and other not in ("ggml-small", "ggml-medium", LIVE_MODEL)
+            and (other not in BATCH_LANGUAGES or languages <= BATCH_LANGUAGES[other])
+        )
+    scores = {}
+    incomplete = False
+    with _measurement(pool, token):
+        for other in targets:
+            token.raise_if_cancelled()
+            try:
+                target = model_device(other, device if other == model else "auto")
+                if target == "auto":
+                    target = measured_device(other)
+                installer = _candidate_installer(other, target)
+                if (
+                    not installer
+                    or not installer.platform_supported()
+                    or installer.status(cancel_check=token.is_set).get("state")
+                    != "installed"
+                ):
+                    if other == model:
+                        raise ValueError("Install this model before measuring.")
+                    continue
+                engine = pool.get(other, target)
+                try:
+                    scores[other] = _sample_ms(engine, audio, token)
+                finally:
+                    engine.stop()
+            except Exception:
+                token.raise_if_cancelled()
+                if other == model:
+                    raise
+                incomplete = True
+    token.raise_if_cancelled()
+    elapsed = scores[model]
+    result = speed_result(model, elapsed)
+    if compare:
+        result["count"] = len(scores)
+        result["incomplete"] = incomplete
+    fastest = min(scores, key=scores.get)
+    # A faster batch engine cannot replace live captions. Ignore small timing noise.
+    if model != LIVE_MODEL and elapsed - scores[fastest] >= max(100, elapsed * 0.2):
+        result.update(
+            alternative=fastest,
+            gainPercent=round(100 * (1 - scores[fastest] / elapsed)),
+        )
+    return result

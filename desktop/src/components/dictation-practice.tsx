@@ -1,14 +1,15 @@
+import { practiceStart, type PracticeStep } from "../settings/setup-flow";
 import { DictationPermissions } from "./dictation-permissions";
 import { shortcutKeyName } from "../settings/display-labels";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Check, Keyboard, Languages, Mail, Mic, Smartphone } from "lucide-react";
+import { Check, Keyboard, Languages, Mail, Mic } from "lucide-react";
 import "../styles/onboarding.css";
 import "../styles/onboarding-practice.css";
 import { t } from "../i18n";
 import { writingStyleOptions } from "../settings/writing-style-options";
 import type { WritingStyle } from "../settings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
-import { Button, Input, Picker, Row, Section, TextArea } from "./ui";
+import { Button, Input, Picker, Row, Section, SettingsDisclosure, TextArea } from "./ui";
 
 const statusMessages: Record<string, string> = {
   practice_busy: "practice_busy",
@@ -38,19 +39,21 @@ function ShortcutKeys({ shortcut }: { shortcut?: string }) {
   return <span className="onboarding-keys">{(shortcut || t("Definir atalho")).split("+").map((key, index) => <kbd key={index}>{shortcutKeyName(key.trim())}</kbd>)}</span>;
 }
 
-function PracticeProgress({ step, total = 3 }: { step: number; total?: number }) {
-  return <div className="onboarding-practice-progress" aria-hidden="true">
-    {Array.from({ length: total }, (_, index) => <span key={index} data-active={index === step} data-complete={index < step} />)}
-  </div>;
-}
-
-export function DictationPractice({ controller }: SettingsPageProps) {
+export function DictationPractice({ controller, quickStart, meetings, onPairPhone }: SettingsPageProps & {
+  quickStart?: boolean;
+  meetings?: boolean;
+  onPairPhone?: () => void;
+}) {
   const { state, run, navigate, error, busy, setCapture } = controller;
   const practice = state.practiceState;
   const guided = !!state.dictationPermissions?.accessibility;
-  const [step, setStep] = useState<"permissions" | "setup" | "microphone" | "language" | "shortcut" | "practice">(
-    guided ? "permissions" : "setup",
-  );
+  const [step, setStep] = useState<PracticeStep>(() => practiceStart({
+    guided,
+    permissionsPending: Object.values(state.dictationPermissions ?? {}).some(value => value && value !== "allowed") ||
+      (!!state.inputMonitoringStatus && state.inputMonitoringStatus !== "allowed"),
+    firstRun: !!quickStart,
+    shortcutReady: state.hotkeyActions.some(action => action.id === "recording_hotkey" && !!action.key && !state.hotkeyUnavailable?.includes(action.display)),
+  }));
   const [backward, setBackward] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const recording = practice?.phase === "recording";
@@ -64,8 +67,11 @@ export function DictationPractice({ controller }: SettingsPageProps) {
   const shortcut = recordingShortcut?.key ? recordingShortcut.display : undefined;
   const shortcutUnavailable = !!shortcut && state.hotkeyUnavailable?.includes(shortcut);
   const listeningForShortcut = practice?.shortcutTest === "listening" && !state.hotkeyCaptureAction;
-  const [phone, setPhone] = useState(false);
-  const close = () => void run("practiceCommand", "done");
+  const close = async () => {
+    if (!await run("practiceCommand", "done")) return;
+    if (meetings) await navigate("meetings");
+    onPairPhone?.();
+  };
 
   const testBusy = useRef(state.microphoneTestBusy);
   testBusy.current = state.microphoneTestBusy;
@@ -79,7 +85,7 @@ export function DictationPractice({ controller }: SettingsPageProps) {
   useEffect(() => {
     heading.current?.closest("main")?.scrollTo({ top: 0 });
     heading.current?.focus({ preventScroll: true });
-  }, [phase, phone]);
+  }, [phase]);
   const leaveMicrophone = async () => {
     if (state.microphoneTestBusy && !await run("stopMicrophoneTest")) return;
     setBackward(false);
@@ -99,7 +105,7 @@ export function DictationPractice({ controller }: SettingsPageProps) {
       if (!await run("practiceCommand", "finish-shortcut")) return;
       setBackward(false);
       setStep("practice");
-    } else setPhone(true);
+    } else if (success) await close();
   };
   const goBack = async () => {
     if (phase === "shortcut" && !await run("practiceCommand", "leave-shortcut")) return;
@@ -117,33 +123,15 @@ export function DictationPractice({ controller }: SettingsPageProps) {
   const statusKey = status === "provider_authentication" && !state.accountState?.managed
     ? "practice_configuration" : statusMessages[status] || (status === "practice_microphone" ? "practice_microphone" : "practice_failed");
   const configurationRequired = ["practice_microphone", "practice_configuration", "practice_model", "practice_session", "practice_quota", "account_allowance_exhausted", "account_allocation_waiting", "account_authentication_required", "provider_authentication", "provider_quota"].includes(status);
-  const languages: Record<string, string> = { auto: t("Idioma original"), en: "English", pt: "Português", es: "Español", de: "Deutsch", ru: "Русский" };
+  const languages: Record<string, string> = { auto: t("Keep original language"), en: "English", pt: "Português", es: "Español", de: "Deutsch", ru: "Русский" };
 
   if (phase === "permissions") return <DictationPermissions controller={controller}
-    progress={<PracticeProgress step={0} total={5} />}
+    progress={null}
     onContinue={() => {
       setBackward(false);
       setStep("microphone");
     }} onSkip={close} />;
-  if (phone) return <main className="onboarding onboarding-page onboarding-flow onboarding-practice" data-phase="phone">
-    <div className="onboarding-content">
-      <PracticeProgress step={guided ? 4 : 2} total={guided ? 5 : 3} />
-      <div className="onboarding-heading">
-        <div className="onboarding-practice-symbol" aria-hidden="true"><Smartphone size={24} /></div>
-        <h1 ref={heading} tabIndex={-1}>{t("setup_phone_title")}</h1>
-        <p className="hint">{t("setup_phone_hint")}</p>
-      </div>
-      <div className="onboarding-flow-actions onboarding-practice-footer">
-        <Button variant="primary" onClick={async () => {
-          if (await run("practiceCommand", "done")) await navigate("devices");
-        }}>{t("setup_pair_phone")}</Button>
-        <Button variant="text" onClick={close}>{t("practice_skip")}</Button>
-        <Button variant="text" onClick={() => setPhone(false)}>{t("Voltar")}</Button>
-      </div>
-    </div>
-  </main>;
   const setupPhase = ["setup", "microphone", "language", "shortcut"].includes(phase);
-  const stepIndex = { permissions: 0, setup: 0, microphone: 1, language: 2, shortcut: 3, practice: 4, success: 4 }[phase];
   const title = { permissions: "Permissões para ditar", setup: "Vamos preparar seu ditado", microphone: "Teste o microfone",
     language: "Escolha o idioma", shortcut: "Teste o atalho", practice: "Fale em vez de digitar", success: "Seu ditado está pronto" }[phase];
   const hint = { permissions: "", setup: "practice_setup_hint", microphone: "Fale e confira o nível de áudio.",
@@ -153,10 +141,11 @@ export function DictationPractice({ controller }: SettingsPageProps) {
   return <main className="onboarding onboarding-page onboarding-flow onboarding-practice" data-phase={phase}
     data-guided={guided} data-backward={backward}>
     <div className="onboarding-content" key={phase}>
-      <PracticeProgress step={guided ? stepIndex : phase === "setup" ? 0 : 1} total={guided ? 5 : 3} />
       <div className="onboarding-heading">
         {success && <div className="onboarding-success-icon"><Check size={32} aria-hidden="true" /></div>}
-        <h1 ref={heading} tabIndex={-1}>{t(title)}</h1>
+        <h1 ref={heading} tabIndex={-1}>{phase === "practice" && shortcut && !processing
+          ? t(!recording ? "Hold {shortcut} and read this sentence" : practice?.holding ? "Release to finish" : "Press {shortcut} to finish", { shortcut: shortcut.split("+").map(shortcutKeyName).join(" + ") })
+          : t(title)}</h1>
         {!recording && <p className="hint">{t(hint)}</p>}
       </div>
       {setupPhase ? <div className="onboarding-setup">
@@ -224,7 +213,8 @@ export function DictationPractice({ controller }: SettingsPageProps) {
               <p role="status">{t(waiting ? "practice_waiting" : "practice_processing")}</p> : practice?.text ?
               <TextArea unstyled shellClassName="w-full" className="resize-none" aria-label={t("practice_result")} readOnly value={practice.text} rows={4} /> : <>
               <ShortcutKeys shortcut={shortcut} />
-              <p>{shortcut ? t("practice_shortcut", { shortcut }) : t("Definir atalho")}</p>
+              <p className="onboarding-reading"><q>{t("practice_read_text")}</q></p>
+              {shortcut && <SettingsDisclosure title={t("Hands-free dictation")}><p className="hint">{t("practice_shortcut", { shortcut })}</p></SettingsDisclosure>}
             </>}
           </div>
         </div>
@@ -237,13 +227,20 @@ export function DictationPractice({ controller }: SettingsPageProps) {
         {!active && !success && configurationRequired && <> <a href={practice?.blocked === "practice_model" ? "#models" : "#settings"} onClick={event => { event.preventDefault(); void configure(); }}>{t(practice?.blocked === "practice_model" ? "Configurar modelo" : "practice_configure")}</a></>}
       </p>}
       <div className="onboarding-flow-actions onboarding-practice-actions onboarding-practice-footer">
-        <Button variant="primary" disabled={setupPhase
+        {(setupPhase || success) && <Button variant="primary" disabled={setupPhase
           ? busy || state.microphoneInventoryBusy || (phase === "setup" && !shortcut)
             || (phase === "shortcut" && (shortcutUnavailable || practice?.shortcutTest !== "passed"))
           : busy || !success}
-          onClick={() => void continueSetup()}>{t("Continuar")}</Button>
+          onClick={() => void continueSetup()}>{t(success ? onPairPhone ? "Connect your iPhone" : meetings ? "Set up meetings" : "Finish" : "Continuar")}</Button>}
+        {success && <Button variant="text" onClick={async () => {
+          if (await run("practiceCommand", "done")) {
+            if (meetings) await navigate("meetings");
+            await controller.openModelsTab("review");
+            onPairPhone?.();
+          }
+        }}>{t("Set up editing")}</Button>}
         {guided && setupPhase && <Button variant="text" disabled={busy} onClick={() => void goBack()}>{t("Voltar")}</Button>}
-        <Button variant="text" onClick={close}>{t("practice_skip")}</Button>
+        {!success && <Button variant="text" onClick={close}>{t("practice_skip")}</Button>}
       </div>
     </div>
   </main>;

@@ -56,15 +56,18 @@
 .segmented-tabs-indicator {
   position: absolute;
   bottom: -1px;
-  left: var(--active-tab-left);
-  width: var(--active-tab-width);
+  left: 0;
+  width: 1px;
+  transform-origin: left;
+  transform: translateX(var(--active-tab-left)) scaleX(calc(var(--active-tab-width) / 1px));
   height: 2px;
   border-radius: 2px;
   background: var(--foreground);
-  transition-property: left, width;
-  transition-duration: 220ms;
+  transition-property: transform;
+  transition-duration: 180ms;
   transition-timing-function: var(--ease-out);
 }
+.segmented-tabs-list:has(:focus-visible) :is(.segmented-tabs-indicator, .segmented-tab) { transition: none; }
 @media (prefers-reduced-motion: reduce) { .segmented-tabs-indicator { transition: none; } }
 .segmented-tab:focus-visible,
 .segmented-tabs-panel:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

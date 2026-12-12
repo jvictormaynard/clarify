@@ -133,6 +133,10 @@ test("asks after cloud consent, streams the answer and adds it to notes", async 
   await log.getByRole("button", { name: "Add to notes" }).click();
   await expect.poll(async () => (await calls(page)).find(call => call.method === "save")?.args[1])
     .toEqual({ notes: "Agenda\n\nThe launch is **Friday** [12:40, Ana]" });
+  await expect(log).toBeHidden();
+  const question = page.getByRole("button", { name: "Show conversation" });
+  await expect(question).toContainText("When is the launch?");
+  await question.click();
   await log.getByRole("button", { name: "Copy answer" }).click();
   await expect.poll(async () => (await calls(page)).find(call => call.method === "copy")?.args)
     .toEqual(["The launch is **Friday** [12:40, Ana]"]);

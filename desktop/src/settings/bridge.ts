@@ -72,7 +72,7 @@ export type ComputerState = {
 };
 export type PersonalSetupState = {
   language: string; busy: boolean; error: string; cloudSpeechSetup?: boolean;
-  recommendation: { providerId: string; modelId: string; label: string; reason: string; reasonValues?: Record<string, string | number>; recognitionLanguage?: string; executionDevice: string; downloadBytes: number; installed: boolean; requirementsList?: string[]; description?: string; lowMemory?: boolean; availableRamMiB?: number; lowDisk?: boolean };
+  recommendation: { priority?: string; providerId: string; modelId: string; label: string; reason: string; reasonValues?: Record<string, string | number>; recognitionLanguage?: string; executionDevice: string; downloadBytes: number; installed: boolean; requirementsList?: string[]; description?: string; lowMemory?: boolean; availableRamMiB?: number; lowDisk?: boolean };
   textOptions: { id: string; label: string; available: boolean; runtimeInstalled?: boolean; connected: boolean; modelId: string; modelLabel: string; rewriteModelId?: string; access: string; models?: Option[] }[];
 };
 export interface Settings {
@@ -103,12 +103,16 @@ export interface Settings {
   audioPlaybackStopRequest?: string;
   uiLanguage?: string;
   onboardingRequired: boolean;
+  onboardingPracticePending?: boolean;
+  modelOverview?: Record<string, { needsConnection: boolean; provider: string; providerId: string; model: string; enabled: boolean }>;
   practiceState?: {
     open: boolean; phase?: string; text?: string; source?: string; status?: string; blocked?: string;
+    holding?: boolean;
     shortcutTest?: "idle" | "listening" | "passed" | "complete";
   };
   accountState?: {
     socialPending?: boolean;
+    socialProvidersReady?: boolean;
     socialProviders?: string[];
     endpoint: string; managed?: boolean; signedIn: boolean; email: string; pending: string;
     hosted: boolean; syncEnabled: boolean; busy: boolean; error: string;
@@ -168,6 +172,7 @@ export interface Settings {
   providerSupportsCustomEndpoint: boolean;
   localProfiles: string[];
   localModelIds?: string[];
+  supportedSpeechModels?: string[];
   localModelDescription?: string;
   localSupportsGpu?: boolean;
   localProfileIndex: number;
@@ -183,6 +188,7 @@ export interface Settings {
   localAsrCloudRefinement: boolean;
   localBenchmarkBusy: boolean;
   localBenchmarkDetail: string;
+  localSpeed?: { modelId?: string; elapsedMs?: number; sampleSeconds?: number; count?: number; incomplete?: boolean; alternative?: string; gainPercent?: number; error?: boolean };
   hotkeyCaptureAction: string;
   dictationPermissions?: { accessibility?: "allowed" | "settings" | "request"; microphone?: "allowed" | "settings" | "request" | "pending" };
   inputMonitoringStatus?: "" | "request" | "settings" | "allowed";
@@ -217,7 +223,7 @@ export type SettingsArguments = {
   practiceCommand: [action: "open" | "close" | "done" | "start" | "stop" | "cancel" | "test-shortcut" | "leave-shortcut" | "finish-shortcut"];
   computerCommand: [action: "enable" | "pair" | "stop" | "revoke" | "durable" | "name" | "close", value: string];
   personalSetupCommand: [action: "interface_language" | "recommend" | "prepare_speech" | "configure" | "connect_opencode" | "complete" | "cancel" | "reset_text_choice" | "cuda_license", value: string];
-  completeOnboarding: [mode: "account" | "byok" | "local" | "meetings" | "cloud-settings", key: string];
+  completeOnboarding: [mode: "account" | "byok" | "local" | "meetings" | "cloud-settings" | "cloud-practice", key: string];
   accountCommand: [action: string, value: string];
   chatgptCommand: [action: ChatGPTAction, value: string];
   deleteHistoryEntry: [id: string, context: string];
@@ -274,6 +280,7 @@ export type SettingsArguments = {
   removeLocalAsr: [];
   useLocalAsr: [];
   cancelLocalMeasurement: [];
+  compareLocalModels: [];
   save: [context?: string];
   load: [];
   savePreference: [method: PreferenceMethod, args: unknown[]];

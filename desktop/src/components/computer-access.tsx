@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { LoaderCircle, Smartphone } from "lucide-react";
+import { CircleCheck, LoaderCircle, Smartphone } from "lucide-react";
 import { t } from "../i18n";
 import { Button, Input, Notice, Row, Section, Switch } from "./ui";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
@@ -61,10 +61,13 @@ function reachOf(access?: ComputerState): keyof typeof reachMessages {
   return value ? "unavailable" : "sign_in";
 }
 
-export function ComputerAccess({ controller }: SettingsPageProps) {
+export function ComputerAccess({ controller, onSetupDone }: SettingsPageProps & { onSetupDone?: () => void }) {
+  const onboarding = !!onSetupDone;
   const { state, run, closing, settingsOpen } = controller;
   const access = state.computerState;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(onboarding);
+  const knownDevices = useRef(new Set(access?.devices.map(device => device.id)));
+  const connected = onboarding && access?.devices.find(device => !knownDevices.current.has(device.id));
   const [image, setImage] = useState("");
   const [expires, setExpires] = useState(0);
   const [now, setNow] = useState(Date.now() / 1000);
@@ -77,6 +80,7 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
   const close = () => {
     panelGeneration.current += 1;
     autoPair.current = false;
+    if (onSetupDone) return onSetupDone();
     setImage(""); setExpires(0); setOpen(false); setReadError(false);
     void call("computerCommand", "close", "").catch(() => {});
   };
@@ -89,7 +93,7 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
       void call("computerCommand", "close", "").catch(() => {});
     };
   }, []);
-  useEffect(() => { if (closing || !settingsOpen) close(); }, [closing, settingsOpen]);
+  useEffect(() => { if (closing || (!onboarding && !settingsOpen)) close(); }, [closing, settingsOpen, onboarding]);
   useEffect(() => {
     if (!open) return;
     const timer = setInterval(() => setNow(Date.now() / 1000), 1000);
@@ -127,9 +131,22 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
   const error = readError ? errors.failed : access?.error ? errors[access.error] ?? errors.failed : "";
   const devices = access?.devices ?? [];
   const reach = reachOf(access);
+  const unavailable = !access || access.blocked || access.error === "unavailable";
+  const canDefer = onboarding && !connected && !access?.enabled;
+  const description = connected ? "setup_pair_ready"
+    : onboarding && !unavailable && !access.enabled ? "setup_pair_consent" : "Use os modelos deste computador no iPhone.";
   // One level of grouping: each Section is one panel of rows. Paired phones are
   // a sibling panel, never a card nested inside the access card.
-  return <><Section title={t("Acesso pelo celular")}>
+  return <>
+  {!onboarding && <>
+  {access?.enabled && <Section title={t("Celulares pareados")}>
+    {devices.length === 0 ? <Notice>{t("Nenhum celular pareado.")}</Notice>
+      : devices.map(device => <Row key={device.id} title={device.name || t("Celular")}>
+        <Button disabled={busy} aria-label={t("Revogar acesso de {name}", { name: device.name || t("Celular") })}
+          onClick={() => void run("computerCommand", "revoke", device.id)}>{t("Revogar")}</Button>
+      </Row>)}
+  </Section>}
+  <Section title={t("Connect iPhone")}>
     <Row title={t("Conectar celular")}
       hint={t("Use os modelos deste computador no iPhone.")}>
       <Button variant={!devices.length && !open ? "primary" : "default"} disabled={!access || access.error === "unavailable" || access.blocked || busy}
@@ -154,24 +171,29 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
     </>}
     {error && <p role="alert" className="error">{t(error)}</p>}
   </Section>
-  {access?.enabled && <Section title={t("Celulares pareados")}>
-    {devices.length === 0 ? <Notice>{t("Nenhum celular pareado.")}</Notice>
-      : devices.map(device => <Row key={device.id} title={device.name || t("Celular")}>
-        <Button disabled={busy} aria-label={t("Revogar acesso de {name}", { name: device.name || t("Celular") })}
-          onClick={() => void run("computerCommand", "revoke", device.id)}>{t("Revogar")}</Button>
-      </Row>)}
-  </Section>}
+  </>}
   <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
-    <DialogPopup className="max-w-lg" bottomStickOnMobile={false}>
-      <DialogHeader><DialogTitle>{t("Conectar celular")}</DialogTitle>
-        <DialogDescription>{t("Use os modelos deste computador no iPhone.")}</DialogDescription></DialogHeader>
-      <div className="computer-pairing" role="region" aria-label={t("Conectar celular")}>
-      {!access?.enabled ? <>
-        <p>{t("Permita que os celulares pareados usem os modelos deste PC.")}</p>
-        <Button variant="primary" disabled={busy} onClick={() => {
-          autoPair.current = true; void run("computerCommand", "enable", "");
-        }}>{t("Ativar acesso e gerar QR")}</Button>
+    <DialogPopup className="max-w-lg" bottomStickOnMobile={false} showCloseButton={!onboarding}>
+      <DialogHeader className={onboarding ? "pe-6" : undefined}>
+        <DialogTitle aria-live="polite">
+          {connected ? <span className="flex items-center gap-2">
+            <CircleCheck size={20} aria-hidden />
+            {t("setup_phone_connected", { name: connected.name || "iPhone" })}
+          </span> : t(onboarding ? "Connect your iPhone" : "Conectar celular")}
+        </DialogTitle>
+        <DialogDescription>{t(description)}</DialogDescription>
+      </DialogHeader>
+      {!connected && <div className="computer-pairing" role="region" aria-label={t("Conectar celular")}>
+      {unavailable || !access.enabled ? <>
+        <p>{t(onboarding || unavailable ? "setup_pair_later" : "Permita que os celulares pareados usem os modelos deste PC.")}</p>
+        <div className="grid gap-2">
+          {!unavailable && <Button variant="primary" disabled={busy} onClick={() => {
+            autoPair.current = true; void run("computerCommand", "enable", "");
+          }}>{t("Ativar acesso e gerar QR")}</Button>}
+          {canDefer && <Button onClick={close}>{t("Not now")}</Button>}
+        </div>
       </> : <>
+        <h3>{t("Scan in Clarify")}</h3>
         <p>{t("No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.")}</p>
         <p className="hint">{reach === "ready" ? t("Use a mesma conta Clarify no iPhone. A rede não importa.")
           : t("Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.")}</p>
@@ -184,8 +206,8 @@ export function ComputerAccess({ controller }: SettingsPageProps) {
       </>}
       {busy && <p role="status"><LoaderCircle className="spin" size={16} />{t("Carregando…")}</p>}
       {error && <p role="alert" className="error">{t(error)}</p>}
-      </div>
-      <DialogFooter><Button onClick={close}>{t("Concluído")}</Button></DialogFooter>
+      </div>}
+      {!canDefer && <DialogFooter><Button onClick={close}>{t("Concluído")}</Button></DialogFooter>}
     </DialogPopup>
   </Dialog></>;
 }

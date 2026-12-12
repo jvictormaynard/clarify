@@ -371,9 +371,10 @@ def _default_local_asr_product() -> LocalASRProductController:
     backend = getattr(adapter, "backend", None)
     installer = getattr(backend, "installer", None)
     if hasattr(adapter, "engines"):
-        from local_asr_catalog import ModelInstaller
+        from local_asr_catalog import LIVE_MODEL, ModelInstaller, apple_silicon
 
-        installer = ModelInstaller("ggml-small", adapter.engines)
+        model = LIVE_MODEL if apple_silicon() else "ggml-small"
+        installer = ModelInstaller(model, adapter.engines)
     return LocalASRProductController(installer=installer, backend=backend)
 
 
@@ -547,7 +548,7 @@ class QmlSettingsController(QObject):
     dictationPermissionsChanged = Signal()
     recordingSetupChanged = Signal()
     _providerValidationFinished = Signal(str, int, bool, object)
-    _localBenchmarkPublished = Signal(str)
+    _localBenchmarkPublished = Signal(object)
     _microphoneTestFinished = Signal(int, bool, object)
     _microphoneLevelPublished = Signal(int, float)
 
@@ -716,13 +717,19 @@ class QmlSettingsController(QObject):
         self._autostart_registry = registry
         self._local_product = local_product or _default_local_asr_product()
         self._local_state: LocalASRProductState = self._local_product.state
-        self._local_profile = "ggml-small"
+        self._local_profile = (
+            "ggml-small"
+            if local_product
+            else getattr(self._local_product.installer, "model", "ggml-small")
+        )
         self._local_device = "cpu"
         self._local_exact_pack = False
         self._local_generation = 0
         self._local_benchmark_busy = False
+        self._local_speed = {}
         self._local_benchmark_detail = ""
         self._local_benchmark_token = None
+        self._supported_speech_models = None
         self._local_devices = [
             {"id": "auto", "label": "Automatic"},
             {"id": "cpu", "label": "CPU"},
@@ -2499,6 +2506,33 @@ class QmlSettingsController(QObject):
     def localAsrCloudRefinement(self, value: bool) -> None:
         self.setLocalAsrCloudRefinement(value)
 
+    @Property("QVariantMap", notify=configChanged)
+    def modelOverview(self):
+        # Reading the overview must not change the selected workflow or load
+        # service catalogs. Keep prompts, endpoints and secrets out of it.
+        overview = {}
+        for scope in (
+            "transcription",
+            "refinement",
+            "local_asr_refinement",
+            "meeting_assistant",
+        ):
+            route = self._config.workflow(scope)
+            service = (
+                self._provider_state(route.provider_id)
+                if route.provider_id
+                in {"openai", "groq", "gemini", "chatgpt", "opencode"}
+                else None
+            )
+            overview[scope] = {
+                "needsConnection": bool(service and not service["configured"]),
+                "provider": self.providerName(route.provider_id),
+                "providerId": route.provider_id,
+                "model": route.model_id,
+                "enabled": route.enabled,
+            }
+        return overview
+
     @Property(str, notify=selectedScopeChanged)
     def selectedScope(self) -> str:
         return self._selected_scope
@@ -3630,41 +3664,65 @@ class QmlSettingsController(QObject):
         if self._local_benchmark_token is not None:
             self._local_benchmark_token.cancel()
 
+    @Property("QVariantMap", notify=providerStateChanged)
+    def localSpeed(self):
+        return self._local_speed
+
     @Slot(result=bool)
     def measureLocalDevice(self):
+        return self.localSupportsGpu and self._measure_speech(calibrate_devices=True)
+
+    @Slot(result=bool)
+    def compareLocalModels(self):
+        return self._measure_speech(compare=True)
+
+    def _measure_speech(self, *, compare=False, calibrate_devices=False):
         if (
-            not self._processing_allowed()
-            or self.localAsrBusy
+            self._account_shutdown
+            or not self._processing_allowed()
+            or self.localAsrStatus != "installed"
             or self._local_benchmark_busy
-            or not self.localSupportsGpu
         ):
             return False
         from local_asr import default_manifest_path
-        from local_asr_catalog import calibrate
+        from local_asr_catalog import calibrate, check_speech_speed, speed_result
 
-        token = CancellationToken()
-        self._local_benchmark_token = token
+        token = self._local_benchmark_token = CancellationToken()
         self._local_benchmark_busy = True
-        self._local_benchmark_detail = (
-            "Measuring installed engines with local sample audio..."
+        self._local_benchmark_detail = ""
+        self._local_speed = {}
+        generation = self._local_generation
+        model, device = self._local_profile, self._local_device
+        language = (
+            self._personal_setup["language"]
+            if self._local_exact_pack
+            else self._config.recognition_language
         )
-        model = self._local_profile
-        audio = default_manifest_path().parent / "assets" / "asr-benchmark.wav"
+        languages = (
+            set(SUPPORTED_INTERFACE_LANGUAGES) if language == "auto" else {language}
+        )
         pool = PROVIDER_REGISTRY.adapter(LOCAL_ASR_PROVIDER_ID).engines
 
         def measure():
+            result = {}
             try:
-                result = calibrate(pool, model, audio, token)
-                from shared.localization import translate
-
-                detail = translate(
-                    "Measured: {engine}. Select Automatic and use this model to apply.",
-                    engine=result["selected"],
-                )
-            except Exception as error:
-                detail = str(error)
+                if calibrate_devices:
+                    audio = (
+                        default_manifest_path().parent / "assets" / "asr-benchmark.wav"
+                    )
+                    calibration = calibrate(pool, model, audio, token)
+                    result = speed_result(
+                        model, calibration["median_ms"][calibration["selected"]]
+                    )
+                else:
+                    result = check_speech_speed(
+                        pool, model, device, languages, token, compare=compare
+                    )
+            except Exception:
+                # A failed performance check must not invalidate a verified install.
+                result = {"error": True}
             try:
-                self._localBenchmarkPublished.emit(detail)
+                self._localBenchmarkPublished.emit((generation, token, result))
             except RuntimeError:
                 pass
 
@@ -3672,10 +3730,17 @@ class QmlSettingsController(QObject):
         self.providerStateChanged.emit()
         return True
 
-    @Slot(str)
-    def _finish_local_benchmark(self, detail):
+    @Slot(object)
+    def _finish_local_benchmark(self, payload):
+        generation, token, result = payload
+        if self._account_shutdown or token is not self._local_benchmark_token:
+            return
         self._local_benchmark_busy = False
-        self._local_benchmark_detail = detail
+        self._local_benchmark_token = None
+        if generation == self._local_generation and not token.cancelled:
+            self._local_speed = result
+            if result.get("error"):
+                self._local_benchmark_detail = "Speed check unavailable"
         self.providerStateChanged.emit()
 
     @Property("QStringList", constant=True)
@@ -3689,6 +3754,18 @@ class QmlSettingsController(QObject):
         from local_asr_catalog import MODELS
 
         return list(MODELS)
+
+    @Property("QStringList", constant=True)
+    def supportedSpeechModels(self):
+        # Only the OS and architecture determine pack support. Never scan model
+        # files or query hardware on the renderer polling path.
+        from local_asr_catalog import MODELS, model_supported
+
+        if self._supported_speech_models is None:
+            self._supported_speech_models = [
+                model for model in MODELS if model_supported(model)
+            ]
+        return self._supported_speech_models
 
     @Property(int, notify=providerStateChanged)
     def localProfileIndex(self):
@@ -3802,6 +3879,8 @@ class QmlSettingsController(QObject):
         self._local_generation += 1
         generation = self._local_generation
         self._local_profile, self._local_device = model, device
+        self._local_speed = {}
+        self._local_benchmark_detail = ""
         self._local_exact_pack = exact_pack
         self._unsubscribe_local_state()
         self._local_product.cancel()
@@ -3815,7 +3894,7 @@ class QmlSettingsController(QObject):
 
     @Slot(result=bool)
     def useLocalAsr(self) -> bool:
-        if self.localAsrStatus != "installed":
+        if self.localBenchmarkBusy or self.localAsrStatus != "installed":
             return False
         self.selectWorkflow(WorkflowScope.TRANSCRIPTION.value)
         self.setRouteProviderId(LOCAL_ASR_PROVIDER_ID)
@@ -4110,7 +4189,7 @@ class QmlSettingsController(QObject):
 
     @Slot(result=bool)
     def removeLocalAsr(self) -> bool:
-        if not self._processing_allowed():
+        if self._local_benchmark_busy or not self._processing_allowed():
             return False
         try:
             self._local_product.remove_async()
@@ -4129,7 +4208,7 @@ class QmlSettingsController(QObject):
 
     @Slot(result=bool)
     def refreshLocalAsr(self) -> bool:
-        if not self._processing_allowed():
+        if self._local_benchmark_busy or not self._processing_allowed():
             return False
         return bool(self._local_product.refresh_async())
 
@@ -4223,14 +4302,16 @@ class QmlSettingsController(QObject):
 
     @Property("QVariantMap", notify=accountStateChanged)
     def accountState(self):
+        providers_ready = (
+            self._social_providers is not None
+            and self._social_provider_scope == self._account.context_stamp()
+        )
         return {
             **self._account.snapshot(),
             "busy": self._account_busy,
             "socialPending": self._account_busy and self._account_social,
-            "socialProviders": self._social_providers or []
-            if self._social_provider_scope is not None
-            and self._social_provider_scope == self._account.context_stamp()
-            else [],
+            "socialProvidersReady": providers_ready,
+            "socialProviders": self._social_providers if providers_ready else [],
             "error": self._account_error,
         }
 
@@ -4792,6 +4873,7 @@ class QmlSettingsController(QObject):
         from local_asr import LocalASRError
         from local_asr_catalog import (
             BATCH_LANGUAGES,
+            SPEECH_PRIORITIES,
             MODELS,
             installer_for,
             recommend_model,
@@ -4831,9 +4913,10 @@ class QmlSettingsController(QObject):
             self._personal_setup_generation += 1
             self._personal_setup["busy"] = False
             self.cancelLocalAsr()
+            self.cancelLocalMeasurement()
             self.personalSetupStateChanged.emit()
             return True
-        if self.personalSetupState["busy"]:
+        if self.personalSetupState["busy"] or self.localBenchmarkBusy:
             return False
         if action == "connect_opencode" and self._provider_state("opencode")["busy"]:
             return False
@@ -4857,10 +4940,19 @@ class QmlSettingsController(QObject):
             if (
                 not isinstance(payload, dict)
                 or set(payload)
-                - {"language", "speechModelId", "textProvider", "textModelId"}
+                - {
+                    "language",
+                    "speechModelId",
+                    "textProvider",
+                    "textModelId",
+                    "priority",
+                }
                 or any(type(v) is not str for v in payload.values())
             ):
                 raise ValueError("Invalid personal setup options.")
+            priority = payload.get("priority", "balanced")
+            if priority not in SPEECH_PRIORITIES:
+                raise ValueError("Invalid speech priority.")
             language = payload.get("language", self._personal_setup["language"])
             if language not in SUPPORTED_LANGUAGES:
                 raise ValueError("Select a supported language.")
@@ -5005,6 +5097,7 @@ class QmlSettingsController(QObject):
                         language,
                         SUPPORTED_INTERFACE_LANGUAGES,
                         token,
+                        priority,
                     )
                     result["requirementsList"] = _local_requirement_lines(
                         result.pop("requirements")
@@ -5041,6 +5134,19 @@ class QmlSettingsController(QObject):
                     product.install_async()
                     self.providerStateChanged.emit()
                 elif action == "recommend":
+                    previous = self._personal_setup["recommendation"]
+                    if (result.get("priority"), result.get("recognitionLanguage")) != (
+                        previous.get("priority"),
+                        previous.get("recognitionLanguage"),
+                    ):
+                        # A timing remains valid. A suggestion depends on the requested goal.
+                        self._local_speed = {
+                            k: v
+                            for k, v in self._local_speed.items()
+                            if k
+                            not in {"count", "alternative", "gainPercent", "incomplete"}
+                        }
+                        self.providerStateChanged.emit()
                     self._personal_setup["recommendation"] = result
                 elif action == "connect_opencode":
                     self._remember_open_code_catalog(result)
@@ -5154,7 +5260,7 @@ class QmlSettingsController(QObject):
                 account = self._account.snapshot()
                 if not account.get("signedIn"):
                     raise ValueError("Entre na conta novamente.")
-            elif mode == "cloud-settings":
+            elif mode in {"cloud-settings", "cloud-practice"}:
                 if not self._requires_cloud_speech_setup():
                     raise ValueError("Escolha uma opção para continuar.")
             elif mode in {"byok", "local"}:
@@ -5208,7 +5314,11 @@ class QmlSettingsController(QObject):
             self.selectProvider("groq")
         self._set_error(None)
         self.saved.emit()
-        if self._practice is not None and mode not in {"meetings", "cloud-settings"}:
+        if self._practice is not None and mode not in {
+            "meetings",
+            "cloud-settings",
+            "cloud-practice",
+        }:
             self._practice.command("open")
         return True
 
@@ -6135,6 +6245,14 @@ class QmlSettingsController(QObject):
                 return
         if isinstance(state, LocalASRProductState):
             self._local_state = state
+            if state.status != "installed":
+                self._local_speed = {}
+                self._local_benchmark_detail = ""
+            elif state.stage == "complete":
+                if state.speed:
+                    self._local_speed = state.speed
+                else:
+                    self._measure_speech()
             for key in tuple(self._model_catalogs):
                 if key[0] == LOCAL_ASR_PROVIDER_ID:
                     self._model_catalogs.pop(key)

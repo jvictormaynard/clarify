@@ -165,12 +165,13 @@ export function HistoryDetailsPanel({ children }: { children: ReactNode }) {
 export function HistoryComparison({ entry, scope, isCurrent }: {
   entry: HistoryEntry; scope: HistoryScope; isCurrent: () => boolean;
 }) {
+  const short = !entry.originalDiffers && !entry.truncated && entry.text.length <= 90 && !entry.text.includes("\n");
   return <div className="history-comparison">
     {!entry.hasOriginal && <p className="hint">{t("O original não está disponível para este registro.")}</p>}
     {entry.hasOriginal && !entry.originalDiffers && <p className="hint">{t("O original e o resultado são iguais.")}</p>}
-    <div className={entry.originalDiffers ? "history-text-columns" : ""}>
+    {!short && <div className={entry.originalDiffers ? "history-text-columns" : ""}>
       {entry.originalDiffers && <HistoryTextReader scope={scope} id={entry.id} field="transcript" isCurrent={isCurrent} />}
       <HistoryTextReader scope={scope} id={entry.id} field="text" isCurrent={isCurrent} />
-    </div>
+    </div>}
   </div>;
 }

@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { useRef, useState } from "react";
-import { LogIn, RefreshCw, UserRound } from "lucide-react";
+import { LogIn, UserRound } from "lucide-react";
 import { Button, Confirm, Field, Section, SettingsDisclosure } from "../components/ui";
 
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -30,7 +30,8 @@ export function AccountPage({ controller }: SettingsPageProps) {
     }
   };
   return <div className="account-page">
-    <p className="hint account-intro">{t("A conta é opcional. Você pode continuar com sua chave ou com os modelos locais deste computador.")}</p>
+    {dirty && <p className="hint" role="status">{t("Save or discard your changes before switching accounts.")}</p>}
+    {!account.signedIn && <p className="hint account-intro">{t("account_sync_hint")}</p>}
     {account.error && <p role="alert" className="error">{t(account.error)}</p>}
     {account.syncError && <p role="alert" className="error">{t(account.syncError)}</p>}
     <fieldset className="account-sections" disabled={accountBusy || dirty}>
@@ -50,9 +51,6 @@ export function AccountPage({ controller }: SettingsPageProps) {
         </SettingsDisclosure>
       </Section> : <>
         <Section className="account-card" title={<><UserRound size={16} aria-hidden="true" /><span className="account-email">{account.email}</span></>}>
-          <p className="hint">{t("setup_account_library")}</p>
-        </Section>
-        <Section className="account-card" title={<><RefreshCw size={16} aria-hidden="true" />{t("Dicionário e snippets")}</>}>
           <p className="hint">{t("Seu dicionário, snippets e novas transcrições da conta são sincronizados automaticamente. Atalhos e chaves permanecem neste computador.")}</p>
           {account.dictionaryConflict && <>
             <p className="hint">{t("A escolha abaixo se aplica somente às palavras ou snippets alterados nos dois dispositivos. As outras alterações serão combinadas.")}</p>
@@ -61,12 +59,9 @@ export function AccountPage({ controller }: SettingsPageProps) {
               <Button onClick={() => command("sync-remote")}>{t("Usar as versões da conta")}</Button>
             </div>
           </>}
+          <Button onClick={() => setConfirmation("logout")}>{t("Sair da conta")}</Button>
         </Section>
         <SettingsDisclosure className="danger-zone" title={t("Zona de perigo")}>
-          <Section title={t("Sessão")}>
-            <p className="hint">{t("Ao sair, o Clarify volta ao dicionário e ao processamento locais. As palavras da conta ficam separadas por conta neste computador.")}</p>
-            <Button onClick={() => setConfirmation("logout")}>{t("Sair da conta")}</Button>
-          </Section>
           <Section title={t("Excluir conta")}>
             <p className="hint">{t("Excluir a conta remove o dicionário, os snippets e o histórico compartilhados e o acesso ao serviço. Esta ação não pode ser desfeita. Os registros locais serão mantidos.")}</p>
             <Button variant="destructive" onClick={() => setConfirmation("delete")}>{t("Excluir conta")}</Button>

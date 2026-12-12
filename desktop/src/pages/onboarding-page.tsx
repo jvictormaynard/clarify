@@ -1,24 +1,25 @@
 import "../styles/onboarding.css";
 import { t } from "../i18n";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, CalendarDays, Check, HardDrive, KeyRound, Mic, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChevronRight, Languages, KeyRound, Mic, MoreHorizontal, Settings2 } from "lucide-react";
+import { DeviceChoice, IPhoneDownload } from "../components/setup-devices";
 import { ClarifyLogo } from "../components/clarify-logo";
-import { Button, Field, Input, Picker, SettingsDisclosure } from "../components/ui";
-import { LanguageWheel } from "../components/language-wheel";
+import { Button, Checkbox, Field, Input, Picker, SettingsDisclosure } from "../components/ui";
+import { LanguageMark } from "../components/language-mark";
+import { SpeechPriority, SpeechSelection, SpeedCheck } from "../components/speech-advice";
+import { speechModelOption, speechModelRequirements } from "../settings/speech-models";
+import { interfaceLanguages } from "../settings/interface-languages";
+import { previousPhase, setupAction, type SetupPhase as Step, type SetupDevice, type SetupPurpose } from "../settings/setup-flow";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription } from "../components/primitives/dialog";
 import { ProviderBrandIcon } from "../components/provider-brand-icon";
-import { AccountSignIn, type SignInStep } from "../components/account-sign-in";
+import { AccountSignIn, useSignInProviders, type SignInStep } from "../components/account-sign-in";
 import { ChatGPTPlan } from "../components/chatgpt-plan";
 import type { SettingsPageProps } from "../settings/use-settings";
 
-const dictationSteps = ["language", "purpose", "account", "speech", "welcome", "text", "install"] as const;
-const cloudSpeechSteps = ["language", "purpose", "account", "speech"] as const;
-const meetingSteps = ["language", "purpose"] as const;
-type Step = typeof dictationSteps[number];
-export type SetupPurpose = "dictation" | "meetings" | "both";
+export type { SetupPurpose } from "../settings/setup-flow";
 const setupFeatures = [
-  { id: "dictation", title: "setup_purpose_dictation", hint: "setup_purpose_dictation_hint", Icon: Mic },
-  { id: "meetings", title: "setup_purpose_meetings", hint: "setup_purpose_meetings_hint", Icon: CalendarDays },
+  { id: "dictation", title: "Dictate text", hint: "setup_purpose_dictation_hint", Icon: Mic },
+  { id: "meetings", title: "Record a meeting", hint: "setup_purpose_meetings_hint", Icon: CalendarDays },
 ] as const;
 function chooseRadio(event: KeyboardEvent<HTMLDivElement>) {
   if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -30,8 +31,8 @@ function chooseRadio(event: KeyboardEvent<HTMLDivElement>) {
   radios[next]?.focus(); radios[next]?.click();
 }
 
-export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup }: SettingsPageProps & {
-  onChoosePurpose: (purpose: SetupPurpose) => void;
+export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }: SettingsPageProps & {
+  onChooseSetup: (purpose: SetupPurpose, device: SetupDevice) => void;
   onCloudSpeechSetup: () => void;
 }) {
   const { state, busy, error, run } = controller;
@@ -45,14 +46,19 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
       void run("accountCommand", action, value);
   };
   const [step, setStep] = useState<Step>("language");
-  const [features, setFeatures] = useState({ dictation: true, meetings: false });
-  const meetingsOnly = features.meetings && !features.dictation;
-  const hasFeature = features.dictation || features.meetings;
+  const [device, setDevice] = useState<SetupDevice>("computer");
+  const needsProviders = device === "iphone" && (step === "devices" || step === "account") &&
+    !account?.signedIn && !account?.pending && !account?.socialPending && !account?.socialProviders?.length;
+  useSignInProviders(needsProviders ? account?.endpoint : undefined);
+  const [syncDetails, setSyncDetails] = useState(false);
+  const [features, setFeatures] = useState({ dictation: false, meetings: false });
+  const purpose: SetupPurpose | null = features.dictation
+    ? features.meetings ? "both" : "dictation"
+    : features.meetings ? "meetings" : null;
   const cloudSpeechSetup = setup?.cloudSpeechSetup === true;
-  const steps: readonly Step[] = meetingsOnly ? meetingSteps : cloudSpeechSetup ? cloudSpeechSteps : dictationSteps;
   const [language, setLanguage] = useState(setup?.language || "auto");
   const [speech, setSpeech] = useState("");
-  const [provider, setProvider] = useState("chatgpt");
+  const [provider, setProvider] = useState("none");
   const [model, setModel] = useState("");
   const preparedProvider = useRef<string | null>(null);
   const setupChoice = ["openai", "groq", "gemini"].includes(provider) ? "openai" : provider;
@@ -64,9 +70,11 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
   const heading = useRef<HTMLHeadingElement>(null);
   const recommendation = setup?.recommendation;
   const speechModel = speech || recommendation?.modelId || "";
-  const speechLabel = speechModel === "ggml-turbo-q5"
-    ? "Whisper Turbo q5"
-    : t(state.localProfiles[speechIds.indexOf(speechModel)] || recommendation?.label || "");
+  const displayLanguages = step === "speech" && !cloudSpeechSetup
+    ? new Intl.DisplayNames([state.uiLanguage || "en"], { type: "language" }) : undefined;
+  const speechOptions = speechIds.flatMap((id, index) =>
+    id === "ggml-small" || id === "ggml-medium" || (state.supportedSpeechModels && !state.supportedSpeechModels.includes(id)) ? [] : [speechModelOption(id, state.localProfiles[index] || id)]);
+  const speechLabel = speechOptions.find(option => option.id === speechModel)?.label ?? recommendation?.label ?? "";
   const usesRecommendation = speechModel === recommendation?.modelId && language === recommendation?.recognitionLanguage;
   const gpuSpeech = usesRecommendation && recommendation.executionDevice.startsWith("cuda:");
   const browsedSpeechMatches = speechIds[state.localProfileIndex] === speechModel;
@@ -84,48 +92,57 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
     (step === "account" && accountBusy) ||
     (["speech", "install"].includes(step) && (state.localAsrBusy || state.localBenchmarkBusy));
   const installed = state.localAsrStatus === "installed" && browsedSpeechMatches;
-  const options = { language, speechModelId: speechModel, textProvider: provider, textModelId: model || selected?.modelId || "" };
+  const priority = recommendation?.priority ?? "balanced";
+  const options = { priority, language, speechModelId: speechModel, textProvider: provider, textModelId: model || selected?.modelId || "" };
   const textReady = provider === "none" || !!(selected?.connected && options.textModelId &&
     (!["chatgpt", "opencode"].includes(provider) || selected.models?.some(item => item.id === options.textModelId)));
   const accountAccepted = step === "account" && !!account?.signedIn;
   useEffect(() => { heading.current?.focus(); heading.current?.closest("main")?.scrollTo({ top: 0 }); }, [step, accountAccepted]);
   const command = (action: "recommend" | "prepare_speech" | "complete" | "connect_opencode" | "cancel" | "reset_text_choice" | "cuda_license", overrides: Partial<typeof options> = {}) =>
     run("personalSetupCommand", action, JSON.stringify({ ...options, ...overrides }));
-  const enterSpeech = async () => {
-    if (!pending && (cloudSpeechSetup || await command("recommend"))) setStep("speech");
+  // Browsing starts a read-only check. Only finish the request that
+  // initiated it, and only after the backend has published the result.
+  const checking = useRef<string | null>(null);
+  useEffect(() => {
+    if (pending || step !== "install" || checking.current !== speechModel) return;
+    checking.current = null;
+    if (installed && !setup?.error) void command("complete");
+  });
+  const verify = async () => {
+    setSaving(true);
+    try {
+      if (!await command("prepare_speech")) return;
+      checking.current = speechModel;
+      setStep("install");
+    } finally { setSaving(false); }
+  };
+  const action = setupAction(step, {
+    needsService: cloudSpeechSetup, editing: provider !== "none",
+    installed, connected: !!selected?.connected, textReady,
+  });
+  const start = async () => {
+    if (!purpose || pending) return;
+    onChooseSetup(purpose, device);
+    if (purpose === "meetings") return run("completeOnboarding", "meetings", "");
+    if (cloudSpeechSetup || await command("recommend")) setStep("speech");
   };
   const next = async () => {
     if (pending) return;
-    if (step === "purpose") {
-      if (!hasFeature) return;
-      onChoosePurpose(meetingsOnly ? "meetings" : features.meetings ? "both" : "dictation");
-      if (meetingsOnly) {
-        await run("completeOnboarding", "meetings", "");
-        return;
-      }
-    }
-    if (step === "account") {
-      await enterSpeech();
-      return;
-    }
-    if (step === "welcome") {
-      if (!await selectText(provider)) return;
-      if (provider === "none") { setStep("install"); return; }
-    }
-    if (step === "speech") {
-      if (cloudSpeechSetup) {
+    switch (action) {
+      case "purpose": return setStep("purpose");
+      case "devices": return purpose && setStep("devices");
+      case "choose": return device === "iphone" ? setStep("account") : start();
+      case "start": return start();
+      case "verify": return command("complete");
+      case "connectSpeech":
         onCloudSpeechSetup();
-        await run("completeOnboarding", "cloud-settings", "");
+        return run("completeOnboarding", "cloud-practice", "");
+      case "selectService":
+        if (await selectText(provider)) setStep("text");
         return;
-      }
-      if (!await command("prepare_speech")) return;
+      case "prepare":
+        if (step === "text" || await selectText(provider)) await verify();
     }
-    if (step === "install") {
-      setSaving(true);
-      try { await command("complete"); } finally { setSaving(false); }
-      return;
-    }
-    setStep(steps[steps.indexOf(step) + 1]);
   };
   const selectText = async (value: string) => {
     if (preparedProvider.current === value) return true;
@@ -148,75 +165,133 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
     ? selected?.connected ? "Atualizar modelos" : selected?.runtimeInstalled ? "setup_connect_free" : "setup_install_opencode"
     : selected?.connected ? "setup_manage_connection" : "setup_connect";
   const skipText = async () => {
-    if (!pending && await selectText("none")) setStep("install");
+    if (!pending && await selectText("none")) await verify();
   };
-  const titles: Record<Step, string> = { welcome: "setup_choose_rewriting", language: "setup_choose_language", purpose: "setup_choose_purpose", account: "setup_clarify_account", speech: cloudSpeechSetup ? "setup_cloud_speech_title" : "setup_speech", text: provider === "opencode" ? "setup_free_models_title" : provider === "chatgpt" ? "setup_subscription_title" : "setup_connect_plan", install: "setup_install" };
+  const titles: Record<Step, string> = { language: "setup_choose_language", welcome: "setup_choose_rewriting", purpose: "setup_choose_purpose", devices: "Where will you use Clarify?", account: accountAccepted ? "You’re signed in" : "Sign in or create an account", speech: cloudSpeechSetup ? "setup_cloud_speech_title" : "Prepare dictation", text: provider === "opencode" ? "setup_free_models_title" : provider === "chatgpt" ? "setup_subscription_title" : "setup_connect_plan", install: "setup_install" };
   return <main className="onboarding onboarding-page onboarding-flow personal-setup" data-step={step}>
     <div className="onboarding-content">
-      <div className="setup-progress" role="progressbar" aria-label={t("setup_progress")}
-        aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={steps.indexOf(step) + 1}>
-        {steps.map((item, index) => <span key={item} aria-hidden="true" data-active={item === step} data-complete={index < steps.indexOf(step)} />)}
-      </div>
       <div className="onboarding-heading">
         {step === "language" && <div className="setup-brand"><ClarifyLogo size={36} /><span>Clarify</span></div>}
         <h1 ref={heading} tabIndex={-1}>{t(titles[step])}</h1>
-        <p className="hint">{t({ welcome: "setup_rewriting_hint", language: "setup_interface_hint", purpose: "setup_purpose_hint", account: "setup_clarify_account_hint", speech: cloudSpeechSetup ? "setup_cloud_speech_hint" : "setup_speech_hint", text: provider === "opencode" ? "setup_free_models_hint" : provider === "chatgpt" ? "setup_subscription_hint" : "setup_connect_hint", install: "setup_install_hint" }[step])}</p>
+        <p className="hint">{t({ purpose: "setup_purpose_hint", devices: "You can connect another device anytime.", language: "setup_interface_hint", welcome: "setup_rewriting_hint", account: accountAccepted ? "setup_phone_signed_in" : "setup_phone_account", speech: cloudSpeechSetup ? "setup_cloud_speech_hint" : "setup_location", text: provider === "opencode" ? "setup_free_models_hint" : provider === "chatgpt" ? "setup_subscription_hint" : "setup_connect_hint", install: "setup_install_hint" }[step])}</p>
       </div>
       <div className="setup-body">
         {step !== "text" && (error || setup?.error) && <p className="error setup-error" role="alert">{t(error || setup?.error || "")}</p>}
-        {step === "language" && <LanguageWheel value={state.uiLanguage || "en"} disabled={pending} onChange={value => void run("personalSetupCommand", "interface_language", JSON.stringify({ interfaceLanguage: value }))} />}
+        {step === "language" && <div className="setup-languages" role="group" aria-label={t("App language")}
+          onKeyDown={event => {
+            const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+            if (!keys.includes(event.key)) return;
+            event.preventDefault();
+            const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+            const current = buttons.indexOf(event.target as HTMLButtonElement);
+            const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+              : current + (event.key === "ArrowDown" ? 1 : -1);
+            buttons[next]?.focus();
+          }}>
+          {interfaceLanguages.map(item => {
+            const active = (state.uiLanguage || "en").startsWith(item.id);
+            return <Button key={item.id} variant="ghost" aria-pressed={active} aria-disabled={pending}
+              onClick={() => {
+                if (!active && !pending) void run("personalSetupCommand", "interface_language", JSON.stringify({ interfaceLanguage: item.id }));
+              }}>
+              <LanguageMark code={item.id} /><span lang={item.id}>{item.label}</span>
+              {active && <Check size={18} aria-hidden />}
+            </Button>;
+          })}
+        </div>}
         {step === "purpose" && <div className="setup-choice-list" role="group" aria-label={t("setup_choose_purpose")}>
           {setupFeatures.map(({ id, title, hint, Icon }) => <label key={id} className="setup-choice">
             <span className="setup-provider-brand"><Icon size={20} aria-hidden="true" /></span>
-            <span><strong>{t(title)}</strong><small id={`setup-feature-${id}-hint`}>{t(hint)}</small></span>
-            <input className="setup-feature-checkbox" type="checkbox" checked={features[id]} disabled={pending}
-              aria-label={t(title)} aria-describedby={`setup-feature-${id}-hint`}
-              onChange={event => {
+            <span><strong>{t(title)}</strong><small id={hint}>{t(hint)}</small></span>
+            <Checkbox aria-label={t(title)} aria-describedby={hint} disabled={pending}
+              checked={features[id]} onChange={event => {
                 const checked = event.currentTarget.checked;
-                setFeatures(previous => ({ ...previous, [id]: checked }));
+                setFeatures(current => ({ ...current, [id]: checked }));
               }} />
           </label>)}
         </div>}
-        {step === "account" && <div className="setup-account-form">
-          {account?.error && <p className="error setup-error" role="alert">{t(account.error)}</p>}
-          {account?.signedIn ? <p className="hint" role="status">{account.email}</p> : account ? <>
-            {!account.endpoint && <p className="hint">{t("O serviço ainda não está configurado nesta versão. Os modos locais e com chave própria continuam disponíveis.")}</p>}
-            <AccountSignIn account={account} command={accountCommand} busy={accountBusy}
-              onStepChange={setAccountStep} onContinueWithoutAccount={() => void enterSpeech()} />
-            {account.socialPending && <Button disabled={controller.accountPending}
-              onClick={() => accountCommand("cancel-social")}>{t("Cancelar")}</Button>}
-          </> : <Button onClick={() => void enterSpeech()}>{t("Continuar sem conta")}</Button>}
+        {step === "devices" && <DeviceChoice device={device} onChange={setDevice} disabled={pending} />}
+        {step === "account" && <div className={accountAccepted ? "setup-phone signed-in" : "setup-phone"}>
+          <IPhoneDownload />
+          <div className="setup-account-form">
+            {account?.error && <p className="error setup-error" role="alert">{t(account.error)}</p>}
+            {account?.signedIn ? <p className="setup-identity" role="status"><Check aria-hidden size={16} />{account.email}</p> : account?.endpoint ? <>
+              <p className="hint setup-privacy">{t("setup_sync_notice")}{" "}
+                <Button variant="text" aria-haspopup="dialog" onClick={() => setSyncDetails(true)}>{t("What syncs?")}</Button>
+              </p>
+              <Dialog open={syncDetails} onOpenChange={setSyncDetails}>
+                <DialogPopup bottomStickOnMobile={false}>
+                  <DialogHeader>
+                    <DialogTitle>{t("What syncs?")}</DialogTitle>
+                    <DialogDescription>{t("account_sync_hint")}</DialogDescription>
+                  </DialogHeader>
+                </DialogPopup>
+              </Dialog>
+              <AccountSignIn account={account} command={accountCommand} busy={pending} phone
+                onStepChange={setAccountStep} onContinueWithoutAccount={() => void start()} />
+              {account.socialPending && <Button disabled={controller.accountPending}
+                onClick={() => accountCommand("cancel-social")}>{t("Cancelar")}</Button>}
+            </> : <>
+              <p className="hint">{t("setup_phone_offline")}</p>
+              <Button disabled={pending} onClick={() => void start()}>{t("Use on the same Wi-Fi")}</Button>
+            </>}
+          </div>
         </div>}
         {step === "welcome" && <div className="setup-choice-list" role="radiogroup" onKeyDown={chooseRadio} aria-label={t("setup_choose_rewriting")}>
           {[
+            { id: "none", title: "Keep my words", hint: "setup_raw_hint", icon: () => <Mic aria-hidden="true" size={20} /> },
             { id: "opencode", title: "setup_free_choice", hint: "setup_free", icon: () => <ProviderBrandIcon provider="OpenCode" /> },
             { id: "chatgpt", title: "setup_subscription_choice", hint: "setup_subscription", icon: () => <ProviderBrandIcon provider="ChatGPT" /> },
             { id: "openai", title: "setup_personal_choice", hint: "setup_key_hint", icon: () => <KeyRound aria-hidden="true" size={20} /> },
-            { id: "none", title: "setup_raw", hint: "setup_raw_hint", icon: () => <Mic aria-hidden="true" size={20} /> },
           ].map(({ id, title, hint, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={setupChoice === id} disabled={pending}
             className="setup-choice" onClick={() => setProvider(id === "openai" && setupChoice === "openai" ? provider : id)}><span className="setup-provider-brand"><Icon /></span><span><strong>{t(title)}</strong><small>{t(hint)}</small></span><span className="setup-radio" aria-hidden="true">{setupChoice === id && <Check size={12} />}</span></button>)}
         </div>}
         {step === "speech" && !cloudSpeechSetup && <>
-          <Picker label={t("setup_languages")} value={language} options={state.languages.map(id => ({ id, label: id === "auto" ? t("setup_auto_language") : new Intl.DisplayNames([state.uiLanguage || "en"], { type: "language" }).of(id) || id }))}
-            onChange={async id => { if (id !== language && await command("recommend", { language: id })) setLanguage(id); }} disabled={pending} />
-          <div className="setup-recommendation setup-speech-card">
-            {usesRecommendation && !recommendation.lowDisk && <span className="badge">{t("setup_recommended")}</span>}
-            <h2>{speechLabel}</h2>
-            <p>{t("setup_location")}</p>
-            {usesRecommendation && <p>{t(recommendation.reason, recommendation.reasonValues)}</p>}
-            {usesRecommendation && !recommendation.installed && <p className="hint setup-model-download"><HardDrive aria-hidden="true" size={15} />{t("setup_download", { v0: Math.ceil(recommendation.downloadBytes / 1024 / 1024) })}</p>}
-            {speech && !usesRecommendation && <p className="hint">{t("setup_cpu_device")}{speechRequirements[0] && ` · ${speechRequirements[0]}`}</p>}
+          <div className="speech-preferences">
+            <div className="speech-model">
+              <Picker label={t("setup_speech_model")} value={speechModel} options={speechOptions} disabled={pending}
+                onChange={async id => {
+                  if (id !== speechModel && await command("prepare_speech", { speechModelId: id }))
+                    setSpeech(id === recommendation?.modelId ? "" : id);
+                }}
+                renderValue={option => <SpeechSelection label={option.label}
+                  recommendation={usesRecommendation ? recommendation : undefined}
+                  detail={usesRecommendation ? recommendation.installed ? t("Installed")
+                    : t("{size} MiB download", { size: Math.ceil(recommendation.downloadBytes / 1048576) })
+                    : installed ? t("Installed") : option.description} />} />
+            </div>
+            <div className="speech-row">
+              <Languages size={17} aria-hidden /><span>{t("Spoken language")}</span>
+              <Picker label={t("Spoken language")} value={language}
+                options={state.languages.map(id => ({ id, label: id === "auto" ? t("Automatic") : displayLanguages?.of(id) || id }))}
+                onChange={async id => { if (id !== language && await command("recommend", { language: id })) setLanguage(id); }} disabled={pending} />
+            </div>
+            <div className="speech-row">
+              <Settings2 size={17} aria-hidden /><span>{t("Editing")}</span>
+              <Button variant="ghost" aria-label={t("Set up editing")} aria-describedby="setup-editing-value" disabled={pending} onClick={() => setStep("welcome")}>
+                <span id="setup-editing-value">{provider === "none" ? t("Keep my words") : selected?.label}</span><ChevronRight size={16} aria-hidden />
+              </Button>
+            </div>
           </div>
-          {usesRecommendation && recommendation.lowMemory && <p className="hint">{t("setup_recommend_low_memory", { v0: recommendation.availableRamMiB ?? 0 })}</p>}
-          {usesRecommendation && recommendation.lowDisk && <p className="hint">{t("setup_recommend_low_disk")}</p>}
-          <SettingsDisclosure title={t("setup_alternatives")} className="setup-model-options">
-            <Picker label={t("setup_speech_model")} value={speechModel} options={state.localProfiles.map((label, index) => ({ id: speechIds[index], label })).filter(option => !!option.id && !["ggml-small", "ggml-medium"].includes(option.id))} disabled={pending} onChange={async id => { if (await command("prepare_speech", { speechModelId: id })) setSpeech(id === recommendation?.modelId ? "" : id); }} />
-            <p className="hint">{speechRequirements.join(" · ")}</p>
+          {usesRecommendation && recommendation.lowMemory && <p className="hint" role="status">{t("setup_recommend_low_memory", { v0: recommendation.availableRamMiB ?? 0 })}</p>}
+          {usesRecommendation && recommendation.lowDisk && <p className="hint" role="status">{t("setup_recommend_low_disk")}</p>}
+          {/* Animating the height moves the centered picker while its menu measures the space below it. */}
+          <SettingsDisclosure title={t("Model details")} className="setup-model-options" animate={false}>
+            <SpeechPriority value={priority} disabled={pending} onChange={id => void command("recommend", { priority: id })} />
+            {speech && !usesRecommendation && recommendation?.recognitionLanguage === language &&
+              <Button disabled={pending} onClick={() => setSpeech("")}>
+                {t("setup_recommended")} · {speechModelOption(recommendation.modelId, recommendation.label).label}
+              </Button>}
+            {priority === "live" && recommendation?.modelId !== "nemotron-3.5-streaming" &&
+              <p role="status">{t("Live text is unavailable on this computer.")}</p>}
+            {usesRecommendation && <p>{t(recommendation.reason, recommendation.reasonValues)}</p>}
             {speechDescription && <p className="hint">{t(speechDescription)}</p>}
+            <ul>{speechModelRequirements(speechRequirements).map(item => <li key={item}>{item}</li>)}</ul>
             <Button variant="text" disabled={pending} onClick={() => void command("recommend")}>{t("setup_check_again")}</Button>
           </SettingsDisclosure>
         </>}
         {step === "text" && <>
+          <p className="hint">{t("Only text goes to {service}. Usage limits or fees may apply.", { service: selected?.label || provider })}</p>
           <div className="setup-provider-section">
             <p className="setup-field-label" id="setup-provider-label">{t("setup_text_service")}</p>
             <div className="setup-provider-list" role="group" aria-labelledby="setup-provider-label">
@@ -228,9 +303,7 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
                   </span>
                   <span><strong>{option.id === "openai" ? "OpenAI" : t(option.label)}</strong><small>{t(option.connected ? "setup_connected" : option.id === "opencode" && !option.runtimeInstalled ? "setup_runtime_needed" : "setup_not_connected")}</small></span>
                 </div>
-                {option.id === "opencode" && !option.runtimeInstalled && !option.connected
-                  ? <Button className="setup-provider-action" disabled={pending} aria-label={t("setup_install_opencode")} onClick={() => void connectText()}>{t("setup_provider_download")}</Button>
-                  : option.connected && <Button className="setup-provider-action" disabled={pending} onClick={() => void connectText()}>{t(connectionAction)}</Button>}
+                {option.connected && <Button className="setup-provider-action" disabled={pending} onClick={() => void connectText()}>{t(connectionAction)}</Button>}
               </div>)}
             </div>
             {setupChoice === "openai" && <Button className="setup-more" variant="text" disabled={pending} onClick={() => { setSearch(""); setMoreOpen(true); }}><MoreHorizontal size={16} aria-hidden="true" />{t("setup_more_providers")}</Button>}
@@ -271,21 +344,34 @@ export function OnboardingPage({ controller, onChoosePurpose, onCloudSpeechSetup
           </Dialog>
         </>}
         {step === "install" && <>
-          <div className="setup-recommendation"><h2>{speechLabel}</h2><p>{gpuSpeech ? t(recommendation.reason, recommendation.reasonValues) : t("setup_cpu_device")}</p><p className="hint">{provider === "none" ? t("setup_raw") : `${selected?.label} · ${options.textModelId}`}</p></div>
-          <p role="status">{t(state.localAsrDetail || (installed ? "setup_ready" : "setup_needs_install"))}</p>
+          <div className="setup-recommendation">
+            <SpeechSelection label={speechLabel} recommendation={usesRecommendation ? recommendation : undefined}
+              detail={installed ? t("Installed") : gpuSpeech ? "GPU" : "CPU"} />
+            <div className="setup-review-row">
+              <span>{t("Editing")}</span>
+              <span>{provider === "none" ? t("Keep my words") : `${selected?.label} · ${options.textModelId}`}</span>
+            </div>
+            {installed && <SpeedCheck controller={controller} setup />}
+          </div>
+          {usesRecommendation && !installed && <p className="hint">{t("setup_download", { v0: Math.ceil(recommendation.downloadBytes / 1024 / 1024) })}</p>}
+          {!installed && !setup?.error && <p role="status">{t(state.localAsrDetail || "setup_needs_install")}</p>}
           {gpuSpeech && !installed && <Button variant="text" onClick={() => void command("cuda_license")}>{t("setup_cuda_license")}</Button>}
           {state.localAsrBusy && <progress aria-label={t("setup_install")} max={1} value={state.localAsrProgress > 1 ? state.localAsrProgress / 100 : state.localAsrProgress} />}
           {!pending && !installed && <Button variant="primary" onClick={() => void run("installLocalAsr")}>{t(setup?.error ? "setup_retry_install" : "setup_download_install")}</Button>}
         </>}
       </div>
       <div className="onboarding-flow-actions setup-footer">
-        {setup?.busy ? <Button onClick={() => state.chatgptState?.busy ? void run("chatgptCommand", "cancel", "") : void command("cancel")}>{t("Cancelar")}</Button> : step === "text" && selected && !selected.connected
-          ? <Button variant="primary" disabled={pending} onClick={() => void connectText()}>{t(provider === "opencode" && !selected.runtimeInstalled ? "setup_connect" : connectionAction)}</Button>
+        {setup?.busy ? <Button onClick={() => {
+          checking.current = null;
+          if (state.chatgptState?.busy) void run("chatgptCommand", "cancel", "");
+          else void command("cancel");
+        }}>{t("Cancelar")}</Button> : action === "connectText"
+          ? <Button variant="primary" disabled={pending} onClick={() => void connectText()}>{t(connectionAction)}</Button>
           : step === "speech" && !cloudSpeechSetup && !speech && !usesRecommendation
           ? <Button variant="primary" disabled={pending} onClick={() => void command("recommend")}>{t("setup_check_again")}</Button>
-          : (step !== "account" || account?.signedIn) && (step !== "install" || installed) && (step !== "text" || textReady) && <Button variant="primary" disabled={pending || !setup || (step === "purpose" && !hasFeature)} onClick={() => void next()}>{t(step === "install" ? "setup_practice" : step === "speech" && cloudSpeechSetup ? "Modelos e serviços" : "Continuar")}</Button>}
-        {step !== "language" && (step !== "account" || account?.signedIn || accountStep === "methods") && <Button variant={step === "text" ? "default" : "text"} disabled={pending} onClick={() => setStep(step === "install" && provider === "none" ? "welcome" : steps[steps.indexOf(step) - 1])}>{step !== "text" && <ArrowLeft size={16} />}{t("Voltar")}</Button>}
-        {step === "text" && provider !== "none" && !setup?.busy && <Button variant="text" disabled={pending} onClick={() => void skipText()}>{t("setup_skip_text")}</Button>}
+          : (step !== "account" || account?.signedIn) && action !== "download" && action !== "chooseModel" && <Button variant="primary" disabled={pending || !setup || (action === "devices" && !purpose)} onClick={() => void next()}>{t(action === "connectSpeech" ? "Modelos e serviços" : action === "prepare" || action === "verify" ? "Try dictation" : "Continuar")}</Button>}
+        {step !== "language" && (step !== "account" || accountAccepted || !account?.endpoint || accountStep === "methods") && <Button variant={step === "text" ? "default" : "text"} disabled={pending} onClick={() => setStep(previousPhase(step, provider !== "none", device))}>{step !== "text" && <ArrowLeft size={16} />}{t("Voltar")}</Button>}
+        {step === "text" && provider !== "none" && !setup?.busy && <Button variant="text" disabled={pending} onClick={() => void skipText()}>{t("Continue without editing")}</Button>}
       </div>
     </div>
   </main>;

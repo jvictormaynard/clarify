@@ -1080,7 +1080,7 @@ def main(argv: list[str] | None = None) -> int:
     settings.bindComputer(runtime.computer)
     runtime.computer.initialize()
     resume_practice = macos and settings.onboardingPracticePending
-    if resume_practice:
+    if resume_practice and not settings.recordingSetup.get("message"):
         settings.practiceCommand("open")
     web_settings.start(visible=not start_hidden or resume_practice)
     app.setQuitOnLastWindowClosed(False)

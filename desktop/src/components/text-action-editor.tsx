@@ -68,6 +68,14 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
             <Section title={t("Ação de texto")}>
               <Field title={t("Nome da ação")} value={actionDisplayName(editor.action)} maxLength={80} autoFocus
                 onChange={event => a.change({ name: event.target.value })} placeholder={t("Ex.: Resumir em tópicos")} />
+            </Section>
+            <Section title={t("Instruções")} grouped={false}>
+              <label className="sr-only" htmlFor={promptId}>{t("Instruções da ação")}</label>
+              <TextArea id={promptId} aria-describedby={`${promptId}-hint`} className="prompt min-h-48" value={editor.action.prompt}
+                onChange={event => a.change({ prompt: event.target.value })} placeholder={t("Descreva o que deve mudar no texto e o que deve ser preservado.")} />
+              <p id={`${promptId}-hint`} className="hint">{t("Até 8 KiB. O texto será tratado como conteúdo da ação.")}</p>
+            </Section>
+            <Section>
               <Toggle title={t("Ativar ação")} checked={editor.action.enabled} onChange={enabled => a.change({ enabled })} />
               <Row title={t("Atalho")} hint={a.capturing && isMacDesktop()
                 ? t(c.state.inputMonitoringStatus === "request" || c.state.inputMonitoringStatus === "settings"
@@ -93,13 +101,8 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
                     options={[{ id: "default", label: t("Padrão do texto") }, ...profiles.filter(profile => profile.id !== "default").map(profile => ({ id: profile.id, label: profile.managed ? t("Conta Clarify") : profileName(profile.id) }))]}
                     onChange={processingProfileId => a.change({ processingProfileId })} />
                 </Row>
+                {profile && !profile.managed && profile.sourceScope !== "refinement" && <Button variant="text" onClick={() => c.textProfileEditor.open(profile)}>{t("Editar perfil")}</Button>}
               </SettingsDisclosure>
-            </Section>
-            <Section title={t("Instruções")} grouped={false}>
-              <label className="sr-only" htmlFor={promptId}>{t("Instruções da ação")}</label>
-              <TextArea id={promptId} aria-describedby={`${promptId}-hint`} className="prompt min-h-48" value={editor.action.prompt}
-                onChange={event => a.change({ prompt: event.target.value })} placeholder={t("Descreva o que deve mudar no texto e o que deve ser preservado.")} />
-              <p id={`${promptId}-hint`} className="hint">{t("Até 8 KiB. O texto será tratado como conteúdo da ação.")}</p>
             </Section>
             </>}
             <Section title={a.using ? t("Texto de entrada") : t("Testar ação")} grouped={false}>
@@ -110,7 +113,7 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
               <TextArea id={sampleId} className="min-h-24" autoFocus={a.using} value={a.sample} onChange={event => a.setSample(event.target.value)}
                 placeholder={a.using ? t("Cole o texto que você quer transformar.") : t("Cole um texto de exemplo.")} />
               <Row title={t("Idioma de saída")}><Picker label={t("Idioma de saída")}
-                value={a.sampleLanguage} options={[{ id: "auto", label: t("Idioma original") }, ...textActionLanguages]} onChange={a.setSampleLanguage} /></Row>
+                value={a.sampleLanguage} options={[{ id: "auto", label: t("Keep original language") }, ...textActionLanguages]} onChange={a.setSampleLanguage} /></Row>
               <div className="inline-actions"><Button loading={a.previewing} variant={a.using ? "primary" : "default"} disabled={(a.using && unavailable) || editor.isNew || a.dirty || a.refreshing || !!a.conflict || !a.sample.trim() || contextChanged} onClick={() => void a.test()}>{a.using ? t("Executar ação") : t("Test")}</Button>
                 {a.previewing && <Button onClick={a.cancelPreview}>{t("Cancelar")}</Button>}</div>
               {a.dirty && <p className="hint">{t("Salve a ação para testar as instruções.")}</p>}

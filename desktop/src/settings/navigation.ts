@@ -14,8 +14,8 @@ export const getMainPages = () => [
 ] as const;
 
 export const getSettingsSections = () => [
-  { id: "dictation", label: t("Geral"), icon: Mic, group: "settings" },
-  { id: "general", label: t("Sistema"), icon: Settings2, group: "settings" },
+  { id: "dictation", label: t("Ditado"), icon: Mic, group: "settings" },
+  { id: "general", label: t("App"), icon: Settings2, group: "settings" },
   { id: "devices", label: t("Dispositivos"), icon: Smartphone, group: "settings" },
   { id: "models", label: t("Modelos e serviços"), icon: Cpu, group: "settings" },
   { id: "privacy", label: t("Dados e privacidade"), icon: Shield, group: "settings" },
@@ -51,9 +51,9 @@ export const reviewScopes = ["refinement", "local_asr_refinement"] as const;
 export type ReviewScope = typeof reviewScopes[number];
 export const dictationModelScopes = ["transcription", ...reviewScopes, "meeting_assistant"] as const;
 
-export type ModelsTab = "services" | "transcription" | "review" | "assistant" | "profiles";
+export type ModelsTab = "overview" | "local" | "services" | "transcription" | "review" | "assistant" | "profiles";
 export type ModelsView =
-  | { tab: "services" | "profiles" }
+  | { tab: "overview" | "local" | "services" | "profiles" }
   | { tab: "transcription"; scope: "transcription" }
   | { tab: "review"; scope: ReviewScope }
   | { tab: "assistant"; scope: "meeting_assistant" };

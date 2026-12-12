@@ -18,7 +18,7 @@ ApplicationWindow {
     color: theme.card
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     onClosing: function(close) { close.accepted = false; if (!audioBatch.running) workflow.closeFiles() }
-    Theme { id: theme }
+    Theme { id: theme; dim: subtleText; fieldFontSize: 12 }
     Item {
         id: filesPage
         anchors.fill: parent
@@ -208,7 +208,7 @@ ApplicationWindow {
                               ? qsTr("Transcribing selected files")
                               : qsTr("Select local files to transcribe")
                         color: theme.dim
-                        font.pixelSize: 10
+                        font.pixelSize: 12
                     }
                 }
 
@@ -239,7 +239,7 @@ ApplicationWindow {
                 Label {
                     text: qsTr("Route")
                     color: theme.dim
-                    font.pixelSize: 10
+                    font.pixelSize: 12
                 }
 
                 SearchSelect {
@@ -258,7 +258,7 @@ ApplicationWindow {
                 Label {
                     text: qsTr("Provider")
                     color: theme.dim
-                    font.pixelSize: 10
+                    font.pixelSize: 12
                 }
 
                 SearchSelect {
@@ -277,7 +277,7 @@ ApplicationWindow {
                 Label {
                     text: qsTr("Model")
                     color: theme.dim
-                    font.pixelSize: 10
+                    font.pixelSize: 12
                 }
 
                 SearchSelect {
@@ -303,7 +303,7 @@ ApplicationWindow {
                     visible: filesPage.manualBatchModel
                     text: qsTr("Model ID")
                     color: theme.dim
-                    font.pixelSize: 10
+                    font.pixelSize: 12
                 }
                 SettingsField {
                     id: batchModelField
@@ -338,9 +338,10 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     text: audioBatch.selectedFiles.length === 0
                           ? qsTr("No files selected")
-                          : audioBatch.selectedFiles.length + " file(s) selected"
+                          : filesPage.batchExecution === "local" ? qsTr("Audio stays on this computer")
+                          : qsTr("Audio goes to %1").arg(settings.providerName(filesPage.batchProviderId))
                     color: theme.secondaryText
-                    font.pixelSize: 10
+                    font.pixelSize: 12
                     elide: Text.ElideRight
                 }
             }
@@ -351,13 +352,47 @@ ApplicationWindow {
                 clip: true
 
                 ScrollView {
+                    id: batchScroll
+                    contentWidth: availableWidth
                     anchors.fill: parent
                     anchors.margins: 6
                     clip: true
 
                     Column {
-                        width: parent.width
+                        width: batchScroll.availableWidth
                         spacing: 4
+
+                        Repeater {
+                            model: audioBatch.results.length ? [] : audioBatch.selectedFiles
+                            delegate: RowLayout {
+                                required property int index
+                                required property string modelData
+                                readonly property string fileName: modelData.split(/[\\/]/).pop()
+                                width: parent.width
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: parent.fileName
+                                    textFormat: Text.PlainText
+                                    color: theme.text
+                                    font.pixelSize: 13
+                                    elide: Text.ElideMiddle
+                                }
+                                AppButton {
+                                    text: qsTr("Remove")
+                                    Accessible.name: qsTr("Remove %1").arg(parent.fileName)
+                                    theme: root.visualTheme
+                                    enabled: !audioBatch.running
+                                    quiet: true
+                                    Layout.preferredWidth: 74
+                                    Layout.preferredHeight: 28
+                                    onClicked: {
+                                        let paths = audioBatch.selectedFiles.slice()
+                                        paths.splice(parent.index, 1)
+                                        audioBatch.setSelectedFiles(paths)
+                                    }
+                                }
+                            }
+                        }
 
                         Repeater {
                             model: audioBatch.results
@@ -413,7 +448,7 @@ ApplicationWindow {
                                         Layout.preferredHeight: 22
                                         text: fileResultRow.modelData.name
                                         color: theme.text
-                                        font.pixelSize: 10
+                                        font.pixelSize: 12
                                         elide: Text.ElideMiddle
                                     }
 
@@ -447,7 +482,7 @@ ApplicationWindow {
                                             text: fileResultRow.modelData.text
                                             readOnly: true
                                             color: theme.secondaryText
-                                            font.pixelSize: 10
+                                            font.pixelSize: 12
                                             Accessible.name: qsTr("Transcript for ")
                                                               + fileResultRow.modelData.name
                                         }
@@ -494,7 +529,7 @@ ApplicationWindow {
                         }
 
                         Label {
-                            property bool fadeShown: audioBatch.results.length === 0
+                            property bool fadeShown: !audioBatch.selectedFiles.length && !audioBatch.results.length
                             visible: fadeShown || opacity > 0.001
                             opacity: fadeShown ? 1.0 : 0.0
                             Behavior on opacity {
@@ -506,7 +541,7 @@ ApplicationWindow {
                             width: parent.width
                             text: qsTr("Your selected files will appear here.")
                             color: theme.dim
-                            font.pixelSize: 10
+                            font.pixelSize: 12
                             horizontalAlignment: Text.AlignHCenter
                         }
                     }
@@ -526,7 +561,7 @@ ApplicationWindow {
                 }
                 text: qsTr(audioBatch.lastError)
                 color: theme.secondaryText
-                font.pixelSize: 10
+                font.pixelSize: 12
                 wrapMode: Text.WordWrap
             }
 
@@ -535,13 +570,17 @@ ApplicationWindow {
                 spacing: 5
 
                 AppButton {
-                    text: qsTr("Start")
+                    text: audioBatch.selectedFiles.length === 1 ? qsTr("Transcribe 1 file")
+                          : audioBatch.selectedFiles.length ? qsTr("Transcribe %1 files").arg(audioBatch.selectedFiles.length)
+                          : qsTr("Transcribe")
+                    visible: !audioBatch.running
+                    primary: true
                     theme: root.visualTheme
                     enabled: !audioBatch.running
                              && audioBatch.selectedFiles.length > 0
-                    Layout.preferredWidth: 54
-                    Layout.preferredHeight: 26
-                    Accessible.name: qsTr("Start audio transcription")
+                    Layout.preferredWidth: 148
+                    Layout.preferredHeight: 30
+                    Accessible.name: text
                     onClicked: filesPage.startBatch()
                 }
 
@@ -549,6 +588,7 @@ ApplicationWindow {
                     text: qsTr("Cancel")
                     theme: root.visualTheme
                     quiet: true
+                    visible: audioBatch.running
                     enabled: audioBatch.running
                     Layout.preferredWidth: 58
                     Layout.preferredHeight: 26
@@ -560,7 +600,8 @@ ApplicationWindow {
                     text: qsTr("Retry")
                     theme: root.visualTheme
                     quiet: true
-                    enabled: !audioBatch.running && audioBatch.canRetry
+                    visible: !audioBatch.running && audioBatch.canRetry
+                    enabled: visible
                     Layout.preferredWidth: 52
                     Layout.preferredHeight: 26
                     Accessible.name: qsTr("Retry failed audio files")

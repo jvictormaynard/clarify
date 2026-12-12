@@ -76,7 +76,7 @@ export function MeetingWindow() {
         void electron()?.window("closeMeeting", id).catch(() => {});
       }}
       openSetup={() => void electron()?.window("meetingSetup").catch(() => setError("model_required"))}
-      openModels={() => void electron()?.window("meetingModels").catch(() => setError("summary_setup"))} />}
+      openModels={target => void electron()?.window("meetingModels", target).catch(() => setError("summary_setup"))} />}
     <MeetingQuitDialog />
   </main>;
 }

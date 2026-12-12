@@ -18,6 +18,20 @@ Automatic language detection recommends models that cover all five languages in
 the setup picker. Base remains a fallback. A separate warning reports low
 available memory at the time of the check. Users can choose another model.
 
+The same check is available in Settings under Models and services, Local models.
+Balanced uses the order above. Accuracy tries Parakeet first when eligible.
+Speed tries the NVIDIA pack first, then Granite for a compatible language.
+Live text tries Nemotron first. On Apple silicon, the native Nemotron CPU
+runtime is the local option. The app marks unavailable live text and keeps
+a manual model selection separate from advice.
+
+After installation, Clarify measures a bundled English sample. Compare installed
+models checks other compatible local packs on request. The test uses no
+microphone, network connection or personal audio. It reports the median of
+three runs after a warmup. A suggested alternative must save at least 20%
+and 100 ms. A failed or cancelled check cannot change the active route.
+These results measure time. They do not measure recognition accuracy.
+
 Parakeet and Granite transcribe completed recordings in this integration.
 Granite's benchmark prefix adapter is not native streaming and is not enabled
 here. Nemotron supplies native partial text during capture. Turbo uses the
@@ -30,7 +44,7 @@ choices. No recommendation changes a saved route without an explicit setup actio
 
 Each model is pinned to a public revision with exact sizes and SHA-256 hashes.
 Installation and removal use separate guarded roots. No model downloads during
-dictation or selection. CPU-only models do not offer GPU setup or measurement.
+dictation or selection. CPU-only models support a speed check without GPU setup.
 Parakeet and Granite start a separate process for each request so cancellation
 can stop native compute before audio cleanup. Model loading repeats; warm
 benchmark times do not describe this request path. Parakeet uses temporary model
@@ -49,7 +63,7 @@ onboarding precedes the first dictation. CUDA failures can use the same model on
 CPU when its CPU pack is installed. Missing CPU assets produce an installation
 error. There is no automatic cloud fallback.
 
-The Measure CPU/GPU speed button uses packaged synthetic English audio, a warmup, and three timed runs of each installed engine. Automatic chooses GPU only when its median is at least 10 percent faster. A local cache is invalidated by model/runtime hashes and CPU/GPU/driver identity. Without a valid measurement, Automatic selects CPU. Measurement is cancellable and sends no audio to the network. Measure while no dictation is in progress. Repeat after power-mode or system changes.
+CPU/GPU calibration uses the same sample and timings. Automatic chooses the device with the lowest median. A local cache is invalidated by model/runtime hashes and CPU/GPU/driver identity. Without a valid measurement, Automatic selects CPU. Measurement is cancellable and sends no audio to the network. Measure while no dictation is in progress. Repeat after power-mode or system changes.
 
 AMD, Intel GPU, and Apple GPU acceleration are not implemented. They must not be presented as supported CUDA devices. This release does not introduce a new platform build.
 

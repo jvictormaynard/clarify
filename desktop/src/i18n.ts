@@ -22,5 +22,5 @@ export function t(source: string, values?: Record<string, string | number>) {
   const onboarding = uiLanguage === "de" || uiLanguage === "ru"
     ? onboardingLocales[source as keyof typeof onboardingLocales]?.[uiLanguage]
     : undefined;
-  return translate(navigation ?? onboarding ?? source, locale, values);
+  return translate(onboarding ?? navigation ?? source, locale, values);
 }

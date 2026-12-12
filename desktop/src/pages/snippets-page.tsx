@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Plus, Pencil, X, TextQuote, SearchX } from "lucide-react";
 import type { Snippet } from "../settings/bridge";
 import { dictionaryIdentity } from "../settings/dictionary-identity";
-import { Button, Input, Switch, TextArea, EmptyState } from "../components/ui";
+import { Confirm, Button, Input, Switch, TextArea, EmptyState } from "../components/ui";
 import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
 import { LibraryEditor } from "../components/library-editor";
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -14,6 +14,7 @@ type Editor = { value: Snippet; original: Snippet | null; index: number; context
 export function SnippetsPage({ controller }: SettingsPageProps) {
   const entries = controller.snippets ?? controller.state.snippets;
   const [query, setQuery] = useState("");
+  const [removing, setRemoving] = useState<Snippet | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -33,7 +34,7 @@ export function SnippetsPage({ controller }: SettingsPageProps) {
     setEditor(current => current ? { ...current, value: { ...current.value, ...patch } } : null);
     setError("");
   };
-  const apply = () => {
+  const apply = async () => {
     if (!editor || editor.context !== controller.state.snippetContext) return;
     const value = { ...editor.value, trigger: editor.value.trigger.trim().normalize("NFC") };
     const index = editor.original ? entries.findIndex(entry => dictionaryIdentity(entry.trigger) === dictionaryIdentity(editor.original!.trigger)) : -1;
@@ -45,18 +46,23 @@ export function SnippetsPage({ controller }: SettingsPageProps) {
       setError(t("Esta frase de ativação já existe.")); return;
     }
     if (!editor.original && entries.length >= 512) { setError(t("O limite é de 512 snippets.")); return; }
-    controller.setSnippets(editor.original ? entries.map((entry, row) => row === index ? value : entry) : [...entries, value]);
-    if (editor.original && value.case_sensitive !== editor.original.case_sensitive) {
-      // Existing flags use the targeted save path, independent of text drafts.
-      void controller.setLibraryPreference("snippets", index, "case_sensitive", value.case_sensitive);
+    const updated = editor.original ? entries.map((entry, row) => row === index ? value : entry) : [...entries, value];
+    if (await controller.saveLibrary({ snippets: updated })) setEditor(null);
+  };
+  const remove = async () => {
+    const index = entries.findIndex(entry => JSON.stringify(entry) === JSON.stringify(removing));
+    if (index < 0) {
+      controller.setError(t("A entrada mudou. Feche e abra o editor novamente."));
+      setRemoving(null);
+      return;
     }
-    setEditor(null);
+    if (await controller.saveLibrary({ snippets: entries.filter((_, row) => row !== index) })) setRemoving(null);
   };
   const visible = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) =>
     `${entry.trigger} ${entry.replacement}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <section className="library-page">
     <LibraryPageHeader kind="snippets" onNavigate={controller.navigate}>
-      <Button variant="primary" onClick={() => open()}><Plus size={16} />{t("Adicionar novo")}</Button>
+      <Button variant="primary" onClick={() => open()}><Plus size={16} />{t("Adicionar snippet")}</Button>
     </LibraryPageHeader>
     <LibraryToolbar label={t("Buscar snippets")} query={query} onQueryChange={setQuery}
       refreshLabel={t("Atualizar {label}", { label: t("Snippets") })} busy={!!controller.state.accountState?.busy} onRefresh={() => controller.run("refreshLibrary", controller.state.snippetContext)} />
@@ -71,14 +77,19 @@ export function SnippetsPage({ controller }: SettingsPageProps) {
             onChange={enabled => void controller.setLibraryPreference("snippets", index, "enabled", enabled)} />
           <Button variant="quiet" size="icon" aria-label={t("Editar snippet {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
           <Button variant="quiet" size="icon" aria-label={t("Remover snippet {v0}", { v0: index + 1 })}
-            onClick={() => controller.setSnippets(entries.filter((_, row) => row !== index))}><X size={16} /></Button>
+            onClick={() => setRemoving(entry)}><X size={16} /></Button>
         </div>
       </div>)}
-      {!visible.length && <EmptyState icon={entries.length ? SearchX : TextQuote}>{entries.length ? t("Nenhum snippet encontrado.") : t("Adicione seu primeiro snippet.")}</EmptyState>}
+      {!visible.length && <EmptyState icon={entries.length ? SearchX : TextQuote}>{entries.length ? t("Nenhum snippet encontrado.") : t("Say “my signature” to insert “Best regards, Alex”.")}</EmptyState>}
     </div>
-    <LibraryEditor registerCloseGuard={controller.registerLibraryCloseGuard}
+    <Confirm open={!!removing} onOpenChange={open => { if (!open && !controller.saving) setRemoving(null); }}
+      title={t("Remove “{name}”?", { name: removing?.trigger || "" })} description={controller.error || t("Esta ação não pode ser desfeita.")}>
+      <Button disabled={controller.saving} onClick={() => setRemoving(null)}>{t("Cancelar")}</Button>
+      <Button variant="destructive" disabled={controller.saving} onClick={() => void remove()}>{t("Excluir")}</Button>
+    </Confirm>
+    <LibraryEditor saving={controller.saving} registerCloseGuard={controller.registerLibraryCloseGuard}
       dirty={!!editor && JSON.stringify(editor.value) !== JSON.stringify(editor.original ?? { trigger: "", replacement: "", enabled: true, case_sensitive: false })} open={!!editor} snippet={true} title={editor?.original ? t("Editar snippet") : t("Adicionar snippet")}
-      error={error} valid={!!editor?.value.trigger.trim() && !!editor?.value.replacement.trim() && editor?.context === controller.state.snippetContext}
+      error={error || controller.error} valid={!!editor?.value.trigger.trim() && !!editor?.value.replacement.trim() && editor?.context === controller.state.snippetContext}
       onClose={() => setEditor(null)} onApply={apply}>
       {editor && <>
           <div className="library-field"><label htmlFor="library-trigger">{t("Frase de ativação")}</label>

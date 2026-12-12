@@ -34,5 +34,14 @@
     "file": "Google-Sans-OFL-1.1.txt",
     "source": "https://raw.githubusercontent.com/google/fonts/fc0842ce25d003e57a2fc72cd4c4a6af6175a2cc/ofl/googlesans/OFL.txt",
     "sha256": "65ca17f235e1d9adaf2e25fd14d0929c75521ac1e063a48d6824a8e7b7e4466a"
+  },
+  {
+    "name": "app-store-badges",
+    "version": "2026-12-12",
+    "purl": "pkg:generic/clarify-app-store-badges@2026-12-12",
+    "license": "LicenseRef-Apple-App-Store-Badges",
+    "file": "app-store-badges-NOTICE.txt",
+    "source": "https://developer.apple.com/app-store/marketing/guidelines/",
+    "sha256": "5b0770e69bd9536105a2b24a683a503b610cea30330f7ed59318760df73e2834"
   }
 ]

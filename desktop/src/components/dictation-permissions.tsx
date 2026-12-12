@@ -10,8 +10,8 @@ import { Button } from "./ui";
 type Permission = "accessibility" | "microphone" | "shortcuts";
 
 const permissions = [
-  { id: "accessibility", icon: Type, title: "Colar o ditado em outros apps", description: "Insere o texto onde você está escrevendo." },
   { id: "microphone", icon: Mic, title: "Captar sua voz", description: "Usa o microfone quando você começa a ditar." },
+  { id: "accessibility", icon: Type, title: "Colar o ditado em outros apps", description: "Insere o texto onde você está escrevendo." },
   { id: "shortcuts", icon: Keyboard, title: "Ditar com atalhos em outros apps", description: "Reconhece seu atalho mesmo quando outro app está aberto." },
 ] as const;
 
@@ -84,10 +84,12 @@ export function DictationPermissions({ controller, progress, onContinue, onSkip 
 
   useEffect(() => {
     if (requestedStatus !== "allowed") return;
+    if (showSettingsHelp === lastRequested.current && lastRequested.current !== "microphone") {
+      void electron()?.window("dismissPermissionGuide").catch(() => {});
+    }
     lastRequested.current = undefined;
-    void electron()?.window("dismissPermissionGuide").catch(() => {});
     nextAction.current?.focus({ preventScroll: true });
-  }, [requestedStatus]);
+  }, [requestedStatus, showSettingsHelp]);
 
   async function allow(id: Permission) {
     setWaitingForAccess(false);
@@ -130,8 +132,7 @@ export function DictationPermissions({ controller, progress, onContinue, onSkip 
             </div>
             <div className="permission-copy">
               <h2>{t(title)}</h2>
-              <p className="hint">{t(id === "shortcuts" && allowed && status.accessibility === "allowed"
-                ? "Acessibilidade também permite usar atalhos." : description)}</p>
+              {!allowed && <p className="hint">{t(description)}</p>}
             </div>
             <div className="permission-action">
               {allowed

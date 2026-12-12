@@ -12,8 +12,8 @@
     "ru": "Как вы хотите использовать Clarify?"
   },
   "setup_purpose_hint": {
-    "de": "Wählen Sie die Funktionen aus, die Sie nutzen möchten.",
-    "ru": "Отметьте функции, которыми хотите пользоваться."
+    "de": "Wählen Sie eine oder beide Optionen.",
+    "ru": "Выберите один или оба варианта."
   },
   "setup_purpose_dictation": {
     "de": "Diktat",
@@ -542,5 +542,453 @@
   "O serviço ainda não está configurado nesta versão. Os modos locais e com chave própria continuam disponíveis.": {
     "de": "Der Kontodienst ist in dieser Version nicht konfiguriert. Sie können lokale Modelle oder Ihren eigenen API-Schlüssel verwenden.",
     "ru": "Сервис аккаунтов не настроен в этой версии. Можно использовать локальные модели или свой ключ API."
+  },
+  "Dictate text": {
+    "de": "Text diktieren",
+    "ru": "Диктовать текст"
+  },
+  "Record a meeting": {
+    "de": "Besprechung aufnehmen",
+    "ru": "Записать встречу"
+  },
+  "Where will you use Clarify?": {
+    "de": "Wo möchten Sie Clarify nutzen?",
+    "ru": "Где вы будете использовать Clarify?"
+  },
+  "You can connect another device anytime.": {
+    "de": "Sie können jederzeit ein weiteres Gerät verbinden.",
+    "ru": "Подключить другое устройство можно в любое время."
+  },
+  "Only on this computer": {
+    "de": "Nur auf diesem Computer",
+    "ru": "Только на этом компьютере"
+  },
+  "Computer and iPhone": {
+    "de": "Computer und iPhone",
+    "ru": "Компьютер и iPhone"
+  },
+  "setup_computer_hint": {
+    "de": "Kein Konto erforderlich.",
+    "ru": "Аккаунт не нужен."
+  },
+  "setup_iphone_hint": {
+    "de": "Auch auf dem iPhone diktieren.",
+    "ru": "Диктуйте и на iPhone."
+  },
+  "Sign in or create an account": {
+    "de": "Anmelden oder Konto erstellen",
+    "ru": "Войдите или создайте аккаунт"
+  },
+  "setup_phone_account": {
+    "de": "Melden Sie sich auf beiden Geräten an, um sich von überall zu verbinden.",
+    "ru": "Войдите на обоих устройствах для доступа из любой сети."
+  },
+  "setup_phone_signed_in": {
+    "de": "Verwenden Sie auf dem iPhone dasselbe Konto. Sie koppeln es nach der Einrichtung.",
+    "ru": "Войдите в тот же аккаунт на iPhone. Вы подключите его после настройки."
+  },
+  "You’re signed in": {
+    "de": "Sie sind angemeldet",
+    "ru": "Вы вошли в аккаунт"
+  },
+  "Use on the same Wi-Fi": {
+    "de": "Im selben WLAN verwenden",
+    "ru": "Использовать в одной сети Wi-Fi"
+  },
+  "setup_phone_offline": {
+    "de": "Die Anmeldung ist nicht verfügbar. Im selben WLAN ist die Kopplung möglich.",
+    "ru": "Вход недоступен. Подключитесь в одной сети Wi-Fi."
+  },
+  "setup_download_phone": {
+    "de": "Clarify fürs iPhone laden",
+    "ru": "Clarify для iPhone"
+  },
+  "setup_download_camera": {
+    "de": "Mit der iPhone-Kamera scannen.",
+    "ru": "Наведите камеру iPhone на код."
+  },
+  "setup_store_error": {
+    "de": "Der App Store lässt sich nicht öffnen. Scannen Sie den Code.",
+    "ru": "Не удалось открыть App Store. Отсканируйте код."
+  },
+  "Connect your iPhone": {
+    "de": "iPhone verbinden",
+    "ru": "Подключите iPhone"
+  },
+  "setup_phone_connected": {
+    "de": "{name} ist verbunden.",
+    "ru": "Устройство {name} подключено."
+  },
+  "setup_pair_later": {
+    "de": "Die Verbindung ist auch später unter Einstellungen → Geräte möglich.",
+    "ru": "Подключить устройство можно позже в разделе «Настройки» → «Устройства»."
+  },
+  "Not now": {
+    "de": "Jetzt nicht",
+    "ru": "Не сейчас"
+  },
+  "Continue on this computer": {
+    "de": "Auf diesem Computer fortfahren",
+    "ru": "Продолжить на этом компьютере"
+  },
+  "account_sync_hint": {
+    "de": "Bei der Anmeldung synchronisiert Clarify Ihr Wörterbuch, die Textbausteine Ihres Kontos, Textaktionen und neue Transkripte. Auch Transkripte, Notizen und Zusammenfassungen von Besprechungen, die Sie ohne Anmeldung gespeichert haben, werden hochgeladen. Ihr Diktatverlauf als Gast und gespeicherte Audiodateien bleiben auf diesem Gerät.",
+    "ru": "При входе Clarify синхронизирует словарь, фрагменты из аккаунта, действия с текстом и новые расшифровки. В аккаунт также загружаются расшифровки, заметки и итоги встреч, сохранённых без входа. История диктовки в гостевом режиме и аудиозаписи остаются на устройстве."
+  },
+  "Prepare dictation": {
+    "de": "Diktat vorbereiten",
+    "ru": "Подготовка диктовки"
+  },
+  "Keep my words": {
+    "de": "Meine Worte behalten",
+    "ru": "Сохранить мои слова"
+  },
+  "Set up editing": {
+    "de": "Bearbeitung einrichten",
+    "ru": "Настроить редактирование"
+  },
+  "Only text goes to {service}. Usage limits or fees may apply.": {
+    "de": "Nur Text geht an {service}. Es können Kosten oder Nutzungslimits gelten.",
+    "ru": "Сервис {service} получит только текст. Возможны ограничения или плата."
+  },
+  "Try dictation": {
+    "de": "Diktat testen",
+    "ru": "Попробовать диктовку"
+  },
+  "Continue without editing": {
+    "de": "Ohne Bearbeitung fortfahren",
+    "ru": "Продолжить без правок"
+  },
+  "Finish": {
+    "de": "Fertig",
+    "ru": "Готово"
+  },
+  "Finish later": {
+    "de": "Später abschließen",
+    "ru": "Завершить позже"
+  },
+  "Set up meetings": {
+    "de": "Besprechungen einrichten",
+    "ru": "Настроить встречи"
+  },
+  "Hold {shortcut} and read this sentence": {
+    "de": "Halte {shortcut} gedrückt und lies diesen Satz",
+    "ru": "Удерживайте {shortcut} и прочитайте фразу"
+  },
+  "Release to finish": {
+    "de": "Zum Beenden loslassen",
+    "ru": "Отпустите для завершения"
+  },
+  "Hands-free dictation": {
+    "de": "Freihändig diktieren",
+    "ru": "Диктовка без удержания клавиш"
+  },
+  "Press {shortcut} to finish": {
+    "de": "Zum Beenden {shortcut} drücken",
+    "ru": "Нажмите {shortcut}, чтобы завершить"
+  },
+  "App language": {
+    "de": "App-Sprache",
+    "ru": "Язык приложения"
+  },
+  "Spoken language": {
+    "de": "Gesprochene Sprache",
+    "ru": "Язык речи"
+  },
+  "Keep original language": {
+    "de": "Originalsprache beibehalten",
+    "ru": "Сохранить язык оригинала"
+  },
+  "Model details": {
+    "de": "Modelldetails",
+    "ru": "Сведения о модели"
+  },
+  "Uses less memory. Accuracy can be lower.": {
+    "de": "Benötigt weniger Speicher. Die Genauigkeit kann geringer sein.",
+    "ru": "Требует меньше памяти. Точность может быть ниже."
+  },
+  "Prioritizes accuracy on CPU · Preview": {
+    "de": "Für Genauigkeit auf der CPU optimiert · Vorschau",
+    "ru": "Приоритет точности на процессоре · Предварительная версия"
+  },
+  "Multilingual, lower memory use · Preview": {
+    "de": "Mehrsprachig, geringerer Speicherbedarf · Vorschau",
+    "ru": "Несколько языков, меньше памяти · Предварительная версия"
+  },
+  "Optimized for NVIDIA GPUs · Preview": {
+    "de": "Für NVIDIA-GPUs optimiert · Vorschau",
+    "ru": "Для видеокарт NVIDIA · Предварительная версия"
+  },
+  "Shows text as you speak · Preview": {
+    "de": "Zeigt Text beim Sprechen · Vorschau",
+    "ru": "Показывает текст во время речи · Предварительная версия"
+  },
+  "{size} MiB download": {
+    "de": "{size} MiB Download",
+    "ru": "Загрузка {size} МиБ"
+  },
+  "Automatic": {
+    "de": "Automatisch",
+    "ru": "Автоматически"
+  },
+  "Editing": {
+    "de": "Bearbeitung",
+    "ru": "Редактирование"
+  },
+  "Installed": {
+    "de": "Installiert",
+    "ru": "Установлено"
+  },
+  "{size} maximum download": {
+    "de": "Maximaler Download {size}",
+    "ru": "Максимальная загрузка {size}"
+  },
+  "{size} free disk": {
+    "de": "{size} freier Speicherplatz",
+    "ru": "{size} свободного места"
+  },
+  "Windows 10 or newer, x64": {
+    "de": "Windows 10 oder neuer, x64",
+    "ru": "Windows 10 или новее, x64"
+  },
+  "Compatible NVIDIA GPU and driver; CPU fallback is separate": {
+    "de": "Kompatible NVIDIA-GPU und Treiber. Für die CPU ist eine separate Installation erforderlich.",
+    "ru": "Совместимые видеокарта NVIDIA и драйвер. Для ЦП нужна отдельная установка."
+  },
+  "Buscar {label}": {
+    "de": "{label} suchen",
+    "ru": "Поиск по полю «{label}»"
+  },
+  "Buscar {label}…": {
+    "de": "{label} suchen…",
+    "ru": "Поиск по полю «{label}»…"
+  },
+  "Nenhuma opção disponível.": {
+    "de": "Keine Optionen verfügbar.",
+    "ru": "Нет доступных вариантов."
+  },
+  "Small-memory fallback. Recognition finishes after recording stops; accuracy can be lower.": {
+    "de": "Benötigt wenig Speicher. Der Text erscheint nach der Aufnahme. Die Genauigkeit kann geringer sein.",
+    "ru": "Требует мало памяти. Текст появится после записи. Точность может быть ниже."
+  },
+  "Accuracy-focused CPU candidate. Transcribes after recording stops. Native acceptance is pending.": {
+    "de": "CPU-Modell für hohe Genauigkeit. Der Text erscheint nach der Aufnahme. Die Prüfung auf Geräten läuft noch.",
+    "ru": "Модель для ЦП с упором на точность. Текст появится после записи. Проверка на устройствах ещё не завершена."
+  },
+  "Lower-memory multilingual CPU candidate. Transcribes after recording stops. Native acceptance is pending.": {
+    "de": "Mehrsprachiges CPU-Modell mit geringem Speicherbedarf. Der Text erscheint nach der Aufnahme. Die Prüfung auf Geräten läuft noch.",
+    "ru": "Многоязычная модель для ЦП с небольшим расходом памяти. Текст появится после записи. Проверка на устройствах ещё не завершена."
+  },
+  "Quantized Whisper candidate for NVIDIA GPUs. Native acceptance is pending. Processing during recording is a separate experiment.": {
+    "de": "Kompakte Whisper-Version für NVIDIA-GPUs. Die Prüfung auf Geräten läuft noch. Die Verarbeitung während der Aufnahme wird separat getestet.",
+    "ru": "Компактная версия Whisper для видеокарт NVIDIA. Проверка на устройствах ещё не завершена. Обработка во время записи проходит отдельные испытания."
+  },
+  "Provisional native streaming on CPU. Shows text during recording. Native acceptance is pending.": {
+    "de": "Die CPU verarbeitet Ihre Sprache bereits während der Aufnahme. Die Prüfung auf Geräten läuft noch.",
+    "ru": "ЦП обрабатывает речь во время записи. Проверка на устройствах ещё не завершена."
+  },
+  "Prioritize": {
+    "de": "Priorität",
+    "ru": "Приоритет"
+  },
+  "Balanced": {
+    "de": "Ausgewogen",
+    "ru": "Баланс"
+  },
+  "Accuracy": {
+    "de": "Genauigkeit",
+    "ru": "Точность"
+  },
+  "Speed": {
+    "de": "Geschwindigkeit",
+    "ru": "Скорость"
+  },
+  "Live text": {
+    "de": "Live-Text",
+    "ru": "Текст в реальном времени"
+  },
+  "Uses your NVIDIA GPU": {
+    "de": "Nutzt Ihre NVIDIA-GPU",
+    "ru": "Использует видеокарту NVIDIA"
+  },
+  "Prioritizes accuracy on CPU": {
+    "de": "Hohe Genauigkeit auf der CPU",
+    "ru": "Упор на точность на ЦП"
+  },
+  "Uses less memory": {
+    "de": "Braucht weniger Speicher",
+    "ru": "Требует меньше памяти"
+  },
+  "Small download": {
+    "de": "Kleiner Download",
+    "ru": "Небольшой размер"
+  },
+  "Shows text as you speak": {
+    "de": "Zeigt Text beim Sprechen",
+    "ru": "Показывает текст во время речи"
+  },
+  "Live text on Apple silicon": {
+    "de": "Live-Text auf Apple-Chips",
+    "ru": "Текст в реальном времени на чипах Apple"
+  },
+  "Live text is unavailable on this computer.": {
+    "de": "Live-Text ist auf diesem Computer nicht verfügbar.",
+    "ru": "Текст в реальном времени недоступен на этом компьютере."
+  },
+  "Testing with sample audio…": {
+    "de": "Test mit Beispielaudio…",
+    "ru": "Проверка на образце аудио…"
+  },
+  "Tested on this computer": {
+    "de": "Auf diesem Computer getestet",
+    "ru": "Проверено на этом компьютере"
+  },
+  "Speed check unavailable": {
+    "de": "Geschwindigkeitstest nicht verfügbar",
+    "ru": "Не удалось проверить скорость"
+  },
+  "Transcription speed": {
+    "de": "Transkriptionsgeschwindigkeit",
+    "ru": "Скорость расшифровки"
+  },
+  "{sample} s of audio in {time} s": {
+    "de": "{sample} s Audio in {time} s",
+    "ru": "{sample} с аудио за {time} с"
+  },
+  "Uses a built-in sample. No microphone or downloads.": {
+    "de": "Nutzt ein mitgeliefertes Beispiel. Kein Mikrofon oder Download nötig.",
+    "ru": "Используется встроенный образец. Микрофон и загрузки не нужны."
+  },
+  "{model} took {gain}% less time.": {
+    "de": "{model} brauchte {gain} % weniger Zeit.",
+    "ru": "Модель {model} затратила на {gain}% меньше времени."
+  },
+  "No other compatible model is installed.": {
+    "de": "Kein weiteres kompatibles Modell installiert.",
+    "ru": "Другие совместимые модели не установлены."
+  },
+  "No other model was significantly faster.": {
+    "de": "Kein anderes Modell war deutlich schneller.",
+    "ru": "Ни одна другая модель не была заметно быстрее."
+  },
+  "View model": {
+    "de": "Modell ansehen",
+    "ru": "Посмотреть модель"
+  },
+  "Test speed": {
+    "de": "Geschwindigkeit testen",
+    "ru": "Проверить скорость"
+  },
+  "Compare installed models": {
+    "de": "Installierte Modelle vergleichen",
+    "ru": "Сравнить установленные модели"
+  },
+  "Find a model": {
+    "de": "Modell finden",
+    "ru": "Подобрать модель"
+  },
+  "Based on your computer and spoken language.": {
+    "de": "Passend zu Ihrem Computer und Ihrer Sprache.",
+    "ru": "С учётом компьютера и языка речи."
+  },
+  "Find, install and compare speech models": {
+    "de": "Sprachmodelle suchen, installieren und vergleichen",
+    "ru": "Выбор, установка и сравнение моделей"
+  },
+  "setup_recommend_live": {
+    "de": "Nemotron zeigt beim Sprechen Text an und nutzt die CPU.",
+    "ru": "Nemotron показывает текст во время речи и использует ЦП."
+  },
+  "setup_recommend_apple": {
+    "de": "Nemotron nutzt die CPU Ihres Mac für Live-Text.",
+    "ru": "Nemotron использует процессор Mac, чтобы показывать текст во время речи."
+  },
+  "Some models could not be tested.": {
+    "de": "Einige Modelle konnten nicht getestet werden.",
+    "ru": "Некоторые модели не удалось проверить."
+  },
+  "Compatibility model": {
+    "de": "Kompatibilitätsmodell",
+    "ru": "Модель для совместимости"
+  },
+  "setup_pair_consent": {
+    "de": "Erlauben Sie gekoppelten Geräten, Sprache zur Transkription an diesen Computer zu senden. Scannen Sie den nächsten Code in Clarify auf dem iPhone.",
+    "ru": "Разрешите связанным телефонам отправлять речь на этот компьютер для расшифровки. Отсканируйте следующий код в Clarify на iPhone."
+  },
+  "setup_pair_ready": {
+    "de": "Lassen Sie Clarify auf diesem Computer geöffnet, wenn Sie auf dem iPhone diktieren.",
+    "ru": "Оставьте Clarify открытым на компьютере, когда диктуете на iPhone."
+  },
+  "Concluído": {
+    "de": "Fertig",
+    "ru": "Готово"
+  },
+  "Conectar celular": {
+    "de": "Telefon verbinden",
+    "ru": "Подключить телефон"
+  },
+  "Ativar acesso e gerar QR": {
+    "de": "Zugriff erlauben und QR-Code erstellen",
+    "ru": "Разрешить доступ и создать QR-код"
+  },
+  "Scan in Clarify": {
+    "de": "In Clarify scannen",
+    "ru": "Отсканируйте в Clarify"
+  },
+  "QR para baixar o Clarify na App Store": {
+    "de": "QR-Code für Clarify im App Store",
+    "ru": "QR-код для загрузки Clarify из App Store"
+  },
+  "Baixe o Clarify na App Store.": {
+    "de": "Clarify im App Store laden",
+    "ru": "Загрузить Clarify в App Store"
+  },
+  "QR para parear o iPhone": {
+    "de": "QR-Code zum Koppeln des iPhone",
+    "ru": "QR-код для подключения iPhone"
+  },
+  "Expira em {seconds} s": {
+    "de": "Noch {seconds} s gültig",
+    "ru": "Действует ещё {seconds} с"
+  },
+  "Gerar outro QR": {
+    "de": "Neuen QR-Code erstellen",
+    "ru": "Создать новый QR-код"
+  },
+  "Gere um novo QR para conectar o celular.": {
+    "de": "Erstellen Sie zum Verbinden einen neuen QR-Code.",
+    "ru": "Создайте новый QR-код для подключения."
+  },
+  "Use os modelos deste computador no iPhone.": {
+    "de": "Nutzen Sie die Modelle dieses Computers auf dem iPhone.",
+    "ru": "Используйте модели этого компьютера на iPhone."
+  },
+  "No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.": {
+    "de": "Öffnen Sie auf dem iPhone das Clarify-Menü. Wählen Sie „Computer verbinden“ und scannen Sie den QR-Code.",
+    "ru": "Откройте меню Clarify на iPhone. Нажмите «Подключить компьютер» и выберите сканирование QR-кода."
+  },
+  "Use a mesma conta Clarify no iPhone. A rede não importa.": {
+    "de": "Verwenden Sie auf dem iPhone dasselbe Clarify-Konto. Das Netzwerk spielt keine Rolle.",
+    "ru": "Войдите на iPhone в тот же аккаунт Clarify. Можно использовать любую сеть."
+  },
+  "Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.": {
+    "de": "Nutzen Sie dasselbe WLAN oder melden Sie sich für den Zugriff von unterwegs an.",
+    "ru": "Подключитесь к той же сети Wi-Fi или войдите в аккаунт для удалённого доступа."
+  },
+  "setup_sync_notice": {
+    "de": "Bei der Anmeldung lädt Clarify als Gast gespeicherte Besprechungen hoch. Diktatverlauf als Gast und Audiodateien bleiben hier.",
+    "ru": "При входе Clarify загрузит встречи, сохранённые без входа. История гостевых диктовок и аудио останутся здесь."
+  },
+  "What syncs?": {
+    "de": "Was wird synchronisiert?",
+    "ru": "Что синхронизируется?"
+  },
+  "setup_checking_sign_in": {
+    "de": "Anmeldeoptionen werden geprüft…",
+    "ru": "Проверяем способы входа…"
+  },
+  "setup_email_code": {
+    "de": "Melden Sie sich mit einem Code per E-Mail an.",
+    "ru": "Войдите с помощью кода из письма."
   }
 }

@@ -2,14 +2,14 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-stage { height: 100vh; position: relative; color: var(--pill-foreground); font-family: var(--font-sans); font-weight: 400; }
 .pill-live-transcript { position: absolute; bottom: 52px; left: 50%; translate: -50% 0; width: min(460px, calc(100% - 24px)); max-height: min(140px, calc(100vh - 70px)); overflow: auto; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); color: var(--foreground); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
 .workflow-pill, .pill-menu, .pill-error { background: var(--background); border: 1px solid var(--border); }
-.workflow-pill { position: absolute; bottom: 6.4px; left: 50%; transform: translateX(-50%); border-radius: 20px; height: 36px; padding: 0; background: var(--pill-background); border-color: var(--pill-border); transition: width 280ms cubic-bezier(.215,.61,.355,1), height 280ms cubic-bezier(.215,.61,.355,1), border-color 180ms ease; }
+.workflow-pill { position: absolute; bottom: 6.4px; left: 50%; transform: translateX(-50%); border-radius: 20px; height: 36px; padding: 0; background: var(--pill-background); border-color: var(--pill-border); }
 /* Use screen pixels for compact controls so icons and tooltips stay legible. */
 .workflow-pill:not(.pill-panel) { border-width: .8px; }
 .pill-content { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; }
 .pill-capture .pill-content { padding: 0; display: block; }
 .pill-panel .pill-content { width: 100%; height: auto; transform: none; display: block; padding: 0; }
 .workflow-pill button { -webkit-app-region: no-drag; }
-.pill-idle { width: 112px; transition-duration: 140ms, 140ms, 180ms; }
+.pill-idle { width: 112px; }
 .pill-idle:has(.pill-new-meeting) { width: 144px; }
 .pill-capture { padding: 0; display: block; overflow: hidden; }
 .pill-capture[data-surface="recording"]:not([data-starting="true"]) { border-color: var(--pill-recording-border); }
@@ -44,7 +44,7 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-meeting[data-meeting="recording"] .pill-meter { --meter-bar: 2px; --meter-gap: 1px; width: 23px; transform: scaleY(.58); opacity: .72; }
 .pill-meeting[data-meeting="recording"] .pill-meeting-stop svg { width: 7px; height: 7px; opacity: .8; }
 .pill-meeting[data-meeting="recording"] button:is(:hover, :focus-visible) :is(.pill-meter, svg) { opacity: 1; }
-.pill-live-layer, .pill-feedback-layer, .pill-motion-layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 180ms cubic-bezier(.215,.61,.355,1), translate 180ms cubic-bezier(.215,.61,.355,1); }
+.pill-live-layer, .pill-feedback-layer, .pill-motion-layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .pill-live-layer[data-visible="true"], .pill-feedback-layer[data-visible="true"], .pill-motion-layer[data-visible="true"] { opacity: 1; pointer-events: auto; }
 .pill-feedback-layer { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 40px; translate: 6px 0; }
 .pill-feedback-layer[data-visible="true"] { translate: 0 0; }
@@ -59,8 +59,8 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-stage .language-mark { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 18px; flex-shrink: 0; }
 .pill-stage .language-mark-original svg { width: 18px; height: 18px; color: var(--muted-foreground); }
 .pill-language .language-mark { width: 24px; height: 18px; }
-.pill-stage .pill-language-menu { width: max-content; min-width: 164px; max-width: 196px; padding: 6px; }
-.pill-stage .pill-language-menu button { gap: 10px; height: 32px; flex-shrink: 0; border-radius: 7px; }
+.pill-stage .pill-language-menu { width: max-content; min-width: 208px; max-width: min(292px, calc(100% - 16px)); padding: 6px; }
+.pill-stage .pill-language-menu button { gap: 10px; min-height: 31px; height: auto; line-height: 18px; text-align: start; flex-shrink: 0; border-radius: 7px; }
 .pill-language-menu button[aria-pressed="true"] { background: var(--pill-selection); }
 .language-selected { margin-left: auto; color: var(--muted-foreground); width: 14px !important; height: 14px !important; }
 .pill-target-icon { position: absolute; left: 10px; top: 6px; width: 22px; height: 22px; object-fit: contain; }
@@ -81,29 +81,32 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-success { color: var(--foreground); width: 17px !important; height: 17px !important; }
 .pill-panel { width: 400px; max-width: calc(100% - 16px); height: auto; border-radius: 18px; display: block; padding: 12px; }
 .pill-panel[data-surface="translation_picker"] { width: 224px; padding: 8px; border-radius: 14px; }
-.pill-result { white-space: pre-wrap; overflow: auto; max-height: 170px; font-size: 12px; user-select: text; }
+.pill-result { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 170px; font-size: 12px; user-select: text; }
 .pill-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .pill-actions span { margin-right: auto; font-size: 12px; }
 .pill-languages { display: flex; flex-direction: column; max-height: 170px; overflow: auto; }
 .pill-languages button { justify-content: flex-start; height: 28px; padding: 4px 8px; border-radius: 7px; font-size: 12px; }
 .pill-languages button:focus-visible { outline-offset: -2px; background: var(--accent); }
-.pill-menu { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); border-radius: 14px; padding: 6px; display: flex; flex-direction: column; width: 300px; max-height: calc(100vh - 64px); overflow-y: auto; animation: pill-menu-in 180ms cubic-bezier(.215,.61,.355,1); }
+.pill-menu { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); border-radius: 14px; padding: 6px; display: flex; flex-direction: column; width: 300px; max-height: calc(100vh - 64px); overflow-y: auto; }
 .workflow-pill { flex-shrink: 0; }
+.pill-menu button:focus-visible { outline-offset: -2px; }
+.pill-quick-menu button { gap: 12px; min-height: 32px; text-align: start; }
+.pill-quick-menu button > svg:first-child { color: var(--muted-foreground); }
 .pill-menu button { flex-shrink: 0; justify-content: flex-start; padding: 6px 10px; font-size: 14px; }
-.pill-error { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; border-radius: 12px; padding: 8px; max-width: 90%; font-size: 12px; color: var(--destructive); }
+.pill-error { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; border-radius: 12px; padding: 8px; max-width: 90%; max-height: calc(100vh - 60px); overflow: auto; overflow-wrap: anywhere; font-size: 12px; color: var(--destructive); }
 html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { -webkit-app-region: drag; }
 .titlebar .window-controls, .titlebar button { -webkit-app-region: no-drag; }
 @keyframes pill-spin { to { transform: rotate(360deg); } }
 @keyframes pill-type { 0%, 60%, 100% { opacity: .35; translate: 0 0; } 30% { opacity: 1; translate: 0 -3px; } }
-@keyframes pill-menu-in { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
+
 @media (prefers-reduced-motion: reduce) { .pill-stage *, .pill-stage *::before { animation: none !important; transition: none !important; } }
 
 /* The native window stays alive; only this dock changes presentation. */
-.workflow-pill.pill-collapsed { width: 52px; height: 12px; border-radius: 10px; transition-duration: 90ms, 90ms, 180ms; }
-.dock-handle { position: absolute; left: 50%; top: 50%; width: 26px; height: 2px; border-radius: 2px; background: var(--pill-handle); translate: -50% -50%; opacity: 0; transition: opacity 120ms ease; pointer-events: none; }
+.workflow-pill.pill-collapsed { width: 52px; height: 12px; border-radius: 10px; }
+.dock-handle { position: absolute; left: 50%; top: 50%; width: 26px; height: 2px; border-radius: 2px; background: var(--pill-handle); translate: -50% -50%; opacity: 0; pointer-events: none; }
 .pill-collapsed .dock-handle { opacity: 1; }
-.pill-idle .pill-content { opacity: 1; transition: opacity 90ms ease 20ms; }
-.pill-collapsed .pill-content { opacity: 0; pointer-events: none; transition-delay: 0ms; }
+.pill-idle .pill-content { opacity: 1; }
+.pill-collapsed .pill-content { opacity: 0; pointer-events: none; }
 .pill-cancel { position: absolute; left: 4px; top: 3px; }
 .pill-tooltip { display: none; }
 .pill-idle .pill-tooltip { position: absolute; display: inline-flex; align-items: center; gap: 4px; bottom: calc(100% + 9px); left: 50%; translate: -50% 4px; opacity: 0; pointer-events: none; white-space: nowrap; background: var(--pill-tooltip-background); color: var(--foreground); border: 1px solid var(--pill-tooltip-border); border-radius: 999px; padding: 7px 13px; font-size: 14px; line-height: 20px; font-weight: 400; box-shadow: var(--pill-tooltip-shadow); transition: opacity 140ms ease, translate 140ms ease; }
@@ -113,15 +116,14 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
 .pill-capture { max-width: calc(100% - 16px); }
 .workflow-pill[data-setup-feedback="true"],
 .workflow-pill[data-setup-feedback="true"] .pill-feedback-layer { transition: none; }
-.pill-idle button:not([aria-expanded="true"]):hover .pill-tooltip, .pill-idle button:not([aria-expanded="true"]):focus-visible .pill-tooltip { opacity: 1; translate: -50% 0; transition-delay: 160ms; }
+.pill-idle button:not([aria-expanded="true"]):hover .pill-tooltip { opacity: 1; translate: -50% 0; transition-delay: 160ms; }
 @starting-style { .pill-motion-layer[data-visible="true"] { opacity: 0; translate: 0 3px; } }
 
 .pill-stage button { font-weight: 400; }
 .pill-menu button { min-height: 28px; font-size: 12px; }
 .pill-menu button > svg:not(.language-mark) { width: 15px; height: 15px; }
-.pill-stage .pill-language-menu button { height: 28px; }
 
-.pill-quick-menu { width: 240px; left: calc(50% - 72px); }
+.pill-quick-menu { width: min(240px, calc(100% - 16px)); left: max(min(128px, 50%), calc(50% - 72px)); }
 .pill-menu .pill-submenu-chevron { margin-left: auto; width: 12px !important; height: 12px !important; color: var(--muted-foreground); }
 .pill-submenu-trigger[aria-expanded="true"] { background: var(--accent); }
 .pill-menu.pill-submenu { width: 240px; max-width: calc(100% - 16px); max-height: calc(100vh - 16px); bottom: auto; transform: none; }
@@ -212,3 +214,7 @@ html:has(.titlebar) .titlebar, html:has(.titlebar) [data-desktop-drag-region] { 
   position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
   background: var(--muted-foreground); opacity: .7; transform-origin: left center;
 }
+
+.pill-idle button:not([aria-expanded="true"]):focus-visible .pill-tooltip { opacity: 1; translate: none; transition: none; }
+.pill-stage .pill-language-menu button:first-child { margin-bottom: 4px; }
+.pill-language-menu button:first-child::after { content: ""; height: 1px; background: var(--border); position: absolute; inset: auto 8px -3px; }

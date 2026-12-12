@@ -4,7 +4,7 @@ import {
   Pause, Pencil, PhoneOff, Play, Plug, Plus, SearchX, Square, Trash2, Users, Video,
 } from "lucide-react";
 import {
-  Button, Confirm, EmptyState, Input, Notice, Picker, Section, SettingsTabs, Switch, TextArea, Toggle,
+  Button, Confirm, EmptyState, Input, Notice, Picker, Section, SettingsDisclosure, SettingsTabs, Switch, TextArea, Toggle,
 } from "../components/ui";
 import { PageSearch } from "../components/page-search";
 import { WorkspaceHeader } from "../components/workspace-header";
@@ -12,7 +12,7 @@ import {
   Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle,
 } from "../components/primitives/dialog";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/primitives/menu";
-import { uiLanguage } from "../i18n";
+import { t, uiLanguage } from "../i18n";
 import { electron, isMacDesktop } from "../platform";
 import { MeetingAssistant } from "../meetings/assistant";
 import { MarkdownText } from "../meetings/markdown";
@@ -232,7 +232,8 @@ function MeetingSetup({ state, panel, nextAction }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const stage = state.installStage;
-  const label = stage ? m(installLabel[stage]) : m("installHint");
+  const size = state.downloadBytes ? t("setup_download", { v0: Math.ceil(state.downloadBytes / 1048576) }) : "";
+  const label = stage ? m(installLabel[stage]) : [m("installHint"), size].filter(Boolean).join(" ");
   const failure = error ?? state.installError;
   const action = failure === "model_check_failed" ? "repair" : error !== undefined || failure ? "retry" : "install";
 
@@ -523,8 +524,6 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
         {!creating && <Plus aria-hidden="true" />}{m("create")}
       </Button>} />
     {state?.supported && <MeetingSetup state={state} panel={setupPanel} nextAction={createButton} />}
-    {ready && !selected && <MeetingPromptsSection controller={controller} />}
-    {ready && !selected && <MeetingMcpSetup />}
     <div className="meetings-layout" data-selected={selected !== null}>
       <section className="meetings-index" aria-label={m("meetings")} ref={index}>
         {createError && <p className="error" role="alert">{m("createError")}</p>}
@@ -560,6 +559,10 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
         </div>}
         {rows.query === query && rows.more && !listError &&
           <Button className="justify-self-start" loading={listBusy} onClick={() => void load(query, rows.offset)}>{m("more")}</Button>}
+        {ready && !selected && <SettingsDisclosure title={t("Meeting prompts and AI apps")}>
+          <MeetingPromptsSection controller={controller} />
+          <MeetingMcpSetup />
+        </SettingsDisclosure>}
       </section>
 
       {selected && state ? <MeetingEditor key={selected.id} id={selected.id} initial={selected.initial}
@@ -567,7 +570,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
           if (id === selectedId.current) back();
           setIndex(previous => ({ ...previous, rows: previous.rows.filter(row => row.id !== id) }));
           void load(queryRef.current);
-        }} activeLink={activeLink} openSetup={() => setupPanel.current?.focus()} openModels={() => void controller.navigate("models")} />
+        }} activeLink={activeLink} openSetup={() => setupPanel.current?.focus()} openModels={target => void controller.openModelsTab(target)} />
         : !separateEditor && !needsSetup && (visible.length > 0 || (!listBusy && !listError && !query)) && <EmptyState bordered icon={CalendarDays} title={m(visible.length ? "select" : "empty")}>
           {m(visible.length ? "selectHint" : "emptyHint")}
         </EmptyState>}
@@ -593,7 +596,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
   onDeleted: (id: string) => void;
   activeLink?: ReactNode;
   openSetup: () => void;
-  openModels: () => void;
+  openModels: (target: "assistant" | "services") => void;
 }) {
   const compact = !onBack;
   const [meeting, setMeeting] = useState<Meeting | null | undefined>(initial);
@@ -926,7 +929,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
                     if (hasSummary) setConfirm("generate");
                     else generate();
                   }}>{m(generating || busy === "generate" ? "generating" : hasSummary ? "regenerate" : "generate")}</Button>}
-              </> : <Button variant="ghost" onClick={openModels}>{m("models")}</Button>}
+              </> : <Button variant="ghost" onClick={() => openModels("services")}>{m("models")}</Button>}
             </div>}
           </section>
         </SettingsTabs.Panel>
@@ -946,7 +949,7 @@ export function MeetingEditor({ id, initial, state, onBack, onDeleted, activeLin
         {actionError === "copyError" && <p className="error" role="alert">{m(actionError)}</p>}
         {copied && <span role="status" className="meeting-copied">{m("copied")}</span>}
       </footer>}
-      <MeetingAssistant meetingId={id} assistant={state.assistant} readOnly={state.readOnly} openModels={openModels}
+      <MeetingAssistant meetingId={id} assistant={state.assistant} readOnly={state.readOnly} openModels={() => openModels("assistant")}
         onCite={seconds => { setView("transcript"); setCitation(current => ({ seconds, serial: (current?.serial ?? 0) + 1 })); }}
         onAddToNotes={text => queueEdit(id, "notes", current.notes.trim() ? `${current.notes.trimEnd()}\n\n${text}` : text)} />
     </> : !detailError && <p role="status" className="hint">{m(meeting === null ? "missing" : "loading")}</p>}

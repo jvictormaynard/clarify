@@ -52,7 +52,7 @@ class OnboardingControllerTests(unittest.TestCase):
             finally:
                 reopened.shutdown()
 
-    def test_macos_cloud_speech_setup_completes_without_starting_practice(self):
+    def test_mac_can_defer_practice_until_cloud_speech_is_configured(self):
         with TemporaryDirectory() as directory:
             repositories = _repositories(directory)
             product = Mock(state=LocalASRProductState("missing"), busy=False)
@@ -67,12 +67,15 @@ class OnboardingControllerTests(unittest.TestCase):
                     product.installer.platform_supported.return_value = False
                     self.assertTrue(controller.personalSetupState["cloudSpeechSetup"])
                     self.assertTrue(
-                        controller.completeOnboarding("cloud-settings"),
+                        controller.completeOnboarding("cloud-practice"),
                         controller.lastError,
                     )
                 self.assertFalse(controller.onboardingRequired)
-                self.assertFalse(repositories.config.load().onboarding_practice_pending)
+                # The Settings handoff can resume practice only after a route is ready.
+                self.assertTrue(repositories.config.load().onboarding_practice_pending)
                 practice.command.assert_not_called()
+                self.assertTrue(controller.practiceCommand("done"))
+                self.assertFalse(repositories.config.load().onboarding_practice_pending)
             finally:
                 controller.shutdown()
 

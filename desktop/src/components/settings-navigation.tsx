@@ -1,6 +1,7 @@
+import { moveButtonFocus } from "./button-navigation";
 import { t } from "../i18n";
 import { useRef, type Ref } from "react";
-import { Mic, Settings2 } from "lucide-react";
+import { Keyboard, Settings2, Pencil } from "lucide-react";
 import { getNavigationGroups, navigationGroupOf, type MainPageId, type PageId } from "../settings/navigation";
 import { shortcutKeyName } from "../settings/display-labels";
 import { ScrollArea } from "./primitives/scroll-area";
@@ -14,7 +15,7 @@ export function SettingsNavigation({ activePage, onNavigate, onOpenSettings, onO
   activePage: MainPageId;
   onNavigate: (id: PageId) => Promise<unknown>;
   onOpenSettings: () => void;
-  onOpenShortcut: () => void;
+  onOpenShortcut: (opener: HTMLButtonElement) => void;
   dictationShortcut?: string;
   settingsButtonRef?: Ref<HTMLButtonElement>;
 }) {
@@ -26,13 +27,13 @@ export function SettingsNavigation({ activePage, onNavigate, onOpenSettings, onO
 
   return <>
     <button type="button" className="sidebar-dictate" title={t("Alterar atalho")}
-      aria-label={t("Ditar com {shortcut}. Alterar atalho", { shortcut: keys.join("+") || t("Definir atalho") })}
-      onClick={onOpenShortcut}>
-      <span className="sidebar-dictate-icon" aria-hidden="true"><Mic size={15} /></span>
-      <span className="sidebar-dictate-label">{t("Ditar")}</span>
+      aria-label={`${t("Atalho de ditado")} · ${keys.join("+") || t("Definir atalho")}`}
+      onClick={event => onOpenShortcut(event.currentTarget)}>
+      <span className="sidebar-dictate-icon" aria-hidden="true"><Keyboard size={16} /></span>
+      <span className="sidebar-dictate-label">{t("Atalho de ditado")} <Pencil size={12} aria-hidden /></span>
       {keys.length > 0 && <span className="sidebar-dictate-keys" aria-hidden="true">{keys.map((key, index) => <kbd key={index}>{key}</kbd>)}</span>}
     </button>
-    <nav aria-label={t("Configurações")}>
+    <nav onKeyDown={event => moveButtonFocus(event)} aria-label={t("Configurações")}>
       <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportTabIndex={-1}
         className="h-auto min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]">
         <div className="settings-navigation-content">

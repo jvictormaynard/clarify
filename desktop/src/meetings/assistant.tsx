@@ -272,7 +272,8 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
   const fieldId = useId();
   const headingId = useId();
   const chat = useAssistantChat({
-    meetingId, assistant, readOnly, onAddToNotes,
+    meetingId, assistant, readOnly,
+    onAddToNotes: onAddToNotes && (text => { onAddToNotes(text); setOpen(false); }),
     onAsked: () => { follow.current = true; setOpen(true); },
   });
   const { route, consent } = chat;
@@ -306,6 +307,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
 
   const provider = route?.label ?? "";
   if (!chat.supported) return null;
+  const question = chat.pending?.question || [...chat.history].reverse().find(item => item.role === "user")?.text;
   return <section className="meeting-assistant" aria-labelledby={headingId}
     onKeyDown={event => { if (event.key === "Escape" && open && !consent && !confirmClear) { event.stopPropagation(); close(); } }}>
     <h2 id={headingId} className="sr-only">{m("assistant")}</h2>
@@ -320,7 +322,11 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
       </header>
       <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} onCite={onCite ? cite : undefined} />
     </div>}
-    {!readOnly && <AssistantPrompts chat={chat} />}
+    {!open && question && <Button variant="ghost" className="max-w-full" aria-label={m("askOpen")}
+      onClick={() => { follow.current = true; setInstant(false); setOpen(true); }}>
+      <MessagesSquare size={15} aria-hidden /><span className="truncate">{question}</span>
+    </Button>}
+    {!readOnly && (open || !question) && <AssistantPrompts chat={chat} />}
     <div className={`meeting-assistant-composer${!route || readOnly ? " meeting-assistant-unavailable" : ""}`}>
       <label className="sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
       {route && !readOnly ? <TextArea id={fieldId} ref={field} unstyled shellClassName="meeting-assistant-field" rows={1}
@@ -331,7 +337,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
           {readOnly ? meetingError("meeting_read_only") : m("askSetup")}
         </p>}
       {!route && !readOnly && <Button variant="text" onClick={openModels}>{m("askModels")}</Button>}
-      {route && !readOnly && !open && chat.hasConversation && <Button variant="quiet" size="icon" aria-label={m("askOpen")} title={m("askOpen")}
+      {route && !readOnly && !open && !question && chat.hasConversation && <Button variant="quiet" size="icon" aria-label={m("askOpen")} title={m("askOpen")}
         onClick={() => { follow.current = true; setInstant(false); setOpen(true); }}><MessagesSquare aria-hidden="true" /></Button>}
       {route && !readOnly && <AssistantSend chat={chat} onSend={() => { setInstant(false); chat.send(); }} />}
     </div>

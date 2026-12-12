@@ -85,7 +85,7 @@ primitive utilities provide the final control states.
 | Scrollbars | 6 px; foreground at 8%, 12% on hover; 3 px radius |
 | Advanced disclosure | 40 px minimum trigger; 12 px/500 muted label; 14 px chevron; 6 px gap; 12/16 px side padding |
 | Spacing | 4, 8, 12, 16, 20, 24 and 32 px |
-| Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 240 ms; switches 100/150 ms; immediate page navigation |
+| Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 180 ms; switches 100/150 ms; immediate page navigation |
 
 The root font size is 16 px so rem-based control geometry remains predictable. Shared
 controls have one desktop size in every window: `styles.css` sets the `sm`
@@ -142,8 +142,8 @@ Anchored popups use the `popover-motion` utility in `styles/primitives.css`. The
 fade and scale from 0.96 at Base UI's `--transform-origin`, so they grow from
 their trigger. Exit takes 110 ms. Dialogs are not anchored: they scale from 0.96
 at the center, and their backdrops fade with them. Nothing appears from scale 0.
-`SettingsTabs` slides one indicator between tabs over 240 ms; tab labels do not
-wrap. Icon swaps, such as Copy to Check, cross-fade with a 2 px blur and a
+Pointer selection moves the tab underline over 180 ms. Keyboard selection and
+reduced motion update it immediately. Tab labels stay on one line. Icon swaps, such as Copy to Check, cross-fade with a 2 px blur and a
 0.8 scale. Switch tracks change over 100 ms and thumbs travel over 150 ms with
 `--interaction-spring-ease`.
 
@@ -288,9 +288,11 @@ themselves. Their focus padding and scrollbar lane sit outside the column, so
 their cards align with the page heading and the tab rule. When the tabs do not
 fit, the edge that hides a tab fades; keyboard focus removes the fade. Keep the shell header and navigation. Use
 `Intro` for a brief instruction only when it helps users complete the task.
-The Models and services page uses `SettingsTabs` to separate services and local
-models from text processing profiles. Use the same segmented tabs for related
-views that replace one another. Arrow keys switch tabs. Use buttons for actions.
+Models and services lists the current model and status for each task. Open a
+task to edit it. Back restores focus to that task. Local models opens the
+speech picker and the speed check directly. Manage connections opens services
+and local models. If an API key is pending, the footer names the service and
+offers validation. Closing the window never validates a key.
 
 Put connection status, recovery and advanced options beside the control they
 affect. Show a default or recommendation only when the product supplies one.
@@ -358,22 +360,21 @@ The sidebar shows task groups from `getNavigationGroups()`: Home, Library
 several pages shows them as tabs under its page header, and the sidebar reopens
 the page last viewed in that group. Page IDs stay unchanged for preferences and
 commands. Home retains the `history` PageId and the existing history owner. The
-logo sits above a dictation card that shows the configured dictation shortcut and
-opens General to change it. Settings stays below the main entries;
+logo sits above Dictation shortcut. This button shows the current keys and
+opens the shortcut editor. Settings stays below the main entries.
 Account also opens from the top bar. The sidebar can collapse to a 60 px rail.
 
 Home shows date-grouped history without shortcut, practice, microphone setup or
 synchronization controls above it. The one exception is a problem that stops
 dictation. Then Home shows a "Dictation needs attention" `Section` above the
 history, with one `Row` per problem and the action that fixes it. Only the first
-action is `primary`. The subtitle tells the user to fix the problems, and the
-iPhone card is hidden. The section does not animate: Home opens many times a
-day, and each problem disappears when it is fixed.
+action is `primary`. After a repair, move focus to the next unresolved item.
+The section stays still. Each problem disappears when it is fixed.
 <!-- 2026-12-11: "if some settings are wrong, or not set up, should be extremely easy for the user to know what's up, and to fix it" -->
  All workspace search controls use the shared PageSearch component. History
 queries are debounced and keep cursor pagination; closing search clears its filter.
 History search shares the first visible date
-heading row. Clear history lives in Settings → Data & Privacy and retains its
+heading row. Clear transcript text lives in Settings → Data & Privacy and retains its
 confirmation and account context. Each local calendar day has its own bordered list, with its date heading
 above it and space between days. Date labels reuse the mobile formatter: localized
 Today, then short month/day dates, with the year for older years. Use natural
@@ -401,19 +402,15 @@ Settings opens a 960 by 640 px controlled dialog. Its Settings label sits inside
 the sidebar; there is no full-width title bar. Keep the accessible dialog title
 visually hidden and the X at the top right. It preserves the main page
 behind it. Its navigation has a 192 px inner width plus 8 px padding per side;
-compact windows retain the existing icon rail. Content has 48 px padding and
-scrolls separately from navigation. The footer appears only for unsaved Settings
-edits or an unresolved close request. With no pending edits, use the existing X
-or Escape to close; do not reserve a bottom bar for a Done button. General contains
-shortcuts, microphone/dictation configuration, output language and the practice
-entry. System owns interface language, startup and updates; About owns the
-version. A section title does not repeat its page title or its only row label. Account and Data & Privacy retain their existing owners.
-Models and services and paired Devices remain as Clarify-specific sections.
-Legacy shortcut links open General, retaining their original behavior.
+compact windows use a section picker. Content scrolls separately from navigation.
+Show a footer only for pending changes or an unresolved close request.
+Dictation groups the recording shortcut, microphone, practice and recording
+controls. App contains the app language, supported startup and update options,
+version and Copy version. Links to About open App. Legacy shortcut links open
+Dictation. Keep Devices, Models and services, Data & Privacy and Account separate.
 
 Libraries and Actions share a title row with Info and a right-aligned Add button. Search and
-an icon-only refresh button form the header bar of the list card, below the
-introduction card. Search sits on the left and refresh on the right. Refresh
+an icon-only refresh button form the header bar of the list card. Search sits on the left and refresh on the right. Refresh
 reloads stored rows and synchronizes account library changes without saving or
 discarding library drafts. Actions uses
 the existing catalog refresh and the same list card. A row whose name is a
@@ -424,17 +421,13 @@ Escape. Closing clears the filter; outside dismissal preserves the clicked
 action, and Escape returns focus to the search icon. Keep one shared vertical
 gap between the list and its help disclosure. Dictionary dialogs
 use a 480 px inner content width; Snippets uses 640 px. Both use the dialog
-title style and a 24 px gap between fields. The description says that Apply puts
-the change in the list and the page Save keeps it. Padding and borders
-produce outer widths of 530 and 690 px. Keep them bounded
-inside compact windows. Validation keeps the editor open. Cancel has no write;
-confirmation uses the existing context and draft owners. A dirty library editor
-blocks native close until Apply or Cancel; Apply moves its text to the page draft,
-where the existing Save/Discard and native-close commands own persistence. Additional recognition
-and matching options remain available as Clarify features.
+title style and a 24 px gap between fields. Save term or Save snippet commits the current change once. Leave the editor
+open on failure and preserve the typed text. Cancel makes no changes. Block
+native close while the editor has unsaved changes. Keep recognition and
+matching options in the editor.
 
 Meetings use the same owners. `WorkspaceHeader` holds New meeting as the page's
-primary action. Setup and the AI-app connection are `Section`s with a `Notice`.
+primary action. Show setup first if needed. Keep prompts and AI app connections below the meeting list.
 The meeting list is a `.library-list` card with `PageSearch` in its header bar,
 and empty or no-result lists use `EmptyState`. The meeting editor, in the page
 or in its own window, uses the Settings title style for the editable title and
@@ -468,7 +461,7 @@ review opens the matching local or cloud context under Models and services.
 The user enables review there. Show the Apple Intelligence pause message on
 Style when automatic actions are unavailable for local review.
 
-General contains audio input, recording and app shortcuts. Edit a saved
+Dictation contains audio input, recording and app shortcuts. Edit a saved
 action's shortcut in Actions. Models and services contains service connections,
 local model installation, audio transcription, dictation review and saved
 action profiles. The pill keeps its output-language shortcut.
@@ -499,21 +492,10 @@ actions to an account.
 
 ## Page titles and feature guides
 
-`WorkspaceHeader` owns every main page header: the group title, one sentence of
-guidance, the page's main action on the right and, for groups, the page tabs on a
-hairline with one sliding indicator. Home's guidance names the live dictation
-shortcut. Settings sections use their own 24/30 heading inside the dialog.
-Settings → About contains the Clarify name and the reported application version;
-the main sidebar has no product/version footer.
-
-Dictionary, Snippets and Actions have compact, 184 px horizontal animated
-introduction cards below the page title. Each shares the full guide's three scenes, cycling every
-six seconds. All three save dismissal separately for the desktop profile and
-keep the full guide under the info button. Focus inside a card pauses its cycle;
-hidden documents and reduced motion also stop automatic cycling. Step buttons
-keep all scenes available without automatic motion. The cards and mobile install promotion use the same plain ghost close button,
-icon size and inset as the modal. The card replaces the old
-introductory subtitles. Its decorative examples never modify real data.
+Use `WorkspaceHeader` for the workspace heading, main action and group tabs.
+Show History on Home. Put the shortcut example in the empty state. When
+history is off, link to Data & Privacy. Show a short example in each empty
+library. Keep animated examples inside the optional guide.
 
 Dictionary, Snippets and Actions have an info button beside the page title.
 Hover or keyboard focus shows “How it works” with a short fade and scale
@@ -644,25 +626,42 @@ personal provider controls. Destructive operations keep their confirmation and a
 context checks. Opening a screen does not acquire the microphone or submit an
 authentication request.
 
-Personal onboarding follows the approved OpenBot reference layout, implemented
-with Clarify components and assets. Start with a centered interface-language
-wheel, then optional Clarify account sign-in or sign-up, speech model selection,
-rewriting setup, verified installation, practice and optional phone pairing.
-Reuse the account sign-in form and offer Continue without an account.
-Signing in to Clarify leaves personal rewriting services available. The interface preference is separate from spoken and
-output languages. The wheel uses local flag marks for English (US), Portuguese
-(Brazil), Spanish (Spain), German and Russian. It supports keyboard arrows,
-wheel input and drag. German and Russian onboarding copy uses English for
-messages that have no translation yet.
-The saved interface language can also be changed in System Settings.
-Back preserves choices; each step moves keyboard focus to its heading.
+The first screen shows the five app languages in a fixed order. A checkmark
+shows the current choice. An underline shows keyboard focus. Scroll input
+does not change the selection. Continue shows two unchecked boxes for
+dictation and meetings. Select one or both to enable Continue. Use the shared
+18 px checkbox with 5 px corners and an ink fill. Keep the row icons neutral.
+Selecting a row only toggles its checkbox. Keep the selection when the user goes back
+or returns from account setup.
 
-Use one focused task per screen, a centered heading, small step dots and a compact
-480 px content column. Show the Clarify brand on the language screen. Use grouped
-choice and provider rows, quiet separators, short copy and generous spacing.
-The primary action is a centered pill with foreground/background colors. Use
-semantic tokens and shared controls. At 640 px, retain readable spacing without
-horizontal scroll. Short windows scroll.
+Ask where the user will use Clarify. Select only this computer by default.
+This path skips sign-in. Selecting iPhone with a pointer plays one five-second
+keyboard demonstration. Keep the final frame for keyboard navigation and
+reduced motion. Continue opens the iPhone download and account options.
+The App Store code installs the app. It grants no access to the computer.
+After setup, ask before enabling phone access. Show the private pairing
+code only in the pairing dialog. The user can defer this step to Devices.
+
+Before sign-in, explain that sync includes meetings saved while signed out.
+Distinguish these from guest dictation history and audio, which stay on the
+device. Use the shared account form.
+
+For local dictation, the selected model opens the shared picker. Each option
+has a short description of its main trade-off. Show the processing location,
+installation status or required download, spoken language and editing choice
+together. Model details contains the priority, hardware requirements and device
+check. An installation runs a speed check with the built-in audio sample. Show
+the measured time and sample length together. Compare installed models keeps
+the current choice until the user applies another one. Start with Keep my words. Offer
+editing as an option. Try dictation checks the model before practice. The
+engine owns verification and completion. When a Mac needs a speech service,
+open Audio transcription and resume practice once the engine reports readiness.
+Allow Finish later. Meetings can start setup independently.
+
+Use one heading for the current task. Show progress for actual downloads.
+Back preserves previous choices. Each step moves focus to its heading.
+Use shared controls and a centered column. In short windows keep the actions
+visible and scroll the body. Reduced motion removes step transitions.
 
 Rewriting setup offers separate choices for free models and a subscription.
 The free path shows OpenCode. The subscription path shows ChatGPT. Personal
@@ -671,7 +670,7 @@ transcription available. In the provider group, show a selection control, the
 provider mark and its connection state. Place More providers below the group
 and open a searchable dialog. Use the primary action to connect the selected
 provider or continue after model selection. Put the connected provider's
-management action in its row. Offer the OpenCode download in its row when
+management action in its row. Offer the OpenCode download when
 a verified runtime is missing. On Windows, a verified native OpenCode install
 in the user Programs folder can supply the runtime. API keys and endpoint details use a connection
 dialog. ChatGPT uses the supported browser
@@ -681,7 +680,7 @@ models have separate controls and saved routes. Changing a provider clears its
 setup errors. An optional skip continues with the raw transcript.
 
 The speech card shows the model, processing location and download. Put hardware
-details and the refresh action in the model-options disclosure. Installation
+details and the refresh action in Model details. Installation
 shows progress and supports cancel and retry. Provider preparation uses an
 indeterminate status when byte progress is unavailable. Completion requires the
 backend installation check. Opening setup does not request audio, install a
@@ -700,7 +699,7 @@ every tab. It holds only the question field and Send or Stop. The first
 question to a cloud provider needs a confirmation that names the provider once,
 in its title. Answers stream into a card above the composer. An answer's tools (Copy, Add to notes) sit right under its text and show on hover or focus; it shows no response time. In the meeting window a citation such as [12:40, Ana] is a quiet button: it closes the card, opens Transcript and marks the cited line, which then fades. The pill shows citations as text. The card
 uses at most 60% of the window height and scrolls inside, with the newest
-message at the bottom. Escape and the close button collapse the card to the
+message at the bottom. Escape and the close button collapse the card to one question above the
 composer and return focus to the field. New chat deletes the conversation only
 after a confirmation. Generated notes and answers share one Markdown renderer
 in `meetings/markdown.tsx`. It renders text nodes only, never HTML, and hides
@@ -716,51 +715,29 @@ controls with a 44 px minimum height, 8 px gaps between method choices and a
 typed address and returns focus to the email choice. A centered 12 px muted text
 separator introduces access without an account in both the method chooser and
 email form, with a 12 px gap before the guest button.
-The initial sign-in screen places its controls directly below the welcome text
-without a surrounding card, border, background or shadow. It uses an ink Continue
-without an account button in the method chooser.
-Authentication uses a centered 400 px column. Only the welcome screen shows
-its logo and product description. The next screen groups microphone selection
-and its explicit local test, shortcut keycaps with Change shortcut, and output
-language in a 560 px column. Use three two-column form rows with quiet separators
-and no surrounding card. Labels sit on the left, controls on the right; narrow
-windows stack them. The compact Test action sits beside microphone selection.
-Keep device warnings and test results visible. The test privacy note remains
-available through its description and tooltip. Continue stops a microphone test before opening
-the safe practice email. Before recording, the card shows the configured
-shortcut prompt. Recording replaces that prompt with a short read-aloud
-instruction and the italic, quoted passage below it.
-Processing replaces the passage with its status. The completed transcript
-fills the card body from the top left without an inner field border. The sample subject is visible
-before recording and stays visible throughout practice. Both fields are read-only. The shortcut retains
-the configured toggle or hold behavior. Practice has only Skip and Continue in
-its footer. Continue stays disabled until a completed, nonempty transcript has
-no error or blocked state. Skip also closes active recording safely. Error
-recovery uses a contextual settings link. Starting again uses the shortcut.
-Email and code confirmation place Back on the left and the forward action on
-the right. Personal model setup uses the centered stacked footer described above. Setup and practice
-group Skip and Continue on the right, with Skip immediately before Continue. The sign-in
-method choices retain their order. A completed transcript shows a success state;
-Skip and failed attempts do not. Replay uses the same practice destination and
-preserves completed onboarding. Local model setup remains available when a
-model is missing.
+When the user selects iPhone, check which sign-in methods the server supports.
+Reuse the result on the account screen. Reserve one row for these methods so
+email and Wi-Fi stay in place while the check runs. Show provider names
+side by side if several are available. Keep the guest meeting upload notice
+visible. “What syncs?” opens the full list of data that Clarify syncs.
 
-Setup and practice scroll at short heights. Their titlebar keeps the drag
-region and window controls. Step entry uses a 220 ms fade with 6 px movement;
-success confetti ends after 1.4 seconds. Reduced motion removes both.
-Workspace pages keep the existing titlebar identity and page context.
+Show sign-in beside the iPhone download. Users can connect on the same
+Wi-Fi without an account. Sign in on both devices for remote access.
+In Account, the guest action returns to Dictation.
 
-Home can show a compact, dismissible iPhone download card with a cropped, animated
-keyboard preview over a blue landscape and an App Store QR. The card uses a
-mobile-availability title, a short benefit statement and an outlined download
-block with a 112 px QR code, scan instructions and iOS availability. On windows at least
-1360 × 720 CSS px, it floats at the bottom-right with a reserved history gutter.
-Smaller windows keep the card in the page. It stays until dismissed, with no
-auto-close timer. Dismissal is local to this desktop profile and persists across
-launches. A paired phone also suppresses the card; there is no cross-device
-installation lookup.
-Devices keeps the download QR and the same animated iPhone preview after
-dismissal. The guide wraps into a vertical layout in narrow Settings panels.
+Practice uses a read-only sample email. With the model ready, show the
+configured shortcut and a sentence to read. On Mac, request microphone access
+first. Explain global shortcuts and insertion separately. Keep the shortcut
+test when the engine requires it. Replay includes microphone selection, a
+local test and output language. Stop any test before practice starts.
+Recording shows how to stop the current gesture. Processing shows status.
+Only a completed, nonempty transcript with no error counts as success.
+Skip stops active practice safely. Finish leaves the transcript screen.
+Offer optional editing and honor a request to set up meetings as well.
+The titlebar keeps its drag region and window controls.
+
+Devices shows paired devices first, then the connection controls. Label the
+pairing QR for the Clarify app. Get the app opens the animated iPhone guide.
 Its download QR is separate from the computer-pairing QR. The demo uses a 390 × 852 pt iPhone screen canvas with a thin metal frame,
 Dynamic Island, system status bar and light iOS surfaces scoped to the illustration.
 Its keyboard follows the native Clarify extension: 58 pt toolbar, 220 pt keys,
@@ -772,9 +749,8 @@ the keyboard, shows recording and processing, then inserts the complete unsent
 phrase and restores the keys. The animation loops automatically, including on
 hover. Reduced motion shows the completed text without motion.
 
-The email form and Account Settings use an outlined guest button. It opens local setup during onboarding and
-returns to General from Account Settings. An expired account session retains its
-explicit sign-out action. Personal processing does not depend on that session.
+An expired account session retains its explicit sign-out action.
+Personal processing does not depend on that session.
 
 Provider marks use local official assets. The Google button uses the current
 gradient G and a bundled Google Sans Medium font, with its provider-specific
@@ -846,7 +822,9 @@ The compact dock is 36 px high with 28 px controls. Idle controls have 18 px
 icons and 14 px regular-weight white tooltip text. Menus use 12 px text and
 15 px icons. The dictation tooltip includes its current
 configured shortcut. Output-language names start with a capital letter.
-Processing uses a three-dot typing indicator. Successful workflow completion
+The pill changes size and displays recording, cancellation and completion
+immediately. Arrow keys move through quick actions and languages. Escape
+restores focus to the trigger. Processing uses a three-dot typing indicator. Successful workflow completion
 shows a check and “Done” for 1.2 seconds, once per operation, then returns to the
 handle. Errors, partial failures and cancellation retain their recovery controls.
 This confirmation describes processing completion; it does not guarantee paste

@@ -39,3 +39,8 @@
 .library-field [data-slot="input-control"] { height: 36px; }
 .library-field input { height: 34px; }
 
+
+.action-use { opacity: 0; }
+.text-action-row:is(:hover, :focus-within) .action-use { opacity: 1; }
+.library-editor-fields { min-width: 0; padding: 0; border: 0; }
+.library-editor .settings-disclosure-content { display: grid; gap: 12px; padding: 12px; }

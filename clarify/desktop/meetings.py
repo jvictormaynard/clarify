@@ -436,12 +436,15 @@ class Meetings:
     def state(self):
         with self.lock:
             self._check_installed_models()
+            can_check = self.supported and self.install_job is None
+            missing = tuple(self.missing_models()) if can_check else ()
             return {
                 "supported": self.supported,
                 "overlapInstalled": self.overlap_ready(),
-                "setupReady": self.setup_ready(),
+                "setupReady": can_check and not missing,
                 "installStage": self.install_stage,
                 "installProgress": self.install_progress,
+                "downloadBytes": self._download_size(missing),
                 "installError": self.install_error,
                 "active": self.active,
                 "partial": self.partial,
@@ -664,6 +667,24 @@ class Meetings:
                 except OSError:
                     pass
             yield stage
+
+    def _download_size(self, missing):
+        """Upper bound for missing packs, from the bundled asset metadata."""
+        total = 0
+        try:
+            for stage in missing:
+                if stage == "speech":
+                    total += sum(
+                        self.installer.asset(name).size for name in ("runtime", "model")
+                    )
+                elif stage == "speakers":
+                    total += self.speaker_assets.model.size
+                else:
+                    total += self.overlap_assets.model.size
+                    total += self.overlap_embedding_assets.model.size
+        except (AttributeError, KeyError, ValueError, OSError):
+            return None
+        return total or None
 
     def setup_ready(self):
         return (

@@ -30,6 +30,7 @@ type LibraryIdentity<T> = {
   // Flags changed before a new row had an identity survive a failed replay.
   pending?: Partial<Record<LibraryField, boolean>>;
 };
+type LibraryEdit = { dictionary: DictionaryEntry[] } | { snippets: Snippet[] };
 type ConfirmationAction = "clearProvider" | "removeLocalAsr" | "resetAllHotkeys";
 type LibraryBaseline<T> = { entry: T | null; identity: LibraryIdentity<T> };
 type LibraryDraft<T> = { entries: T[]; identities: LibraryIdentity<T>[]; baseline: LibraryBaseline<T>[]; context: string };
@@ -86,6 +87,18 @@ function rebaseSubmittedLibrary<T extends DictionaryEntry | Snippet>(
 
 function libraryKey(entry: DictionaryEntry | Snippet): string {
   return "term" in entry ? dictionaryIdentity(entry.term) : entry.trigger.trim().normalize("NFC").toLowerCase();
+}
+
+// Only conflict when sync changed a row this editor replaces, deletes or adds.
+function assertUnchangedRows<T extends DictionaryEntry | Snippet>(before: T[], edited: T[], latest: T[]) {
+  const index = (rows: T[]) => new Map(rows.map(row => [libraryKey(row), row]));
+  const original = index(before), updates = index(edited), current = index(latest);
+  for (const key of new Set([...original.keys(), ...updates.keys()])) {
+    if (!settingsValuesEqual(original.get(key), updates.get(key)) &&
+        !settingsValuesEqual(original.get(key), current.get(key))) {
+      throw new Error(t("A entrada mudou. Feche e abra o editor novamente."));
+    }
+  }
 }
 
 function reconcileLibrary<T extends DictionaryEntry | Snippet>(
@@ -204,7 +217,7 @@ export function useSettings() {
     settingsCloseEpoch.current += 1;
     renderSettingsDismissRequested(value);
   };
-  const [modelsView, setModelsView] = useState<ModelsView>({ tab: "services" });
+  const [modelsView, setModelsView] = useState<ModelsView>({ tab: "overview" });
   const [error, setError] = useState("");
   // A short confirmation after recovery. The next user operation clears it.
   const [notice, setNotice] = useState("");
@@ -224,6 +237,7 @@ export function useSettings() {
   const [discarding, setDiscarding] = useState(false);
   const [apiKey, setApiKeyDraft, apiKeyRef] = useDraft("");
   const [endpointDraft, setEndpointDraft, endpointRef] = useDraft<string | null>(null);
+  const submittedProvider = useRef<{ id: string; key: string; url: string | null } | null>(null);
   const endpoint = endpointDraft ?? state?.providerBaseUrl ?? "";
   const [retentionDraft, setRetentionDraft, retentionRef] = useDraft<string | null>(null);
   const retention = retentionDraft ?? String(state?.historyRetentionDays ?? "");
@@ -277,6 +291,16 @@ export function useSettings() {
       }
     }
     const next = previous ? mergeSettings(previous, update) : update as Settings;
+    // Validation runs on a worker. Only clear the submitted values after its
+    // success notification. Leave a failed key or a newer edit in the form.
+    const submitted = submittedProvider.current;
+    if (submitted && (!next.providerBusy || next.selectedProviderId !== submitted.id)) {
+      submittedProvider.current = null;
+      if (next.selectedProviderId === submitted.id && !next.providerError && !next.providerDirty) {
+        if (apiKeyRef.current === submitted.key) setApiKeyDraft("");
+        if (endpointRef.current === submitted.url) setEndpointDraft(null);
+      }
+    }
     if (next === previous) return;
     if (previous?.chatgptState && next.chatgptState &&
       (previous.chatgptState.generation !== next.chatgptState.generation ||
@@ -528,10 +552,17 @@ export function useSettings() {
       });
     } finally { setDiscardingDrafts(false); }
   };
-  const save = async (all = false, settingsOnly = false) => {
+  const save = async (all = false, settingsOnly = false,
+    edit?: LibraryEdit) => {
     const snapshot = current.current;
     if (!snapshot || savingRef.current || resettingRef.current || validatingRef.current || (!all && routeLoadingRef.current)) return false;
-    const captured = captureDrafts(all, settingsOnly);
+    // Keep the editor private until this exact change commits. A failed
+    // request must not publish a second, unsaved copy into the list.
+    const captured: ReturnType<typeof captureDrafts> = edit ? {
+      routes: {}, recording: null, retention: null, endpoint: null, apiKey: "",
+      dictionary: "dictionary" in edit ? libraryDraft(edit.dictionary, null, snapshot.dictionaryEntries, snapshot.snippetContext, identify) : null,
+      snippets: "snippets" in edit ? libraryDraft(edit.snippets, null, snapshot.snippets, snapshot.snippetContext, identify) : null,
+    } : captureDrafts(all, settingsOnly);
     const retained = captured.retention ?? String(snapshot.historyRetentionDays ?? "");
     if (retained !== "" && (!/^\d+$/.test(retained) || Number(retained) > 3650)) {
       setError(t("A retenção deve ser um número inteiro entre 0 e 3650 dias."));
@@ -570,13 +601,15 @@ export function useSettings() {
           if ((captured.dictionary && captured.dictionary.context !== latest.snippetContext) ||
             (captured.snippets && captured.snippets.context !== latest.snippetContext))
             throw new Error(t("A conta mudou. Descarte as alterações e tente novamente."));
+          if (edit && "dictionary" in edit) assertUnchangedRows(snapshot.dictionaryEntries, edit.dictionary, latest.dictionaryEntries);
+          if (edit && "snippets" in edit) assertUnchangedRows(snapshot.snippets, edit.snippets, latest.snippets);
           const dictionaryToSave = reconcileLibrary(captured.dictionary, latest.dictionaryEntries, latest.snippetContext, identify);
           const snippetsToSave = reconcileLibrary(captured.snippets, latest.snippets, latest.snippetContext, identify);
           needsDraftRecovery.current = true;
           const submittedSnippets = snippetsToSave?.entries.map((entry, index) => ({
             ...entry, trigger: entry.trigger.trim().normalize("NFC"), replacement: entry.replacement.normalize("NFC"),
             enabled: snippetsToSave.identities[index].pending?.enabled ?? snippetsToSave.identities[index].persisted?.enabled ?? entry.enabled,
-            case_sensitive: snippetsToSave.identities[index].pending?.case_sensitive ?? snippetsToSave.identities[index].persisted?.case_sensitive ?? entry.case_sensitive,
+            case_sensitive: edit ? entry.case_sensitive : snippetsToSave.identities[index].pending?.case_sensitive ?? snippetsToSave.identities[index].persisted?.case_sensitive ?? entry.case_sensitive,
           })) ?? [];
           if (snippetsToSave) await call("setSnippets", submittedSnippets, snippetsToSave.context, latest.snippets);
           const submittedDictionary = dictionaryToSave?.entries.map((entry, index) => ({
@@ -641,6 +674,7 @@ export function useSettings() {
     } finally { setSaving(false); }
   };
   const navigateTo = async (id: PageId, targetModels?: ModelsView) => {
+    if (id === "about") id = "general";
     const snapshot = current.current;
     if (!snapshot) return;
     if (!targetModels && id !== "models" && isSettingsSection(id) && settingsOpenRef.current &&
@@ -649,7 +683,7 @@ export function useSettings() {
     setPage(id);
     if (isSettingsSection(id)) {
       setSettingsSection(id);
-      if (id === "models") setModelsView(targetModels ?? { tab: "services" });
+      if (id === "models") setModelsView(targetModels ?? { tab: "overview" });
       setSettingsOpen(true);
     } else {
       setSettingsOpen(false);
@@ -662,8 +696,10 @@ export function useSettings() {
     const needsRoute = targetScope !== undefined;
     setRouteLoading(needsRoute);
     // A local page transition has no snapshot to publish and needs no pipe call.
-    const needsProvider = id === "models" && (!targetModels || targetModels.tab === "services") && snapshot.selectedProviderId === "local_asr";
-    if (!needsRoute && !needsProvider && !snapshot.microphoneTestBusy && !pendingOperations.current) return;
+    const needsProvider = id === "models" && targetModels?.tab === "services" && snapshot.selectedProviderId === "local_asr";
+    const needsRecommendation = id === "models" && targetModels?.tab === "local" &&
+      !snapshot.personalSetupState?.busy && !snapshot.localBenchmarkBusy;
+    if (!needsRoute && !needsProvider && !needsRecommendation && !snapshot.microphoneTestBusy && !pendingOperations.current) return;
     await execute(async call => {
       if (epoch !== navigationEpoch.current) return;
       let next: Settings | undefined;
@@ -671,6 +707,10 @@ export function useSettings() {
       if (targetScope) {
         if (targetScope !== (next ?? current.current)?.selectedScope) next = await call("selectWorkflow", targetScope);
         if (epoch === navigationEpoch.current) next = await call("loadRouteModels");
+      }
+      if (needsRecommendation && epoch === navigationEpoch.current) {
+        const priority = snapshot.personalSetupState?.recommendation.priority ?? "balanced";
+        next = await call("personalSetupCommand", "recommend", JSON.stringify({ priority }));
       }
       if (needsProvider) {
         const provider = (next ?? current.current)?.providers.find(provider => provider.id !== "local_asr");
@@ -873,8 +913,7 @@ export function useSettings() {
         if (key) await call("setProviderApiKey", key);
         if (url !== null && url !== snapshot.providerBaseUrl) await call("setProviderBaseUrl", url);
         const next = await call("validateProvider");
-        if (apiKeyRef.current === key) setApiKeyDraft("");
-        if (endpointRef.current === url) setEndpointDraft(null);
+        submittedProvider.current = { id: snapshot.selectedProviderId, key, url };
         return next;
       });
     } finally { setValidatingProvider(false); }
@@ -964,11 +1003,11 @@ export function useSettings() {
     error, notice, setNotice, busy, accountPending, navigating: routeLoading, routeLoading,
     saving, discardingDrafts, validatingProvider, selectingProvider, confirming, saved,
     dirty: dirtyRef.current, pageDirty,
-    dictionary, setDictionary, snippets, setSnippets, setLibraryPreference,
+    dictionary, setDictionary, snippets, setSnippets, setLibraryPreference, providerDirty,
     prompt, setPrompt, retention, setRetention, apiKey, setApiKey, endpoint, setEndpoint,
     recording, setRecording, routeOverride, setRouteOverride,
     closing, setClosing, discarding, setDiscarding, capture: textActions.capturing ? undefined : capture, setCapture,
-    confirmAction, setConfirmAction, setError, run, runHistoryCorrection, save, navigate,
+    confirmAction, setConfirmAction, setError, run, runHistoryCorrection, save, saveLibrary: (edit: LibraryEdit) => save(false, false, edit), navigate,
     cancelDiscard, discardAndClose, saveAndClose, confirmMutation,
     captureHotkey, captureMouseHotkey, captureOpener, selectProvider, validateProvider, openModelServices,
     selectRouteProvider, setTextRouteEnabled, useLocalModel,

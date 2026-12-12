@@ -11,6 +11,8 @@ import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer
 
+from shared.localization import translate
+
 try:
     from .qml_web_settings import (
         MAX_SETTINGS_MESSAGE_BYTES,
@@ -405,6 +407,13 @@ class ElectronDesktopProcess(QObject):
         if self._pill_settings is None:
             self._pill_settings = {
                 key: getattr(self.settings, key) for key in PILL_SETTINGS
+            }
+            locale = self.settings.uiLanguage
+            self._pill_settings["trayLabels"] = {
+                "settings": translate("Configurações", locale),
+                "meetings": translate("setup_purpose_meetings", locale),
+                "dock": translate("Expandir / recolher dock", locale),
+                "quit": translate("Quit {name}", locale, name="Clarify"),
             }
             hotkeys = self._pill_settings.pop("hotkeyActions")
             self._pill_settings["recordingShortcut"] = next(

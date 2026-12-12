@@ -92,6 +92,7 @@ class PersonalSetupTests(QmlTextActionFixture, unittest.TestCase):
         ):
             with (
                 self.subTest(language=language, cores=cores, disk=disk),
+                patch("platform.system", return_value="Windows"),
                 patch("local_asr_catalog.installer_for", side_effect=fake_installer),
                 patch("local_asr_catalog.memory_bytes", return_value=(total, gib)),
                 patch("local_asr_catalog._free_install_disk", return_value=disk),
@@ -111,6 +112,45 @@ class PersonalSetupTests(QmlTextActionFixture, unittest.TestCase):
                 self.assertTrue(recommendation["lowMemory"])
                 self.assertEqual(recommendation["availableRamMiB"], 1024)
                 self.assertEqual(settings._config_repository.load(), before)
+
+    def test_install_checks_speed_once_and_discards_cancelled_results(self):
+        from local_asr_product import LocalASRProductState
+        from threading import Event
+
+        settings = self.settings
+        saved = settings._config_repository.load()
+        release = Event()
+
+        def sample(pool, model, device, languages, token, *, compare):
+            if compare:
+                release.wait(2)
+            return {"modelId": model, "sampleSeconds": 9.29, "elapsedMs": 809}
+
+        def finish():
+            deadline = time.monotonic() + 3
+            while settings.localBenchmarkBusy and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.005)
+            self.assertFalse(settings.localBenchmarkBusy)
+
+        with patch("local_asr_catalog.check_speech_speed", side_effect=sample) as check:
+            settings._apply_local_state(LocalASRProductState("installed"))
+            check.assert_not_called()
+            settings._apply_local_state(
+                LocalASRProductState("installed", stage="complete")
+            )
+            finish()
+            self.assertEqual(settings.localSpeed["elapsedMs"], 809)
+            self.assertTrue(settings.compareLocalModels())
+            try:
+                self.assertFalse(settings.selectLocalProfile(0))
+                settings.cancelLocalMeasurement()
+            finally:
+                release.set()
+            finish()
+            self.assertEqual(settings.localSpeed, {})
+            self.assertEqual(check.call_count, 2)
+        self.assertEqual(saved, settings._config_repository.load())
 
     def test_completion_verifies_and_saves_the_recommended_gpu_pack(self):
         from local_asr import LocalASRSidecarError

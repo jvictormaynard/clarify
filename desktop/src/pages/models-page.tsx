@@ -1,3 +1,5 @@
+import { SpeechPriority, SpeechSelection, SpeedCheck } from "../components/speech-advice";
+import { speechModelOption, speechModelRequirements } from "../settings/speech-models";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import {
@@ -9,13 +11,12 @@ import {
   Section,
   SettingsDisclosure,
   SettingsPage,
-  SettingsTabs,
   Toggle,
 } from "../components/ui";
-import { Check, LoaderCircle, Download } from "lucide-react";
+import { ArrowLeft, ChevronRight, Check, LoaderCircle, Download, AudioLines, HardDrive, WandSparkles, MessageSquare, Cable, TextCursorInput } from "lucide-react";
 import { ChatGPTPlan } from "../components/chatgpt-plan";
 import { DictationModelSettings } from "../components/dictation-model-settings";
-import { profileName } from "../settings/display-labels";
+import { actionDisplayName, profileName } from "../settings/display-labels";
 
 export function ModelsPage({ controller }: SettingsPageProps) {
   const {
@@ -32,9 +33,24 @@ export function ModelsPage({ controller }: SettingsPageProps) {
     validateProvider,
     useLocalModel,
   } = controller;
-  const requirements = [
-    ...new Set(state.localAsrRequirementsList.filter(Boolean)),
-  ];
+  const routes = state.modelOverview;
+  const { tab } = controller.modelsView;
+  const setup = state.personalSetupState;
+  const recommended = setup?.recommendation.recognitionLanguage === setup?.language
+    ? setup?.recommendation : undefined;
+  const profile = state.localModelIds?.[state.localProfileIndex];
+  const compared = !!state.localSpeed?.count && state.localSpeed.modelId === profile;
+  const matches = !compared && profile === recommended?.modelId;
+  const checking = state.localAsrBusy || state.localBenchmarkBusy || !!setup?.busy;
+  const recommend = (priority: string) => run("personalSetupCommand", "recommend", JSON.stringify({ priority }));
+  const recommendationName = recommended && speechModelOption(recommended.modelId, recommended.label).label;
+  const activeModel = routes?.transcription?.model;
+  const activeIndex = state.localModelIds?.indexOf(activeModel ?? "") ?? -1;
+  const activeLabel = activeIndex < 0 ? activeModel : speechModelOption(activeModel!, state.localProfiles[activeIndex]!).label;
+  const localFirst = state.textActionDictationContext === "local_asr";
+  const localActive = localFirst && routes?.transcription?.enabled &&
+    routes.transcription.model === state.localModelIds?.[state.localProfileIndex];
+  const requirements = speechModelRequirements(state.localAsrRequirementsList);
   const openCode = state.selectedProviderId === "opencode";
   const openCodeOption = state.personalSetupState?.textOptions.find(
     (option) => option.id === "opencode",
@@ -51,7 +67,7 @@ export function ModelsPage({ controller }: SettingsPageProps) {
         <Row title={t("Serviço")}>
           <Picker
             label={t("Serviço na nuvem")}
-            disabled={selectingProvider}
+            disabled={selectingProvider || controller.providerDirty}
             value={state.selectedProviderId}
             options={state.providers.filter((p) => p.id !== "local_asr")}
             onChange={(value) => void selectProvider(value)}
@@ -113,14 +129,12 @@ export function ModelsPage({ controller }: SettingsPageProps) {
                 {(state.providerError && t(state.providerError)) ||
                   (state.providerHasApiKey
                     ? t("Chave configurada")
-                    : t("Sem chave configurada"))}
+                    : t("Needs a key"))}
               </span>
-              <Button
+              {!controller.providerDirty && state.providerHasApiKey && <Button
                 disabled={state.providerBusy || validatingProvider || selectingProvider}
                 onClick={() => void validateProvider()}
-              >
-                {state.providerBusy ? t("Validando…") : t("Validar e salvar chave")}
-              </Button>
+              >{t("Verificar")}</Button>}
             </div>
             {state.providerHasApiKey && (
               <Button
@@ -136,26 +150,44 @@ export function ModelsPage({ controller }: SettingsPageProps) {
   const localSection = (
       <Section
         key="local-models" id="local-models"
-        title={
+        title={tab === "local" ? undefined :
           <>{t("Modelos locais")}<span className="badge">{t("No seu computador")}</span>
           </>
         }
       >
-        <p className="hint">{t("Transcreva sem enviar o áudio para um serviço externo.")}</p>
-        <Row title={t("Modelo")}>
+        <div className="speech-model">
           <Picker
             label={t("Modelo local")}
-            disabled={state.localAsrBusy || state.localBenchmarkBusy}
+            disabled={checking}
+            renderValue={option => <SpeechSelection label={option.label}
+              recommendation={matches ? recommended : undefined}
+              detail={matches ? undefined : option.description || t("No seu computador")} />}
             value={String(state.localProfileIndex)}
-            options={state.localProfiles.map((label, i) => ({
-              id: String(i),
-              label,
-            }))}
+            options={state.localProfiles.flatMap((label, i) => {
+              const id = state.localModelIds?.[i] ?? "";
+              if (i !== state.localProfileIndex && state.supportedSpeechModels && !state.supportedSpeechModels.includes(id)) return [];
+              return [{ ...speechModelOption(id, label), id: String(i) }];
+            })}
             onChange={(v) => void run("selectLocalProfile", Number(v))}
           />
-        </Row>
-        {state.localModelDescription && <p className="hint" role="status">{t(state.localModelDescription)}</p>}
-        <Row title={t("Processamento")}>
+        </div>
+        {recommended && !matches && !compared && <div className="model-advice">
+          <div><strong>{t("setup_recommended")} · {recommendationName}</strong>
+            <p className="hint">{t(recommended.reason, recommended.reasonValues)}</p></div>
+          <Button disabled={checking} onClick={() => void run("personalSetupCommand", "prepare_speech",
+            JSON.stringify({ speechModelId: recommended.modelId }))}>{t("View model")}</Button>
+        </div>}
+        {recommended ? <SpeechPriority value={recommended.priority ?? "balanced"} disabled={checking}
+          onChange={id => void recommend(id)} /> :
+          <Row title={t("Based on your computer and spoken language.")}>
+            <Button disabled={checking} onClick={() => void recommend("balanced")}>{t("Find a model")}</Button>
+          </Row>}
+        {setup?.error && !["invalid", "error"].includes(state.localAsrStatus) && <p className="error" role="alert">{t(setup.error)}</p>}
+        {recommended?.priority === "live" && recommended.modelId !== "nemotron-3.5-streaming" &&
+          <p className="hint" role="status">{t("Live text is unavailable on this computer.")}</p>}
+        {!compared && recommended?.lowMemory && <p className="hint" role="status">{t("setup_recommend_low_memory", { v0: recommended.availableRamMiB ?? 0 })}</p>}
+        {!compared && recommended?.lowDisk && <p className="hint" role="status">{t("setup_recommend_low_disk")}</p>}
+        {state.localSupportsGpu !== false && state.localDevices.length > 1 && <Row title={t("Processamento")}>
           <Picker
             label={t("Processamento")}
             disabled={state.localAsrBusy || state.localBenchmarkBusy}
@@ -166,13 +198,13 @@ export function ModelsPage({ controller }: SettingsPageProps) {
             }))}
             onChange={(v) => void run("selectLocalDevice", Number(v))}
           />
-        </Row>
+        </Row>}
         <div className="installation">
           <div>
             <div className="installation-status">
               {state.localAsrStatus === "installed" ? (
                 <>
-                  <Check size={17} />{t("Pronto para usar")}</>
+                  <Check size={17} />{t(localActive ? "In use for dictation" : "Installed")}</>
               ) : state.localAsrBusy ? (
                 <>
                   <LoaderCircle size={17} className="spin" />{t("Preparando modelo…")}</>
@@ -180,10 +212,10 @@ export function ModelsPage({ controller }: SettingsPageProps) {
                 t("Instalação do modelo")
               )}
             </div>
-            <p className="hint">{t(state.localAsrDetail)}</p>
+            {state.localAsrStatus !== "installed" && <p className="hint">{t(state.localAsrDetail)}</p>}
           </div>
           <div className="inline-actions">
-            {state.localAsrStatus === "installed" && (
+            {state.localAsrStatus === "installed" && !localActive && (
               <Button
                 variant="primary"
                 disabled={state.localAsrBusy || state.localBenchmarkBusy}
@@ -197,7 +229,7 @@ export function ModelsPage({ controller }: SettingsPageProps) {
               <Button variant="primary" onClick={() => void run("installLocalAsr")}>
                 <Download size={16} />{t("Instalar")}</Button>
             ) : (
-              <Button onClick={() => void run("refreshLocalAsr")}>{t("Verificar")}</Button>
+              <Button disabled={state.localBenchmarkBusy} onClick={() => void run("refreshLocalAsr")}>{t("Verificar")}</Button>
             )}
           </div>
         </div>
@@ -210,8 +242,11 @@ export function ModelsPage({ controller }: SettingsPageProps) {
             }
           />
         )}
-        {requirements.length > 0 && (
+        <SpeedCheck controller={controller} />
+        {(requirements.length > 0 || state.localModelDescription) && (
           <SettingsDisclosure title={t("Requisitos do modelo")}>
+            {state.localModelDescription && <p className="hint">{t(state.localModelDescription)}</p>}
+            {state.localAsrStatus === "installed" && state.localAsrDetail && <p className="hint">{t(state.localAsrDetail)}</p>}
             <ul>
               {requirements.map((value) => (
                 <li key={value}>{value}</li>
@@ -219,31 +254,16 @@ export function ModelsPage({ controller }: SettingsPageProps) {
             </ul>
           </SettingsDisclosure>
         )}
-        <SettingsDisclosure title={t("Opções do modelo local")}>
-          {state.localSupportsGpu !== false && <Toggle
+        {(state.localAsrStatus === "installed" || (state.localSupportsGpu && (state.localDevices.length > 2 || state.localStreaming))) && <SettingsDisclosure title={t("Opções do modelo local")}>
+          {state.localSupportsGpu !== false && (state.localDevices.length > 2 || state.localStreaming) && <Toggle
             title={t("Reconhecer durante a gravação (experimental)")}
             hint={t("Requer GPU NVIDIA. Pode reduzir a espera ao terminar com uma pausa, mas pode aumentar a espera em fala contínua. Mantém a gravação completa.")}
             checked={state.localStreaming}
             onChange={(v) => void run("setLocalStreaming", v)}
           />}
-          <p className="hint" role="status">
-            {state.localBenchmarkDetail}
-          </p>
           <div className="inline-actions">
-            <Button
-              disabled={state.localAsrBusy || state.localSupportsGpu === false}
-              onClick={() =>
-                void run(
-                  state.localBenchmarkBusy
-                    ? "cancelLocalMeasurement"
-                    : "installLocalAsr",
-                )
-              }
-            >
-              {state.localBenchmarkBusy
-                ? t("Cancelar medição")
-                : "Otimizar CPU/GPU"}
-            </Button>
+            {state.localSupportsGpu !== false && state.localDevices.length > 2 &&
+              <Button disabled={checking} onClick={() => void run("installLocalAsr")}>{t("Optimize CPU/GPU")}</Button>}
             {state.localAsrStatus === "installed" && (
               <Button
                 variant="ghost"
@@ -252,39 +272,47 @@ export function ModelsPage({ controller }: SettingsPageProps) {
               >{t("Remover modelo")}</Button>
             )}
           </div>
-        </SettingsDisclosure>
+        </SettingsDisclosure>}
       </Section>
   );
-  const localFirst = state.textActionDictationContext === "local_asr";
-  return (
-    <SettingsPage.Root>
-      <SettingsTabs.Root value={controller.modelsView.tab} onValueChange={tab => void controller.openModelsTab(tab)}>
-        <SettingsTabs.List aria-label={t("Modelos e serviços")}>
-          <SettingsTabs.Tab value="services">{t("Serviços e modelos locais")}</SettingsTabs.Tab>
-          <SettingsTabs.Tab value="transcription">{t("Transcrição de áudio")}</SettingsTabs.Tab>
-          <SettingsTabs.Tab value="review">{t("Revisão do ditado")}</SettingsTabs.Tab>
-          <SettingsTabs.Tab value="profiles">{t("Modelos das ações")}</SettingsTabs.Tab>
-          <SettingsTabs.Tab value="assistant">{t("Assistente da reunião")}</SettingsTabs.Tab>
-        </SettingsTabs.List>
-        <SettingsTabs.Panel value="services">
-          {localFirst ? localSection : cloudSection}
-          {localFirst ? cloudSection : localSection}
-        </SettingsTabs.Panel>
-        <SettingsTabs.Panel value="transcription">
-          <DictationModelSettings controller={controller} />
-        </SettingsTabs.Panel>
-        <SettingsTabs.Panel value="review">
-          <DictationModelSettings controller={controller} />
-        </SettingsTabs.Panel>
-        <SettingsTabs.Panel value="assistant">
-          <DictationModelSettings controller={controller} />
-        </SettingsTabs.Panel>
-        <SettingsTabs.Panel value="profiles">
+  const routeLabel = (scope: string) => {
+    const route = routes?.[scope];
+    if (!route) return t("Sem modelo");
+    if (scope === "meeting_assistant" && !route.enabled) return t("Use the local notes model");
+    const status = !route.enabled ? t("Desativada")
+      : scope.endsWith("refinement") && state.dictationReviewStatus !== "ready" ? t("Keep my words")
+      : route.needsConnection || !route.model || (scope === "transcription" && state.recordingSetup?.message)
+        ? t("Set up") : t("Pronto para usar");
+    return [route.provider, scope === "transcription" && localFirst ? activeLabel : route.model, status].filter(Boolean).join(" · ");
+  };
+  const tasks = [
+    { id: "transcription", icon: AudioLines, title: t("Transcrição de áudio"), detail: routeLabel("transcription") },
+    { id: "review", icon: WandSparkles, title: t("Dictation editing"), detail: routeLabel(localFirst ? "local_asr_refinement" : "refinement") },
+    { id: "profiles", icon: TextCursorInput, title: t("Modelos das ações"), detail: (state.textActionProfiles ?? []).filter(p => !p.managed).map(p => profileName(p.id)).join(" · ") },
+    { id: "assistant", icon: MessageSquare, title: t("Assistente da reunião"), detail: routeLabel("meeting_assistant") },
+    { id: "local", icon: HardDrive, title: t("Modelos locais"), detail: localFirst && activeLabel ? activeLabel : t("Find, install and compare speech models") },
+    { id: "services", icon: Cable, title: t("Manage connections"), detail: t("Serviços na nuvem") },
+  ] as const;
+  if (tab === "overview") return <Section><div className="model-tasks">
+    {tasks.map(task => <Button variant="ghost" size="multiline" key={task.id} data-model-task={task.id} aria-label={task.title} onClick={() => void controller.openModelsTab(task.id)}>
+      <task.icon aria-hidden size={18} /><span className="flex-1">{task.title}<span className="hint">{task.detail}</span></span><ChevronRight size={16} aria-hidden />
+    </Button>)}
+  </div></Section>;
+  return <SettingsPage.Root>
+    <div className="model-heading">
+      <Button variant="text" onClick={() => void controller.openModelsTab("overview")}><ArrowLeft size={16} />{t("Voltar")}</Button>
+      <h3 tabIndex={-1}>{tasks.find(task => task.id === tab)?.title}</h3>
+    </div>
+    {tab === "local" ? localSection : tab === "services" ? <>
+      {localFirst ? localSection : cloudSection}
+      {localFirst ? cloudSection : localSection}
+    </> : tab === "profiles" ?
           <Section>
             <p className="hint">{t("As ações usam estes perfis. Alterar um perfil não altera suas instruções.")}</p>
             {(state.textActionProfiles ?? []).filter(profile => !profile.managed).map(profile => (
               <Row key={profile.id} title={profileName(profile.id)}
-                hint={`${state.textActionProviders?.find(provider => provider.id === profile.providerId)?.label ?? profile.providerId} · ${profile.modelId || t("Sem modelo")}`}>
+                hint={[profile.sourceScope === "refinement" ? t("Uses dictation editing") : state.textActionProviders?.find(provider => provider.id === profile.providerId)?.label ?? profile.providerId,
+                  profile.modelId || t("Sem modelo"), state.textActions?.filter(action => action.processingProfileId === profile.id).map(actionDisplayName).join(", ")].filter(Boolean).join(" · ")}>
                 {profile.sourceScope === "refinement"
                   ? <Button onClick={() => void controller.openModelsTab("review", "refinement")}>{t("Configurar revisão na nuvem")}</Button>
                   : <Button aria-label={t("Editar perfil de {name}", { name: profileName(profile.id) })}
@@ -292,8 +320,6 @@ export function ModelsPage({ controller }: SettingsPageProps) {
               </Row>
             ))}
           </Section>
-        </SettingsTabs.Panel>
-      </SettingsTabs.Root>
-    </SettingsPage.Root>
-  );
+      : <DictationModelSettings controller={controller} />}
+  </SettingsPage.Root>;
 }

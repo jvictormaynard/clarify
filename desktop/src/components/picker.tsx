@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { useMemo, useState, type Ref } from "react";
+import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { Check, RefreshCw } from "lucide-react";
 import type { Option } from "../settings/bridge";
 import { Button } from "./primitives/button";
@@ -9,13 +9,16 @@ import {
   ComboboxPopup, ComboboxSearchInput, ComboboxTrigger,
 } from "./primitives/combobox";
 
+type PickerOption = Option & { description?: string };
+
 export function Picker({
   label, value, options, onChange, onRefresh, busy, disabled, literalLabels = false,
-  empty = t("Nenhuma opção disponível."), triggerRef,
+  renderValue, empty = t("Nenhuma opção disponível."), triggerRef,
 }: {
   label: string;
   value: string;
-  options: Option[];
+  options: PickerOption[];
+  renderValue?: (option: PickerOption) => ReactNode;
   literalLabels?: boolean;
   onChange: (value: string) => void;
   onRefresh?: () => void;
@@ -28,7 +31,8 @@ export function Picker({
   const [search, setSearch] = useState("");
   const { contains } = useComboboxFilter();
   const filteredOptions = useMemo(
-    () => options.filter(item => contains(literalLabels ? item.label : t(item.label), search.trim())),
+    () => options.filter(item => contains(literalLabels ? item.label : t(item.label), search.trim()) ||
+      (!!item.description && contains(item.description, search.trim()))),
     [options, search, contains, literalLabels],
   );
   const selected = options.find(item => item.id === value) ?? null;
@@ -61,7 +65,7 @@ export function Picker({
         aria-label={label}
         render={<SelectButton className="min-w-0" />}
       >
-        {selected ? literalLabels ? selected.label : t(selected.label) : t(value || "Selecionar…")}
+        {selected ? renderValue?.(selected) ?? (literalLabels ? selected.label : t(selected.label)) : t(value || "Selecionar…")}
       </ComboboxTrigger>
       <ComboboxPopup onKeyDown={event => {
         if (event.key === "Escape") { event.stopPropagation(); setOpen(false); }
@@ -97,9 +101,12 @@ export function Picker({
         </div>
         <ComboboxEmpty>{busy ? t("Carregando…") : empty}</ComboboxEmpty>
         <ComboboxList>
-          {(item: Option) => (
+          {(item: PickerOption) => (
             <ComboboxItem key={item.id} value={item}>
-              <span className="min-w-0 flex-1 truncate">{literalLabels ? item.label : t(item.label)}</span>
+              {item.description ? <span className="grid min-w-0 flex-1 gap-0.5 py-1 text-left whitespace-normal">
+                <span className="font-medium">{literalLabels ? item.label : t(item.label)}</span>
+                <span className="text-xs text-muted-foreground">{item.description}</span>
+              </span> : <span className="min-w-0 flex-1 truncate">{literalLabels ? item.label : t(item.label)}</span>}
               <Check size={16} className={item.id === value ? "opacity-100" : "opacity-0"} aria-hidden />
             </ComboboxItem>
           )}

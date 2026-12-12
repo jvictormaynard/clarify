@@ -6,14 +6,14 @@ import type { SettingsPageProps } from "../settings/use-settings";
 import { Button, Row, Section } from "../components/ui";
 import { shortcutKeyName } from "../settings/display-labels";
 
-export function ShortcutsPage({ controller }: SettingsPageProps) {
+export function ShortcutsPage({ controller, recordingOnly = false }: SettingsPageProps & { recordingOnly?: boolean }) {
   const { state, run, setCapture, setConfirmAction } = controller;
   return (
-    <Section title={t("Atalhos do aplicativo")}>
-      {!!state.hotkeyUnavailable?.length && <p className="hint" role="status">
+    <Section title={recordingOnly ? undefined : t("Atalhos do aplicativo")}>
+      {!recordingOnly && !!state.hotkeyUnavailable?.length && <p className="hint" role="status">
         {t("Atalhos indisponíveis ({v0})", {v0: state.hotkeyUnavailable.map(item => item.split("+").map(shortcutKeyName).join("+")).join(", ")})}
       </p>}
-      {state.hotkeyActions.filter(item => !["rewrite_hotkey", "translation_hotkey"].includes(item.id)).map((item) => (
+      {state.hotkeyActions.filter(item => (item.id === "recording_hotkey") === recordingOnly && !["rewrite_hotkey", "translation_hotkey"].includes(item.id)).map((item) => (
         <Row key={item.id}
           title={t(item.id === "toggle_visibility" && electron() ? "Expandir / recolher dock" : item.label)}
           hint={item.id === "recording_hotkey" ? t("dictation_shortcut_hint") : undefined}>
@@ -30,10 +30,10 @@ export function ShortcutsPage({ controller }: SettingsPageProps) {
           </div>
         </Row>
       ))}
-      <Button
+      {!recordingOnly && <Button
         variant="text"
         onClick={() => setConfirmAction("resetAllHotkeys")}
-      >{t("Restaurar atalhos padrão")}</Button>
+      >{t("Restaurar atalhos padrão")}</Button>}
     </Section>
   );
 }
