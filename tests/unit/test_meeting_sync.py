@@ -101,6 +101,17 @@ class MeetingSyncTests(unittest.TestCase):
     def records(self):
         return self.service.users["user-a"]["records"]
 
+    def test_cleared_title_stays_manual_on_another_device(self):
+        first = Device(self, self.service, "user-a")
+        meeting_id = first.store.create(first.sync.owner())["id"]
+        first.store.save(meeting_id, {"title": "My meeting"})
+        first.store.save(meeting_id, {"title": ""})
+        first.run()
+        second = Device(self, self.service, "user-a")
+        saved = second.store.get(meeting_id, with_version=True)
+        self.assertEqual(saved["title"], "")
+        self.assertTrue(saved["title_locked"])
+
     def test_signed_in_devices_share_meetings_edits_and_deletions(self):
         # No setting: signing in syncs, like account dictation history.
         first = Device(self, self.service, "user-a")

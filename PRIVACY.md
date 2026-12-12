@@ -78,7 +78,7 @@ Internet access stays disabled without an operator-configured signaling endpoint
 
 The service stores the email address, verified account status, sessions,
 account dictionary, account snippets, action definitions, synchronized history
-and, when you turn on meeting sync, synced meetings.
+and synced meetings.
 Historical processing and funding records remain for accounting; new processing
 does not consume a Clarify inference allocation.
 Resend delivers the email codes. Enter the code in the app; the email does not
@@ -137,12 +137,23 @@ can prevent either copy from being saved.
 Desktop Meetings transcribes microphone audio on your computer. When you select
 system audio, it also transcribes sound from apps on Windows and macOS 14.2 or
 later. On macOS, Clarify requests system audio access and captures only audio.
-Clarify does not save meeting audio. It saves meeting notes, transcripts and
-summaries in the local profile. You can delete
-them from Meetings. They stay on this computer unless you turn on meeting sync.
-If you request
-a summary, Clarify sends the transcript and your notes to the configured
-text model on this computer.
+Clarify does not save meeting audio. It saves titles, notes, transcripts and
+summaries in the local profile. You can delete them from Meetings. Meetings
+sync when you sign in to a Clarify account.
+
+If you leave the title blank, Clarify can add a title after about three minutes
+of recording. It waits until the transcript has enough text. When you stop
+recording, Clarify checks the title against the finished meeting or adds a
+title if the meeting was short. If you edit or clear the title, Clarify stops
+naming that meeting.
+
+To name a meeting, Clarify sends excerpts from your notes and transcript to
+the text model you configured on this computer. It includes the provisional
+title when it checks it. If the model is unavailable, Clarify keeps the
+provisional title or uses a short phrase from your notes or transcript.
+If you request a summary, Clarify sends your notes and transcript to the same
+local model.
+
 When speaker labels are enabled, Clarify analyzes voices on the device. It
 saves the labels and names you assign with the transcript. It does not save
 voiceprints or use the names to identify people in other meetings.
@@ -161,9 +172,10 @@ transcript.
 
 When you sign in to a Clarify account, Desktop Meetings syncs with that
 account, like account history. There is no separate setting. A synced meeting
-contains its title, notes, generated notes and transcript with times and speaker
-names. Audio is not sent. The account service stores synced meetings in your
-account, and they travel over HTTPS. Meetings on the computer, including those
+contains its title, notes, generated notes and transcript with times and
+speaker names. Clarify also syncs whether you edited the title. Audio is not
+sent. The account service stores synced meetings in your account, and they
+travel over HTTPS. Meetings on the computer, including those
 recorded while signed out, sync with the account you sign in to. Your other
 signed-in computers receive them. Deleting a meeting removes it from your account
 and your other computers; the computer that recorded it keeps its copy when you

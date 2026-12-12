@@ -144,8 +144,13 @@ def validate_document(value):
         if not isinstance(key, str) or not key.isdigit() or int(key) > 1000:
             raise ValueError("Invalid meeting speaker")
         clean_speakers[key] = _text(name, 800)
+    title = _text(value.get("title"), 800)
+    title_locked = value.get("titleLocked", bool(title))
+    if not isinstance(title_locked, bool):
+        raise ValueError("Invalid meeting title lock")
     return {
-        "title": _text(value.get("title"), 800),
+        "title": title,
+        "titleLocked": title_locked,
         "notes": _text(value.get("notes"), 1024 * 1024),
         "summary": _text(value.get("summary"), 1024 * 1024),
         "createdAt": int(_number(value.get("createdAt"))),
