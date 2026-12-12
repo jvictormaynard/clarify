@@ -67,8 +67,11 @@ function fakeElectron() {
   app.setActivationPolicy = policy => { app.activationPolicy = policy; };
   class Window extends EventEmitter {
     constructor(options) { super(); created.push(this); this.options = options; this.focusable = options.focusable; this.messages = []; this.webContents = new EventEmitter();
-      Object.assign(this.webContents, {id: ++contentsID, mainFrame: {url: ''}, send: (topic, value, target) => this.messages.push(target === undefined ? {topic,value} : {topic,value,target}), setWindowOpenHandler: fn => this.open = fn, forcefullyCrashRenderer: () => this.emit('watchdog-crash')}); }
-    loadURL(url) { this.webContents.mainFrame.url = url; return Promise.resolve(); }
+      Object.assign(this.webContents, {id: ++contentsID, mainFrame: {url: ''}, send: (topic, value, target) => this.messages.push(target === undefined ? {topic,value} : {topic,value,target}), setWindowOpenHandler: fn => this.open = fn, forcefullyCrashRenderer: () => this.emit('watchdog-crash')});
+      app.emit('browser-window-created', {}, this);
+    }
+    setContentProtection(enabled) { this.protected = enabled; }
+    loadURL(url) { this.protectedAtLoad = this.protected; this.webContents.mainFrame.url = url; return Promise.resolve(); }
     isDestroyed() { return false; } removeMenu() {} setPosition(x, y) { this.position = {x, y}; } setAlwaysOnTop() {}
     destroy() { this.hide(); this.destroyed = true; }
     minimize() { this.minimized = true; this.focused = false; }
@@ -128,6 +131,7 @@ test('macOS permission guide starts a native app drag and closes when access is 
   windows.settings.visible = false;
   e.handlers['clarify:window'](event(windows.settings), 'showPermissionGuide', {permission: 'accessibility', locale: 'pt'});
   const panel = e.created.at(-1);
+  assert.equal(panel.protectedAtLoad, true);
   assert.equal(new URL(panel.webContents.mainFrame.url).searchParams.get('locale'), 'pt');
   assert.equal(panel.options.focusable, false);
   panel.emit('ready-to-show');
@@ -243,6 +247,7 @@ test('macOS retains one right-aligned meeting window as the only capture owner',
     input.write('{"id":1,"result":{"id":"note-a"}}\n');
     await create;
     const editor = windows.meeting;
+    for (const win of [settings, pill, editor]) assert.equal(win.protectedAtLoad, true);
     assert.deepEqual(editor.getBounds(), {x: 1380, y: 0, width: 540, height: 820});
     assert.equal(editor.options.alwaysOnTop, false);
     assert.equal(editor.options.skipTaskbar, false);
@@ -331,6 +336,7 @@ test('Windows puts a resizable meeting editor on the current monitor and restore
     settings.setPosition(-1200, -100);
     command(settings, 'openMeeting', 'active-note');
     const editor = windows.meeting;
+    for (const win of [settings, pill, editor]) assert.equal(win.protectedAtLoad, true);
     assert.deepEqual(editor.getBounds(), {x: -540, y: -140, width: 540, height: 820});
     assert.equal(editor.options.frame, true);
     assert.equal(editor.options.resizable, true);

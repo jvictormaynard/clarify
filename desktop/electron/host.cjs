@@ -32,6 +32,11 @@ async function startHost(
   const isMac = platform === 'darwin';
   const isWindows = platform === 'win32';
   const separateMeeting = isMac || isWindows;
+  if (isMac || isWindows) {
+    // Cover every window before it loads, including the on-demand meeting
+    // editor and permission guide. macOS ScreenCaptureKit can ignore this.
+    app.on('browser-window-created', (_event, win) => win.setContentProtection(true));
+  }
   await app.whenReady();
   let stopping = false, settingsPatch = {}, workflowState = null, ready = false;
   const windows = {}, loaded = new Set(), wantsVisible = {settings: false, meeting: false};
