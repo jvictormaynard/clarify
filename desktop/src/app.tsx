@@ -4,12 +4,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { LoaderCircle, UserRound, PanelLeft } from "lucide-react";
 import { Titlebar } from "./components/titlebar";
 import { Button } from "./components/ui";
-import { SettingsNavigation, shortcutKeys } from "./components/settings-navigation";
+import { SettingsNavigation } from "./components/settings-navigation";
 import { WorkspaceHeader } from "./components/workspace-header";
 import { ClarifyLogo } from "./components/clarify-logo";
 import { SettingsDialog } from "./components/settings-dialog";
 import { SettingsError } from "./components/settings-error";
-import { setupIssues } from "./components/setup-status";
+import { setupDestination } from "./settings/setup-flow";
 import { TextActionEditor } from "./components/text-action-editor";
 import { TextProfileEditor } from "./components/text-profile-editor";
 import { HomePage } from "./pages/home-page";
@@ -19,6 +19,7 @@ import { meetingStopFromDock } from "./meetings/bridge";
 import { MeetingQuitDialog } from "./meetings/window";
 import { electron } from "./platform";
 import { OnboardingPage, type SetupPurpose } from "./pages/onboarding-page";
+import { ComputerAccess } from "./components/computer-access";
 import { DictationPractice } from "./components/dictation-practice";
 
 import { StylePage } from "./pages/style-page";
@@ -54,7 +55,7 @@ export function App() {
         currentController.current.setError(meetingError(error instanceof Error ? error.message : ""));
       });
     }
-    if (event === "meeting-models") void currentController.current.navigate("models");
+    if (event === "meeting-models") void currentController.current.openModelsTab(target === "assistant" ? "assistant" : "services");
     if (event === "recording-setup") {
       const settings = currentController.current;
       if (target?.startsWith("services:")) {
@@ -74,20 +75,46 @@ export function App() {
   }, [meetingOpen, canOpenMeeting]);
   const setupWasRequired = useRef(false);
   const setupPurpose = useRef<SetupPurpose>("dictation");
+  const setupPhone = useRef(false);
+  const [pairing, setPairing] = useState(false);
+  const offerPairing = () => {
+    if (!setupPhone.current) return;
+    setupPhone.current = false;
+    setPairing(true);
+  };
+  const [firstPractice, setFirstPractice] = useState(false);
   const setupCloudSpeech = useRef(false);
   useEffect(() => {
     if (!controller.state) return;
     const completed = setupWasRequired.current && !controller.state.onboardingRequired;
     setupWasRequired.current = controller.state.onboardingRequired;
     if (completed) {
-      if (setupPurpose.current !== "dictation") void currentController.current.navigate("meetings");
-      if (setupCloudSpeech.current) {
-        void currentController.current.openModelsTab("transcription");
-        return;
+      const destination = setupDestination(setupPurpose.current, setupCloudSpeech.current);
+      if (destination === "meetings") {
+        void currentController.current.navigate("meetings");
+        offerPairing();
       }
-      if (setupPurpose.current !== "meetings") void controller.run("practiceCommand", "open");
+      else if (destination === "transcription") {
+        if (setupPurpose.current === "both") void currentController.current.navigate("meetings");
+        void currentController.current.openModelsTab("transcription");
+      }
+      else {
+        setFirstPractice(true);
+        if (!controller.state.practiceState?.open) void controller.run("practiceCommand", "open");
+      }
     }
   }, [controller.state?.onboardingRequired, controller.run]);
+  const practicing = controller.state?.practiceState?.open;
+  useEffect(() => { if (!practicing) setFirstPractice(false); }, [practicing]);
+  const resumeCloud = controller.state?.personalSetupState?.cloudSpeechSetup && controller.state.onboardingPracticePending && !practicing;
+  const cloudReady = resumeCloud && !!controller.state?.recordingSetup && !controller.state.recordingSetup.message && !controller.dirty && !controller.busy;
+  const resuming = useRef(false);
+  useEffect(() => {
+    if (!cloudReady || resuming.current) return;
+    resuming.current = true;
+    setFirstPractice(true);
+    void currentController.current.run("practiceCommand", "open");
+  }, [cloudReady]);
   const [collapsed, setCollapsed] = useState(false);
   const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 767px)").matches);
   useEffect(() => {
@@ -101,6 +128,7 @@ export function App() {
     if (state?.audioPlaybackStopRequest) void stopRecordingPlayback(state.audioPlaybackStopRequest).catch(() => {});
   }, [state?.audioPlaybackStopRequest]);
   const scrollArea = useRef<HTMLDivElement>(null);
+  const restoreTabFocus = useRef(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const settingsOpener = useRef<HTMLButtonElement>(null);
   const background = useRef(controller);
@@ -109,6 +137,10 @@ export function App() {
   const pageState = pageController.state;
   useLayoutEffect(() => {
     if (scrollArea.current) scrollArea.current.scrollTop = 0;
+    if (restoreTabFocus.current) {
+      scrollArea.current?.querySelector<HTMLButtonElement>('.page-tab[aria-current="page"]')?.focus({ preventScroll: true });
+      restoreTabFocus.current = false;
+    }
   }, [mainPage]);
   const Page = mainPage === "meetings" ? MeetingsPage : pageComponents[mainPage];
   const dictationShortcut = state?.hotkeyActions.find(action => action.id === "recording_hotkey")?.display;
@@ -125,22 +157,28 @@ export function App() {
         onClose={() => controller.setClosing(true)}
         onError={controller.setError}
       />
-      {state?.onboardingRequired ? <OnboardingPage controller={{ ...controller, state }} onChoosePurpose={purpose => { setupPurpose.current = purpose; setupCloudSpeech.current = false; }} onCloudSpeechSetup={() => { setupCloudSpeech.current = true; }} /> : state?.practiceState?.open ? <DictationPractice controller={{ ...controller, state }} /> : <div className="app">
+      {state?.onboardingRequired ? <OnboardingPage controller={{ ...controller, state }} onChooseSetup={(purpose, device) => {
+        setupPurpose.current = purpose;
+        setupPhone.current = device === "iphone";
+        setupCloudSpeech.current = false;
+      }} onCloudSpeechSetup={() => { setupCloudSpeech.current = true; }} /> : state?.practiceState?.open ? <DictationPractice onPairPhone={setupPhone.current ? offerPairing : undefined} quickStart={firstPractice || setupWasRequired.current || state.onboardingPracticePending} meetings={(firstPractice || setupWasRequired.current) && setupPurpose.current === "both"} controller={{ ...controller, state }} /> : <div className="app">
         <aside id="desktop-sidebar">
           <div className="sidebar-brand"><ClarifyLogo size={20} /><span>Clarify</span></div>
           <SettingsNavigation activePage={mainPage} settingsButtonRef={settingsButton}
             dictationShortcut={dictationShortcut}
             onNavigate={controller.navigate}
-            onOpenShortcut={() => void controller.navigate("dictation")}
+            onOpenShortcut={opener => controller.setCapture("recording_hotkey", opener)}
             onOpenSettings={() => void controller.navigate(controller.settingsSection)} />
         </aside>
         <main>
-          <div className="scroll-area" ref={scrollArea}>
+          <div className="scroll-area" ref={scrollArea} onClickCapture={event => {
+            // Each workspace owns its header. Restore tab focus after the header remounts.
+            const tab = (event.target as Element).closest(".page-tab");
+            restoreTabFocus.current = !!tab && !tab.hasAttribute("aria-current");
+          }}>
             <div className="page">
               {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && mainPage !== "meetings" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate}
-                title={mainPage === "history" ? t("Bem-vindo de volta") : undefined}
-                subtitle={mainPage !== "history" ? undefined : state && setupIssues(state, controller).length ? t("setup_home_subtitle")
-                  : t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut: shortcutKeys(dictationShortcut).join(" + ") || t("Atalho de ditado") })} />}
+                title={mainPage === "history" ? t("Histórico") : undefined} />}
               <SettingsError controller={controller} />
               {!pageState ? (
                 <div className="connection" role="status">
@@ -170,6 +208,8 @@ export function App() {
         </main>
       </div>}
       {state && <>
+        {pairing && !settingsOpen && !state.practiceState?.open && !state.onboardingRequired &&
+          <ComputerAccess controller={{ ...controller, state }} onSetupDone={() => setPairing(false)} />}
         <SettingsDialog controller={{ ...controller, settingsOpen: settingsOpen && !state.practiceState?.open && !state.onboardingRequired, state }} returnFocus={() => settingsOpener.current?.isConnected ? settingsOpener.current : settingsButton.current} />
         <TextActionEditor controller={{ ...controller, state }} />
         <TextProfileEditor controller={{ ...controller, state }} />

@@ -54,6 +54,9 @@ export function PrivacyPage({ controller }: SettingsPageProps) {
     finally { pending.current = false; setDeleting(false); }
   };
   const managed = !!(state.accountState?.managed || state.accountState?.signedIn);
+  const scope = t(managed
+    ? "Account transcripts are cleared on all synced devices. Local transcripts are cleared on this computer. Saved audio stays here."
+    : "This clears transcript text on this computer. Saved audio stays here.");
   return <><Section title={t("Histórico")}>
     {managed ? <Notice action={<Button variant="text" onClick={() => void navigate("history")}>{t("Abrir histórico")}</Button>}>
       {t("O histórico está vinculado à sua conta.")}
@@ -64,15 +67,13 @@ export function PrivacyPage({ controller }: SettingsPageProps) {
         hint={t("Em dias. Deixe vazio para não definir um prazo.")} type="number" min="0" max="3650"
         value={retention} onChange={event => setRetention(event.target.value)} />}
     </>}
-    <Notice action={<Button variant="destructive" disabled={!context || deleting} onClick={() => setConfirmation(context)}>{t("Limpar histórico")}</Button>}>
-      {t("Limpar histórico remove os textos. Os áudios restantes continuam como itens no histórico até você excluir.")}
+    <Notice action={<Button variant="destructive" disabled={!context || deleting} onClick={() => setConfirmation(context)}>{t("Clear transcript text")}</Button>}>
+      {scope}
     </Notice>
     <Confirm open={confirmation !== null && confirmation === context} onOpenChange={open => { if (!open && !pending.current) setConfirmation(null); }}
-      title={t("Limpar histórico")} description={t(managed
-        ? "A exclusão das transcrições da conta será sincronizada nos seus dispositivos. Os registros locais serão removidos apenas deste computador."
-        : "Esta ação remove os registros deste computador.")}>
+      title={t("Clear transcript text")} description={scope}>
       <Button autoFocus disabled={deleting} onClick={() => setConfirmation(null)}>{t("Cancelar")}</Button>
-      <Button variant="destructive" disabled={deleting || confirmation !== context} onClick={() => void clear()}>{t("Excluir")}</Button>
+      <Button variant="destructive" disabled={deleting || confirmation !== context} onClick={() => void clear()}>{t("Clear transcript text")}</Button>
     </Confirm>
   </Section><Diagnostics /></>;
 }

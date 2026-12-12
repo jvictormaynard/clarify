@@ -71,13 +71,14 @@ settingsScenario({ history: true }, () => {
 });
 
 for (const [localTerm, correctedTerm] of [["Desktop Term", "Desktop Term"], ["Straße", "STRASSE"]]) settingsScenario({ history: true }, () => {
-  test(`history: correction reuses unsaved ${localTerm}/${correctedTerm} and keeps pending metadata`, async ({ page }) => {
+  test(`history: correction reuses saved ${localTerm}/${correctedTerm} and keeps pronunciation`, async ({ page }) => {
     await navigate(page, "Dicionário");
-    await page.getByRole("button", { name: "Adicionar novo", exact: true }).click();
+    await page.getByRole("button", { name: "Adicionar termo", exact: true }).click();
     await page.getByRole("textbox", { name: "Novo termo", exact: true }).fill(localTerm);
+    await page.getByRole("button", { name: "Opções de reconhecimento" }).click();
     await page.getByRole("textbox", { name: "Pronúncia do termo 0", exact: true }).fill("Pending pronunciation");
-    await page.getByRole("button", { name: "Aplicar", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Salvar alterações", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Salvar termo", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Salvar alterações", exact: true })).toBeHidden();
     await navigate(page, "Histórico");
     const row = page.locator(".history-row").filter({ hasText: "Isolated revised desktop history." });
     await row.getByRole("button", { name: "Abrir textos", exact: true }).click();
@@ -86,19 +87,21 @@ for (const [localTerm, correctedTerm] of [["Desktop Term", "Desktop Term"], ["St
     await dialog.getByRole("textbox", { name: "Termo ouvido", exact: true }).fill("desktop");
     await dialog.getByRole("textbox", { name: "Termo correto", exact: true }).fill(correctedTerm);
     await dialog.getByRole("button", { name: "Revisar correção", exact: true }).click();
-    await dialog.getByRole("button", { name: "Salvar no dicionário", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Salvar no dicionário", exact: true })).toBeDisabled();
+    await expect(dialog.getByRole("status")).toContainText("Este termo já existe");
+    await dialog.getByRole("button", { name: "Cancelar" }).click();
     await expect(dialog).toBeHidden();
     await navigate(page, "Dicionário");
     await expect(page.getByRole("button", { name: "Editar termo 2", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Editar termo 1", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Termo 1", exact: true })).toHaveValue(localTerm);
+    await page.getByRole("button", { name: "Opções de reconhecimento" }).click();
     await expect(page.getByRole("textbox", { name: "Pronúncia do termo 1", exact: true })).toHaveValue("Pending pronunciation");
-    await expect(page.getByRole("textbox", { name: "Variações do termo 1", exact: true })).toHaveValue("desktop");
+    await expect(page.getByRole("textbox", { name: "Variações do termo 1", exact: true })).toHaveValue("");
     await page.getByRole("button", { name: "Cancelar", exact: true }).click();
-    await page.getByRole("button", { name: "Salvar alterações", exact: true }).click();
     await expect(page.getByRole("button", { name: "Salvar alterações", exact: true })).toBeHidden();
     const saved = await page.evaluate(async () => (window as any).__testSettings({ method: "snapshot", args: [] }));
-    expect(saved.dictionaryEntries).toEqual([{ term: localTerm, pronunciation: "Pending pronunciation", aliases: ["desktop"], enabled: true }]);
+    expect(saved.dictionaryEntries).toEqual([{ term: localTerm, pronunciation: "Pending pronunciation", aliases: [], enabled: true }]);
   });
 });
 
@@ -115,14 +118,14 @@ settingsScenario({ history: true }, () => {
     await expect(items.last()).toContainText("Desktop");
     await items.last().getByRole("button", { name: "Fechar textos", exact: true }).click();
     await items.first().getByRole("button", { name: "Excluir transcrição", exact: true }).click();
-    await page.getByRole("dialog", { name: /^(Excluir transcrição|Limpar histórico)$/ }).getByRole("button", { name: "Excluir", exact: true }).click();
+    await page.getByRole("dialog", { name: /^(Excluir transcrição|Apagar texto das transcrições)$/ }).getByRole("button", { name: /^(Excluir|Apagar texto das transcrições)$/ }).click();
     await expect(items).toHaveCount(1);
     await openSettings(page, "Privacidade");
-  await page.getByRole("button", { name: "Limpar histórico", exact: true }).click();
-    await page.getByRole("dialog", { name: /^(Excluir transcrição|Limpar histórico)$/ }).getByRole("button", { name: "Excluir", exact: true }).click();
+  await page.getByRole("button", { name: "Apagar texto das transcrições", exact: true }).click();
+    await page.getByRole("dialog", { name: /^(Excluir transcrição|Apagar texto das transcrições)$/ }).getByRole("button", { name: /^(Excluir|Apagar texto das transcrições)$/ }).click();
     await expect(page.getByRole("dialog", { name: "Configurações", exact: true })).toBeVisible();
   await navigate(page, "Histórico");
-  await expect(page.getByText("Nenhuma transcrição ainda.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/O histórico de transcrições está desativado/)).toBeVisible();
   });
 
 });
@@ -182,10 +185,10 @@ settingsScenario({ history: true }, () => {
     await navigate(page, "Histórico");
     await expect(page.getByRole("listitem")).toHaveCount(2);
     await openSettings(page, "Privacidade");
-  await page.getByRole("button", { name: "Limpar histórico", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Limpar histórico", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Apagar texto das transcrições", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Apagar texto das transcrições", exact: true })).toBeVisible();
     await page.evaluate(() => fetch("/__test_rpc", { method: "POST", body: JSON.stringify({ method: "testHistoryContextChange", args: [] }) }));
-    await expect(page.getByRole("dialog", { name: "Limpar histórico", exact: true })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Apagar texto das transcrições", exact: true })).toBeHidden();
     await expect(page.getByRole("dialog", { name: "Configurações", exact: true })).toBeVisible();
     await navigate(page, "Histórico");
     await expect(page.getByRole("listitem")).toHaveCount(2);
@@ -297,7 +300,7 @@ settingsScenario({ historyLarge: true, history: true }, () => {
     await page.getByRole("button", { name: "Buscar no histórico", exact: true }).click();
     await search.fill("not found");
     await expect(more).toBeVisible();
-    await page.getByRole("heading", { name: "Bem-vindo de volta", exact: true }).click();
+    await page.getByRole("heading", { name: "Histórico", exact: true }).click();
     await expect(search).toHaveCount(0);
     await expect(page.getByRole("listitem")).toHaveCount(20);
   });

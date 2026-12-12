@@ -8,6 +8,7 @@ import { Switch as SwitchControl } from "./primitives/switch";
 import { Textarea as TextareaControl } from "./primitives/textarea";
 
 export { Confirm } from "./confirm";
+export { Checkbox } from "./primitives/checkbox";
 export { Picker } from "./picker";
 export { SettingsDisclosure } from "./settings-disclosure";
 export { SettingsPage } from "./settings-page";

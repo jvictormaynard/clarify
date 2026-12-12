@@ -374,6 +374,20 @@ def main():
         patch(
             "clarify_account.AccountService.discover_social_providers", return_value=[]
         ),
+        patch("local_asr_catalog.apple_silicon", return_value=False),
+        patch(
+            "local_asr_catalog.check_speech_speed",
+            side_effect=lambda pool, model, *args, compare=False: {
+                "modelId": model,
+                "sampleSeconds": 9.29,
+                "elapsedMs": 1230,
+                **(
+                    {"count": 2, "alternative": "parakeet-v3-int8", "gainPercent": 32}
+                    if compare
+                    else {}
+                ),
+            },
+        ),
         patch(
             "local_asr_catalog.installer_for",
             side_effect=lambda model, device="cpu": Mock(
@@ -653,10 +667,6 @@ def main():
             FixtureComputerHost,
             render_qr=fixture_qr,
             system_name=lambda: "Fixture Mac",
-            blocked=lambda: bool(
-                settings.accountState.get("signedIn")
-                or settings.accountState.get("managed")
-            ),
         )
         settings.bindComputer(computer)
         computer.initialize()

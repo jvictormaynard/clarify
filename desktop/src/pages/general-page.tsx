@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { interfaceLanguages } from "../settings/interface-languages";
 import { isMacDesktop } from "../platform";
 import { t } from "../i18n";
@@ -5,12 +6,13 @@ import type { SettingsPageProps } from "../settings/use-settings";
 import { Button, Picker, Row, Section, Toggle } from "../components/ui";
 export function GeneralPage({ controller }: SettingsPageProps) {
   const { state, run } = controller;
+  const [copied, setCopied] = useState(false);
   const macDesktop = isMacDesktop();
   return (
     <>
       <Section title={t("Aplicativo")}>
-        <Row title={t("setup_interface_language")}>
-          <Picker literalLabels label={t("setup_interface_language")} value={state.uiLanguage || "en"}
+        <Row title={t("App language")}>
+          <Picker literalLabels label={t("App language")} value={state.uiLanguage || "en"}
             options={interfaceLanguages}
             disabled={controller.busy} onChange={value => void run("personalSetupCommand", "interface_language", JSON.stringify({ interfaceLanguage: value }))} />
         </Row>
@@ -32,7 +34,7 @@ export function GeneralPage({ controller }: SettingsPageProps) {
             onChange={(value) => void run("setAutomaticUpdates", value)}
           />
           <Row
-            title={t("Versão {v0}", { v0: state.applicationVersion })}
+            title={t("Atualizações")}
             hint={
               (state.updateStatus && t(state.updateStatus)) ||
               t("Com a atualização automática desativada, o menu do Clarify avisa quando há uma nova versão.")
@@ -49,6 +51,14 @@ export function GeneralPage({ controller }: SettingsPageProps) {
           </Row>
         </Section>
       )}
+      <Section title={t("Sobre")}>
+        <Row title={`Clarify · ${state.applicationVersion || "—"}`}>
+          <Button disabled={!state.applicationVersion} onClick={async () => {
+            try { await navigator.clipboard.writeText(state.applicationVersion ?? ""); setCopied(true); }
+            catch { controller.setError(t("Não foi possível copiar o texto.")); }
+          }}>{t(copied ? "Copiado." : "Copy version")}</Button>
+        </Row>
+      </Section>
     </>
   );
 }

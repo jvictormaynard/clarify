@@ -71,11 +71,13 @@
 .text-action-preview p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--foreground); }
 .navigation-item:focus-visible { outline-offset: -2px; }
 
+.settings-switcher { display: none; }
 @media (max-width: 767px) {
-  .settings-dialog-layout { grid-template-columns: 56px minmax(0, 1fr); }
-  .settings-dialog-navigation .navigation-item { width: 40px; justify-content: center; padding: 6px; }
-  .settings-dialog-navigation .navigation-item > span,
-  .settings-dialog-label { display: none; }
+  .settings-dialog-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-dialog-navigation { padding-right: 52px; border-bottom: 1px solid var(--border); }
+  .settings-dialog-navigation .navigation-item, .settings-dialog-label { display: none; }
+  .settings-switcher { display: block; margin-right: 44px; }
+  .settings-switcher > button { width: 100%; }
   .text-action-editor-content { padding: 16px; }
   .settings-dialog,
   .text-action-editor,
@@ -534,3 +536,12 @@
 
 .auth-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .account-sign-in .auth-form-actions > .primary { width: auto; margin-inline-start: auto; }
+
+.model-tasks { display: grid; min-width: 0; }
+.model-tasks .button { display: flex; width: 100%; text-align: start; justify-content: space-between; padding: 16px; height: auto; gap: 12px; }
+.model-tasks .button + .button { border-top: 1px solid var(--border); }
+.model-tasks .button > span { display: grid; min-width: 0; gap: 4px; white-space: normal; overflow-wrap: anywhere; }
+.model-tasks .hint { margin: 0; font-weight: 400; }
+
+.model-heading { display: flex; align-items: center; gap: 16px; }
+.model-heading h3 { font-weight: 600; outline: none; }

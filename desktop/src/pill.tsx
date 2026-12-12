@@ -1,3 +1,4 @@
+import { moveButtonFocus } from "./components/button-navigation";
 import { useDockPresentation } from './use-dock-presentation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TriangleAlert, AudioLines, Check, Copy, FileAudio, LoaderCircle, Mic, RotateCcw, Settings, Square, X, ClipboardPaste, Sparkles, ChevronRight } from 'lucide-react';
@@ -133,6 +134,9 @@ export function Pill() {
   const translation = !meetingActive && state.surface === 'translation_picker';
   const [openingMeeting, setOpeningMeeting] = useState(false);
   const [error, setError] = useState('');
+  const outputTrigger = useRef<HTMLButtonElement>(null);
+  const outputMenu = useRef<HTMLElement>(null);
+  const keyboardOpen = useRef(false);
   const moreOptions = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
   const [languageMenu, setLanguageMenu] = useState(false);
@@ -144,6 +148,12 @@ export function Pill() {
   const submenuTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const focusSubmenu = useRef(false);
   const [submenuPosition, setSubmenuPosition] = useState({left: 8, top: 8});
+  useLayoutEffect(() => {
+    if (!keyboardOpen.current || (!menu && !languageMenu)) return;
+    keyboardOpen.current = false;
+    const list = languageMenu ? outputMenu.current : quickMenu.current;
+    list?.querySelector<HTMLButtonElement>(languageMenu ? 'button[aria-pressed=true]' : 'button:not(:disabled)')?.focus();
+  }, [menu, languageMenu]);
   const clearSubmenuTimer = () => { clearTimeout(submenuTimer.current); submenuTimer.current = undefined; };
   const openSubmenu = (next: 'microphone' | 'actions' | null, keyboard = false) => {
     clearSubmenuTimer();
@@ -218,7 +228,7 @@ export function Pill() {
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (submenu) { clearSubmenuTimer(); setSubmenu(null); (submenu === 'microphone' ? microphoneTrigger : actionsTrigger).current?.focus(); return; }
-      if (menu || languageMenu) { if (menu) moreOptions.current?.focus(); setMenu(false); setLanguageMenu(false); return; }
+      if (menu || languageMenu) { (menu ? moreOptions : outputTrigger).current?.focus(); setMenu(false); setLanguageMenu(false); return; }
       if (translation) run('cancelTranslation');
       else if (result) run('reset');
       else if (state.recordingSetupFeedback && state.feedbackVisible) run('dismissFeedback', state.feedbackOperationId);
@@ -283,12 +293,7 @@ export function Pill() {
     const observer = new ResizeObserver(update);
     window.addEventListener('resize', update);
     elements.forEach(element => observer.observe(element)); update();
-    let frame = 0;
-    const until = performance.now() + 400;
-    const animateRegions = () => { update(); if (performance.now() < until) frame = requestAnimationFrame(animateRegions); };
-    // Menu entrance motion translates the bounds without changing their size.
-    if (menu || languageMenu) frame = requestAnimationFrame(animateRegions);
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', update); };
+    return () => { observer.disconnect(); window.removeEventListener('resize', update); };
   }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, state.feedbackVisible, meetingActivity, meetingId, assistant.asking, assistant.showCard, assistant.available, !assistant.chat.draft.trim(), assistant.chat.streaming]);
   const button = (label: string, icon: React.ReactNode, method: Method, disabled = false) => <button type="button" aria-label={t(label)} disabled={disabled} onClick={() => run(method)}>{icon}<span className="pill-tooltip">{method === 'startRecordingFromButton' ? <>{t('Ditar')}{state.recordingShortcut && <kbd>{state.recordingShortcut}</kbd>}</> : t(label)}</span></button>;
   const processing = state.busy || state.transitionPending || state.surface === 'processing' || state.surface === 'voice_processing';
@@ -322,7 +327,7 @@ export function Pill() {
       <div className="pill-content" inert={collapsed} aria-hidden={collapsed}>
       {result ? <>
         <div className="pill-result" aria-label={t('Resultado')}>{state.result || t(state.status || '')}</div>
-        <div className="pill-actions">{button('Copiar', <Copy />, 'copyResult')}{button('Concluir', <Check />, state.surface === 'result' ? 'finish' : 'reset')}{button('Fechar', <X />, 'reset')}</div>
+        <div className="pill-actions">{button('Copiar', <Copy />, 'copyResult')}{state.surface === 'result' && button('Concluir', <Check />, 'finish')}{button('Fechar', <X />, 'reset')}</div>
       </> : translation ? <>
         <div className="pill-actions"><span>{t('Traduzir para')}</span>{button('Cancelar', <X />, 'cancelTranslation')}</div>
         <div className="pill-languages">{state.translationOptions?.map(option => <button key={option.code} onClick={() => run('chooseTranslation', option.code)}><LanguageMark code={option.code} /><span>{option.label || option.name || option.code}</span></button>)}</div>
@@ -341,7 +346,7 @@ export function Pill() {
           {state.showRecordingStop && <div className="pill-stop">{button('Parar gravação', <Square />, 'stopRecording', !state.recordingReady || !!state.feedbackVisible)}</div>}
         </div>
         <div ref={feedbackLayer} className="pill-feedback-layer" data-visible={!!state.feedbackVisible} aria-hidden={!state.feedbackVisible}>
-          <span className="pill-feedback-label"><span ref={feedbackLabel}>{t(feedback.feedbackTitle || '')}</span></span>
+          <span className="pill-feedback-label" title={t(feedback.feedbackTitle || '')}><span ref={feedbackLabel}>{t(feedback.feedbackTitle || '')}</span></span>
           <div ref={feedbackActions} className="pill-feedback-actions">
             {feedback.recordingSetupFeedback ? <>
               {feedback.canOpenRecordingSetup && <button className="pill-undo" disabled={!state.feedbackVisible} onClick={() => run('openRecordingSetup', state.feedbackOperationId)}>{t('recording_fix_setup')}</button>}
@@ -383,8 +388,9 @@ export function Pill() {
             }}>
             <AudioLines aria-hidden="true" /><span className="pill-tooltip">{meetingText('create')}</span>
           </button>}
-          <button className="pill-language" aria-label={t('Idioma de saída')} aria-expanded={languageMenu} onClick={() => {clearSubmenuTimer(); setSubmenu(null); setLanguageMenu(!languageMenu); setMenu(false);}}><LanguageMark code={state.language} /><span className="pill-tooltip">{t("Idioma de saída")}</span></button>
-          <button ref={moreOptions} aria-label={t('Mais opções')} aria-expanded={menu} onClick={() => {
+          <button ref={outputTrigger} className="pill-language" aria-label={t('Idioma de saída')} aria-expanded={languageMenu} onClick={event => {keyboardOpen.current = event.detail === 0; clearSubmenuTimer(); setSubmenu(null); setLanguageMenu(!languageMenu); setMenu(false);}}><LanguageMark code={state.language} /><span className="pill-tooltip">{t("Idioma de saída")}</span></button>
+          <button ref={moreOptions} aria-label={t('Mais opções')} aria-expanded={menu} onClick={event => {
+            keyboardOpen.current = event.detail === 0;
             setMenu(!menu); setLanguageMenu(false); setSubmenu(null);
             if (!menu) void electron()?.call('workflow', 'refreshMicrophones', []).catch(error => setError(String(error)));
           }}><Settings /><span className="pill-tooltip">{t("Mais opções")}</span>{state.updateAvailable && <i className="pill-update-dot" />}</button>
@@ -395,13 +401,14 @@ export function Pill() {
     {meeting && <PillCard assistant={assistant} />}
     {meeting && <PillPrompts assistant={assistant} />}
     {capture && state.recording && state.liveTranscript && <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}>{state.liveTranscript}</div>}
-    {languageMenu && <nav data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
-      {['auto', 'en', 'pt', 'es', 'de', 'ru'].map(code => <button key={code} aria-pressed={state.language === code} onClick={() => {
+    {languageMenu && <nav ref={outputMenu} onKeyDown={event => moveButtonFocus(event)} data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
+      {['auto', 'en', 'pt', 'es', 'de', 'ru'].map(code => <button key={code} aria-pressed={(state.language || "auto") === code} onClick={event => {
+        if (event.detail === 0) outputTrigger.current?.focus();
         setLanguageMenu(false);
         void electron()?.call('settings', 'savePreference', ['setLanguage', [code]]).catch(error => setError(String(error)));
-      }}><LanguageMark code={code} /><span>{code === 'auto' ? t('Idioma original') : languageName(code, state.uiLanguage || 'en')}</span>{state.language === code && <Check className="language-selected" />}</button>)}
+      }}><LanguageMark code={code} /><span>{code === 'auto' ? t('Keep original language') : languageName(code, state.uiLanguage || 'en')}</span>{state.language === code && <Check className="language-selected" />}</button>)}
     </nav>}
-    {menu && <nav ref={quickMenu} data-pill-interactive className="pill-menu pill-quick-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Mais opções')}>
+    {menu && <nav ref={quickMenu} onKeyDown={event => moveButtonFocus(event)} data-pill-interactive className="pill-menu pill-quick-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Mais opções')}>
       {state.recordingSetupAvailable && <button aria-description={t(state.recordingSetupMessage || '')} onPointerEnter={() => hoverSubmenu(null)} onClick={() => run('resolveRecordingSetup')}><TriangleAlert />{t('recording_fix_setup')}</button>}
       <button ref={microphoneTrigger} className="pill-submenu-trigger" aria-haspopup="menu" aria-expanded={submenu === 'microphone'}
         onPointerEnter={() => hoverSubmenu('microphone')} onClick={() => openSubmenu('microphone')}
@@ -419,16 +426,12 @@ export function Pill() {
       onPointerEnter={() => { clearSubmenuTimer(); dock.pointerEnter(); }} onPointerLeave={dock.pointerLeave}
       onKeyDown={event => {
         if (event.key === 'ArrowLeft') { event.preventDefault(); event.stopPropagation(); openSubmenu(null); (submenu === 'microphone' ? microphoneTrigger : actionsTrigger).current?.focus(); }
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault(); const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-          const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-          buttons[(index + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
-        }
+        moveButtonFocus(event);
       }}>
       {submenu === 'microphone' ? state.microphoneDevices?.length ? state.microphoneDevices.map(device => <button key={device.id} role="menuitemradio" aria-checked={state.quickMicrophoneId === device.id}
         disabled={state.microphoneInventoryBusy} onClick={() => run('selectQuickMicrophone', device.id)}><Check className="pill-submenu-check" data-selected={state.quickMicrophoneId === device.id} aria-hidden /><span>{device.label}</span></button>)
         : <button role="menuitem" disabled>{t(state.microphoneInventoryBusy ? 'Carregando…' : 'Sem microfones')}</button>
-        : state.textActions?.length ? state.textActions.map(action => <button key={action.id} role="menuitem" disabled={!action.enabled || state.busy} onClick={() => run('runTextAction', action.id)}>{action.name}</button>)
+        : state.textActions?.length ? state.textActions.map(action => <button key={action.id} role="menuitem" disabled={!action.enabled || state.busy} onClick={() => run('runTextAction', action.id)}><span>{action.name}</span></button>)
         : <button role="menuitem" disabled>{t('Nenhuma ação salva.')}</button>}
     </nav>}
     {error && <div data-pill-interactive className="pill-error" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} role="alert">{error}<button onClick={() => setError('')} aria-label={t('Fechar')}><X /></button></div>}

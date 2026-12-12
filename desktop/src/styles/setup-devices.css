@@ -1,0 +1,82 @@
+.personal-setup[data-step="devices"] :is(.onboarding-content, .setup-body) { max-width: 584px; }
+.personal-setup[data-step="devices"] .onboarding-heading h1 { font-size: clamp(28px, 3.2vw, 36px); }
+.setup-devices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.device-choice {
+  display: flex; flex-direction: column; position: relative; cursor: pointer; min-width: 0;
+  border: 1px solid var(--border); border-radius: 20px; padding: 6px 6px 20px;
+  background: var(--card); box-shadow: var(--shadow-card);
+}
+.device-choice > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.device-choice:has(:checked) { border-color: var(--foreground); box-shadow: inset 0 0 0 1px var(--foreground); }
+.device-choice:has(:disabled) { cursor: default; opacity: .6; }
+.device-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 16px; font-weight: 550; letter-spacing: -.025em; margin: 16px 12px 0; }
+.device-choice .setup-radio { width: 18px; height: 18px; border-color: var(--muted-foreground); }
+.device-choice:has(:checked) .setup-radio { color: var(--background); background: var(--foreground); border-color: var(--foreground); }
+.device-hint { color: var(--muted-foreground); margin: 5px 12px 0; font-size: 13px; line-height: 1.45; }
+@media (hover: hover) and (pointer: fine) {
+  .device-choice:not(:has(:checked, :disabled)):hover { border-color: var(--muted-foreground); }
+}
+@media (forced-colors: active) {
+  .device-choice:has(:checked) { outline: 2px solid Highlight; }
+}
+.device-preview {
+  display: grid; place-items: center; width: 100%; height: clamp(170px, 30vh, 214px);
+  border-radius: 14px; overflow: hidden; background: var(--surface-sunken); pointer-events: none;
+  isolation: isolate;
+}
+.device-preview .iphone-demo { width: 100%; height: 100%; min-height: 0; border: 0; background: transparent; --iphone-scale: .46; --iphone-duration: 5s; --iphone-rest: none; }
+.device-preview :is(.iphone-demo-landscape, .iphone-demo-light) { display: none; }
+.device-preview .iphone-demo-camera { bottom: 13px; animation-iteration-count: 1; }
+.device-preview[data-playing="false"] .iphone-demo * { animation: none; }
+.device-preview[data-playing="false"] :is(.iphone-demo-recording, .iphone-demo-placeholder, .iphone-demo-caret, .iphone-demo-touch) { opacity: 0; }
+.device-preview[data-playing="false"] :is(.iphone-demo-result, .iphone-demo-send) { opacity: 1; }
+.device-preview[data-playing="true"] :is(.iphone-demo-result, .iphone-demo-send, .iphone-demo-placeholder, .iphone-demo-caret) { animation-duration: 5.6s; }
+.personal-setup[data-step="account"] :is(.onboarding-content, .setup-body) { max-width: 704px; }
+.personal-setup[data-step="account"] .onboarding-heading h1 { font-size: clamp(26px, 3vw, 34px); }
+.personal-setup[data-step="account"] .onboarding-heading .hint { max-width: 520px; }
+.setup-phone { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 40px; }
+.setup-phone.signed-in { display: flex; flex-direction: column-reverse; gap: 16px; max-width: 316px; margin-inline: auto; }
+.setup-identity { display: flex; align-items: center; justify-content: center; gap: 6px; overflow-wrap: anywhere; font-size: 14px; }
+.setup-identity svg { flex-shrink: 0; }
+.setup-phone .setup-privacy { margin: 0; font-size: 13px; line-height: 1.5; text-align: start; text-wrap: pretty; }
+.setup-privacy .text-button { color: var(--foreground); font-weight: 550; }
+.setup-provider-status { display: grid; place-items: center; min-height: 44px; font-size: 13px; color: var(--muted-foreground); }
+.setup-provider-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.setup-provider-buttons > .button { padding-inline: 6px; gap: 6px; }
+.setup-download { display: flex; flex-direction: column; align-items: center; padding: 24px 16px; background: var(--surface-sunken); border-radius: 20px; text-align: center; }
+.setup-download .download-code { width: 148px; height: 148px; border-radius: 12px; }
+.setup-download strong { margin-top: 16px; font-size: 16px; font-weight: 550; letter-spacing: -.02em; }
+.setup-download p { margin: 4px 0 16px; font-size: 13px; line-height: 1.45; color: var(--muted-foreground); }
+.store-badge { border-radius: 8px; transition: transform 160ms var(--ease-out); }
+.store-badge img { display: block; width: auto; height: 40px; }
+@media (prefers-reduced-motion: no-preference) {
+  .store-badge:active:not(:focus-visible) { transform: scale(.97); }
+}
+@media (max-width: 780px) {
+  .setup-phone { gap: 22px; grid-template-columns: 35% 1fr; }
+  .device-title { font-size: 15px; }
+}
+@media (max-height: 650px) {
+  .personal-setup[data-step="devices"] { padding-block: 12px; }
+  .personal-setup[data-step="devices"] .onboarding-heading { margin-bottom: 14px; }
+  .personal-setup[data-step="devices"] .onboarding-heading h1 { font-size: 26px; margin-bottom: 6px; }
+  .personal-setup[data-step="devices"] .onboarding-heading .hint { margin: 0; }
+  .personal-setup[data-step="devices"] .setup-footer { position: static; box-shadow: none; margin-top: 10px; }
+  .device-preview { height: clamp(124px, 28vh, 168px); }
+  .device-preview .iphone-demo { --iphone-scale: .34; }
+  .device-preview .iphone-demo-camera { bottom: 8px; }
+  .device-title { margin-top: 10px; }
+  .device-choice { padding-bottom: 12px; }
+  .setup-phone.signed-in { gap: 6px; }
+  .setup-phone.signed-in .setup-download { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+  .setup-phone.signed-in .download-code { grid-row: span 3; }
+  .setup-phone.signed-in .store-badge { justify-self: center; }
+  .setup-phone.signed-in .setup-download :is(p, strong) { margin: 0; }
+  .personal-setup[data-step="account"] .onboarding-heading { margin-bottom: 8px; }
+  .personal-setup[data-step="account"] .setup-footer { margin-top: 0; padding-block: 0; }
+  .setup-download { padding: 12px; }
+  .setup-download .download-code { width: 112px; height: 112px; }
+  .setup-download strong { margin-top: 8px; }
+  .setup-phone .setup-privacy { font-size: 12px; line-height: 1.4; }
+  .setup-phone .setup-account-form, .setup-phone .account-sign-in, .setup-phone .auth-guest-action { gap: 8px; }
+}

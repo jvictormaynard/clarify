@@ -1,0 +1,17 @@
+App Store download badges
+
+Apple and the Apple logo are trademarks of Apple Inc. App Store is a service
+mark of Apple Inc. The localized artwork is supplied by Apple. Use is
+subject to Apple's App Store marketing guidelines and applicable terms.
+https://developer.apple.com/app-store/marketing/guidelines/
+
+de-de.svg  SHA-256 4f2967e1f642dd16eec36ac4022f07b7a881cab6301a13be3a4ccfcd3206a614
+https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/de-de?size=250x83
+en-us.svg  SHA-256 a26fc5b38380272c92e9019a2eb8b45542a66814b3e2b203772db8904b9fb99f
+https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/en-us?size=250x83
+es-es.svg  SHA-256 e4d7c2c1606454536482735c96b933b04ea86a2e72701b3319ae1f3a369b0479
+https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/es-es?size=250x83
+pt-br.svg  SHA-256 0e9291a9c654e479762b75b51dd94a150af6fab76390a79cb2218cdc8f6cc893
+https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/pt-br?size=250x83
+ru-ru.svg  SHA-256 27f35c64f2a984ecb4546982889d5514a46666b7aba55909d052e4036862e725
+https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/ru-ru?size=250x83

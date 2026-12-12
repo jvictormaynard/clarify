@@ -29,6 +29,7 @@ class LocalASRProductState:
     total: int = 0
     detail: str = ""
     requirements: dict | None = None
+    speed: dict | None = None
 
     @property
     def fraction(self) -> float:
@@ -76,11 +77,15 @@ class LocalASRProductController:
         )
 
     @staticmethod
-    def _state_from_status(status: dict) -> LocalASRProductState:
+    def _state_from_status(
+        status: dict, *, installed_now=False
+    ) -> LocalASRProductState:
         state = str(status.get("state", "invalid"))
         detail = str(status.get("detail", ""))
         return LocalASRProductState(
             status=state,
+            stage="complete" if installed_now else "",
+            speed=status.get("speed"),
             detail=detail,
             requirements=dict(status.get("requirements") or {}),
         )
@@ -242,7 +247,7 @@ class LocalASRProductController:
                     )
                 )
             else:
-                self._publish(self._state_from_status(status))
+                self._publish(self._state_from_status(status, installed_now=True))
             finally:
                 with self._lock:
                     self._cancel_event = None

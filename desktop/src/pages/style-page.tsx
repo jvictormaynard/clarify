@@ -18,7 +18,7 @@ export function StylePage({ controller: c }: SettingsPageProps) {
     </Row>}
     <Row title={t("Idioma de saída")}>
       <Picker label={t("Idioma de saída")} value={c.state.language}
-        options={[{ id: "auto", label: t("Manter idioma de origem") }, ...textActionLanguages]}
+        options={[{ id: "auto", label: t("Keep original language") }, ...textActionLanguages]}
         onChange={value => void c.run("setLanguage", value)} />
     </Row>
     {c.state.language !== "auto" && !editingAllowed &&

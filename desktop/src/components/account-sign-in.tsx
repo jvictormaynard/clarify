@@ -1,17 +1,24 @@
 import { t } from "../i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, HardDrive, Mail } from "lucide-react";
+import { ArrowLeft, HardDrive, Mail, Wifi } from "lucide-react";
 import { Button, Field } from "./ui";
 import { ProviderBrandIcon } from "./provider-brand-icon";
 import { call, type Settings } from "../settings/bridge";
 
 export type SignInStep = "methods" | "email" | "code" | "browser";
 
-export function AccountSignIn({ account, command, busy = false, onContinueWithoutAccount, guestVariant = "default", onStepChange }: {
+export function useSignInProviders(endpoint?: string) {
+  useEffect(() => {
+    if (endpoint) void call("accountCommand", "load-social-providers", "").catch(() => {});
+  }, [endpoint]);
+}
+
+export function AccountSignIn({ account, command, busy = false, onContinueWithoutAccount, guestVariant = "default", phone = false, onStepChange }: {
   account: NonNullable<Settings["accountState"]>;
   command: (action: string, value?: string) => void;
   busy?: boolean;
   onContinueWithoutAccount?: () => void;
+  phone?: boolean;
   guestVariant?: "default" | "primary";
   onStepChange?: (step: SignInStep) => void;
 }) {
@@ -22,10 +29,11 @@ export function AccountSignIn({ account, command, busy = false, onContinueWithou
   const emailChoice = useRef<HTMLButtonElement>(null);
   const returnToChoice = useRef(false);
   const step: SignInStep = account.socialPending ? "browser" : account.pending ? "code" : emailEntry ? "email" : "methods";
-  useEffect(() => {
-    if (account.endpoint && step === "methods")
-      void call("accountCommand", "load-social-providers", "").catch(() => {});
-  }, [account.endpoint, step]);
+  // Onboarding starts discovery on the preceding device screen.
+  useSignInProviders(!phone && step === "methods" ? account.endpoint : undefined);
+  const providers = (["Google", "Microsoft", "GitHub"] as const)
+    .filter(provider => account.socialProviders?.includes(provider.toLowerCase()));
+  const compact = phone && providers.length > 1;
   useLayoutEffect(() => { onStepChange?.(step); }, [onStepChange, step]);
   useLayoutEffect(() => {
     if (account.socialPending || account.pending) return;
@@ -58,12 +66,20 @@ export function AccountSignIn({ account, command, busy = false, onContinueWithou
       <Button variant="primary" type="submit" loading={busy} disabled={!email.trim() || !account.endpoint}>{t("Continuar")}</Button>
     </div>
   </> : <div className="social-sign-in" aria-label={t("Entrar com outra conta")}>
-    {(["Google", "Microsoft", "GitHub"] as const).filter(provider => account.socialProviders?.includes(provider.toLowerCase())).map(provider => <Button key={provider}
-      className={provider === "Google" ? "google-sign-in" : undefined}
-      disabled={busy || !account.endpoint} onClick={() => command("social", provider.toLowerCase())}>
-      <ProviderBrandIcon provider={provider} className="text-foreground" />
-      {t("Continuar com {v0}", { v0: provider })}
-    </Button>)}
+    {(phone || providers.length > 0) && <div className={compact ? "setup-provider-buttons" : "grid gap-2"}>
+      {providers.map(provider => {
+        const label = t("Continuar com {v0}", { v0: provider });
+        return <Button key={provider} aria-label={label}
+          className={provider === "Google" ? "google-sign-in" : undefined}
+          disabled={busy || !account.endpoint} onClick={() => command("social", provider.toLowerCase())}>
+          <ProviderBrandIcon provider={provider} className="text-foreground" />
+          {compact ? provider : label}
+        </Button>;
+      })}
+      {!providers.length && <span className="setup-provider-status" role="status">
+        {t(account.socialProvidersReady ? "setup_email_code" : "setup_checking_sign_in")}
+      </span>}
+    </div>}
     <Button ref={emailChoice} disabled={busy || !account.endpoint} onClick={() => setEmailEntry(true)}>
       <Mail className="size-5" aria-hidden />{t("Continuar com e-mail")}
     </Button>
@@ -71,7 +87,7 @@ export function AccountSignIn({ account, command, busy = false, onContinueWithou
     {!account.pending && onContinueWithoutAccount && <div className="auth-guest-action">
       <p className="auth-guest-separator">{t("Ou continue sem conta")}</p>
       <Button className="auth-guest-button" variant={emailEntry ? "default" : guestVariant} disabled={busy} onClick={onContinueWithoutAccount}>
-        <HardDrive className="size-5" aria-hidden />{t("Continuar sem conta")}
+        {phone ? <Wifi className="size-5" aria-hidden /> : <HardDrive className="size-5" aria-hidden />}{t(phone ? "Use on the same Wi-Fi" : "Continue on this computer")}
       </Button>
     </div>}
   </form>;

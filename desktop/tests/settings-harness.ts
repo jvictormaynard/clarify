@@ -51,7 +51,7 @@ async function startFixture(page: Page, language: string, signedIn: boolean) {
         }, 150);
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: language === "en" ? "Welcome back" : language === "es" ? "Bienvenido de nuevo" : "Bem-vindo de volta", exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole("heading", { level: 1, name: language === "en" ? "History" : language === "es" ? "Historial" : "Histórico", exact: true })).toBeVisible({ timeout: 30000 });
   await expect(page.locator("main .page-content")).toBeVisible();
   return {
     rpc,

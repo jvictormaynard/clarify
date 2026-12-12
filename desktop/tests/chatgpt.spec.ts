@@ -146,7 +146,7 @@ test.beforeEach(async ({ page }, info) => {
     setInterval(() => {if(listeners.size)void (window as any).__testSettings({method:'poll',args:[]}).then((state:any)=>listeners.forEach(callback=>callback({event:'settings',state}))).catch(()=>{});},150);
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome back", exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole("heading", { level: 1, name: "History", exact: true })).toBeVisible({ timeout: 30000 });
   info.setTimeout(actionTimeout + Math.ceil(performance.now() - setupStarted));
 });
 
@@ -161,6 +161,7 @@ async function snapshot(page: Page) {
 
 async function selectChatGPT(page: Page) {
   await navigate(page, "Models and services");
+  await page.getByRole("button", { name: "Manage connections", exact: true }).click();
   await page.getByRole("combobox", { name: "Cloud service", exact: true }).click();
   await page.getByRole("option", { name: "ChatGPT (subscription)", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "API key", exact: true })).toHaveCount(0);
@@ -232,6 +233,7 @@ test("ChatGPT connects without API keys, refreshes account catalogs and persists
   await expect(page.getByText("Custom model and endpoint", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("chatgpt-text-synthetic.png"), fullPage: true });
   await navigate(page, "Models and services");
+  await page.getByRole("button", { name: "Manage connections", exact: true }).click();
   await menu.click();
   await page.getByRole("menuitem", { name: "Add ChatGPT account", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "ChatGPT account", exact: true })).toContainText("Second");
@@ -248,6 +250,7 @@ test("ChatGPT connects without API keys, refreshes account catalogs and persists
   await page.getByRole("option", { name: "First account model", exact: true }).click();
   expect((await snapshot(page)).routeModelId).toBe("personal-z");
   await navigate(page, "Models and services");
+  await page.getByRole("button", { name: "Manage connections", exact: true }).click();
   await menu.click();
   await page.getByRole("menuitem", { name: "Sign out of ChatGPT", exact: true }).click();
   await expect(page.getByText("ChatGPT not connected", { exact: true })).toBeVisible();
@@ -358,7 +361,7 @@ test("ChatGPT profile models stay available without changing the review draft", 
   const prompt = page.getByRole("textbox", { name: "Instructions", exact: true });
   await prompt.fill("Keep this review draft.");
   const settings = await openSettings(page, "Models and services");
-  await settings.getByRole("tab", { name: "Action models", exact: true }).click();
+  await settings.getByRole("button", { name: "Action models", exact: true }).click();
   await settings.getByRole("button", { name: "Edit Rewriting profile", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Processing profile", exact: true });
   await editor.getByRole("combobox", { name: "Profile service", exact: true }).click();

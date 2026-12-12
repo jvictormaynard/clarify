@@ -21,7 +21,7 @@ function fitMeeting(area, bounds = meetingSize, alignRight = false) {
 }
 
 async function startHost(
-  {app, BrowserWindow, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor, nativeTheme},
+  {app, BrowserWindow, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor, nativeTheme, shell},
   input = process.stdin,
   output = process.stdout,
   passiveWindow = process.platform === 'win32' ? require('./passive_window.node') : null,
@@ -476,14 +476,16 @@ async function startHost(
     const locale = workflowState?.uiLanguage;
     if (trayLocale === (locale || 'en')) return;
     trayLocale = locale || 'en';
-    const text = locale === 'pt' ? ['Configurações', 'Expandir / recolher dock', 'Sair', 'Abrir reuniões'] : locale === 'es' ? ['Configuración', 'Expandir / contraer dock', 'Salir', 'Abrir reuniones'] : ['Settings', 'Expand / collapse dock', 'Quit', 'Open Meetings'];
+    const text = locale === 'de' ? {settings: 'Einstellungen', dock: 'Dock ein-/ausklappen', quit: 'Beenden', meetings: 'Besprechungen'}
+      : locale === 'ru' ? {settings: 'Настройки', dock: 'Развернуть или свернуть панель', quit: 'Выйти', meetings: 'Встречи'}
+      : workflowState?.trayLabels ?? {settings: 'Settings', dock: 'Expand / collapse dock', quit: 'Quit', meetings: 'Open Meetings'};
     const command = method => { void bridge.call('workflow', method, []).catch(error => process.stderr.write(String(error) + '\n')); };
     tray.setContextMenu(Menu.buildFromTemplate([
-      {label: text[0], click: () => command('openSettings')},
-      {label: text[3], click: () => bridge.send({event: 'meetings-open'})},
-      {label: text[1], click: () => command('toggleWindow')},
+      {label: text.settings, click: () => command('openSettings')},
+      {label: text.meetings, click: () => bridge.send({event: 'meetings-open'})},
+      {label: text.dock, click: () => command('toggleWindow')},
       {type: 'separator'},
-      {label: text[2], click: requestQuit},
+      {label: text.quit, click: requestQuit},
     ]));
   };
   if (Tray && Menu) {
@@ -595,6 +597,9 @@ async function startHost(
       return;
     }
     const surface = sender(event), win = windows[surface];
+    if (surface === 'settings' && method === 'openIPhoneApp' && value === undefined) {
+      return shell.openExternal('https://apps.apple.com/app/id6820869157');
+    }
     if (surface === 'settings' && method === 'canDragInstalledApp') return !!draggableApp;
     if (surface === 'settings' && method === 'showPermissionGuide' && ['accessibility', 'shortcuts'].includes(value?.permission)
         && ['pt', 'en', 'es', 'de', 'ru'].includes(value.locale)
@@ -668,7 +673,7 @@ async function startHost(
     if (surface === 'meeting' && method === 'meetingModels') {
       return bridge.call('workflow', 'openSettings', []).then(() => {
         applyWindow('settings-show');
-        emit(windows.settings, 'clarify:window-event', 'meeting-models');
+        emit(windows.settings, 'clarify:window-event', 'meeting-models', value === 'assistant' ? 'assistant' : 'services');
       });
     }
     if (surface !== captureSurface && ['meetingDraft', 'meetingQuitAccepted', 'meetingQuitCancelled', 'meetingAudioReleased'].includes(method)) {

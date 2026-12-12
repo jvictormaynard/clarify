@@ -86,6 +86,7 @@ export type MeetingState = {
   installStage: "speech" | "speakers" | "overlap" | "verify" | null;
   overlapInstalled?: boolean;
   installProgress: number;
+  downloadBytes?: number;
   installError?: string;
   active: MeetingEntry | null;
   partial: string;

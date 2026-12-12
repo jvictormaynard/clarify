@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from collections.abc import Mapping
 
 TIMING_FIELDS = frozenset(
@@ -58,6 +59,30 @@ def memory_bytes() -> tuple[int, int] | None:
             status.length = ctypes.sizeof(status)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
                 return status.total, status.available
+        elif sys.platform == "darwin":
+            import ctypes
+
+            libc = ctypes.CDLL(None)
+            total = ctypes.c_uint64()
+            size = ctypes.c_size_t(ctypes.sizeof(total))
+            if (
+                libc.sysctlbyname(
+                    b"hw.memsize", ctypes.byref(total), ctypes.byref(size), None, 0
+                )
+                == 0
+            ):
+                # Mach HOST_VM_INFO starts with free, active, inactive and wired pages.
+                stats = (ctypes.c_uint32 * 32)()
+                count = ctypes.c_uint32(len(stats))
+                if (
+                    libc.host_statistics(
+                        libc.mach_host_self(), 2, stats, ctypes.byref(count)
+                    )
+                    == 0
+                ):
+                    return total.value, (stats[0] + stats[2]) * os.sysconf(
+                        "SC_PAGE_SIZE"
+                    )
         elif os.path.isfile("/proc/meminfo"):
             with open("/proc/meminfo", encoding="ascii") as source:
                 values = {

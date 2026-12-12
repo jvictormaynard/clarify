@@ -26,13 +26,20 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
       {!actions.length && <EmptyState icon={c.state.textActionsBusy ? LoaderCircle : Sparkles}>{c.state.textActionsBusy ? t("Carregando…") : t("Crie uma ação para usar suas instruções em outros aplicativos.")}</EmptyState>}
       {actions.length > 0 && !visible.length && <EmptyState icon={SearchX}>{t("Nenhum resultado encontrado.")}</EmptyState>}
       {visible.map(action => {
+        const profile = c.state.textActionProfiles?.find(item => item.id === action.processingProfileId);
+        const unavailable = !profile || !profile.enabled || !profile.available;
         return <div className="text-action-row" key={action.id} id={`text-action-${action.id}`}>
           <div className="text-action-summary">
             <h3 aria-label={actionDisplayName(action)}><Button variant="ghost" size="multiline" disabled={!c.state.textActionContext || busy}
-              aria-label={`${t("Usar ação")}: ${actionDisplayName(action)}`} onClick={() => c.textActions.use(action)}>{actionDisplayName(action)}</Button></h3>
+              aria-label={`${t("Usar ação")}: ${actionDisplayName(action)}`} onClick={() => c.textActions.use(action)}>{actionDisplayName(action)}<span className="action-use hint" aria-hidden>{t("Usar ação")}</span></Button></h3>
             {!action.enabled && <span className="hint">{t("Desativada")}</span>}
           </div>
           <div className="text-action-controls">
+            {unavailable && <Button variant="text" disabled={busy} onClick={() => {
+              if (profile?.sourceScope === "refinement") void c.openModelsTab("review", "refinement");
+              else if (profile && !profile.managed) c.textProfileEditor.open(profile);
+              else void c.openModelsTab("profiles");
+            }}>{t("Set up")}</Button>}
             <ShortcutButton shortcut={action.shortcut} label={t("Editar ação")} disabled={busy} onClick={() => c.textActions.open(action)} />
             <Menu><MenuTrigger aria-label={t("Mais opções de {name}", { name: actionDisplayName(action) })}
               title={t("Mais opções")} disabled={busy}

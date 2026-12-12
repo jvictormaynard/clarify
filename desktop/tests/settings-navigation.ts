@@ -12,7 +12,7 @@ export async function openDisclosure(page: Page, name: string) {
 }
 
 export function settingsSectionLabel(section: string) {
-  const aliases: Record<string, string> = { Ditado: "Geral", Atalhos: "Geral", Privacidade: "Dados e privacidade", "Conta Clarify": "Conta", Dictation: "General", Shortcuts: "General", Privacy: "Data & Privacy", "Clarify account": "Account", Dictado: "General", Atajos: "General", Privacidad: "Datos y privacidad", "Cuenta Clarify": "Cuenta" };
+  const aliases: Record<string, string> = { Geral: "Ditado", Sistema: "Aplicativo", Sobre: "Aplicativo", Atalhos: "Ditado", Privacidade: "Dados e privacidade", "Conta Clarify": "Conta", General: "Dictation", System: "App", About: "App", Shortcuts: "Dictation", Privacy: "Data & Privacy", "Clarify account": "Account", Atajos: "Dictado", Privacidad: "Datos y privacidad", "Cuenta Clarify": "Cuenta" };
   return aliases[section] ?? section;
 }
 
@@ -24,7 +24,12 @@ export async function openSettings(page: Page, section: string) {
     await page.getByRole("button", { name: /^(Configurações|Settings|Ajustes)$/ }).click();
   }
 
-  await dialog.getByRole("button", { name: settingsSectionLabel(section), exact: true }).click();
+  await expect(dialog.getByRole("navigation")).toBeVisible();
+  const selector = dialog.locator(".settings-switcher [role=combobox]");
+  if (await selector.isVisible()) {
+    await selector.click();
+    await page.getByRole("option", { name: settingsSectionLabel(section), exact: true }).click();
+  } else await dialog.getByRole("button", { name: settingsSectionLabel(section), exact: true }).click();
   return dialog;
 }
 
@@ -73,10 +78,15 @@ export async function openModelsPanel(page: Page, tab: string, language = "pt") 
   if (!await dialog.getByRole("heading", { level: 2, name: /^(Modelos e serviços|Models and services)$/ }).isVisible()) {
     await openSettings(page, language === "en" ? "Models and services" : "Modelos e serviços");
   }
-  const target = dialog.getByRole("tab", { name: tab, exact: true });
-  if ((await target.getAttribute("aria-selected")) !== "true") await target.click();
-  await expect(target).toHaveAttribute("aria-selected", "true");
-  return dialog.getByRole("tabpanel", { name: tab, exact: true });
+  const label = ({"Dictation cleanup": "Dictation editing", "Revisão do ditado": "Edição do ditado", "Services and local models": "Manage connections", "Serviços e modelos locais": "Gerenciar conexões"} as Record<string, string>)[tab] ?? tab;
+  const task = dialog.getByRole("button", { name: label, exact: true });
+  const title = dialog.locator(".model-heading h3").filter({ hasText: label });
+  if (!await title.isVisible()) {
+    if (await dialog.locator(".model-heading").isVisible()) await dialog.getByRole("button", { name: /^(Back|Voltar)$/ }).click();
+    await task.click();
+  }
+  await expect(title).toBeVisible();
+  return dialog.locator(".settings-dialog-content");
 }
 
 export async function openReviewSettings(page: Page, language = "pt") {
@@ -92,6 +102,6 @@ export async function openTranscriptionSettings(page: Page, language = "pt") {
 
 /** The level-one title a workspace page shows: its group for grouped pages. */
 export function workspaceTitle(name: string, language: "pt" | "en" | "es" = "pt") {
-  if (name === "Início" || name === "Home" || name === "Inicio") return language === "en" ? "Welcome back" : language === "es" ? "Bienvenido de nuevo" : "Bem-vindo de volta";
+  if (name === "Início" || name === "Home" || name === "Inicio") return language === "en" ? "History" : language === "es" ? "Historial" : "Histórico";
   return workspaceGroupFor(name, language) ?? name;
 }

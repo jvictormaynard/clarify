@@ -1,3 +1,5 @@
+import { PracticeEntry } from "../components/dictation-practice";
+import { ShortcutsPage } from "./shortcuts-page";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import {
@@ -27,7 +29,7 @@ export function DictationPage({ controller }: SettingsPageProps) {
           />
         </Row>
         <div className="mic-test">
-          <div className="wave" aria-label={t("Nível do microfone")}>
+          {state.microphoneTestBusy && <div className="wave" aria-label={t("Nível do microfone")}>
             {Array.from({ length: 36 }, (_, i) => (
               <i
                 key={i}
@@ -36,7 +38,7 @@ export function DictationPage({ controller }: SettingsPageProps) {
                 }}
               />
             ))}
-          </div>
+          </div>}
           <Button
             disabled={state.microphoneInventoryBusy}
             onClick={() =>
@@ -59,6 +61,8 @@ export function DictationPage({ controller }: SettingsPageProps) {
           </p>
         )}
       </Section>
+      <PracticeEntry controller={controller} />
+      <ShortcutsPage controller={controller} />
       <Section title={t("Controles de gravação")}>
         <RecordingOptions
           value={{ ...(recording ?? recordingDraft(state.recordingControls)), enabled: state.recordingControls.vad.enabled }}

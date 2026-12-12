@@ -1,0 +1,44 @@
+.speech-model { margin-inline: -12px; padding-block: 8px; }
+.speech-model [role="combobox"] {
+  height: auto; padding: 14px 12px; background: transparent;
+  border-color: transparent; box-shadow: none; border-radius: 10px;
+}
+.speech-model [role="combobox"]::before { box-shadow: none; }
+.speech-model [role="combobox"]:focus-visible { border-color: var(--ring); }
+.speech-selection { display: flex; align-items: center; gap: 14px; white-space: normal; }
+.speech-mark {
+  width: 44px; height: 44px; flex-shrink: 0; display: grid; place-items: center;
+  border-radius: 12px; background: var(--brand-soft);
+}
+.speech-model .speech-mark svg { color: var(--brand); opacity: 1; }
+.speech-summary { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.speech-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 17px; font-weight: 600; letter-spacing: -.025em; }
+.speech-title > span {
+  font-size: 12px; line-height: 18px; font-weight: 500; letter-spacing: 0;
+  color: color-mix(in srgb, var(--brand) 84%, var(--foreground)); background: var(--brand-soft);
+  border-radius: 6px; padding: 1px 6px;
+}
+.speech-meta { color: var(--muted-foreground); font-size: 13px; line-height: 18px; }
+
+#local-models .speech-model { margin: 0; padding: 6px; }
+#local-models .speech-model [role="combobox"] { width: 100%; }
+#local-models .speech-title { font-size: 15px; }
+#local-models .speech-mark { width: 40px; height: 40px; }
+#local-models .speech-model [role="combobox"]:enabled:hover { background: var(--secondary); }
+.speed-check, .model-advice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 14px 16px; font-size: 14px; text-align: start;
+}
+.speed-check > div, .model-advice > div { flex: 1 1 196px; min-width: 0; overflow-wrap: anywhere; }
+.speed-check > svg { color: var(--brand); }
+.speed-check strong, .model-advice strong { font-weight: 500; }
+.speed-check .hint, .model-advice .hint { margin: 2px 0 0; font-size: 13px; }
+.personal-setup .speed-check { padding: 16px 20px; }
+.setup-model-options .row { padding: 0; }
+.model-tasks .button { padding: 14px 16px; gap: 14px; }
+.model-tasks .button + .button { border-top: 1px solid var(--border-subtle); }
+.model-advice, .speed-check { border-top: 1px solid var(--border-subtle); }
+.speed-check .text-button { white-space: normal; text-align: start; }
+.model-tasks .button > svg { color: var(--muted-foreground); }
+.model-tasks .button > svg:first-child { width: 18px; height: 18px; color: var(--foreground); }
+.model-tasks .button .hint { font-size: 13px; line-height: 18px; }

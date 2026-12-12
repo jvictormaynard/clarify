@@ -119,12 +119,15 @@ export function HistoryPage({ controller, renderEntryAction }: SettingsPageProps
     if (group) group.items.push(item);
     else days.set(key, { label: historyDayTitle(date, today, uiLanguage, t("Hoje")), items: [item] });
   }
+  const historyOff = !state.historyEnabled && !state.accountState?.signedIn && !state.accountState?.managed;
+  const shortcut = state.hotkeyActions?.find(item => item.id === "recording_hotkey")?.display;
   const firstDay = days.values().next().value;
   return <div className="history-page" ref={searchScope}>
     <div className="history-heading">
-      <h3 className="history-date" id={headingId}>{firstDay?.label || t("Histórico")}</h3>
+      <h3 className="history-date" id={headingId}>{firstDay?.label}</h3>
       <PageSearch label={t("Buscar no histórico")} query={draft} onQueryChange={changeSearch} maxLength={200} interactionBoundary={searchScope} />
     </div>
+    {historyOff && <p className="hint">{t("Transcript history is off.")} <Button variant="text" onClick={() => void controller.navigate("privacy")}>{t("Dados e privacidade")}</Button></p>}
     {recoveryError && <p role="alert" className="error">{recoveryError}</p>}
     {recoveryMessage && <p role="status" className="hint">{recoveryMessage}</p>}
     {error && <p role="alert" className="error">{t(error)}</p>}
@@ -171,7 +174,7 @@ export function HistoryPage({ controller, renderEntryAction }: SettingsPageProps
           </div>
         </section>)}
       </div>
-    </> : !loading && !cursor && !error && <EmptyState bordered icon={query ? SearchX : History}>{t(query ? "Nenhum resultado encontrado." : "Nenhuma transcrição ainda.")}</EmptyState>}
+    </> : !loading && !cursor && !error && (!!query || !historyOff) && <EmptyState bordered icon={query ? SearchX : History}>{query ? t("Nenhum resultado encontrado.") : <span>{t("Nenhuma transcrição ainda.")} {shortcut && !state.recordingSetup?.message && t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut })}</span>}</EmptyState>}
     {cursor && <div className="history-pagination"><Button loading={loading} onClick={() => void load(cursor)}>{t(query ? "Continuar busca" : "Carregar mais")}</Button></div>}
     {query && cursor && <p role="status" className="hint">{t("Ainda há registros para pesquisar.")}</p>}
     {error && <Button onClick={() => void load(cursor)}>{t("Tentar novamente")}</Button>}

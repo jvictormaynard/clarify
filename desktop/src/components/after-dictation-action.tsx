@@ -73,6 +73,7 @@ export function TextEditing({ controller: c }: SettingsPageProps) {
   }
 
   return <>
+    {issue && <Notice action={!state.accountState?.managed && <Button variant="text" onClick={() => void c.openModelsTab("review")}>{t("Configurar revisão")}</Button>}><span>{t("Keep my words")}</span> · <span>{t(reviewMessages[issue])}</span></Notice>}
     <Row title={t("Após o ditado")} hint={showActions ? undefined : modeHint}>
       <Picker triggerRef={modeTrigger} literalLabels label={t("Após o ditado")} value={showActions ? "action" : mode} disabled={disabled}
         options={[
@@ -93,7 +94,6 @@ export function TextEditing({ controller: c }: SettingsPageProps) {
           } finally { setSaving(false); }
         }} />
     </Row>
-    {issue && <Notice action={!state.accountState?.managed && <Button variant="text" onClick={() => void c.openModelsTab("review")}>{t("Configurar revisão")}</Button>}>{t(reviewMessages[issue])}</Notice>}
     {state.afterDictationActionPaused && <p className="hint" role="status">{t("apple_clarity_actions_paused")}</p>}
     {showActions && <>
       <Row title={t("Ação de texto")}>

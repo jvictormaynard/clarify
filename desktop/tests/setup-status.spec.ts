@@ -9,7 +9,7 @@ test("home: opening setup keeps the warning until the missing key is saved", asy
   await expect(card.getByRole("heading", { name: /shortcut is not working/ })).toBeVisible();
   const missingKey = card.getByRole("heading", { name: "Add an API key for transcription" });
   const dialog = page.getByRole("dialog");
-  const fix = card.getByRole("button", { name: "Fix setup" });
+  const fix = card.getByRole("button", { name: /Connect (Gemini|OpenAI)|Fix setup/ });
   const provider = dialog.getByRole("combobox", { name: "Cloud service" });
   await expect(missingKey).toBeVisible();
   await fix.click();
@@ -40,6 +40,6 @@ test("home: opening setup keeps the warning until the missing key is saved", asy
   await expect(dialog).toHaveCount(0);
   await expect(card).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Welcome back", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "History", exact: true })).toBeVisible();
   await expect(card).toHaveCount(0);
 });

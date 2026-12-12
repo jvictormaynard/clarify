@@ -18,7 +18,7 @@ export function RecordingOptions({
     disabled = false,
   ) => (
     <Field
-      title={title}
+      title={key === "threshold" ? title : `${title} (s)`}
       hint={hint}
       type="number"
       step="any"
@@ -30,6 +30,17 @@ export function RecordingOptions({
   );
   return (
     <SettingsDisclosure title={t("Limites e parada automática")}>
+      <Toggle
+        title={t("Stop after silence")}
+        checked={value.enabled}
+        onChange={onEnabledChange}
+      />
+      {input(
+        "silence",
+        t("Tempo de silêncio"),
+        t("Segundos de silêncio para encerrar a gravação."),
+        !value.enabled,
+      )}
       {input(
         "maximum",
         t("Duração máxima"),
@@ -40,11 +51,7 @@ export function RecordingOptions({
         t("Aviso antes do limite"),
         t("Segundos antes de atingir a duração máxima."),
       )}
-      <Toggle
-        title={t("Parar após fala e silêncio")}
-        checked={value.enabled}
-        onChange={onEnabledChange}
-      />
+      <SettingsDisclosure title={t("Advanced")}>
       {input(
         "threshold",
         t("Limiar de voz"),
@@ -52,12 +59,7 @@ export function RecordingOptions({
         !value.enabled,
       )}
       {input("speech", t("Tempo mínimo de fala"), t("Em segundos."), !value.enabled)}
-      {input(
-        "silence",
-        t("Tempo de silêncio"),
-        t("Segundos de silêncio para encerrar a gravação."),
-        !value.enabled,
-      )}
+      </SettingsDisclosure>
     </SettingsDisclosure>
   );
 }

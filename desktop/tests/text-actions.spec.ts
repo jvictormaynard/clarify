@@ -2,11 +2,11 @@ import { navigate, openReviewSettings, settingsDialog } from "./settings-navigat
 import { test, expect, openSettings } from "./settings-harness";
 
 test("workspace: navigation presents tasks and keeps keyboard focus at every width", async ({ page }, testInfo) => {
-  await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico", exact: true })).toBeVisible();
   const setup = page.locator("aside nav").getByRole("button", { name: "Configurações", exact: true });
   await setup.click();
   const settings = page.getByRole("dialog", { name: "Configurações", exact: true });
-  await expect(settings.getByRole("heading", { level: 2, name: "Geral", exact: true })).toBeVisible();
+  await expect(settings.getByRole("heading", { level: 2, name: "Ditado", exact: true })).toBeVisible();
   await settings.getByRole("button", { name: "Fechar", exact: true }).click();
   await expect(setup).toBeFocused();
   for (const width of [1040, 820, 640]) {
@@ -16,6 +16,8 @@ test("workspace: navigation presents tasks and keeps keyboard focus at every wid
       "Início", "Biblioteca", "Escrita", "Reuniões", "Configurações",
     ]);
     await expect(navigation.getByRole("combobox")).toHaveCount(0);
+    await navigation.getByRole("button", { name: "Biblioteca", exact: true }).press("Home");
+    await expect(navigation.getByRole("button", { name: "Início", exact: true })).toBeFocused();
     await navigation.getByRole("button", { name: "Início", exact: true }).focus();
     await page.keyboard.press("Tab");
     await expect(navigation.getByRole("button", { name: "Biblioteca", exact: true })).toBeFocused();
@@ -28,6 +30,9 @@ test("workspace: navigation presents tasks and keeps keyboard focus at every wid
     await navigation.getByRole("button", { name: "Biblioteca", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Biblioteca", exact: true })).toBeVisible();
     await page.locator(".page-tabs").getByRole("button", { name: "Snippets", exact: true }).click();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.locator(".page-tab[aria-current=page]")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
     await expect(page.locator(".page-tabs").getByRole("button", { name: "Snippets", exact: true })).toHaveAttribute("aria-current", "page");
     await navigation.getByRole("button", { name: "Escrita", exact: true }).click();
     await expect(navigation.getByRole("button", { name: "Configurações", exact: true })).toBeInViewport();
@@ -42,10 +47,11 @@ test("text profiles: Cancel keeps the route and Save preserves unrelated Style i
   await prompt.fill("Pending style instructions.");
   const original = (await settingsFixture.rpc("snapshot")).textActionProfiles;
   const settings = settingsDialog(page);
-  await settings.getByRole("tab", { name: "Revisão do ditado" }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(settings.getByRole("tab", { name: "Modelos das ações" })).toBeFocused();
-  await expect(settings.getByRole("tab", { name: "Modelos das ações" })).toHaveAttribute("aria-selected", "true");
+  await settings.getByRole("button", { name: "Voltar" }).click();
+  const profiles = settings.getByRole("button", { name: "Modelos das ações" });
+  await profiles.focus();
+  await page.keyboard.press("Enter");
+  await expect(settings.getByRole("heading", { name: "Modelos das ações" })).toBeVisible();
   await settings.getByRole("button", { name: "Editar perfil de Reescrita", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Perfil de processamento", exact: true });
   await dialog.getByRole("button", { name: "Modelo e endereço personalizados", exact: true }).click();
@@ -90,7 +96,7 @@ test("after dictation: translation uses the output language and keeps the saved 
   expect(saved.afterDictationTextActionId).toBe("translation");
   expect(saved.afterDictationTextActionLanguage).toBe("en");
   await output.click();
-  await page.getByRole("option", { name: "Manter idioma de origem", exact: true }).click();
+  await page.getByRole("option", { name: "Manter idioma original", exact: true }).click();
   await expect(page.getByText("Para traduzir, escolha um idioma de saída.", { exact: true })).toBeVisible();
   await page.reload();
   await navigate(page, "Estilo");
@@ -198,8 +204,6 @@ test("settings dialog: unsaved privacy changes stay local and the task remains s
   await expect(reopened.getByRole("spinbutton", { name: "Retenção do histórico", exact: true })).toHaveValue("31");
 });
 
-
-
 test("text actions: prompt and shortcut remain drafts until Save", async ({ page, settingsFixture }, testInfo) => {
   await navigate(page, "Ações");
   const before = (await settingsFixture.rpc("snapshot")).textActions;
@@ -228,7 +232,7 @@ test("text actions: prompt and shortcut remain drafts until Save", async ({ page
   const saved = (await settingsFixture.rpc("snapshot")).textActions?.find(action => action.name === "Resumo de teste");
   expect(saved?.prompt).toBe("Resuma o texto em três tópicos.");
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico", exact: true })).toBeVisible();
   await navigate(page, "Ações");
   await expect(page.getByRole("heading", { name: "Resumo de teste", exact: true })).toBeVisible();
 });
@@ -259,7 +263,7 @@ test("text actions: duplicate has a new ID and no shortcut; disable and delete p
   await page.getByRole("menuitem", { name: "Desativar ação", exact: true }).click();
   await expect(row).toContainText("Desativada");
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico", exact: true })).toBeVisible();
   await navigate(page, "Ações");
   await expect(row).toContainText("Desativada");
   const copyRow = page.locator(`#text-action-${copy.id}`);
@@ -273,7 +277,7 @@ test("text actions: duplicate has a new ID and no shortcut; disable and delete p
   await confirmation.getByRole("button", { name: "Excluir", exact: true }).click();
   await expect(copyRow).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico", exact: true })).toBeVisible();
   await navigate(page, "Ações");
   await expect(copyRow).toHaveCount(0);
   expect((await settingsFixture.rpc("snapshot")).textActions!.map(action => action.id)).toEqual(["rewrite", "translation"]);
@@ -514,7 +518,6 @@ test("text tools: use a saved action without editing and reject stale output", a
   await expect(row.getByRole("button", { name: "Usar ação: Reescrita", exact: true })).toBeFocused();
 });
 
-
 test("workspace: visual guides support steps, keyboard, reset, and focus without changing data", async ({ page, settingsFixture }) => {
   const before = await settingsFixture.rpc("snapshot");
   for (const name of ["Snippets", "Dicionário", "Ações"]) {
@@ -561,16 +564,15 @@ test("workspace: visual guides support steps, keyboard, reset, and focus without
   expect(after.textActions).toEqual(before.textActions);
 });
 
-
 test("workspace: About owns version information and all page titles match Settings", async ({ page, settingsFixture }) => {
   const state = await settingsFixture.rpc("snapshot");
   const settings = await openSettings(page, "Dispositivos");
   const titleStyle = await settings.getByRole("heading", { name: "Dispositivos", exact: true }).evaluate(el => {
     const style = getComputedStyle(el); return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight, style.letterSpacing];
   });
-  await settings.getByRole("button", { name: "Sobre", exact: true }).click();
+  await settings.getByRole("button", { name: "Aplicativo", exact: true }).click();
   await expect(settings.getByRole("heading", { name: "Sobre", exact: true })).toBeVisible();
-  await expect(settings.locator(".about-page")).toContainText(state.applicationVersion);
+  await expect(settings.locator(".settings-dialog-content")).toContainText(state.applicationVersion);
   await expect(page.locator("#desktop-sidebar")).not.toContainText(state.applicationVersion);
   await settings.getByRole("button", { name: "Fechar", exact: true }).click();
   await expect(settings).toBeHidden();
@@ -583,38 +585,19 @@ test("workspace: About owns version information and all page titles match Settin
   }
 });
 
-
-test("workspace: inline guides cycle all steps and preserve dismissal for every card", async ({ page }) => {
-  await page.clock.install();
-  await navigate(page, "Snippets");
-  let card = page.locator(".feature-guide-card");
-  await expect(card.getByRole("heading", { name: "Salve uma frase", exact: true })).toBeVisible();
-  await expect(card.getByRole("button", { name: /Fechar guia/ })).toHaveCount(1);
-  for (const title of ["Diga a frase", "Insira o texto salvo", "Salve uma frase"]) {
-    await page.clock.fastForward(6001);
-    await expect(card.getByRole("heading", { name: title, exact: true })).toBeVisible();
-  }
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.clock.fastForward(18000);
-  await expect(card.getByRole("heading", { name: "Salve uma frase", exact: true })).toBeVisible();
-  await card.getByRole("button", { name: "Etapa 3 de 3", exact: true }).click();
-  await expect(card.getByRole("heading", { name: "Insira o texto salvo", exact: true })).toBeVisible();
-  await expect(card.locator(".guide-card-scene")).toHaveCSS("animation-name", "none");
+test("workspace: guides stay available from Info without covering the list", async ({ page }) => {
   for (const name of ["Snippets", "Dicionário", "Ações"]) {
     await navigate(page, name);
-    card = page.locator(".feature-guide-card");
-    await expect(card).toBeVisible();
-    await card.getByRole("button", { name: "Fechar guia de " + name, exact: true }).click();
-    await expect(card).toHaveCount(0);
+    await expect(page.locator(".feature-guide-card")).toHaveCount(0);
     const info = page.getByRole("button", { name: "Como funciona", exact: true });
-    await expect(info).toBeFocused();
+    await info.focus();
     await info.press("Enter");
     const modal = page.getByRole("dialog", { name: "Como funciona: " + name, exact: true });
     await expect(modal).toBeVisible();
     await page.keyboard.press("Escape");await expect(modal).toBeHidden();
   }
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Bem-vindo de volta", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico", exact: true })).toBeVisible();
   for (const name of ["Snippets", "Dicionário", "Ações"]) {
     await navigate(page, name);await expect(page.locator(".feature-guide-card")).toHaveCount(0);
   }

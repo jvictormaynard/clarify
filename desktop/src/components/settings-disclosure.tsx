@@ -4,9 +4,9 @@ import { ChevronRight } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./primitives/collapsible";
 import { cn } from "../lib/utils";
 
-export function SettingsDisclosure({ title, children, className, defaultOpen, open, onOpenChange, keepMounted = true }: {
+export function SettingsDisclosure({ title, children, className, defaultOpen, open, onOpenChange, keepMounted = true, animate }: {
   title: string; children: ReactNode; className?: string; defaultOpen?: boolean;
-  open?: boolean; onOpenChange?: (open: boolean) => void; keepMounted?: boolean;
+  open?: boolean; onOpenChange?: (open: boolean) => void; keepMounted?: boolean; animate?: boolean;
 }) {
   const initialOpen = useRef(defaultOpen);
   return <Collapsible className={cn("settings-disclosure", className)} defaultOpen={initialOpen.current} open={open} onOpenChange={onOpenChange}>
@@ -14,7 +14,7 @@ export function SettingsDisclosure({ title, children, className, defaultOpen, op
       <ChevronRight aria-hidden className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none" />
       {title}
     </CollapsibleTrigger>
-    <CollapsiblePanel keepMounted={keepMounted}>
+    <CollapsiblePanel keepMounted={keepMounted} animate={animate}>
       <div className="settings-disclosure-content border-t border-border/50 [&>*+*]:border-t [&>*+*]:border-border/50">
         {children}
       </div>

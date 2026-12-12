@@ -163,6 +163,7 @@ class PracticeController:
             "status": (state.status_key or "") if visible else "",
             "blocked": self._blocked() if self.open else "",
             "shortcutTest": self._shortcut_test,
+            "holding": self._held,
         }
 
     def command(self, action):

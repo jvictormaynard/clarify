@@ -63,25 +63,35 @@ try {
   const settings = app.contexts()[0].pages().find(page => !page.url().includes('surface=pill'));
   const pill = app.contexts()[0].pages().find(page => page.url().includes('surface=pill'));
   const rendererErrors = []; for (const page of [settings, pill]) page.on('pageerror', error => rendererErrors.push(String(error)));
-  await expect(settings.getByRole('heading', {level:1, name:'Welcome back', exact:true})).toBeVisible({timeout:30000});
+  await expect(settings.getByRole('heading', {level:1, name:'History', exact:true})).toBeVisible({timeout:30000});
   await expect(settings.locator('main .page-content')).toBeVisible();
   await expect.poll(() => messages.some(message => message.event === 'ready')).toBe(true);
   send({window:'settings-show'});
   expect(await settings.locator('.titlebar').evaluate(node => getComputedStyle(node).getPropertyValue('-webkit-app-region'))).toBe('drag');
   await settings.locator('aside nav').getByRole('button', {name:'Library', exact:true}).click();
   await expect(settings.locator('.page-tabs').getByRole('button', {name:'Dictionary', exact:true})).toHaveAttribute('aria-current', 'page');
-  await settings.getByRole('button', {name:'Add new', exact:true}).click();
+  await settings.getByRole('button', {name:'Add term', exact:true}).click();
   await settings.getByRole('textbox', {name:'New term', exact:true}).fill('Electron draft');
-  await settings.getByRole('dialog', {name:'Add term', exact:true}).getByRole('button', {name:'Apply', exact:true}).click();
+  await settings.getByRole('dialog', {name:'Add term', exact:true}).getByRole('button', {name:'Save term', exact:true}).click();
   await expect(settings.getByRole('dialog', {name:'Add term', exact:true})).toBeHidden();
+  const editInstructions = async value => {
+    await settings.locator('aside nav').getByRole('button', {name:'Settings',exact:true}).click();
+    const dialog = settings.getByRole('dialog', {name:'Settings', exact:true});
+    await dialog.getByRole('button', {name:'Models and services', exact:true}).click();
+    await dialog.getByRole('button', {name:'Dictation editing', exact:true}).click();
+    const disclosure = dialog.getByRole('button', {name:'Review instructions', exact:true});
+    if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
+    await dialog.getByRole('textbox', {name:'Instructions', exact:true}).fill(value);
+  };
   // macOS draws native traffic lights instead of these controls. Synthetic CDP keys
   // do not reach the native Cmd+W hook, so the unsaved-change close runs off macOS.
   if (mac) await expect(settings.getByRole('button', {name:'Close window', exact:true})).toHaveCount(0);
   else {
+    await editInstructions('First draft');
     await settings.getByRole('button', {name:'Close window', exact:true}).click();
     await expect(settings.getByRole('dialog', {name:'Unsaved changes', exact:true})).toBeVisible();
     await settings.getByRole('button', {name:'Keep editing', exact:true}).click();
-    await expect(settings.locator('[role=dialog]')).toHaveCount(0);
+    await expect(settings.getByRole('textbox', {name:'Instructions', exact:true})).toHaveValue('First draft');
   }
   await settings.screenshot({path:join(evidence, 'settings-draft.png')});
   if (!mac) {
@@ -89,10 +99,7 @@ try {
     await settings.getByRole('button', {name:'Discard all', exact:true}).click();
     await expect.poll(() => messages.filter(message => message.event === 'settings-hidden').length).toBe(1);
     send({window:'settings-show'});
-    await settings.getByRole('button', {name:'Add new', exact:true}).click();
-    await settings.getByRole('textbox', {name:'New term', exact:true}).fill('Second draft');
-    await settings.getByRole('dialog', {name:'Add term', exact:true}).getByRole('button', {name:'Apply', exact:true}).click();
-    await expect(settings.getByRole('dialog', {name:'Add term', exact:true})).toBeHidden();
+    await editInstructions('Second draft');
     await settings.getByRole('button', {name:'Close window', exact:true}).click();
     await expect(settings.getByRole('dialog', {name:'Unsaved changes', exact:true})).toBeVisible();
     await settings.getByRole('button', {name:'Discard all', exact:true}).click();
@@ -246,7 +253,7 @@ try {
   send({event:'workflow',state:{...initial,feedbackVisible:true,feedbackTitle:'Recording cancelled',canUndoCancellation:true,cancellationVisible:true,feedbackOperationId:1}});
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-feedback','true');
   const runningTransition = await pill.locator('.workflow-pill').evaluate(node => node.getAnimations().some(animation => animation.playState === 'running'));
-  expect(runningTransition).toBe(true);
+  expect(runningTransition).toBe(false);
   await pill.screenshot({path:join(evidence,'recording-to-cancelled.png'),omitBackground:true});
   await expect.poll(() => pill.locator('.workflow-pill').evaluate(node => node.getBoundingClientRect().width)).toBeGreaterThan(startWidth);
   await state('undo', {feedbackVisible:true,feedbackTitle:'Recording cancelled',canUndoCancellation:true,cancellationVisible:true,feedbackOperationId:1});
@@ -301,6 +308,7 @@ try {
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-collapsed','true');
   await expect(pill.locator('.dock-handle')).toBeVisible();
   await state('idle-menu', {});
+  await hoverDock();
   await pill.getByRole('button', {name:'More options',exact:true}).click();
   await expect(pill.getByRole('button', {name:'Tone',exact:true})).toHaveCount(0);
   await expect(pill.getByRole('button', {name:'Quit',exact:true})).toHaveCount(0);
@@ -332,6 +340,14 @@ try {
   await pill.getByRole('button', {name:'Output language',exact:true}).click();
   await expect(pill.locator('.pill-language-menu .language-mark[data-language]')).toHaveCount(5);
   await expect(pill.locator('.pill-language-menu .language-mark-original')).toHaveCount(1);
+  const output = pill.getByRole('button', {name:'Output language',exact:true});
+  await pill.keyboard.press('Escape');
+  await expect(output).toBeFocused();
+  await output.press('Enter');
+  await expect(pill.locator('.pill-language-menu button[aria-pressed=true]')).toBeFocused();
+  await pill.keyboard.press('End');
+  await expect(pill.locator('.pill-language-menu button').last()).toBeFocused();
+  await pill.keyboard.press('Home');
   const clipped = await pill.locator('.pill-language-menu').evaluate(node => node.scrollHeight > node.clientHeight);
   expect(clipped).toBe(false);
   await pill.screenshot({path:join(evidence,'language-menu.png'), omitBackground:true});
@@ -346,6 +362,11 @@ try {
       send({event:'workflow',state:{...initial,...patch}});
       await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-surface', patch.surface);
       await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-feedback', String(!!patch.feedbackVisible));
+      // An idle dock can collapse after menu selection. Measure its expanded state at every scale.
+      if (patch.surface === 'idle' && !patch.feedbackVisible) {
+        send({window:'pill-show'});
+        await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-collapsed','false');
+      }
       bounds.push(await pill.locator('.workflow-pill').boundingBox());
     }
     expect(bounds.map(rect => rect.height)).toEqual([36,36,36]);
@@ -354,6 +375,7 @@ try {
   await dpiSession.send('Emulation.clearDeviceMetricsOverride'); await dpiSession.detach();
   send({event:'workflow',state:initial});
   await expect(pill.locator('.pill-idle')).toBeVisible();
+  await hoverDock();
   await pill.getByRole('button', {name:'More options',exact:true}).click();
   await expect(pill.getByRole('button', {name:'Quit',exact:true})).toHaveCount(0);
   for (const page of [settings,pill]) expect(await page.evaluate(() => typeof window.require)).toBe('undefined');

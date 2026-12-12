@@ -73,5 +73,630 @@
     "pt": "Configurar revisão na nuvem",
     "en": "Configure cloud review",
     "es": "Configurar revisión en la nube"
+  },
+  "Dictate text": {
+    "en": "Dictate text",
+    "pt": "Ditar texto",
+    "es": "Dictar texto"
+  },
+  "Record a meeting": {
+    "en": "Record a meeting",
+    "pt": "Gravar reunião",
+    "es": "Grabar una reunión"
+  },
+  "Where will you use Clarify?": {
+    "en": "Where will you use Clarify?",
+    "pt": "Onde você vai usar o Clarify?",
+    "es": "¿Dónde usarás Clarify?"
+  },
+  "You can connect another device anytime.": {
+    "en": "You can connect another device anytime.",
+    "pt": "Você pode conectar outro dispositivo quando quiser.",
+    "es": "Puedes conectar otro dispositivo cuando quieras."
+  },
+  "Only on this computer": {
+    "en": "Only on this computer",
+    "pt": "Só neste computador",
+    "es": "Solo en este ordenador"
+  },
+  "Computer and iPhone": {
+    "en": "Computer and iPhone",
+    "pt": "Computador e iPhone",
+    "es": "Ordenador y iPhone"
+  },
+  "setup_computer_hint": {
+    "en": "No account needed.",
+    "pt": "Você não precisa de uma conta.",
+    "es": "No necesitas una cuenta."
+  },
+  "setup_iphone_hint": {
+    "en": "Dictate on your iPhone, too.",
+    "pt": "Dite também no iPhone.",
+    "es": "Dicta también en tu iPhone."
+  },
+  "Sign in or create an account": {
+    "en": "Sign in or create an account",
+    "pt": "Entre ou crie uma conta",
+    "es": "Inicia sesión o crea una cuenta"
+  },
+  "setup_phone_account": {
+    "en": "Sign in on both devices to connect from anywhere.",
+    "pt": "Entre nos dois dispositivos para conectar de qualquer lugar.",
+    "es": "Inicia sesión en ambos dispositivos para conectarte desde cualquier lugar."
+  },
+  "setup_phone_signed_in": {
+    "en": "Use the same account on your iPhone. You’ll pair it after setup.",
+    "pt": "Use a mesma conta no iPhone. Você vai conectá-lo depois da configuração.",
+    "es": "Usa la misma cuenta en tu iPhone. Lo vincularás al terminar la configuración."
+  },
+  "You’re signed in": {
+    "en": "You’re signed in",
+    "pt": "Você entrou na sua conta",
+    "es": "Sesión iniciada"
+  },
+  "Use on the same Wi-Fi": {
+    "en": "Use on the same Wi-Fi",
+    "pt": "Usar na mesma rede Wi-Fi",
+    "es": "Usar en la misma red wifi"
+  },
+  "setup_phone_offline": {
+    "en": "Sign-in is unavailable. You can still pair on the same Wi-Fi.",
+    "pt": "Não é possível entrar agora. Você pode conectar o iPhone na mesma rede Wi-Fi.",
+    "es": "No puedes iniciar sesión ahora. Puedes vincular el iPhone en la misma red wifi."
+  },
+  "setup_download_phone": {
+    "en": "Get Clarify for iPhone",
+    "pt": "Clarify para iPhone",
+    "es": "Clarify para iPhone"
+  },
+  "setup_download_camera": {
+    "en": "Scan with your iPhone camera.",
+    "pt": "Leia o código com a câmera do iPhone.",
+    "es": "Escanea el código con la cámara del iPhone."
+  },
+  "setup_store_error": {
+    "en": "Can’t open the App Store. Scan the code instead.",
+    "pt": "Não foi possível abrir a App Store. Leia o código.",
+    "es": "No se puede abrir el App Store. Escanea el código."
+  },
+  "Connect your iPhone": {
+    "en": "Connect your iPhone",
+    "pt": "Conecte seu iPhone",
+    "es": "Conecta tu iPhone"
+  },
+  "setup_phone_connected": {
+    "en": "{name} is connected.",
+    "pt": "{name} está conectado.",
+    "es": "Se ha conectado {name}."
+  },
+  "setup_pair_later": {
+    "en": "You can connect later in Settings → Devices.",
+    "pt": "Você pode conectar depois em Configurações → Dispositivos.",
+    "es": "Puedes conectarlo después en Ajustes → Dispositivos."
+  },
+  "Not now": {
+    "en": "Not now",
+    "pt": "Agora não",
+    "es": "Ahora no"
+  },
+  "Continue on this computer": {
+    "en": "Continue on this computer",
+    "pt": "Continuar neste computador",
+    "es": "Continuar en este equipo"
+  },
+  "account_sync_hint": {
+    "en": "Signing in syncs your dictionary, account snippets, text actions and new transcripts. Clarify also uploads meetings saved while signed out, including transcripts, notes and summaries. Guest dictation history and saved audio stay on this device.",
+    "pt": "Ao entrar, você sincroniza o dicionário, os snippets da conta, as ações de texto e as novas transcrições. O Clarify também envia para a conta as transcrições, notas e resumos das reuniões salvas sem login. O histórico de ditado sem login e os áudios salvos ficam neste dispositivo.",
+    "es": "Al iniciar sesión se sincronizan el diccionario, los snippets de la cuenta, las acciones de texto y las nuevas transcripciones. Clarify también sube las transcripciones, notas y resúmenes de reuniones guardadas sin iniciar sesión. El historial de dictado como invitado y el audio guardado se quedan en este dispositivo."
+  },
+  "Prepare dictation": {
+    "en": "Prepare dictation",
+    "pt": "Preparar ditado",
+    "es": "Preparar el dictado"
+  },
+  "Keep my words": {
+    "en": "Keep my words",
+    "pt": "Manter minhas palavras",
+    "es": "Conservar mis palabras"
+  },
+  "Set up editing": {
+    "en": "Set up editing",
+    "pt": "Configurar edição",
+    "es": "Configurar edición"
+  },
+  "Only text goes to {service}. Usage limits or fees may apply.": {
+    "en": "Only text goes to {service}. Usage limits or fees may apply.",
+    "pt": "Só o texto é enviado para {service}. Pode haver limites de uso ou custos.",
+    "es": "Solo se envía texto a {service}. Puede haber límites de uso o cargos."
+  },
+  "Try dictation": {
+    "en": "Try dictation",
+    "pt": "Testar ditado",
+    "es": "Probar el dictado"
+  },
+  "Continue without editing": {
+    "en": "Continue without editing",
+    "pt": "Continuar sem edição",
+    "es": "Continuar sin edición"
+  },
+  "Finish": {
+    "en": "Finish",
+    "pt": "Concluir",
+    "es": "Finalizar"
+  },
+  "Finish later": {
+    "en": "Finish later",
+    "pt": "Concluir depois",
+    "es": "Terminar más tarde"
+  },
+  "Set up meetings": {
+    "en": "Set up meetings",
+    "pt": "Configurar reuniões",
+    "es": "Configurar reuniones"
+  },
+  "Hold {shortcut} and read this sentence": {
+    "en": "Hold {shortcut} and read this sentence",
+    "pt": "Segure {shortcut} e leia esta frase",
+    "es": "Mantén pulsado {shortcut} y lee esta frase"
+  },
+  "Release to finish": {
+    "en": "Release to finish",
+    "pt": "Solte para concluir",
+    "es": "Suelta para terminar"
+  },
+  "Hands-free dictation": {
+    "en": "Hands-free dictation",
+    "pt": "Ditado sem segurar as teclas",
+    "es": "Dictado manos libres"
+  },
+  "Transcript history is off.": {
+    "en": "Transcript history is off.",
+    "pt": "O histórico de transcrições está desativado.",
+    "es": "El historial de transcripciones está desactivado."
+  },
+  "Save term": {
+    "en": "Save term",
+    "pt": "Salvar termo",
+    "es": "Guardar término"
+  },
+  "Save snippet": {
+    "en": "Save snippet",
+    "pt": "Salvar snippet",
+    "es": "Guardar snippet"
+  },
+  "Save or cancel before closing.": {
+    "en": "Save or cancel before closing.",
+    "pt": "Salve ou cancele antes de fechar.",
+    "es": "Guarda o cancela antes de cerrar."
+  },
+  "Enter the spelling you want in your transcript.": {
+    "en": "Enter the spelling you want in your transcript.",
+    "pt": "Escreva o termo como deve aparecer na transcrição.",
+    "es": "Escribe el término como debe aparecer en la transcripción."
+  },
+  "Say the phrase on its own to insert the exact text. In longer messages, editing can change it.": {
+    "en": "Say the phrase on its own to insert the exact text. In longer messages, editing can change it.",
+    "pt": "Diga só a frase para inserir o texto exato. Em mensagens maiores, a edição pode alterar o texto.",
+    "es": "Di solo la frase para insertar el texto exacto. En mensajes largos, la edición puede cambiarlo."
+  },
+  "Remove “{name}”?": {
+    "en": "Remove “{name}”?",
+    "pt": "Remover “{name}”?",
+    "es": "¿Eliminar «{name}»?"
+  },
+  "For example, “São Paulo”": {
+    "en": "For example, “São Paulo”",
+    "pt": "Por exemplo, “São Paulo”",
+    "es": "Por ejemplo, «São Paulo»"
+  },
+  "Say “my signature” to insert “Best regards, Alex”.": {
+    "en": "Say “my signature” to insert “Best regards, Alex”.",
+    "pt": "Diga “minha assinatura” para inserir “Atenciosamente, Alex”.",
+    "es": "Di «mi firma» para insertar «Saludos, Alex»."
+  },
+  "Recognition options": {
+    "en": "Recognition options",
+    "pt": "Opções de reconhecimento",
+    "es": "Opciones de reconocimiento"
+  },
+  "Connect {service}": {
+    "en": "Connect {service}",
+    "pt": "Conectar {service}",
+    "es": "Conectar {service}"
+  },
+  "App": {
+    "en": "App",
+    "pt": "Aplicativo",
+    "es": "Aplicación"
+  },
+  "Needs a key": {
+    "en": "Needs a key",
+    "pt": "Precisa de uma chave",
+    "es": "Falta una clave"
+  },
+  "In use for dictation": {
+    "en": "In use for dictation",
+    "pt": "Em uso no ditado",
+    "es": "En uso para dictado"
+  },
+  "Installed": {
+    "en": "Installed",
+    "pt": "Instalado",
+    "es": "Instalado"
+  },
+  "Optimize CPU/GPU": {
+    "en": "Optimize CPU/GPU",
+    "pt": "Otimizar CPU/GPU",
+    "es": "Optimizar CPU/GPU"
+  },
+  "Use the local notes model": {
+    "en": "Use the local notes model",
+    "pt": "Usar o modelo local das notas",
+    "es": "Usar el modelo local de notas"
+  },
+  "Choose another model": {
+    "en": "Choose another model",
+    "pt": "Escolher outro modelo",
+    "es": "Elegir otro modelo"
+  },
+  "Set up": {
+    "en": "Set up",
+    "pt": "Configurar",
+    "es": "Configurar"
+  },
+  "Dictation editing": {
+    "en": "Dictation editing",
+    "pt": "Edição do ditado",
+    "es": "Edición del dictado"
+  },
+  "Manage connections": {
+    "en": "Manage connections",
+    "pt": "Gerenciar conexões",
+    "es": "Gestionar conexiones"
+  },
+  "Uses dictation editing": {
+    "en": "Uses dictation editing",
+    "pt": "Usa a edição do ditado",
+    "es": "Usa la edición del dictado"
+  },
+  "“um send it friday” → “Send it Friday.”": {
+    "en": "“um send it friday” → “Send it Friday.”",
+    "pt": "“é envie na sexta” → “Envie na sexta.”",
+    "es": "«eh envíalo el viernes» → «Envíalo el viernes.»"
+  },
+  "Other transcription source": {
+    "en": "Other transcription source",
+    "pt": "Outra fonte de transcrição",
+    "es": "Otra fuente de transcripción"
+  },
+  "Audio goes to {service}.": {
+    "en": "Audio goes to {service}.",
+    "pt": "O áudio vai para {service}.",
+    "es": "El audio se envía a {service}."
+  },
+  "Copy version": {
+    "en": "Copy version",
+    "pt": "Copiar versão",
+    "es": "Copiar versión"
+  },
+  "Stop after silence": {
+    "en": "Stop after silence",
+    "pt": "Parar após silêncio",
+    "es": "Detener tras el silencio"
+  },
+  "Get the app": {
+    "en": "Get the app",
+    "pt": "Baixar o aplicativo",
+    "es": "Descargar la aplicación"
+  },
+  "Connect iPhone": {
+    "en": "Connect iPhone",
+    "pt": "Conectar iPhone",
+    "es": "Conectar iPhone"
+  },
+  "Scan in Clarify": {
+    "en": "Scan in Clarify",
+    "pt": "Leia o código no Clarify",
+    "es": "Escanea en Clarify"
+  },
+  "Account transcripts are cleared on all synced devices. Local transcripts are cleared on this computer. Saved audio stays here.": {
+    "en": "Account transcripts are cleared on all synced devices. Local transcripts are cleared on this computer. Saved audio stays here.",
+    "pt": "Isso apaga as transcrições da conta em todos os dispositivos sincronizados e as transcrições locais neste computador. Os áudios salvos ficam aqui.",
+    "es": "Se borran las transcripciones de la cuenta en todos los dispositivos sincronizados y las locales de este equipo. Los audios guardados se conservan."
+  },
+  "This clears transcript text on this computer. Saved audio stays here.": {
+    "en": "This clears transcript text on this computer. Saved audio stays here.",
+    "pt": "Isso apaga o texto das transcrições neste computador. Os áudios salvos ficam aqui.",
+    "es": "Se borra el texto de las transcripciones de este equipo. Los audios guardados se conservan."
+  },
+  "Clear transcript text": {
+    "en": "Clear transcript text",
+    "pt": "Apagar texto das transcrições",
+    "es": "Borrar texto de transcripciones"
+  },
+  "Save or discard your changes before switching accounts.": {
+    "en": "Save or discard your changes before switching accounts.",
+    "pt": "Salve ou descarte as alterações antes de trocar de conta.",
+    "es": "Guarda o descarta los cambios antes de cambiar de cuenta."
+  },
+  "Meeting prompts and AI apps": {
+    "en": "Meeting prompts and AI apps",
+    "pt": "Instruções de reunião e apps de IA",
+    "es": "Instrucciones de reunión y aplicaciones de IA"
+  },
+  "Assistant model": {
+    "en": "Assistant model",
+    "pt": "Modelo do assistente",
+    "es": "Modelo del asistente"
+  },
+  "Press {shortcut} to finish": {
+    "en": "Press {shortcut} to finish",
+    "pt": "Pressione {shortcut} para terminar",
+    "es": "Pulsa {shortcut} para terminar"
+  },
+  "App language": {
+    "en": "App language",
+    "pt": "Idioma do aplicativo",
+    "es": "Idioma de la aplicación"
+  },
+  "Spoken language": {
+    "en": "Spoken language",
+    "pt": "Idioma falado",
+    "es": "Idioma hablado"
+  },
+  "Keep original language": {
+    "en": "Keep original language",
+    "pt": "Manter idioma original",
+    "es": "Mantener idioma original"
+  },
+  "Model details": {
+    "en": "Model details",
+    "pt": "Detalhes do modelo",
+    "es": "Detalles del modelo"
+  },
+  "Uses less memory. Accuracy can be lower.": {
+    "en": "Uses less memory. Accuracy can be lower.",
+    "pt": "Usa menos memória. A precisão pode ser menor.",
+    "es": "Usa menos memoria. La precisión puede ser menor."
+  },
+  "Prioritizes accuracy on CPU · Preview": {
+    "en": "Prioritizes accuracy on CPU · Preview",
+    "pt": "Prioriza a precisão na CPU · Prévia",
+    "es": "Prioriza la precisión en CPU · Vista previa"
+  },
+  "Multilingual, lower memory use · Preview": {
+    "en": "Multilingual, lower memory use · Preview",
+    "pt": "Multilíngue, usa menos memória · Prévia",
+    "es": "Multilingüe, usa menos memoria · Vista previa"
+  },
+  "Optimized for NVIDIA GPUs · Preview": {
+    "en": "Optimized for NVIDIA GPUs · Preview",
+    "pt": "Otimizado para GPUs NVIDIA · Prévia",
+    "es": "Optimizado para GPU NVIDIA · Vista previa"
+  },
+  "Shows text as you speak · Preview": {
+    "en": "Shows text as you speak · Preview",
+    "pt": "Mostra o texto enquanto você fala · Prévia",
+    "es": "Muestra el texto mientras hablas · Vista previa"
+  },
+  "{size} MiB download": {
+    "en": "{size} MiB download",
+    "pt": "Download de {size} MiB",
+    "es": "Descarga de {size} MiB"
+  },
+  "Automatic": {
+    "en": "Automatic",
+    "pt": "Automático",
+    "es": "Automático"
+  },
+  "Editing": {
+    "en": "Editing",
+    "pt": "Edição",
+    "es": "Edición"
+  },
+  "{size} maximum download": {
+    "en": "{size} maximum download",
+    "pt": "Download máximo de {size}",
+    "es": "Descarga máxima de {size}"
+  },
+  "{size} free disk": {
+    "en": "{size} free disk",
+    "pt": "{size} de espaço livre",
+    "es": "{size} de espacio libre"
+  },
+  "Windows 10 or newer, x64": {
+    "en": "Windows 10 or newer, x64",
+    "pt": "Windows 10 ou mais recente, x64",
+    "es": "Windows 10 o posterior, x64"
+  },
+  "Compatible NVIDIA GPU and driver; CPU fallback is separate": {
+    "en": "Compatible NVIDIA GPU and driver; CPU fallback is separate",
+    "pt": "GPU NVIDIA e driver compatíveis. O uso da CPU requer outra instalação.",
+    "es": "GPU NVIDIA y controlador compatibles. La CPU requiere otra instalación."
+  },
+  "Prioritize": {
+    "en": "Prioritize",
+    "pt": "Prioridade",
+    "es": "Prioridad"
+  },
+  "Balanced": {
+    "en": "Balanced",
+    "pt": "Equilibrado",
+    "es": "Equilibrado"
+  },
+  "Accuracy": {
+    "en": "Accuracy",
+    "pt": "Precisão",
+    "es": "Precisión"
+  },
+  "Speed": {
+    "en": "Speed",
+    "pt": "Velocidade",
+    "es": "Velocidad"
+  },
+  "Live text": {
+    "en": "Live text",
+    "pt": "Texto ao vivo",
+    "es": "Texto en directo"
+  },
+  "Uses your NVIDIA GPU": {
+    "en": "Uses your NVIDIA GPU",
+    "pt": "Usa sua GPU NVIDIA",
+    "es": "Usa tu GPU NVIDIA"
+  },
+  "Prioritizes accuracy on CPU": {
+    "en": "Prioritizes accuracy on CPU",
+    "pt": "Prioriza a precisão na CPU",
+    "es": "Prioriza la precisión en CPU"
+  },
+  "Uses less memory": {
+    "en": "Uses less memory",
+    "pt": "Usa menos memória",
+    "es": "Usa menos memoria"
+  },
+  "Small download": {
+    "en": "Small download",
+    "pt": "Download pequeno",
+    "es": "Descarga pequeña"
+  },
+  "Shows text as you speak": {
+    "en": "Shows text as you speak",
+    "pt": "Mostra o texto enquanto você fala",
+    "es": "Muestra el texto mientras hablas"
+  },
+  "Live text on Apple silicon": {
+    "en": "Live text on Apple silicon",
+    "pt": "Texto ao vivo no chip Apple",
+    "es": "Texto en directo en chips Apple"
+  },
+  "Live text is unavailable on this computer.": {
+    "en": "Live text is unavailable on this computer.",
+    "pt": "O texto ao vivo não está disponível neste computador.",
+    "es": "El texto en directo no está disponible en este equipo."
+  },
+  "Testing with sample audio…": {
+    "en": "Testing with sample audio…",
+    "pt": "Testando com um áudio de exemplo…",
+    "es": "Probando con un audio de ejemplo…"
+  },
+  "Tested on this computer": {
+    "en": "Tested on this computer",
+    "pt": "Testado neste computador",
+    "es": "Probado en este equipo"
+  },
+  "Speed check unavailable": {
+    "en": "Speed check unavailable",
+    "pt": "Não foi possível testar a velocidade",
+    "es": "No se pudo medir la velocidad"
+  },
+  "Transcription speed": {
+    "en": "Transcription speed",
+    "pt": "Velocidade da transcrição",
+    "es": "Velocidad de transcripción"
+  },
+  "{sample} s of audio in {time} s": {
+    "en": "{sample} s of audio in {time} s",
+    "pt": "{sample} s de áudio em {time} s",
+    "es": "{sample} s de audio en {time} s"
+  },
+  "Uses a built-in sample. No microphone or downloads.": {
+    "en": "Uses a built-in sample. No microphone or downloads.",
+    "pt": "Usa um áudio de exemplo. Não usa o microfone nem faz downloads.",
+    "es": "Usa un audio de ejemplo. Sin micrófono ni descargas."
+  },
+  "{model} took {gain}% less time.": {
+    "en": "{model} took {gain}% less time.",
+    "pt": "{model} levou {gain}% menos tempo.",
+    "es": "{model} tardó un {gain}% menos."
+  },
+  "No other compatible model is installed.": {
+    "en": "No other compatible model is installed.",
+    "pt": "Nenhum outro modelo compatível está instalado.",
+    "es": "No hay otro modelo compatible instalado."
+  },
+  "No other model was significantly faster.": {
+    "en": "No other model was significantly faster.",
+    "pt": "Nenhum outro modelo foi muito mais rápido.",
+    "es": "Ningún otro modelo fue mucho más rápido."
+  },
+  "View model": {
+    "en": "View model",
+    "pt": "Ver modelo",
+    "es": "Ver modelo"
+  },
+  "Test speed": {
+    "en": "Test speed",
+    "pt": "Testar velocidade",
+    "es": "Medir velocidad"
+  },
+  "Compare installed models": {
+    "en": "Compare installed models",
+    "pt": "Comparar modelos instalados",
+    "es": "Comparar modelos instalados"
+  },
+  "Find a model": {
+    "en": "Find a model",
+    "pt": "Encontrar modelo",
+    "es": "Buscar un modelo"
+  },
+  "Based on your computer and spoken language.": {
+    "en": "Based on your computer and spoken language.",
+    "pt": "Com base no computador e no idioma falado.",
+    "es": "Según tu equipo y el idioma hablado."
+  },
+  "Find, install and compare speech models": {
+    "en": "Find, install and compare speech models",
+    "pt": "Encontre, instale e compare modelos de fala",
+    "es": "Busca, instala y compara modelos de voz"
+  },
+  "setup_recommend_live": {
+    "en": "Nemotron uses the CPU to show text as you speak.",
+    "pt": "O Nemotron mostra o texto enquanto você fala. Usa a CPU.",
+    "es": "Nemotron muestra el texto mientras hablas. Usa la CPU."
+  },
+  "setup_recommend_apple": {
+    "en": "Nemotron uses your Mac’s CPU to show text as you speak.",
+    "pt": "O Nemotron usa a CPU do seu Mac para mostrar o texto enquanto você fala.",
+    "es": "Nemotron usa la CPU de tu Mac para mostrar texto mientras hablas."
+  },
+  "Some models could not be tested.": {
+    "en": "Some models could not be tested.",
+    "pt": "Não foi possível testar alguns modelos.",
+    "es": "No se pudieron probar algunos modelos."
+  },
+  "Compatibility model": {
+    "pt": "Modelo de compatibilidade",
+    "es": "Modelo de compatibilidad",
+    "en": "Compatibility model"
+  },
+  "setup_pair_consent": {
+    "en": "Allow paired phones to send speech to this computer for transcription. Scan the next code in Clarify on your iPhone.",
+    "pt": "Permita que celulares pareados enviem áudio para este computador transcrever. Leia o próximo código no Clarify do iPhone.",
+    "es": "Permite que los teléfonos enlazados envíen audio a este equipo para transcribirlo. Escanea el siguiente código en Clarify en tu iPhone."
+  },
+  "setup_pair_ready": {
+    "en": "Keep Clarify open on this computer when you dictate on your iPhone.",
+    "pt": "Deixe o Clarify aberto neste computador ao ditar no iPhone.",
+    "es": "Mantén Clarify abierto en este equipo al dictar en tu iPhone."
+  },
+  "setup_sync_notice": {
+    "en": "Signing in uploads meetings saved as a guest. Guest dictation history and audio stay on this device.",
+    "pt": "Ao entrar, as reuniões salvas sem login vão para a conta. O histórico de ditado sem login e os áudios ficam aqui.",
+    "es": "Al iniciar sesión, se suben las reuniones guardadas como invitado. El historial de dictado de invitado y el audio se quedan aquí."
+  },
+  "What syncs?": {
+    "en": "What syncs?",
+    "pt": "O que é sincronizado?",
+    "es": "¿Qué se sincroniza?"
+  },
+  "setup_checking_sign_in": {
+    "en": "Checking sign-in options…",
+    "pt": "Verificando opções de login…",
+    "es": "Buscando opciones de acceso…"
+  },
+  "setup_email_code": {
+    "en": "Sign in with a code sent by email.",
+    "pt": "Entre com um código enviado por e-mail.",
+    "es": "Accede con un código enviado por correo."
   }
 }

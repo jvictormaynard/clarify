@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Tooltip } from "./primitives/tooltip";
-import { ArrowLeft, ArrowRight, Check, Copy, Info, Mic, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Info, Mic, Sparkles } from "lucide-react";
 import { t } from "../i18n";
 import { Button } from "./ui";
-import { Button as IconButton } from "./primitives/button";
 import { Dialog, DialogPopup, DialogTitle, DialogDescription } from "./primitives/dialog";
 import logo from "../../assets/clarify.png";
 import { ClarifyLogo } from "./clarify-logo";
@@ -60,9 +59,12 @@ export function FeatureGuide({ kind }: { kind: GuideKind }) {
   const [step, setStep] = useState(0);
   const [direction, setDirection] = useState(1);
   const trigger = useRef<HTMLButtonElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const guide = guides[kind];
   const current = guide.steps[step];
   const move = (delta: number) => {
+    // Keep arrow keys in the guide when the current button becomes disabled.
+    if (step + delta === 0 || step + delta === guide.steps.length - 1) stage.current?.focus({ preventScroll: true });
     setDirection(delta);
     setStep(previous => Math.max(0, Math.min(guide.steps.length - 1, previous + delta)));
   };
@@ -76,7 +78,7 @@ export function FeatureGuide({ kind }: { kind: GuideKind }) {
         if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); move(event.key === "ArrowRight" ? 1 : -1); }
       }}>
         <DialogTitle className="sr-only">{t("Como funciona: {name}", { name: t(guide.name) })}</DialogTitle>
-        <div className="feature-guide-stage" data-guide={kind}>
+        <div ref={stage} tabIndex={-1} className="feature-guide-stage" data-guide={kind}>
           <div className="guide-backdrop" aria-hidden="true"><i /><i /><i /></div>
           <div key={step} data-direction={direction > 0 ? "next" : "previous"} className="guide-step-visual"><GuideScene kind={kind} step={step} /></div>
           <Button variant="ghost" className="guide-step-arrow guide-step-previous" disabled={step === 0} aria-label={t("Etapa anterior")} onClick={() => move(-1)}><ArrowLeft size={20} aria-hidden /></Button>
@@ -96,51 +98,4 @@ export function FeatureGuide({ kind }: { kind: GuideKind }) {
       </DialogPopup>
     </Dialog>
   </>;
-}
-
-
-/** Dismissible first-use cards share the modal's scenes. */
-export function FeatureGuideCard({ kind }: { kind: GuideKind }) {
-  const key = "clarify.feature-guide-card.dismissed.v1." + kind;
-  const [dismissed, setDismissed] = useState(() => {
-    try { return localStorage.getItem(key) === "true"; } catch { return false; }
-  });
-  const [step, setStep] = useState(0);
-  const [focused, setFocused] = useState(false);
-  const [reduced, setReduced] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [visible, setVisible] = useState(() => !document.hidden);
-  useEffect(() => {
-    const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(motion.matches);
-    const visibility = () => setVisible(!document.hidden);
-    motion.addEventListener("change", update);
-    document.addEventListener("visibilitychange", visibility);
-    return () => { motion.removeEventListener("change", update); document.removeEventListener("visibilitychange", visibility); };
-  }, []);
-  useEffect(() => {
-    if (dismissed || reduced || focused || !visible) return;
-    const timer = window.setTimeout(() => {
-      if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      setStep(current => (current + 1) % guides[kind].steps.length);
-    }, 6000);
-    return () => window.clearTimeout(timer);
-  }, [dismissed, reduced, focused, visible, kind, step]);
-  if (dismissed) return null;
-  const guide = guides[kind], current = guide.steps[step];
-  const dismiss = () => {
-    try { localStorage.setItem(key, "true"); } catch { /* Still hide for this visit. */ }
-    setDismissed(true);
-    document.getElementById("feature-guide-trigger-" + kind)?.focus();
-  };
-  return <aside className="feature-guide-card" data-guide={kind} aria-label={t("Como funciona: {name}", { name: t(guide.name) })}
-    onFocusCapture={() => setFocused(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false); }}>
-    <div className="guide-backdrop" aria-hidden="true"><i /><i /><i /></div>
-    <div className="guide-card-copy">
-      <div key={step} className="guide-card-text"><h3>{t(current.title)}</h3><p>{t(current.description)}</p></div>
-      <div className="guide-card-progress" aria-label={t("Etapas")}>{guide.steps.map((_, index) => <button type="button" key={index}
-        aria-label={t("Etapa {current} de {total}", { current: index + 1, total: guide.steps.length })} aria-pressed={step === index} onClick={() => setStep(index)}><span /></button>)}</div>
-    </div>
-    <div className="guide-card-visual" aria-hidden="true"><div className="guide-card-frame"><div key={step} className="guide-card-scene"><GuideScene kind={kind} step={step} /></div></div></div>
-    <IconButton size="icon" variant="ghost" className="absolute end-2 top-2" aria-label={t("Fechar guia de {name}", { name: t(guide.name) })} onClick={dismiss}><X aria-hidden /></IconButton>
-  </aside>;
 }

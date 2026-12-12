@@ -1,3 +1,4 @@
+import { moveButtonFocus } from "./button-navigation";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { t } from "../i18n";
 import { getMainPages, navigationGroupOf, type MainPageId, type PageId } from "../settings/navigation";
@@ -28,8 +29,15 @@ export function WorkspaceHeader({ page, onNavigate, title, subtitle, info, actio
   useLayoutEffect(() => {
     const active = list.current?.querySelector<HTMLElement>("[aria-current='page']");
     if (!list.current || !active) return;
-    list.current.style.setProperty("--tab-left", `${active.offsetLeft}px`);
-    list.current.style.setProperty("--tab-width", `${active.offsetWidth}px`);
+    const element = list.current;
+    const measure = () => {
+      element.style.setProperty("--tab-left", `${active.offsetLeft}px`);
+      element.style.setProperty("--tab-width", String(active.offsetWidth));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    element.querySelectorAll("button").forEach(button => observer.observe(button));
+    return () => observer.disconnect();
   }, [page]);
   return <header className="workspace-page-header" data-tabs={tabs.length > 0 || undefined}>
     <div className="workspace-page-title">
@@ -37,7 +45,7 @@ export function WorkspaceHeader({ page, onNavigate, title, subtitle, info, actio
       {description && <p className="workspace-page-subtitle">{description}</p>}
     </div>
     {actions && <div className="workspace-page-actions">{actions}</div>}
-    {tabs.length > 0 && <div className="page-tabs" ref={list} role="group" aria-label={group.label}>
+    {tabs.length > 0 && <div className="page-tabs" onKeyDown={event => moveButtonFocus(event, true)} ref={list} role="group" aria-label={group.label}>
       {tabs.map(tab => <button type="button" key={tab.id} className="page-tab"
         aria-current={tab.id === page ? "page" : undefined} onClick={() => void onNavigate(tab.id)}>{tab.label}</button>)}
       <span className="page-tabs-indicator" aria-hidden="true" />

@@ -9510,9 +9510,9 @@
     "es": "¿Cómo quieres usar Clarify?"
   },
   "setup_purpose_hint": {
-    "pt": "Marque os recursos que você quer usar.",
-    "en": "Select the features you want to use.",
-    "es": "Marca las funciones que quieres usar."
+    "pt": "Escolha uma ou as duas opções.",
+    "en": "Select one or both options.",
+    "es": "Elige una o ambas opciones."
   },
   "setup_purpose_dictation": {
     "pt": "Ditado",
