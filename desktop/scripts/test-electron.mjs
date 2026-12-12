@@ -74,35 +74,44 @@ try {
   await settings.getByRole('textbox', {name:'New term', exact:true}).fill('Electron draft');
   await settings.getByRole('dialog', {name:'Add term', exact:true}).getByRole('button', {name:'Save term', exact:true}).click();
   await expect(settings.getByRole('dialog', {name:'Add term', exact:true})).toBeHidden();
-  const editInstructions = async value => {
+  const windowClose = settings.getByRole('button', {name:'Close window', exact:true});
+  if (mac) {
+    await expect(windowClose).toHaveCount(0);
+    await settings.screenshot({path:join(evidence, 'settings-draft.png')});
+  } else {
+    await expect(windowClose).toBeVisible();
     await settings.locator('aside nav').getByRole('button', {name:'Settings',exact:true}).click();
     const dialog = settings.getByRole('dialog', {name:'Settings', exact:true});
     await dialog.getByRole('button', {name:'Models and services', exact:true}).click();
     await dialog.getByRole('button', {name:'Dictation editing', exact:true}).click();
     const disclosure = dialog.getByRole('button', {name:'Review instructions', exact:true});
     if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
-    await dialog.getByRole('textbox', {name:'Instructions', exact:true}).fill(value);
-  };
-  // macOS draws native traffic lights instead of these controls. Synthetic CDP keys
-  // do not reach the native Cmd+W hook, so the unsaved-change close runs off macOS.
-  if (mac) await expect(settings.getByRole('button', {name:'Close window', exact:true})).toHaveCount(0);
-  else {
-    await editInstructions('First draft');
-    await settings.getByRole('button', {name:'Close window', exact:true}).click();
-    await expect(settings.getByRole('dialog', {name:'Unsaved changes', exact:true})).toBeVisible();
+    const instructions = dialog.getByRole('textbox', {name:'Instructions', exact:true});
+    await expect(instructions).toBeEditable();
+    const savedInstructions = await instructions.inputValue();
+    await instructions.fill('First draft');
+
+    // The modal makes the title bar inert. Invoke the same close handler as a
+    // native close request and use real clicks inside the confirmation.
+    const confirmClose = async () => {
+      await settings.locator('.window-close').evaluate(button => button.click());
+      await expect(settings.getByRole('dialog', {name:'Unsaved changes', exact:true})).toBeVisible();
+    };
+    await confirmClose();
     await settings.getByRole('button', {name:'Keep editing', exact:true}).click();
-    await expect(settings.getByRole('textbox', {name:'Instructions', exact:true})).toHaveValue('First draft');
-  }
-  await settings.screenshot({path:join(evidence, 'settings-draft.png')});
-  if (!mac) {
-    await settings.getByRole('button', {name:'Close window', exact:true}).click();
+    await expect(instructions).toHaveValue('First draft');
+    await settings.screenshot({path:join(evidence, 'settings-draft.png')});
+    await confirmClose();
     await settings.getByRole('button', {name:'Discard all', exact:true}).click();
-    await expect.poll(() => messages.filter(message => message.event === 'settings-hidden').length).toBe(1);
+    const hiddenCount = () => messages.filter(message => message.event === 'settings-hidden').length;
+    await expect.poll(hiddenCount).toBe(1);
     send({window:'settings-show'});
-    await editInstructions('Second draft');
-    await settings.getByRole('button', {name:'Close window', exact:true}).click();
-    await expect(settings.getByRole('dialog', {name:'Unsaved changes', exact:true})).toBeVisible();
+    await expect(instructions).toBeVisible();
+    await expect(instructions).toHaveValue(savedInstructions);
+    await instructions.fill('Second draft');
+    await confirmClose();
     await settings.getByRole('button', {name:'Discard all', exact:true}).click();
+    await expect.poll(hiddenCount).toBe(2);
   }
   const initial = {surface:'idle', status:'', result:'', busy:false, recording:false, uiLanguage:'en', language:'auto', completionId:'', recordingShortcut:'Alt+L', levels:[], translationOptions:[], dictationWritingStyle:'natural', writingStyleRefinementAllowed:true, microphoneDevices:[{id:'default',label:'System default'},{id:'usb',label:'USB microphone'}],quickMicrophoneId:'default',textActions:[{id:'rewrite',name:'Rewrite',enabled:true}]};
   const state = async (name, patch) => {
