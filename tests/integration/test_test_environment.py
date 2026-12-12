@@ -91,6 +91,41 @@ raise SystemExit(runner["main"](sys.argv[3:]))
                 Path(data["records"][0]["file"]), root / "tests/unit/test_probe.py"
             )
 
+    def test_full_qt_requires_each_first_dictation_result(self):
+        from scripts.test_suites import FIRST_DICTATION_TESTS
+        from tests.support.suite_tree import suite_tree
+
+        with TemporaryDirectory() as directory:
+            root = suite_tree(directory)
+            path = root / "tests/qt/test_first_dictation.py"
+            source = "import unittest\nclass FirstDictationTests(unittest.TestCase):\n"
+            source += "".join(
+                f"    def {test.rsplit('.', 1)[1]}(self): pass\n"
+                for test in sorted(FIRST_DICTATION_TESTS)
+            )
+            path.write_text(source)
+            full = ("--suite", "qt", "--suite", "compatibility", "-v")
+            result = self.run_tree(root, *full)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            method = "    def test_missing_key(self): pass\n"
+            for replacement in (
+                "",
+                "    @unittest.expectedFailure\n    def test_missing_key(self): self.fail()\n",
+                "    def test_missing_key(self): self.skipTest('not exercised')\n",
+            ):
+                with self.subTest(replacement=replacement):
+                    path.write_text(source.replace(method, replacement))
+                    result = self.run_tree(root, *full)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(
+                        "Missing passing first dictation checks: "
+                        "tests.qt.test_first_dictation.FirstDictationTests.test_missing_key",
+                        result.stderr,
+                    )
+            focused = self.run_tree(root, "--suite", "qt", "-k", "test_pass")
+            self.assertEqual(focused.returncode, 0, focused.stderr)
+
     def test_fixture_alias_keeps_selected_suite_ownership(self):
         from tests.support.suite_tree import suite_tree
 

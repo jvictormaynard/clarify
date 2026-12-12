@@ -242,7 +242,7 @@ class QmlTextActionRepairTests(unittest.TestCase):
                 if failure in {"native", "restore"}:
                     attempts = []
 
-                    def apply(_):
+                    def apply(_, **kwargs):
                         attempts.append(threading.get_ident())
                         if failure == "restore" or len(attempts) == 1:
                             raise OSError("fixture registration")

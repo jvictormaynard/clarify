@@ -89,6 +89,10 @@ class LocalASRIntegrityError(LocalASRError):
     """A downloaded or installed file did not match the pinned manifest."""
 
 
+class LocalASRUnsupportedPlatformError(LocalASRError):
+    """No package exists for this model on this operating system."""
+
+
 class LocalASRCancelledError(LocalASRError):
     """The caller cancelled an in-flight local transcription."""
 

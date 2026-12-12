@@ -162,18 +162,8 @@ def _normalised_registration_settings(settings=None) -> HotkeySettings:
 
 
 def register_global_hotkeys(user32, hwnd, settings=None, *, strict=False) -> set[int]:
-    """Register configured shortcuts and return successful IDs.
-
-    ``strict=True`` is used by the tray and settings transaction. It cleans up
-    every successful registration when one action is unavailable, so a failed
-    Apply can never leave a stale or partially active set. The default keeps
-    the historical best-effort return contract for integrations that only
-    need to inspect which IDs the OS accepted.
-    """
-    try:
-        configured = _normalised_registration_settings(settings)
-    except HotkeyValidationError:
-        raise
+    """Return accepted IDs. The legacy tray requires the entire set."""
+    configured = _normalised_registration_settings(settings)
     user32.RegisterHotKey.argtypes = [
         wintypes.HWND,
         ctypes.c_int,
@@ -183,15 +173,8 @@ def register_global_hotkeys(user32, hwnd, settings=None, *, strict=False) -> set
     user32.RegisterHotKey.restype = wintypes.BOOL
     registered: set[int] = set()
     failed: list[str] = []
-    for action in configured.hotkeys:
+    for action, definition in configured.hotkeys.items():
         hotkey_id = hotkey_id_for_action(action)
-        # Legacy configurations predate voice translation and intentionally
-        # omit its binding.  Skipping an omitted action keeps those users'
-        # existing shortcuts registered even if Alt+V belongs to another app.
-        try:
-            definition = configured.definition(action)
-        except KeyError:
-            continue
         if definition.requires_hook or definition.uses_fn:
             continue
         if user32.RegisterHotKey(

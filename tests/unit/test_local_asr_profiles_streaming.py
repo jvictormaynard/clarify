@@ -25,7 +25,8 @@ class ProfileTests(unittest.TestCase):
             AppConfig.from_mapping({"local_asr_streaming": True}).local_asr_streaming
         )
 
-    def test_all_profiles_have_verified_separate_manifests(self):
+    @patch("platform.system", return_value="Windows")
+    def test_all_profiles_have_verified_separate_manifests(self, _system):
         roots = set()
         for model in MODELS:
             if model in {

@@ -21,7 +21,7 @@ import weakref
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 from clarify_account import AccountService
@@ -502,6 +502,12 @@ def _merge_library_draft(before, draft, persisted, key):
     return tuple(merged)
 
 
+class HotkeyApplier(Protocol):
+    def __call__(
+        self, settings: HotkeySettings, /, *, restore: bool = False
+    ) -> Any: ...
+
+
 class QmlSettingsController(QObject):
     _playbackStopRequested = Signal()
     textActionsChanged = Signal()
@@ -554,7 +560,7 @@ class QmlSettingsController(QObject):
         local_product: LocalASRProductController | None = None,
         microphone_backend: Any | None = None,
         microphone_inventory_source: Any | None = None,
-        hotkey_applier: Callable[[HotkeySettings], Any] | None = None,
+        hotkey_applier: HotkeyApplier | None = None,
         hotkey_capture_changed: Callable[[bool], bool | None] | None = None,
         dictionary_service: DictionarySnippetService | None = None,
         account_service=None,
@@ -1166,7 +1172,7 @@ class QmlSettingsController(QObject):
             self.textActionsChanged.emit()
             return False
 
-    def _apply_config_hotkeys(self, config):
+    def _apply_config_hotkeys(self, config, *, restore=False):
         if self._hotkey_applier is None:
             return
         try:
@@ -1175,7 +1181,7 @@ class QmlSettingsController(QObject):
             if not self._text_actions.account_owned():
                 raise
             bindings = native_bindings(config, ())
-        self._hotkey_applier(bindings)
+        self._hotkey_applier(bindings, restore=restore)
 
     @Slot("QVariantMap", str, str, result=bool)
     def saveTextAction(self, action, context, expectedRevision):
@@ -2182,12 +2188,7 @@ class QmlSettingsController(QObject):
 
     @Property(bool, notify=providerStateChanged)
     def providerHasApiKey(self) -> bool:
-        if self.selectedProviderId in {"chatgpt", "opencode"}:
-            return False
-        return bool(
-            self._provider_api_key_draft.strip()
-            or self._provider_config(self._selected_provider_id).api_key.strip()
-        )
+        return bool(self._provider_state(self._selected_provider_id)["hasApiKey"])
 
     @Property(bool, notify=providerStateChanged)
     def providerSupportsCustomEndpoint(self) -> bool:
@@ -3464,20 +3465,20 @@ class QmlSettingsController(QObject):
             config.api_key.strip(),
         )
 
+    def _can_discover_models(self, key: tuple[str, str, str]) -> bool:
+        provider, endpoint, api_key = key
+        if provider == "chatgpt":
+            return self._chatgpt_ready()
+        return (
+            provider in {LOCAL_ASR_PROVIDER_ID, "opencode", APPLE_CLARITY_PROVIDER_ID}
+            or bool(api_key)
+            or (provider == "openai" and self._personal_local_endpoint(endpoint))
+        )
+
     @Property(str, notify=modelCatalogChanged)
     def routeModelStatus(self) -> str:
         key = self._model_connection_key()
-        if (key[0] == "chatgpt" and not self._chatgpt_ready()) or (
-            key[0]
-            not in {
-                LOCAL_ASR_PROVIDER_ID,
-                "chatgpt",
-                "opencode",
-                APPLE_CLARITY_PROVIDER_ID,
-            }
-            and not key[2]
-            and not (key[0] == "openai" and self._personal_local_endpoint(key[1]))
-        ):
+        if not self._can_discover_models(key):
             return "not_configured"
         if key == self._model_loading_key:
             return "loading"
@@ -3500,16 +3501,13 @@ class QmlSettingsController(QObject):
             == ProviderCapability.AUDIO_TRANSCRIPTION
         )
         models = catalog.audio_models if audio else catalog.text_models
-        from local_asr_catalog import MODELS, PROFILE_LABELS
+        names = getattr(catalog, "display_names", {})
+        if key[0] == LOCAL_ASR_PROVIDER_ID:
+            from local_asr_catalog import PROFILES
 
-        local_labels = dict(zip(MODELS, PROFILE_LABELS))
+            names = {model: profile.label for model, profile in PROFILES.items()}
         return [
-            {
-                "id": model,
-                "label": local_labels.get(model, model)
-                if key[0] == LOCAL_ASR_PROVIDER_ID
-                else getattr(catalog, "display_names", {}).get(model, model),
-            }
+            {"id": model, "label": names.get(model, model)}
             for model in (
                 dict.fromkeys(models) if key[0] == "chatgpt" else sorted(set(models))
             )
@@ -3527,20 +3525,7 @@ class QmlSettingsController(QObject):
         if not self._processing_allowed():
             return False
         key = self._model_connection_key()
-        if (
-            (key[0] == "chatgpt" and not self._chatgpt_ready())
-            or (
-                key[0]
-                not in {
-                    LOCAL_ASR_PROVIDER_ID,
-                    "chatgpt",
-                    "opencode",
-                    APPLE_CLARITY_PROVIDER_ID,
-                }
-                and not key[2]
-                and not (key[0] == "openai" and self._personal_local_endpoint(key[1]))
-            )
-        ) or key == self._model_loading_key:
+        if key == self._model_loading_key or not self._can_discover_models(key):
             return False
         if self._model_token is not None:
             self._model_token.cancel()
@@ -3561,20 +3546,9 @@ class QmlSettingsController(QObject):
         def discover() -> None:
             try:
                 if key[0] == LOCAL_ASR_PROVIDER_ID:
-                    from local_asr_catalog import MODELS, installer_for, model_device
+                    from local_asr_catalog import installed_models
 
-                    installed = []
-                    for model in MODELS:
-                        token.raise_if_cancelled()
-                        device = model_device(model, key[1])
-                        if (
-                            installer_for(model, "cpu").status()["state"] == "installed"
-                            or device.startswith("cuda:")
-                            and installer_for(model, device).status()["state"]
-                            == "installed"
-                        ):
-                            installed.append(model)
-                    catalog = ModelCatalog(audio_models=tuple(installed))
+                    catalog = ModelCatalog(audio_models=installed_models(key[1], token))
                 else:
                     catalog = discovery_registry.discover_models(
                         key[0],
@@ -3706,9 +3680,9 @@ class QmlSettingsController(QObject):
 
     @Property("QStringList", constant=True)
     def localProfiles(self):
-        from local_asr_catalog import PROFILE_LABELS
+        from local_asr_catalog import PROFILES
 
-        return list(PROFILE_LABELS)
+        return [profile.label for profile in PROFILES.values()]
 
     @Property("QStringList", notify=providerStateChanged)
     def localModelIds(self):
@@ -3724,9 +3698,9 @@ class QmlSettingsController(QObject):
 
     @Property(str, notify=providerStateChanged)
     def localModelDescription(self):
-        from local_asr_catalog import PROFILE_DESCRIPTIONS
+        from local_asr_catalog import PROFILES
 
-        return PROFILE_DESCRIPTIONS[self._local_profile]
+        return PROFILES[self._local_profile].description
 
     @Property(bool, notify=providerStateChanged)
     def localSupportsGpu(self):
@@ -5496,7 +5470,7 @@ class QmlSettingsController(QObject):
         except Exception as error:
             if hotkeys_attempted and before is not None:
                 try:
-                    self._apply_config_hotkeys(before)
+                    self._apply_config_hotkeys(before, restore=True)
                     self._hotkey_reapply_required = False
                 except Exception:
                     self._hotkey_reapply_required = True
@@ -5869,7 +5843,7 @@ class QmlSettingsController(QObject):
             if hotkeys_applied and self._hotkey_applier is not None:
                 try:
                     assert persisted_before is not None
-                    self._apply_config_hotkeys(persisted_before)
+                    self._apply_config_hotkeys(persisted_before, restore=True)
                 except Exception:
                     pass
             self._set_error(error)

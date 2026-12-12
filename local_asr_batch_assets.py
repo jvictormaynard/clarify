@@ -7,6 +7,7 @@ import tarfile
 
 from local_asr import (
     LocalASRInstaller,
+    LocalASRUnsupportedPlatformError,
     LocalASRIntegrityError,
     LocalASRCancelledError,
     ManifestAsset,
@@ -136,7 +137,7 @@ def installer_for_batch(model):
         raise LocalASRIntegrityError("Unknown batch recognition model")
     system = platform.system().lower()
     if system not in ("windows", "linux"):
-        raise LocalASRIntegrityError(
+        raise LocalASRUnsupportedPlatformError(
             "Batch recognition is not packaged for this platform"
         )
     return BatchInstaller(

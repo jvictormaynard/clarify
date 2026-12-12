@@ -249,6 +249,7 @@ class ValidationExecutionTests(unittest.TestCase):
         )
         self.assertEqual(report["status"], "failed")
         self.assertEqual(report["results"][0]["status"], "timed_out")
+        self.assertNotIn("reason", report["results"][0])
 
     @unittest.skipUnless(os.name == "nt", "Windows process-tree cleanup")
     def test_timeout_also_stops_descendant_processes(self):

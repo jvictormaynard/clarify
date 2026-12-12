@@ -526,7 +526,9 @@ class TextActionService:
                     applied = True
                 if applied and self.apply_bindings is not None:
                     try:
-                        self.apply_bindings(self.bindings_for(self.repository.load()))
+                        self.apply_bindings(
+                            self.bindings_for(self.repository.load()), restore=True
+                        )
                     except Exception:
                         mutation.incomplete = True
             finally:

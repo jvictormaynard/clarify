@@ -172,6 +172,13 @@ inventory without duplicate collection. Temporary profiles and removal of
 provider credentials precede product imports. Qt uses the Basic style. Personal
 keys, accounts, microphones and recordings are not test fixtures.
 
+The full Qt suite requires six [first dictation checks](../tests/qt/test_first_dictation.py).
+One starts with an empty profile. Five fix a setup problem and reopen the saved
+profile in a new process. Each must paste the expected text once, restore the
+clipboard and count one use. A missing, skipped or failed check blocks desktop
+release validation. These checks use synthetic audio and simulated devices and
+services. Test the packaged app and real devices separately.
+
 <a id="selected-checks"></a>
 ## Selection and terminal results
 

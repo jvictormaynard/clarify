@@ -263,7 +263,26 @@ class SuiteProgram(unittest.TestProgram):
                     print(row["id"])
             self.result = unittest.TestResult()
             return
+        full_qt = (
+            (self.selected is None or "qt" in self.selected)
+            and getattr(self, "testNames", None) == self.defaultTest
+            and not self.testNamePatterns
+            and not self.shard
+        )
+        if full_qt:
+            self.testRunner = DurationRunner
         super().runTests()
+        if full_qt and self.result.wasSuccessful():
+            from scripts.test_suites import FIRST_DICTATION_TESTS
+
+            missing = FIRST_DICTATION_TESTS.difference(
+                row["id"] for row in self.result.records if row["status"] == "passed"
+            )
+            if missing:
+                raise CollectionError(
+                    "Missing passing first dictation checks: "
+                    + ", ".join(sorted(missing))
+                )
 
 
 def main(arguments=None):

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from tests.support.native_hotkeys import _User32
 from tests.support.native_shell import FakeWindow, FakeNativeEventTarget
 
 
 import ast
+from itertools import combinations
 import sys
 import threading
 import tempfile
@@ -547,31 +549,37 @@ class WindowsHotkeyEventFilterTests(unittest.TestCase):
 
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is an optional QML dependency")
 class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
-    def test_capture_restore_collision_can_recover_on_apply(self):
-        blocked = [False]
+    def test_capture_restore_keeps_other_shortcuts_when_a_key_becomes_busy(self):
+        user32 = _User32()
+        backend = WindowsGlobalHotkeyBackend(FakeNativeEventTarget(), user32=user32)
+        self.addCleanup(backend.stop)
+        original = backend.start(FakeWindow())
+        backend.set_capture_active(True)
+        self.assertFalse(user32.registered)
+        user32.fail_keys.add(ord("L"))
+        backend.set_capture_active(False)
+        self.assertEqual(backend.registered_ids, original - {0x5101})
+        corrected = HotkeySettings.defaults().with_hotkey("recording_hotkey", "Ctrl+Q")
+        self.assertEqual(backend.reconfigure(corrected), original)
 
-        def register(*_args, **_kwargs):
-            if blocked[0]:
-                raise HotkeyRegistrationError(["recording_hotkey"])
-            return {0x5101}
-
+    def test_unavailable_mouse_hook_allows_editing_a_keyboard_shortcut(self):
+        settings = HotkeySettings.defaults().with_hotkey("recording_hotkey", "XBUTTON1")
+        hook = Mock()
+        hook.start.side_effect = HotkeyRegistrationError([])
+        user32 = _User32()
         backend = WindowsGlobalHotkeyBackend(
             FakeNativeEventTarget(),
-            user32="fake",
-            register_hotkeys=register,
-            unregister_hotkeys=lambda *_args: None,
+            settings=settings,
+            user32=user32,
+            input_hook_factory=Mock(return_value=hook),
         )
-        try:
-            backend.start(FakeWindow())
-            backend.set_capture_active(True)
-            blocked[0] = True
-            with self.assertRaises(HotkeyRegistrationError):
-                backend.set_capture_active(False)
-            self.assertFalse(backend.is_running)
-            blocked[0] = False
-            self.assertEqual(backend.reconfigure(HotkeySettings.defaults()), {0x5101})
-        finally:
-            backend.stop()
+        self.addCleanup(backend.stop)
+        unavailable = []
+        backend.availabilityChanged.connect(unavailable.append)
+        backend.start(FakeWindow())
+        backend.reconfigure(settings.with_hotkey("toggle_visibility", "Ctrl+B"))
+        self.assertIn((0x5104, ord("B")), user32.registered)
+        self.assertEqual(unavailable[-1], ["Mouse 4"])
 
     def test_capture_releases_global_inputs_and_drops_queued_actions(self):
         app = QApplication.instance() or QApplication([])
@@ -706,7 +714,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         self.assertEqual(backend.start(window), {0x5101})
         self.assertEqual(registrations[0][0], "fake-user32")
         self.assertEqual(registrations[0][1], 123)
-        self.assertTrue(registrations[0][3])
+        self.assertFalse(registrations[0][3])
         self.assertIsInstance(registrations[0][2], HotkeySettings)
         self.assertIn(HotkeyAction.VOICE_TRANSLATION, registrations[0][2].hotkeys)
         self.assertEqual(len(target.installed), 1)
@@ -784,95 +792,49 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         self.assertEqual(escape_unregistrations, [("fake-user32", 123)])
         self.assertFalse(backend.registered_ids)
 
-    def test_backend_registers_all_configured_workflow_actions(self):
-        target = FakeNativeEventTarget()
-        registration_settings = []
-        unregistrations = []
-
-        def register(_user32, _hwnd, settings, *, strict):
-            self.assertTrue(strict)
-            registration_settings.append(settings)
-            return {0x5101, 0x5104}
-
-        def unregister(_user32, _hwnd, registered):
-            unregistrations.append(set(registered))
-
-        backend = WindowsGlobalHotkeyBackend(
-            target,
-            settings=HotkeySettings.defaults(),
-            user32="fake-user32",
-            register_hotkeys=register,
-            unregister_hotkeys=unregister,
-        )
-
-        self.assertEqual(
-            backend.start(FakeWindow()),
-            {0x5101, 0x5104},
-        )
-        self.assertEqual(len(registration_settings), 1)
-        self.assertEqual(
-            set(registration_settings[0].hotkeys),
-            {
-                HotkeyAction.RECORDING,
-                HotkeyAction.REWRITE,
-                HotkeyAction.TRANSLATION,
-                HotkeyAction.VOICE_TRANSLATION,
-                HotkeyAction.VISIBILITY,
-            },
-        )
-        for action in (
-            HotkeyAction.REWRITE,
-            HotkeyAction.TRANSLATION,
-            HotkeyAction.VOICE_TRANSLATION,
-        ):
-            self.assertIsNotNone(registration_settings[0].definition(action))
-        self.assertEqual(backend.registered_ids, {0x5101, 0x5104})
-
-        backend.stop()
-        self.assertEqual(unregistrations, [{0x5101, 0x5104}])
+    def test_only_busy_keys_are_skipped_for_every_default_shortcut_combination(self):
+        defaults = {
+            ord("L"): 0x5101,
+            ord("K"): 0x5102,
+            ord("T"): 0x5103,
+            ord("R"): 0x5104,
+            ord("V"): 0x5106,
+        }
+        for count in range(len(defaults) + 1):
+            for busy in combinations(defaults, count):
+                with self.subTest(busy=busy):
+                    user32 = _User32(busy)
+                    backend = WindowsGlobalHotkeyBackend(
+                        FakeNativeEventTarget(), user32=user32
+                    )
+                    expected = {
+                        value for key, value in defaults.items() if key not in busy
+                    }
+                    self.assertEqual(backend.start(FakeWindow()), expected)
+                    backend.stop()
+                    self.assertFalse(user32.registered)
 
     def test_running_backend_reconfigures_without_replacing_native_filter(self):
         target = FakeNativeEventTarget()
-        registrations = []
-        unregistrations = []
-
-        def register(_user32, _hwnd, settings, *, strict):
-            self.assertTrue(strict)
-            registrations.append(settings)
-            return {0x5101}
-
-        def unregister(_user32, _hwnd, registered):
-            unregistrations.append(set(registered))
-
-        backend = WindowsGlobalHotkeyBackend(
-            target,
-            user32="fake-user32",
-            register_hotkeys=register,
-            unregister_hotkeys=unregister,
+        user32 = _User32()
+        backend = WindowsGlobalHotkeyBackend(target, user32=user32)
+        original = backend.start(FakeWindow())
+        updated = HotkeySettings.defaults().with_hotkey(
+            HotkeyAction.RECORDING, "Ctrl+Q"
         )
-        backend.start(FakeWindow())
-        new_settings = HotkeySettings.defaults().with_hotkey(
-            HotkeyAction.RECORDING,
-            {"modifiers": ["ctrl"], "key": "Q"},
-        )
-
-        self.assertEqual(backend.reconfigure(new_settings), {0x5101})
+        self.assertEqual(backend.reconfigure(updated), original)
         self.assertEqual(len(target.installed), 1)
-        self.assertEqual(len(target.removed), 0)
-        self.assertEqual(
-            registrations[-1].definition(HotkeyAction.RECORDING).display,
-            "Ctrl+Q",
-        )
-        self.assertEqual(unregistrations, [{0x5101}])
-
+        self.assertFalse(target.removed)
+        self.assertIn((0x5101, ord("Q")), user32.registered)
+        self.assertNotIn((0x5101, ord("L")), user32.registered)
         backend.stop()
-        self.assertEqual(unregistrations, [{0x5101}, {0x5101}])
+        self.assertFalse(user32.registered)
 
     def test_failed_reconfigure_restores_the_previous_native_shortcuts(self):
         registrations = []
 
         def register(_user32, _hwnd, settings, *, strict):
-            self.assertTrue(strict)
+            self.assertFalse(strict)
             registrations.append(settings)
             if len(registrations) == 2:
                 raise RuntimeError("shortcut already registered")
@@ -904,7 +866,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         unregistrations = []
 
         def register(_user32, _hwnd, _settings, *, strict):
-            self.assertTrue(strict)
+            self.assertFalse(strict)
             return registrations
 
         def unregister(user32, hwnd, registered):
@@ -932,44 +894,21 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         self.assertFalse(backend.is_running)
         self.assertEqual(target.installed, [])
 
-    def test_failed_start_retries_with_corrected_settings_on_reconfigure(self):
-        target = FakeNativeEventTarget()
-        registrations = []
-
-        def register(_user32, _hwnd, settings, *, strict):
-            self.assertTrue(strict)
-            registrations.append(settings)
-            if len(registrations) == 1:
-                raise HotkeyRegistrationError([HotkeyAction.RECORDING.value])
-            return {0x5101}
-
-        backend = WindowsGlobalHotkeyBackend(
-            target,
-            user32="fake-user32",
-            register_hotkeys=register,
-            unregister_hotkeys=lambda *_args: None,
-        )
-        restarted = []
-        backend.restarted.connect(lambda: restarted.append(True))
-        window = FakeWindow()
-
-        with self.assertRaises(HotkeyRegistrationError):
-            backend.start(window)
-
-        corrected = HotkeySettings.defaults().with_hotkey(
-            HotkeyAction.RECORDING,
-            {"modifiers": ["ctrl"], "key": "Q"},
-        )
-        self.assertEqual(backend.reconfigure(corrected), {0x5101})
-        self.assertTrue(backend.is_running)
-        self.assertEqual(restarted, [True])
-        self.assertEqual(len(target.installed), 1)
-        self.assertEqual(
-            registrations[-1].definition(HotkeyAction.RECORDING).display,
-            "Ctrl+Q",
-        )
-
-        backend.stop()
+    def test_bad_edit_restores_only_the_working_keys_and_reports_the_conflict(self):
+        user32 = _User32(fail_keys={ord("K"), ord("Q")})
+        backend = WindowsGlobalHotkeyBackend(FakeNativeEventTarget(), user32=user32)
+        self.addCleanup(backend.stop)
+        settings = HotkeySettings.defaults()
+        working = backend.start(FakeWindow())
+        with self.assertRaises(HotkeyRegistrationError) as raised:
+            backend.reconfigure(settings.with_hotkey("recording_hotkey", "Ctrl+Q"))
+        self.assertEqual(raised.exception.failed_actions, ("recording_hotkey",))
+        self.assertEqual(backend.registered_ids, working)
+        self.assertIn((0x5101, ord("L")), user32.registered)
+        self.assertEqual(len(user32.registered), len(working))
+        # An existing conflict must not block an unrelated, valid edit.
+        backend.reconfigure(settings.with_hotkey("recording_hotkey", "Ctrl+B"))
+        self.assertIn((0x5101, ord("B")), user32.registered)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux-only user32 seam test")
     def test_linux_requires_an_injected_user32_seam(self):
@@ -1118,40 +1057,32 @@ class QtShellTests(unittest.TestCase):
         shell.stop()
         self.assertFalse(shell._instance_guard.is_primary)
 
-    def test_shell_recovers_after_corrected_hotkey_reconfigure(self):
+    def test_conflict_only_disables_the_taken_shortcut_until_corrected(self):
         target = FakeNativeEventTarget()
-        registrations = []
-
-        def register(_user32, _hwnd, _settings, *, strict):
-            self.assertTrue(strict)
-            registrations.append(True)
-            if len(registrations) == 1:
-                raise HotkeyRegistrationError([HotkeyAction.RECORDING.value])
-            return {0x5101}
-
+        user32 = _User32(fail_keys={ord("K")})
         backend = WindowsGlobalHotkeyBackend(
-            target,
-            user32="fake-user32",
-            register_hotkeys=register,
-            unregister_hotkeys=lambda *_args: None,
+            target, user32=user32, message_decoder=lambda _event, key: key
         )
         shell = self._shell(hotkeys=backend)
-
-        with self.assertRaises(HotkeyRegistrationError):
-            shell.start()
-
-        self.assertFalse(shell.is_running)
-        self.assertTrue(shell._instance_guard.is_primary)
-
-        corrected = HotkeySettings.defaults().with_hotkey(
-            HotkeyAction.RECORDING,
-            {"modifiers": ["ctrl"], "key": "Q"},
-        )
+        self.addCleanup(shell.stop)
+        received = []
+        shell.hotkeyTriggered.connect(received.append)
+        unavailable = []
+        backend.availabilityChanged.connect(unavailable.append)
+        self.assertTrue(shell.start())
+        self.assertEqual(unavailable, [["Alt+K"]])
+        deliver = target.installed[0].nativeEventFilter
+        deliver(b"windows_generic_MSG", 0x5102)
+        deliver(b"windows_generic_MSG", 0x5101)
+        self.assertEqual(received, ["recording_hold_press", "recording_hold_release"])
+        corrected = HotkeySettings.defaults().with_hotkey("rewrite_hotkey", "Ctrl+Q")
         backend.reconfigure(corrected)
-
-        self.assertTrue(shell.is_running)
-
+        deliver(b"windows_generic_MSG", 0x5102)
+        self.assertEqual(received[-1], "rewrite_hotkey")
+        self.assertEqual(unavailable[-1], [])
+        self.assertEqual(len(target.installed), 1)
         shell.stop()
+        self.assertFalse(user32.registered)
         self.assertFalse(shell._instance_guard.is_primary)
 
     def test_stop_is_idempotent_after_started_shell(self):
@@ -1180,10 +1111,7 @@ class QtShellSourceTests(unittest.TestCase):
 
         self.assertIn("PySide6", imported_roots)
 
-        source = MODULE.read_text(encoding="utf-8")
-        self.assertIn("_UNSUPPORTED_SHELL_HOTKEY_ACTIONS", source)
-        self.assertIn("voice", source.lower())
-        self.assertNotIn("translation in this slice", source.lower())
+        self.assertTrue(imported_roots.isdisjoint({"tkinter", "app"}))
 
 
 if __name__ == "__main__":

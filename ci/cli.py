@@ -130,6 +130,9 @@ def stop_process(process):
             pass
         else:
             time.sleep(2)
+            # Reap an exited leader before macOS checks the group again.
+            # Children may still need SIGKILL even if the leader exited.
+            process.poll()
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:

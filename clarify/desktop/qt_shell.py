@@ -17,7 +17,6 @@ import time
 from collections.abc import Callable, Mapping
 from ctypes import wintypes
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any, Protocol
 
 from PySide6.QtCore import (
@@ -32,13 +31,14 @@ from PySide6.QtCore import (
 
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-from hotkey_config import HotkeyAction, HotkeySettings
+from hotkey_config import HotkeyAction, HotkeyDefinition, HotkeySettings
 from windows_hotkeys import (
     ESCAPE_HOTKEY_ID,
     HotkeyRegistrationError,
     WindowsInputHook,
     WM_HOTKEY,
     action_for_hotkey_id,
+    hotkey_id_for_action,
     hotkey_physical_keys,
     physical_key_down,
     register_escape_hotkey,
@@ -53,10 +53,6 @@ ACTIVATION_EVENT_NAME = r"Local\Clarify.ShowExisting.v1"
 _WINDOWS_NATIVE_EVENT_TYPES = frozenset(
     {"windows_generic_MSG", "windows_dispatcher_MSG"}
 )
-# Every persisted action now has a real QML bridge handler.  Keep the filter as
-# an explicit composition seam for future actions, but do not silently drop
-# existing rewrite, translation, or voice-translation shortcuts.
-_UNSUPPORTED_SHELL_HOTKEY_ACTIONS = frozenset()
 
 
 class QtShellError(RuntimeError):
@@ -101,12 +97,14 @@ class GlobalHotkeyBackend(Protocol):
     """Injectable lifecycle boundary for shell global shortcuts."""
 
     triggered: Any
-    restarted: Any
 
     def start(self, window: WindowTarget) -> set[int]: ...
 
     def reconfigure(
-        self, settings: HotkeySettings | Mapping[str, Any] | None = None
+        self,
+        settings: HotkeySettings | Mapping[str, Any] | None = None,
+        *,
+        restore: bool = False,
     ) -> set[int]: ...
 
     def stop(self) -> None: ...
@@ -115,11 +113,14 @@ class GlobalHotkeyBackend(Protocol):
 class _WindowsSingleInstanceActivationApi:
     """Small Win32 named-event boundary shared by primary and secondary runs."""
 
+    _kernel32: ctypes.CDLL
     WAIT_OBJECT_0 = 0
     WAIT_TIMEOUT = 0x102
     POLL_TIMEOUT_MS = 250
 
     def __init__(self) -> None:
+        if sys.platform != "win32":
+            raise HotkeyPlatformError("Windows activation requires kernel32")
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CreateEventW.argtypes = [
             wintypes.LPVOID,
@@ -151,29 +152,6 @@ class _WindowsSingleInstanceActivationApi:
     def close(self, handle: Any) -> None:
         if handle:
             self._kernel32.CloseHandle(handle)
-
-
-def _supported_shell_hotkey_settings(
-    settings: HotkeySettings | Mapping[str, Any] | None,
-) -> HotkeySettings:
-    """Filter only actions without a real QML runtime handler."""
-
-    configured = (
-        settings
-        if isinstance(settings, HotkeySettings)
-        else HotkeySettings.from_mapping(settings)
-    )
-    supported = {
-        action: definition
-        for action, definition in configured.hotkeys.items()
-        if action not in _UNSUPPORTED_SHELL_HOTKEY_ACTIONS
-    }
-    filtered = HotkeySettings(supported, configured.activation_mode, closed=True)
-    # HotkeySettings normally fills omitted actions with compatibility
-    # defaults.  The shell boundary needs a closed set instead: passing those
-    # defaults downstream would reserve unsupported global shortcuts again.
-    object.__setattr__(filtered, "hotkeys", MappingProxyType(dict(supported)))
-    return filtered
 
 
 class QtSingleInstanceGuard:
@@ -229,7 +207,9 @@ class QtSingleInstanceGuard:
 
         if self._acquired:
             return True
-        activation_api = self._activation_event_api()
+        if self._activation_api is None and sys.platform == "win32":
+            self._activation_api = _WindowsSingleInstanceActivationApi()
+        activation_api = self._activation_api
         activation_event = None
         if activation_api is not None:
             activation_event = activation_api.create_event(ACTIVATION_EVENT_NAME)
@@ -241,12 +221,12 @@ class QtSingleInstanceGuard:
         try:
             acquired = bool(self._lock.tryLock(0))
         except BaseException:
-            if activation_event is not None:
+            if activation_api is not None:
                 activation_api.close(activation_event)
             raise
 
         if not acquired:
-            if activation_event is not None:
+            if activation_api is not None:
                 try:
                     activation_api.set_event(activation_event)
                 finally:
@@ -280,8 +260,8 @@ class QtSingleInstanceGuard:
             self._local_server.close()
             self._local_server = None
         try:
-            if self._activation_event is not None:
-                self._activation_event_api().close(self._activation_event)
+            if self._activation_api is not None and self._activation_event is not None:
+                self._activation_api.close(self._activation_event)
                 self._activation_event = None
         finally:
             self._lock.unlock()
@@ -304,15 +284,16 @@ class QtSingleInstanceGuard:
             activate_local_peer()
             return
 
+        api = self._activation_api
         if (
-            not self._acquired
+            api is None
+            or not self._acquired
             or self._activation_event is None
             or not callable(callback)
             or self._activation_listener_thread is not None
         ):
             return
 
-        api = self._activation_event_api()
         handle = self._activation_event
         self._activation_listening = True
 
@@ -350,11 +331,6 @@ class QtSingleInstanceGuard:
         # activate another process. The bounded native wait observes shutdown.
         worker.join()
         self._activation_listener_thread = None
-
-    def _activation_event_api(self) -> Any | None:
-        if self._activation_api is None and sys.platform == "win32":
-            self._activation_api = _WindowsSingleInstanceActivationApi()
-        return self._activation_api
 
     def __enter__(self) -> "QtSingleInstanceGuard":
         if not self.acquire():
@@ -408,7 +384,7 @@ class WindowsGlobalHotkeyBackend(QObject):
     """Native RegisterHotKey adapter with injectable OS and Qt seams."""
 
     triggered = Signal(str)
-    restarted = Signal()
+    availabilityChanged = Signal(list)
     recordingShortcutReset = Signal()
     _inputEvent = Signal(object, int, str)
 
@@ -432,7 +408,7 @@ class WindowsGlobalHotkeyBackend(QObject):
     ) -> None:
         super().__init__(parent)
         self._event_target = event_target
-        self._settings = _supported_shell_hotkey_settings(settings)
+        self._settings = HotkeySettings.from_mapping(settings)
         self._user32 = user32
         self._register_hotkeys = register_hotkeys
         self._unregister_hotkeys = unregister_hotkeys
@@ -454,7 +430,6 @@ class WindowsGlobalHotkeyBackend(QObject):
         self._hwnd: int | None = None
         self._recording_active = False
         self._escape_registered = False
-        self._recovery_window: WindowTarget | None = None
         self._active_window: WindowTarget | None = None
         self._capture_window: WindowTarget | None = None
         self._held_keys: tuple[int, ...] = ()
@@ -494,13 +469,8 @@ class WindowsGlobalHotkeyBackend(QObject):
         event_filter: QAbstractNativeEventFilter | None = None
         event_filter_installed = False
         try:
-            registered = set(
-                self._register_hotkeys(
-                    user32,
-                    hwnd,
-                    self._settings,
-                    strict=True,
-                )
+            registered = self._register_hotkeys(
+                user32, hwnd, self._settings, strict=False
             )
             event_filter = self._event_filter_factory(
                 self._handle_hotkey_id,
@@ -513,10 +483,10 @@ class WindowsGlobalHotkeyBackend(QObject):
             self._registered = registered
             self._event_filter = event_filter
             self._input_hook = self._start_input_hook(user32, self._settings)
-            if self._input_hook.needs_poll:
+            if self._input_hook and self._input_hook.needs_poll:
                 self._hook_timer.start()
             self._set_escape_hotkey(self._recording_active)
-        except BaseException as error:
+        except BaseException:
             self._stop_input_hook()
             try:
                 self._set_escape_hotkey(False)
@@ -529,15 +499,26 @@ class WindowsGlobalHotkeyBackend(QObject):
                     self._registered.clear()
                     self._hwnd = None
                     self._event_filter = None
-            if isinstance(error, HotkeyRegistrationError):
-                self._recovery_window = window
-            else:
-                self._recovery_window = None
             raise
 
-        self._recovery_window = None
         self._active_window = window
-        return set(self.registered_ids)
+        return self._report_availability()
+
+    @staticmethod
+    def _missing(
+        settings: HotkeySettings, active: set[int]
+    ) -> dict[str, HotkeyDefinition]:
+        return {
+            action.value: shortcut
+            for action, shortcut in settings.hotkeys.items()
+            if hotkey_id_for_action(action) not in active
+        }
+
+    def _report_availability(self) -> set[int]:
+        active = set(self.registered_ids)
+        missing = self._missing(self._settings, active)
+        self.availabilityChanged.emit([key.display for key in missing.values()])
+        return active
 
     def set_capture_active(self, active: bool) -> None:
         """Release OS input ownership while Settings captures a new shortcut."""
@@ -554,61 +535,51 @@ class WindowsGlobalHotkeyBackend(QObject):
     def reconfigure(
         self,
         settings: HotkeySettings | Mapping[str, Any] | None = None,
+        *,
+        restore: bool = False,
     ) -> set[int]:
-        """Apply shortcuts, recovering a collision-failed startup if needed."""
-
+        """Reject new conflicts without making users fix unrelated old ones."""
         self.recordingShortcutReset.emit()
         self._release_hold()
-        selected = _supported_shell_hotkey_settings(settings)
+        selected = HotkeySettings.from_mapping(settings)
         if not self.is_running:
             self._settings = selected
-            recovery_window = self._recovery_window
-            if recovery_window is not None:
-                registered = self.start(recovery_window)
-                self.restarted.emit()
-                return registered
-            return set(self.registered_ids)
+            return set()
 
         user32 = self._user32 if self._user32 is not None else _load_user32()
-        previous = self._settings
+        previous = self._missing(self._settings, set(self.registered_ids))
         next_hook = self._start_input_hook(user32, selected)
-        current_registered = set(self._registered)
-        self._unregister_hotkeys(user32, self._hwnd, current_registered)
-        self._registered.clear()
+        self._unregister_hotkeys(user32, self._hwnd, self._registered)
+        self._registered = set()
         try:
-            registered = set(
-                self._register_hotkeys(
-                    user32,
-                    self._hwnd,
-                    selected,
-                    strict=True,
-                )
+            registered = self._register_hotkeys(
+                user32, self._hwnd, selected, strict=False
             )
+            active = registered | next_hook.ids if next_hook else registered
+            missing = self._missing(selected, active)
+            failed = [
+                action for action, key in missing.items() if previous.get(action) != key
+            ]
+            # On rollback the saved bindings are authoritative, even if busy.
+            if failed and not restore:
+                self._unregister_hotkeys(user32, self._hwnd, registered)
+                raise HotkeyRegistrationError(failed, registered=registered)
         except BaseException:
-            next_hook.stop()
-            self._settings = previous
-            try:
-                restored = set(
-                    self._register_hotkeys(
-                        user32,
-                        self._hwnd,
-                        previous,
-                        strict=True,
-                    )
-                )
-            except BaseException:
-                self._registered.clear()
-                raise
-            self._registered = restored
+            if next_hook:
+                next_hook.stop()
+            self._registered = self._register_hotkeys(
+                user32, self._hwnd, self._settings, strict=False
+            )
+            self._report_availability()
             raise
 
         self._settings = selected
         self._registered = registered
         self._stop_input_hook()
         self._input_hook = next_hook
-        if next_hook.needs_poll:
+        if next_hook and next_hook.needs_poll:
             self._hook_timer.start()
-        return set(self.registered_ids)
+        return self._report_availability()
 
     def stop(self) -> None:
         """Remove the native filter and unregister every active shortcut."""
@@ -634,16 +605,18 @@ class WindowsGlobalHotkeyBackend(QObject):
                 self._recording_active = False
                 self._hwnd = None
                 self._event_filter = None
-                self._recovery_window = None
 
     def _start_input_hook(self, user32, settings):
-        hook = self._input_hook_factory(
+        hook: WindowsInputHook = self._input_hook_factory(
             user32,
             settings,
             lambda identifier, phase: self._inputEvent.emit(hook, identifier, phase),
         )
         try:
             hook.start()
+        except HotkeyRegistrationError:
+            hook.stop()
+            return None
         except BaseException:
             hook.stop()
             raise
@@ -946,7 +919,7 @@ def _load_user32() -> Any:
         raise HotkeyPlatformError(
             "WindowsGlobalHotkeyBackend requires a Windows user32 seam"
         )
-    return ctypes.windll.user32  # type: ignore[attr-defined]
+    return ctypes.windll.user32
 
 
 __all__ = [

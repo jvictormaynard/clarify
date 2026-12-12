@@ -203,19 +203,12 @@ class ShellStartResult(Enum):
     SETUP_FAILED = "setup_failed"
 
 
-def _start_shell_if_available(
-    shell, hotkeys_unavailable=lambda _actions: None
-) -> ShellStartResult:
+def _start_shell_if_available(shell) -> ShellStartResult:
     """Start single-instance and hotkey ownership independently of presentation."""
     try:
         if not shell.start():
             return ShellStartResult.SECONDARY_INSTANCE
     except Exception as error:
-        # Another app can own a shortcut. Tell Settings which ones failed, so
-        # the user sees why the key does nothing and can choose another one.
-        failed = getattr(error, "failed_actions", ())
-        if failed:
-            hotkeys_unavailable(tuple(failed))
         # QtShell.start() has already removed any partially-created tray or
         # hotkey resources.  It deliberately keeps the instance guard owned so
         # this fallback runtime remains single-instance until shutdown.
@@ -639,17 +632,18 @@ def main(argv: list[str] | None = None) -> int:
         active = meetings.active if meetings is not None else None
         return bool(active and active.get("status") in ("recording", "paused"))
 
-    def apply_qml_hotkeys(settings) -> None:
+    def apply_qml_hotkeys(settings, *, restore=False) -> None:
         nonlocal base_bindings
-        base_bindings = settings
         if hotkeys is None:
             return
+        bindings = settings
         if meeting_shortcuts_active():
             try:
-                settings = with_prompt_shortcuts(settings, meeting_prompts()[0])
+                bindings = with_prompt_shortcuts(settings, meeting_prompts()[0])
             except ValueError:
                 LOG.warning("Saved meeting prompt shortcuts were not registered")
-        hotkeys.reconfigure(settings)
+        hotkeys.reconfigure(bindings, restore=restore)
+        base_bindings = settings
 
     def capture_qml_hotkeys(active: bool) -> bool | None:
         if hotkeys is not None:
@@ -799,10 +793,10 @@ def main(argv: list[str] | None = None) -> int:
         base_bindings = bindings
         if sys.platform == "darwin":
             hotkeys = MacGlobalHotkeyBackend(bindings, parent=app)
-            hotkeys.availabilityChanged.connect(settings.setUnavailableHotkeys)
             hotkeys.shortcutCaptured.connect(settings.setNativeHotkeyCapture)
         else:
             hotkeys = WindowsGlobalHotkeyBackend(app, settings=bindings, parent=app)
+        hotkeys.availabilityChanged.connect(settings.setUnavailableHotkeys)
 
     def dispatch_hotkey(action):
         if str(action).startswith(MEETING_PROMPT_PREFIX):
@@ -1068,19 +1062,7 @@ def main(argv: list[str] | None = None) -> int:
     if macos:
         app.aboutToQuit.connect(shell.stop)
 
-    def report_unavailable_hotkeys(actions):
-        settings.setUnavailableHotkeys(
-            [
-                item["display"]
-                for item in settings.hotkeyActions
-                if item["id"] in actions
-            ]
-        )
-
-    if not macos and hotkeys is not None:
-        # A later shortcut change restarts the backend after a collision.
-        hotkeys.restarted.connect(lambda: settings.setUnavailableHotkeys([]))
-    shell_result = _start_shell_if_available(shell, report_unavailable_hotkeys)
+    shell_result = _start_shell_if_available(shell)
     if shell_result is ShellStartResult.SECONDARY_INSTANCE:
         runtime.shutdown()
         return 0
