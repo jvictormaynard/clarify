@@ -262,10 +262,20 @@ A deletion removes received copies; the computer that recorded the meeting keeps
 it as a local meeting. Received copies are visible only while their account is
 signed in. The desktop records that account in the database, so the MCP reader
 applies the same rule.
-Recognition finalizes short transcript segments during long meetings. Summary
-generation is explicit and uses an enabled OpenAI-compatible loopback text
-route. It uses no credentials or environment proxies. It saves the result
-only if the source note and summary still match the generation input.
+
+After three minutes of recorded audio, Clarify can set one provisional title.
+It waits for 120 letters or digits in finalized transcript segments, excluding
+common greetings and audio checks. Later audio can arrive while the model
+works. An edit, pause or stop cancels the pending title. When recording ends,
+Clarify checks the provisional title or names a short meeting. Editing or
+clearing the title sets `title_locked` on the meeting. This choice syncs as
+`titleLocked`. Older records with a title keep it.
+
+Titles and requested summaries use the enabled OpenAI-compatible text model
+on the loopback interface without credentials or environment proxies. If the
+model cannot supply a title, Clarify keeps the provisional title or takes a
+short phrase from the notes or transcript. SQLite saves final titles and
+summaries only if the meeting's content version still matches the input.
 
 Meetings use a pinned Sortformer model to label up to four voices
 per audio window. A separate worker adds labels from Nemotron token times.

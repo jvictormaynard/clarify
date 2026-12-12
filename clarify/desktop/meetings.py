@@ -46,7 +46,7 @@ from provider_types import ProviderConnection, RewriteRequest
 from workflows import SelectionDisposition
 
 try:
-    from . import meeting_overlap
+    from . import meeting_overlap, meeting_titles
     from .meeting_assistant import AssistantError, MeetingAssistant, local_text_route
     from .meeting_store import MeetingStore
     from .meeting_sync import MeetingSync
@@ -70,6 +70,7 @@ try:
     )
 except ImportError:
     import meeting_overlap
+    import meeting_titles
     from meeting_assistant import AssistantError, MeetingAssistant, local_text_route
     from meeting_store import MeetingStore
     from meeting_sync import MeetingSync
@@ -228,6 +229,11 @@ def generate_local_summary(metadata, endpoint, model, template, meeting, cancel)
     with requests.Session() as session:
         session.trust_env = False
         adapter = OpenAICompatibleAdapter(metadata, ProviderHttpClient(session=session))
+        if template == "title":
+            request = meeting_titles.title_request(meeting, model)
+            return adapter.rewrite(
+                request, ProviderConnection("", endpoint), cancel
+            ).text
         return local_summary(adapter, endpoint, model, template, meeting, cancel)
 
 
@@ -361,6 +367,7 @@ class Meetings:
         self.check_existing_models = False
         self.invalid_install = False
         self.summary_job = None
+        self.title_jobs = {}
         self.summary_error = None
         self.summary_revision = 0
         self.library_revision = 0
@@ -577,6 +584,9 @@ class Meetings:
         with self.lock:
             if not self.store.save(meeting_id, patch):
                 raise MeetingError("meeting_missing")
+            self._cancel_title(meeting_id)
+            if "title" in patch and self.active and self.active["id"] == meeting_id:
+                self.active = {**self.active, "title": patch["title"]}
             self.library_revision += 1
             self._sync_kick()
             return self.get(meeting_id)
@@ -587,6 +597,7 @@ class Meetings:
                 raise MeetingError("capture_busy")
             if self.summary_job and self.summary_job[0] == meeting_id:
                 self.summary_job[1].cancel()
+            self._cancel_title(meeting_id)
             self._clear_summary_error(meeting_id)
             self.store.delete(meeting_id)
             self.assistant.forget(meeting_id)
@@ -992,6 +1003,7 @@ class Meetings:
 
     def _finish_interval(self, outcome, error=""):
         capture = self.capture
+        self._cancel_title(capture.meeting_id)
         if capture.end.is_set():
             if outcome == "interrupted":
                 capture.outcome, capture.error = outcome, error
@@ -1056,12 +1068,12 @@ class Meetings:
                     self.capture.summary = summary
                 self._finish_interval("completed")
             else:
-                self.store.capture_state(meeting_id, "completed")
+                entry = self.store.capture_state(meeting_id, "completed")
                 self.active = None
                 self.overlap_context = None
                 self.speaker_context = ()
-                if summary:
-                    self._summarize_saved_capture(meeting_id, *summary)
+                self._after_capture(entry, summary)
+                self._sync_kick()
 
     def stop_and_generate(self, meeting_id, template):
         self.stop(meeting_id, template)
@@ -1146,6 +1158,8 @@ class Meetings:
         open_session = open_microphone = None
         samples = silence = 0
         last_save = time.monotonic()
+        title_pending = True
+        checked_until = 0
         checkpoint_text = ""
         finalized_segment = None
         speaker_audio = bytearray()
@@ -1864,10 +1878,17 @@ class Meetings:
                         samples >= RATE * block_seconds and silence >= RATE * 0.4
                     ):
                         finish_segment()
-                if start + samples / RATE >= MAX_SECONDS:
+                duration = start + samples / RATE
+                if duration >= MAX_SECONDS:
                     self.interrupt(capture.meeting_id, "capture_limit")
+                if (
+                    title_pending
+                    and duration >= meeting_titles.LIVE_SECONDS
+                    and start > checked_until
+                ):
+                    checked_until = start
+                    title_pending = not self._try_live_title(capture)
                 if time.monotonic() - last_save > 2:
-                    duration = start + samples / RATE
                     with self.lock:
                         self.store.checkpoint(
                             capture.meeting_id,
@@ -1973,6 +1994,7 @@ class Meetings:
 
     def _complete_capture(self, capture, speaker_context, finished, error, recovery):
         with self.lock:
+            self._cancel_title(capture.meeting_id)
             outcome, error = (
                 (capture.outcome, capture.error) if finished else ("interrupted", error)
             )
@@ -2001,8 +2023,8 @@ class Meetings:
                     self.overlap_context = capture.overlap
                 if outcome == "interrupted":
                     self.interrupted_id = capture.meeting_id
-            if outcome == "completed" and capture.summary:
-                self._summarize_saved_capture(capture.meeting_id, *capture.summary)
+            if outcome == "completed":
+                self._after_capture(entry, capture.summary)
             self._sync_kick()
 
     def generate(self, meeting_id, template):
@@ -2015,7 +2037,7 @@ class Meetings:
                 or (self.active and self.active["id"] == meeting_id)
             ):
                 raise MeetingError("summary_busy")
-            meeting = self.store.get(meeting_id)
+            meeting = self.store.get(meeting_id, with_version=True)
             if meeting is None:
                 raise MeetingError("meeting_missing")
             provider = self.summary_provider()
@@ -2023,18 +2045,105 @@ class Meetings:
                 raise MeetingError("summary_setup")
             self._start_summary(meeting, template, provider)
 
-    def _summarize_saved_capture(self, meeting_id, template, provider):
+    def _cancel_title(self, meeting_id):
+        job = self.title_jobs.get(meeting_id)
+        if not job or job.cancelled:
+            return False
+        job.cancel()
+        return True
+
+    def _title_provider(self):
         try:
-            meeting = self.store.get(meeting_id)
+            return self.summary_provider()
+        except (OSError, ValueError):
+            # A missing or unreadable local configuration still allows excerpts.
+            return None
+
+    def _try_live_title(self, capture):
+        """Return False only when another finalized segment may add enough context."""
+        with self.lock:
+            if capture.end.is_set() or self.capture is not capture:
+                return True
+            try:
+                meeting = self.store.get(
+                    capture.meeting_id, before=capture.start, with_version=True
+                )
+                if not meeting or meeting["title_locked"] or meeting["title"].strip():
+                    return True
+                if not meeting_titles.has_live_context(meeting):
+                    return False
+                self._start_title(meeting, self._title_provider())
+            except Exception:
+                # Optional title setup must never interrupt the audio worker.
+                LOG.warning("Could not start a live meeting title")
+            return True
+
+    def _after_capture(self, entry, summary):
+        if not entry:
+            return
+        meeting_id = entry["id"]
+        try:
+            meeting = self.store.get(meeting_id, with_version=True)
             if meeting is None:
                 raise MeetingError("meeting_missing")
-            if meeting["summary"]:
-                raise MeetingError("summary_changed")
-            self._start_summary(meeting, template, provider)
+            if summary:
+                if meeting["summary"]:
+                    raise MeetingError("summary_changed")
+                self._start_summary(meeting, *summary, auto_title=True)
+            elif not meeting["title_locked"]:
+                self._start_title(meeting, self._title_provider())
         except MeetingError as failure:
-            self._summary_failed(meeting_id, str(failure))
+            if summary:
+                self._summary_failed(meeting_id, str(failure))
         except (OSError, sqlite3.Error):
-            self._summary_failed(meeting_id, "meeting_storage_failed")
+            if summary:
+                self._summary_failed(meeting_id, "meeting_storage_failed")
+
+    def _start_title(self, meeting, provider):
+        if meeting["title_locked"] or meeting["status"] not in (
+            "recording",
+            "completed",
+        ):
+            return
+        if not meeting["notes"].strip() and not any(
+            segment["text"].strip() for segment in meeting["segments"]
+        ):
+            return
+        cancel = CancellationToken()
+        self.title_jobs[meeting["id"]] = cancel
+        if provider is None and meeting["status"] == "completed":
+            self._generate_title(meeting, None, cancel)
+            return
+        threading.Thread(
+            target=self._generate_title,
+            args=(meeting, provider, cancel),
+            name="MeetingTitle",
+            daemon=True,
+        ).start()
+
+    def _generate_title(self, meeting, provider, cancel):
+        try:
+            title = meeting_titles.generate_title(meeting, provider, cancel)
+            with self.lock:
+                if not title or title == meeting["title"] or cancel.cancelled:
+                    return
+                if meeting["status"] == "recording":
+                    if not self.store.store_live_title(meeting, title):
+                        return
+                    self.active = {**self.active, "title": title}
+                elif self.store.store_generated(meeting, title=title) is None:
+                    return
+                else:
+                    self._sync_kick()
+                # Both the editor and library refresh on generated text changes.
+                self.summary_revision += 1
+                self.library_revision += 1
+        except (OSError, sqlite3.Error):
+            LOG.warning("Could not save an automatic meeting title")
+        finally:
+            with self.lock:
+                if self.title_jobs.get(meeting["id"]) is cancel:
+                    del self.title_jobs[meeting["id"]]
 
     def _clear_summary_error(self, meeting_id):
         if self.summary_error and self.summary_error["id"] == meeting_id:
@@ -2043,27 +2152,36 @@ class Meetings:
     def _summary_failed(self, meeting_id, code):
         self.summary_error = {"id": meeting_id, "code": code}
 
-    def _start_summary(self, meeting, template, provider):
+    def _start_summary(self, meeting, template, provider, *, auto_title=False):
         meeting_id = meeting["id"]
         if not meeting["segments"] and not meeting["notes"].strip():
             raise MeetingError("summary_empty")
         self._clear_summary_error(meeting_id)
+        # An automatic title must never invalidate a requested summary.
+        if self._cancel_title(meeting_id):
+            auto_title = True
         cancel = CancellationToken()
         self.summary_job = (meeting_id, cancel)
         threading.Thread(
             target=self._generate,
-            args=(meeting, template, provider, cancel),
+            args=(meeting, template, provider, cancel, auto_title),
             name="MeetingSummary",
             daemon=True,
         ).start()
 
-    def _generate(self, meeting, template, provider, cancel):
+    def _generate(self, meeting, template, provider, cancel, auto_title):
         error = ""
         try:
             summary = provider(template, meeting, cancel)
             with self.lock:
                 if not cancel.cancelled:
-                    if self.store.store_summary(meeting, summary):
+                    version = self.store.store_generated(meeting, summary=summary)
+                    if version is not None:
+                        meeting = {
+                            **meeting,
+                            "summary": summary,
+                            "content_version": version,
+                        }
                         self.summary_revision += 1
                         self._sync_kick()
                     else:
@@ -2077,6 +2195,8 @@ class Meetings:
                 if error and not cancel.cancelled:
                     self._summary_failed(meeting["id"], error)
                 self.summary_job = None
+                if auto_title and not cancel.cancelled and error != "summary_changed":
+                    self._start_title(meeting, None if error else provider)
 
     def drain_light_capture_for_quit(self):
         """Stop taking audio and let accepted Light mode packets finish before Quit."""
@@ -2100,6 +2220,8 @@ class Meetings:
         with self.lock:
             if self.summary_job:
                 self.summary_job[1].cancel()
+            for cancel in self.title_jobs.values():
+                cancel.cancel()
             worker = self.capture.worker if self.capture else None
         if worker:
             worker.join(timeout=2)

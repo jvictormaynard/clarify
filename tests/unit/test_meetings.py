@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from clarify.desktop import meeting_overlap, meetings
+from clarify.desktop import meeting_overlap, meeting_titles, meetings
 from clarify.desktop.meeting_source_labels import (
     LOCAL_MICROPHONE,
     SYSTEM_AUDIO,
@@ -1188,6 +1188,7 @@ class MeetingsTests(unittest.TestCase):
         self.wait_for(lambda: self.controller.state()["active"] is None)
         saved = MeetingStore(self.path).get(meeting_id)
         self.assertEqual(saved["status"], "completed")
+        self.assertEqual(saved["title"], "100% complete")
         self.assertEqual(saved["summary"], "")
         self.summarize.assert_not_called()
         self.assertEqual(saved["notes"], "Keep this.")
@@ -1292,6 +1293,235 @@ class MeetingsTests(unittest.TestCase):
                     self.assertEqual(saved["error"], "")
                     self.assertEqual(saved["segments"], [])
 
+    def begin_near_title_threshold(self):
+        meeting_id = self.controller.create()["id"]
+        self.controller.store.checkpoint(
+            meeting_id,
+            0,
+            179.88,
+            (
+                "The design team is reviewing the budget for a new office. "
+                "We need cost estimates for furniture, lighting and air conditioning "
+                "before the finance team meets next Tuesday to approve the plan."
+            ),
+        )
+        self.controller.store.capture_state(meeting_id, "interrupted")
+        admission = self.controller.start(meeting_id, "mic")
+        self.begin_audio(meeting_id)
+        self.wait_for(lambda: self.controller.state()["partial"])
+        self.summarize.assert_not_called()
+        self.controller.feed(
+            meeting_id, base64.b64encode(b"\x11\x22" * (MAX_CHUNK // 2)).decode()
+        )
+        return meeting_id, admission["captureId"]
+
+    def test_live_title_survives_pause_and_is_refined_once_at_stop(self):
+        self.summarize.side_effect = ["Office budget", "Office budget approval"]
+        meeting_id, lease = self.begin_near_title_threshold()
+        self.wait_for(
+            lambda: self.controller.get(meeting_id)["title"] == "Office budget"
+        )
+        self.assertEqual(
+            self.controller.list("Office budget", 0)[0]["title"], "Office budget"
+        )
+        self.controller.pause(meeting_id)
+        self.controller.release_media(lease)
+        self.wait_for(lambda: self.controller.get(meeting_id)["status"] == "paused")
+        admission = self.controller.resume(meeting_id)
+        self.begin_audio(meeting_id)
+        self.wait_for(lambda: self.controller.state()["partial"])
+        self.controller.stop(meeting_id)
+        self.controller.release_media(admission["captureId"])
+        self.wait_for(
+            lambda: self.controller.get(meeting_id)["title"] == "Office budget approval"
+        )
+        first, final = self.summarize.call_args_list
+        self.assertEqual(first.args[1]["status"], "recording")
+        self.assertEqual(final.args[1]["status"], "completed")
+        self.assertEqual(final.args[1]["title"], "Office budget")
+        self.assertGreater(
+            len(final.args[1]["segments"]), len(first.args[1]["segments"])
+        )
+
+    def test_clearing_live_title_disables_final_generation(self):
+        self.summarize.return_value = "Office budget"
+        meeting_id, lease = self.begin_near_title_threshold()
+        self.wait_for(lambda: self.controller.get(meeting_id)["title"])
+        self.controller.save(meeting_id, {"title": ""})
+        self.controller.stop(meeting_id)
+        self.controller.release_media(lease)
+        self.wait_for(
+            lambda: (
+                self.controller.state()["active"] is None
+                and not self.controller.title_jobs
+            )
+        )
+        self.summarize.assert_called_once()
+        self.assertEqual(self.controller.get(meeting_id)["title"], "")
+
+    def test_final_title_wins_when_live_provider_ignores_cancellation(self):
+        ready, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        worker = None
+
+        def generate(template, meeting, cancel):
+            nonlocal worker
+            if meeting["status"] == "recording":
+                worker = threading.current_thread()
+                ready.set()
+                release.wait(3)
+                return "Late title"
+            return "Final title"
+
+        self.summarize.side_effect = generate
+        meeting_id, lease = self.begin_near_title_threshold()
+        self.assertTrue(ready.wait(2))
+        token = self.summarize.call_args.args[2]
+        self.controller.stop(meeting_id)
+        self.controller.release_media(lease)
+        self.assertTrue(token.cancelled)
+        self.wait_for(lambda: self.controller.get(meeting_id)["title"] == "Final title")
+        release.set()
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.controller.get(meeting_id)["title"], "Final title")
+
+    def test_audio_checks_alone_are_not_enough_for_a_live_title(self):
+        meeting = {"segments": [{"text": "Hello everyone! Can you hear me? " * 10}]}
+        self.assertFalse(meeting_titles.has_live_context(meeting))
+
+    def test_audio_checks_alone_cannot_invent_a_topic_at_stop(self):
+        self.summarize.return_value = "Project Phoenix Status Update"
+        meeting_id = self.controller.create()["id"]
+        admission = self.controller.start(meeting_id, "mic")
+        self.begin_audio(meeting_id)
+        with patch.object(
+            FakeLive,
+            "finish",
+            return_value=LiveResult(
+                "Hello everyone! Can you hear me? Okay.", "", True, 0.08
+            ),
+        ):
+            self.controller.stop(meeting_id)
+            self.controller.release_media(admission["captureId"])
+            self.wait_for(
+                lambda: (
+                    self.controller.state()["active"] is None
+                    and not self.controller.title_jobs
+                )
+            )
+        self.summarize.assert_not_called()
+        self.assertEqual(self.controller.get(meeting_id)["title"], "")
+
+    def test_model_failure_skips_connection_checks_and_greetings(self):
+        for opening in ("Guten Morgen!", "Sorry the connection is really bad."):
+            with self.subTest(opening=opening):
+                meeting = {
+                    "title": "",
+                    "notes": "",
+                    "segments": [{"text": opening + " Checkout redesign."}],
+                }
+                title = meeting_titles.generate_title(
+                    meeting, Mock(side_effect=TimeoutError), CancellationToken()
+                )
+                self.assertEqual(title, "Checkout redesign")
+
+    def test_model_setup_failure_keeps_an_excerpt_after_paused_stop(self):
+        meeting_id = self.controller.create()["id"]
+        self.controller.save(meeting_id, {"notes": "Quarterly planning"})
+        self.controller.active = self.controller.store.capture_state(
+            meeting_id, "paused"
+        )
+        with patch.object(self.controller, "summary_provider", side_effect=OSError):
+            self.controller.stop(meeting_id)
+        self.assertEqual(self.controller.get(meeting_id)["title"], "Quarterly planning")
+
+    def test_stop_names_untitled_meeting_from_final_transcript(self):
+        meeting_id = self.controller.create()["id"]
+        self.summarize.return_value = '  # "Revisão do orçamento"  '
+        admission = self.controller.start(meeting_id, "mic")
+        self.begin_audio(meeting_id)
+        self.controller.stop(meeting_id)
+        self.controller.release_media(admission["captureId"])
+        self.wait_for(lambda: self.controller.get(meeting_id)["title"])
+        template, source, _ = self.summarize.call_args.args
+        self.assertEqual(template, "title")
+        self.assertEqual(source["status"], "completed")
+        self.assertEqual(source["segments"][0]["text"], "A decision.")
+        saved = self.controller.get(meeting_id)
+        self.assertEqual(saved["title"], "Revisão do orçamento")
+        self.assertEqual(saved["summary"], "")
+        self.assertEqual(self.controller.list("orçamento", 0)[0]["id"], meeting_id)
+        self.assertIsNone(self.controller.state()["summaryError"])
+
+    def test_stop_from_pause_uses_notes_for_title_without_a_local_model(self):
+        meeting_id = self.controller.create()["id"]
+        self.controller.summary_provider = lambda: None
+        self.controller.save(meeting_id, {"notes": "## Release schedule\n- Friday"})
+        admission = self.controller.start(meeting_id, "mic")
+        self.begin_audio(meeting_id)
+        self.controller.pause(meeting_id)
+        self.controller.release_media(admission["captureId"])
+        self.wait_for(lambda: self.controller.get(meeting_id)["status"] == "paused")
+        self.assertEqual(self.controller.get(meeting_id)["title"], "")
+        self.controller.stop(meeting_id)
+        self.assertEqual(self.controller.get(meeting_id)["title"], "Release schedule")
+
+    def test_title_does_not_return_after_user_renames_then_clears_it(self):
+        started, release = threading.Event(), threading.Event()
+
+        def late_title(*_):
+            started.set()
+            release.wait(2)
+            return "Outdated title"
+
+        self.summarize.side_effect = late_title
+        meeting_id = self.controller.create()["id"]
+        admission = self.controller.start(meeting_id, "mic")
+        self.begin_audio(meeting_id)
+        self.controller.stop(meeting_id)
+        self.controller.release_media(admission["captureId"])
+        self.assertTrue(started.wait(2))
+        self.controller.save(meeting_id, {"title": "My title"})
+        self.controller.save(meeting_id, {"title": ""})
+        release.set()
+        self.wait_for(lambda: not self.controller.title_jobs)
+        self.assertEqual(self.controller.get(meeting_id)["title"], "")
+
+    def test_stop_and_generate_names_meeting_without_changing_summary(self):
+        meeting_id = self.controller.create()["id"]
+        self.summarize.side_effect = ["## Decisions\n\nApproved.", "Budget review"]
+        admission = self.controller.start(meeting_id, "mic")
+        self.begin_audio(meeting_id)
+        self.controller.stop_and_generate(meeting_id, "brief")
+        self.controller.release_media(admission["captureId"])
+        self.wait_for(lambda: self.controller.get(meeting_id)["title"])
+        saved = self.controller.get(meeting_id)
+        self.assertEqual(saved["title"], "Budget review")
+        self.assertEqual(saved["summary"], "## Decisions\n\nApproved.")
+        self.assertIsNone(self.controller.state()["summaryError"])
+
+    def test_bad_title_response_skips_greetings_and_keeps_the_topic(self):
+        self.summarize.return_value = "Here are titles:\n1. A\n2. B"
+        meeting_id = self.controller.create()["id"]
+        admission = self.controller.start(meeting_id, "mic")
+        self.begin_audio(meeting_id)
+        self.controller.pause(meeting_id)
+        self.controller.release_media(admission["captureId"])
+        self.wait_for(lambda: self.controller.get(meeting_id)["status"] == "paused")
+        self.controller.store.checkpoint(
+            meeting_id,
+            0,
+            10,
+            "Hello everyone! Can you hear me? Budget planning for May.",
+        )
+        self.controller.stop(meeting_id)
+        self.wait_for(lambda: self.controller.get(meeting_id)["title"])
+        self.assertEqual(
+            self.controller.get(meeting_id)["title"], "Budget planning for May"
+        )
+        self.assertIsNone(self.controller.state()["summaryError"])
+
     def test_summary_does_not_overwrite_a_later_edit(self):
         ready, release = threading.Event(), threading.Event()
 
@@ -1368,6 +1598,7 @@ class MeetingsTests(unittest.TestCase):
                 )
                 saved = MeetingStore(self.path).get(meeting_id)
                 self.assertEqual(saved["status"], "completed")
+                self.assertEqual(saved["title"], "Keep this")
                 self.assertEqual(saved["notes"], "Keep this.")
                 self.assertEqual(saved["summary"], "")
                 self.assertTrue(saved["segments"])
@@ -1444,3 +1675,17 @@ class MeetingsTests(unittest.TestCase):
         self.assertIn("Signed off.", request.source_message)
         self.assertEqual(connection.base_url, "http://127.0.0.1:11434/v1")
         self.assertEqual(connection.api_key, "")
+        meeting = {
+            "title": "",
+            "notes": "Release plan",
+            "segments": [{"text": "Opening" + " a" * 8000 + "Final decision"}],
+        }
+        with patch.object(meetings, "OpenAICompatibleAdapter", return_value=adapter):
+            configured_summary(None, local)("title", meeting, cancel)
+        request, connection = calls[-1]
+        self.assertEqual(connection.base_url, "http://127.0.0.1:11434/v1")
+        self.assertEqual(connection.api_key, "")
+        self.assertIn("Release plan", request.source_message)
+        self.assertIn("Opening", request.source_message)
+        self.assertIn("Final decision", request.source_message)
+        self.assertLess(len(request.source_message), 9000)

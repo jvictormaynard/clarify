@@ -10,9 +10,9 @@ import uuid
 
 
 ACTIVE = ("starting", "recording", "paused", "finalizing")
-# Version 1 adds the meeting assistant tables. A database from a newer
-# release opens read-only, so this release cannot damage what it cannot read.
-SCHEMA_VERSION = 1
+# Version 1 added the assistant tables. Version 2 remembers manual title edits.
+# A database from a newer release opens read-only.
+SCHEMA_VERSION = 2
 # The assistant chat stays on this computer. These tables have no sync
 # triggers, and a received document never replaces them.
 ASSISTANT_SCHEMA = """
@@ -199,10 +199,13 @@ class MeetingReader:
         before=float("inf"),
         overlap=None,
         include_transcript=True,
+        with_version=False,
     ):
         with closing(self._connect()) as db:
             extra, visible = self._visibility(db)
             columns = COLUMNS + extra + (", notes, summary" if detail else "")
+            if with_version:
+                columns += ", content_version, title_locked"
             # Read the metadata and segment set from the same transaction.
             db.execute("BEGIN")
             row = self.entry(
@@ -299,6 +302,13 @@ class MeetingStore(MeetingReader):
                     "ALTER TABLE meeting_segments ADD COLUMN speaker_turns TEXT NOT NULL DEFAULT ''"
                 )
             present = {row[1] for row in db.execute("PRAGMA table_info(meetings)")}
+            if "title_locked" not in present:
+                # Older databases cannot distinguish typed and generated titles.
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "ALTER TABLE meetings ADD COLUMN title_locked INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execute("UPDATE meetings SET title_locked = 1 WHERE title <> ''")
             for name, definition in SYNC_FIELDS.items():
                 if name not in present:
                     db.execute(f"ALTER TABLE meetings ADD COLUMN {name} {definition}")
@@ -443,6 +453,8 @@ class MeetingStore(MeetingReader):
     def save(self, meeting_id, patch):
         # Only the coordinator's validated editable columns reach this statement.
         fields = ", ".join(f"{key} = ?" for key in patch)
+        if "title" in patch:
+            fields += ", title_locked = 1"
         with closing(self.connect()) as db, db:
             return (
                 db.execute(
@@ -561,23 +573,49 @@ class MeetingStore(MeetingReader):
                     (meeting_id, speaker),
                 )
 
-    def store_summary(self, meeting, summary):
-        with closing(self.connect()) as db, db:
+    def store_live_title(self, meeting, title):
+        # New audio advances content_version every few seconds. The recording
+        # owns the finalized prefix. Only an unchanged, untitled input qualifies.
+        with closing(self.connect(timeout=0.05)) as db, db:
             return (
                 db.execute(
-                    """UPDATE meetings SET summary = ?, updated_at = ?
-                   WHERE id = ? AND title = ? AND notes = ? AND summary = ?""",
+                    f"""UPDATE meetings SET title = ?, updated_at = ?
+                    WHERE id = ? AND status = 'recording' AND title_locked = 0
+                    AND title = ? AND notes = ? AND {VISIBLE}""",
                     (
-                        summary,
+                        title,
                         now_ms(),
                         meeting["id"],
                         meeting["title"],
                         meeting["notes"],
-                        meeting["summary"],
                     ),
                 ).rowcount
                 == 1
             )
+
+    def store_generated(self, meeting, *, title=None, summary=None):
+        """Publish only against the exact input revision and return the new one."""
+        with closing(self.connect()) as db, db:
+            updated = db.execute(
+                f"""UPDATE meetings SET title = coalesce(?, title),
+                    summary = coalesce(?, summary), updated_at = ?
+                    WHERE id = ? AND content_version = ? AND {VISIBLE}
+                    AND (? IS NULL OR title_locked = 0)""",
+                (
+                    title,
+                    summary,
+                    now_ms(),
+                    meeting["id"],
+                    meeting["content_version"],
+                    title,
+                ),
+            )
+            if not updated.rowcount:
+                return None
+            # The sync trigger increments the version after the update.
+            return db.execute(
+                "SELECT content_version FROM meetings WHERE id = ?", (meeting["id"],)
+            ).fetchone()[0]
 
     def delete(self, meeting_id):
         with closing(self.connect()) as db, db:
@@ -698,6 +736,7 @@ class MeetingStore(MeetingReader):
         document = {
             "v": 1,
             "title": row["title"],
+            "titleLocked": bool(row["title_locked"]),
             "notes": row["notes"],
             "summary": row["summary"],
             "createdAt": row["created_at"],
@@ -766,11 +805,12 @@ class MeetingStore(MeetingReader):
             ).fetchone():
                 return False
             db.execute(
-                """INSERT INTO meetings(id, title, notes, summary, created_at,
+                """INSERT INTO meetings(id, title, title_locked, notes, summary, created_at,
                        updated_at, started_at, duration, status, source, error,
                        origin, sync_owner)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'remote', ?)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'remote', ?)
                    ON CONFLICT(id) DO UPDATE SET title = excluded.title,
+                       title_locked = max(meetings.title_locked, excluded.title_locked),
                        notes = excluded.notes, summary = excluded.summary,
                        created_at = excluded.created_at,
                        updated_at = excluded.updated_at,
@@ -780,6 +820,7 @@ class MeetingStore(MeetingReader):
                 (
                     meeting_id,
                     document["title"],
+                    document["titleLocked"],
                     document["notes"],
                     document["summary"],
                     document["createdAt"],
