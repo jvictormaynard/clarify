@@ -137,7 +137,11 @@ try:
         create_runtime_repositories,
     )
     from .macos_hotkeys import MacGlobalHotkeyBackend, default_hotkeys  # noqa: E402
-    from .qt_shell import QtSingleInstanceGuard, WindowsGlobalHotkeyBackend  # noqa: E402
+    from .qt_shell import (  # noqa: E402
+        QtSingleInstanceGuard,
+        WindowCaptureProtection,
+        WindowsGlobalHotkeyBackend,
+    )
     from .recording_shortcut import RecordingShortcut  # noqa: E402
 except ImportError:  # PyInstaller analyzes this file as a standalone entry point.
     from qml_audio_batch import QmlAudioFileImportController  # noqa: E402
@@ -163,7 +167,11 @@ except ImportError:  # PyInstaller analyzes this file as a standalone entry poin
         create_runtime_repositories,
     )
     from macos_hotkeys import MacGlobalHotkeyBackend, default_hotkeys  # noqa: E402
-    from qt_shell import QtSingleInstanceGuard, WindowsGlobalHotkeyBackend  # noqa: E402
+    from qt_shell import (  # noqa: E402
+        QtSingleInstanceGuard,
+        WindowCaptureProtection,
+        WindowsGlobalHotkeyBackend,
+    )
     from recording_shortcut import RecordingShortcut  # noqa: E402
 
 
@@ -374,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
     # controls deterministic so the QML palette owns every interaction state.
     QQuickStyle.setStyle("Basic")
     app = QApplication(sys.argv[:1])
+    if app.platformName() in {"windows", "cocoa"}:
+        app.installEventFilter(WindowCaptureProtection(app))
     app.setApplicationName("Clarify")
     app.setOrganizationName("Clarify")
     try:

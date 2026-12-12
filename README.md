@@ -339,6 +339,17 @@ text, HTML, RTF, and DIB image clipboard formats after a short bounded delay.
 If focus, paste confirmation, or clipboard ownership is lost, the generated
 result remains available for manual paste and the newer clipboard contents win.
 
+### Screen sharing
+
+To read meeting notes or a transcript while you present, share only the
+presentation window or browser tab. Check the preview before you start.
+
+On Windows and macOS, Clarify asks the system to exclude its windows from
+screen capture. **A full-screen share can still show Clarify.** Apps that use
+ScreenCaptureKit on macOS can capture these windows. On Windows, protection
+depends on how the app captures the screen. System menus, tray icons, file
+pickers, and text you paste into a shared app can also appear.
+
 ## Providers and workflow routes
 
 Open **Settings → Modelos e serviços** to configure a cloud provider, base URL, and

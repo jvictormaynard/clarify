@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import logging
 import sys
 import tempfile
 import threading
@@ -21,6 +22,7 @@ from typing import Any, Protocol
 
 from PySide6.QtCore import (
     QAbstractNativeEventFilter,
+    QEvent,
     QLockFile,
     QObject,
     QTimer,
@@ -28,7 +30,7 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-
+from PySide6.QtGui import QGuiApplication, QPlatformSurfaceEvent, QWindow
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from hotkey_config import HotkeyAction, HotkeyDefinition, HotkeySettings
@@ -53,6 +55,42 @@ ACTIVATION_EVENT_NAME = r"Local\Clarify.ShowExisting.v1"
 _WINDOWS_NATIVE_EVENT_TYPES = frozenset(
     {"windows_generic_MSG", "windows_dispatcher_MSG"}
 )
+
+
+class WindowCaptureProtection(QObject):
+    """Request capture exclusion for Qt windows before their first frame."""
+
+    def eventFilter(self, watched, event):
+        # A window can acquire a new native handle during its lifetime.
+        if (
+            event.type() == QEvent.Type.PlatformSurface
+            and isinstance(watched, QWindow)
+            and watched.isTopLevel()
+            and event.surfaceEventType() == QPlatformSurfaceEvent.SurfaceCreated
+        ):
+            try:
+                self.protect(int(watched.winId()))
+            except Exception:
+                logging.getLogger(__name__).exception("Could not protect a Qt window")
+        return False
+
+    def protect(self, handle: int) -> None:
+        platform = QGuiApplication.platformName()
+        if platform == "windows":
+            exclude = ctypes.WinDLL(
+                "user32", use_last_error=True
+            ).SetWindowDisplayAffinity
+            exclude.argtypes = (wintypes.HWND, wintypes.DWORD)
+            exclude.restype = wintypes.BOOL
+            if not exclude(handle, 0x11):  # WDA_EXCLUDEFROMCAPTURE
+                raise ctypes.WinError(ctypes.get_last_error())
+        elif platform == "cocoa":
+            import AppKit
+            import objc
+
+            # Qt returns an NSView on macOS. ScreenCaptureKit can ignore this request.
+            view = objc.objc_object(c_void_p=handle)
+            view.window().setSharingType_(AppKit.NSWindowSharingNone)
 
 
 class QtShellError(RuntimeError):
