@@ -143,6 +143,29 @@ class FailingHotkeys(FakeHotkeys):
 
 
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is an optional QML dependency")
+class WindowProtectionTests(unittest.TestCase):
+    def test_protects_each_top_level_handle_before_show_and_after_recreation(self):
+        from PySide6.QtGui import QWindow
+        from clarify.desktop.qt_shell import WindowCaptureProtection
+
+        app = QApplication.instance() or QApplication([])
+        window = QWindow()
+        child = QWindow(window)
+        protection = WindowCaptureProtection()
+        app.installEventFilter(protection)
+        self.addCleanup(app.removeEventFilter, protection)
+        self.addCleanup(window.destroy)
+        with patch.object(protection, "protect") as protect:
+            for attempt in (1, 2):
+                window.create()
+                child.create()
+                self.assertFalse(window.isVisible())
+                self.assertEqual(protect.call_count, attempt)
+                protect.assert_called_with(int(window.winId()))
+                window.destroy()
+
+
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is an optional QML dependency")
 class QtSingleInstanceGuardTests(unittest.TestCase):
     def setUp(self):
         FakeLock.locks.clear()
