@@ -1,6 +1,6 @@
 # Clarify privacy notice
 
-Source notice updated: 16 November 2026. Deployment of this source is a separate step.
+Source notice updated: 13 December 2026. Deployment of this source is a separate step.
 
 Clarify is an open-source app maintained by João Victor Maynard Mota. This
 notice describes the optional account service at `clarify-api.victormaynard.com`
@@ -136,10 +136,22 @@ can prevent either copy from being saved.
 
 Desktop Meetings transcribes microphone audio on your computer. When you select
 system audio, it also transcribes sound from apps on Windows and macOS 14.2 or
-later. On macOS, Clarify requests system audio access and captures only audio.
+later. On macOS, the system audio permission covers audio only.
 Clarify does not save meeting audio. It saves titles, notes, transcripts and
 summaries in the local profile. You can delete them from Meetings. Meetings
 sync when you sign in to a Clarify account.
+
+The meeting assistant uses the transcript, notes and earlier chat. You can turn
+on **Include a screenshot** for a saved prompt with a shortcut. It is
+off by default. Each time you use that shortcut while recording or paused,
+Clarify captures the display under the pointer and excludes its own windows.
+The image can include private details from other apps. Typed questions and
+clicks on saved prompts do not capture the screen.
+
+A local assistant processes the image on this computer. For a cloud assistant,
+Clarify asks for permission before it first sends screenshots to that service.
+The selected provider receives the image with the question. Clarify does not
+save or sync the image. The saved answer can include details from the image.
 
 If you leave the title blank, Clarify can add a title after about three minutes
 of recording. It waits until the transcript has enough text. When you stop

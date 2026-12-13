@@ -428,12 +428,12 @@ class MeetingStore(MeetingReader):
                 ).fetchone()
             )
 
-    def consent_assistant(self, route):
+    def consent_assistant(self, *routes):
         with closing(self.connect()) as db, db:
-            db.execute(
+            db.executemany(
                 """INSERT OR IGNORE INTO meeting_assistant_consent(route, created_at)
                    VALUES (?, ?)""",
-                (route, now_ms()),
+                [(route, now_ms()) for route in routes],
             )
 
     def _connect(self):

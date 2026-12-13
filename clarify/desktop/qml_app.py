@@ -897,9 +897,11 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         from .meeting_assistant import configured_assistant
+        from .meeting_screen import capture_screen
         from .meetings import Meetings, MODEL_ID, configured_summary
     except ImportError:
         from meeting_assistant import configured_assistant
+        from meeting_screen import capture_screen
         from meetings import Meetings, MODEL_ID, configured_summary
 
     config_path = Path(repositories.config.path)
@@ -988,6 +990,16 @@ def main(argv: list[str] | None = None) -> int:
     web_settings = ElectronDesktopProcess(
         settings, bridge, status_pill, desktop_unavailable, app, app, meetings=meetings
     )
+
+    def set_screen_capture():
+        # Read QProcess on its owning thread, including after a shell restart.
+        pid = int(web_settings.process.processId())
+        meetings.assistant.capture_screen = (
+            partial(capture_screen, pid) if pid else None
+        )
+
+    web_settings.process.started.connect(set_screen_capture)
+    web_settings.process.finished.connect(set_screen_capture)
 
     def refresh_meeting_shortcuts():
         # Register the prompt shortcuts when a meeting starts or the saved

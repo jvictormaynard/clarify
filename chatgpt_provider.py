@@ -1,7 +1,8 @@
-"""Text-only Responses adapter for the user's authorized ChatGPT plan."""
+"""Responses adapter for the user's authorized ChatGPT plan."""
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from collections.abc import Mapping
@@ -213,10 +214,20 @@ class ChatGPTPlanAdapter(ProviderAdapter):
         credential = self._session_call(session.credential, cancel_token=cancel_token)
         if not connection.account_id or connection.account_id != credential.account_id:
             raise InvalidModelError(provider="chatgpt", operation="text_generation")
+        content = request.source_message
+        if image := getattr(request, "image_jpeg", None):
+            encoded = base64.b64encode(image).decode("ascii")
+            content = [
+                {"type": "input_text", "text": request.source_message},
+                {
+                    "type": "input_image",
+                    "image_url": f"data:image/jpeg;base64,{encoded}",
+                },
+            ]
         body = {
             "model": model,
             "instructions": request.instruction,
-            "input": [{"role": "user", "content": request.source_message}],
+            "input": [{"role": "user", "content": content}],
             "store": False,
             "stream": True,
         }

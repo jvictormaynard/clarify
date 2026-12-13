@@ -529,7 +529,8 @@ async function startHost(
       (['assistantAsk', 'assistantHistory', 'assistantPrompt'].includes(method) && args[0] === active)
       || (method === 'assistantDismiss' && args.length === 0)
       || (method === 'assistantStop' && args.length === 1 && args[0] === assistant?.job?.requestId)
-      || (method === 'assistantConsent' && args.length === 1 && args[0] === assistant?.route?.key)
+      || (method === 'assistantConsent' && args.length === 1 && (args[0] === assistant?.route?.key
+        || (assistant?.notice?.code === 'assistant_screen_consent' && args[0] === `screen|${assistant.route?.key}`)))
       || (method === 'copy' && args.length === 1));
     if (!pillPreference && !pillAssistant && (surface === 'pill') !== (channel === 'workflow')) throw new Error('Invalid renderer channel');
     if (surface === 'meeting' && channel !== 'meetings') throw new Error('Invalid renderer channel');

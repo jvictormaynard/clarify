@@ -234,6 +234,105 @@ class MeetingAssistantTests(unittest.TestCase):
             "meeting_prompt_missing",
         )
 
+    def screen_shortcut(self, capture):
+        from meeting_prompts import parse_prompts
+
+        prompts = parse_prompts(
+            [
+                {
+                    "id": "next",
+                    "text": "Answer the question",
+                    "shortcut": "Ctrl+Shift+N",
+                    "includeScreen": True,
+                }
+            ]
+        )
+        assistant = self.controller.assistant
+        assistant.prompts = lambda: (prompts, "en")
+        assistant.capture_screen = capture
+        self.controller.active = {
+            "id": self.meeting,
+            "status": "paused",
+            "duration": 60,
+        }
+        self.addCleanup(setattr, self.controller, "active", None)
+        return assistant
+
+    def test_screen_requires_its_own_consent_and_never_enters_history(self):
+        stream = Stream()
+        self.route = route(stream)
+        images = [b"private frame"]
+        assistant = self.screen_shortcut(lambda cancel: images.pop())
+        self.call("assistantConsent", self.route.key)
+        assistant.shortcut("next")
+        self.assertEqual(assistant.notice["code"], "assistant_screen_consent")
+        self.assertEqual(images, [b"private frame"])
+        self.assertEqual(stream.requests, [])
+        self.call("assistantConsent", "screen|" + self.route.key)
+        self.assertIsNone(assistant.notice)
+        self.assertEqual(images, [b"private frame"])
+        self.call("save", self.meeting, {"notes": "Agenda"})
+        assistant.shortcut("next")
+        self.wait_for(lambda: self.job()["status"] == "done")
+        self.assertEqual(stream.requests[0].image_jpeg, b"private frame")
+        self.assertIn("Agenda", stream.requests[0].source_message)
+        self.assertNotIn("private frame", repr(stream.requests[0]))
+        self.assertNotIn("private frame", str(self.usage))
+        self.assertNotIn(
+            "private frame", str(self.call("assistantHistory", self.meeting))
+        )
+        self.call("assistantPrompt", self.meeting, "next")
+        self.wait_for(lambda: self.job()["status"] == "done")
+        self.assertIsNone(stream.requests[1].image_jpeg)
+
+    def test_screen_goes_only_to_the_final_answer_and_never_to_a_changed_route(self):
+        stream = Stream()
+        self.route = replace(route(stream, local=True), context_tokens=7500)
+        self.long_meeting()
+        assistant = self.screen_shortcut(lambda cancel: b"frame")
+        assistant.shortcut("next")
+        self.wait_for(lambda: self.job()["status"] == "done")
+        self.assertGreater(len(stream.requests), 1)
+        self.assertTrue(all(r.image_jpeg is None for r in stream.requests[:-1]))
+        self.assertEqual(stream.requests[-1].image_jpeg, b"frame")
+        self.assertIn("Line 399", stream.requests[-1].source_message)
+
+        def changed(cancel):
+            self.route = route(stream)
+            return b"stale"
+
+        assistant.capture_screen = changed
+        count = len(stream.requests)
+        assistant.shortcut("next")
+        self.wait_for(lambda: self.job()["status"] != "streaming")
+        self.assertEqual(self.job()["error"], "assistant_route_changed")
+        self.assertEqual(len(stream.requests), count)
+
+    def test_failed_or_superseded_capture_never_sends_a_request(self):
+        stream = Stream()
+        self.route = route(stream, local=True)
+        assistant = self.screen_shortcut(lambda cancel: None)
+        assistant.shortcut("next")
+        self.wait_for(lambda: self.job()["status"] != "streaming")
+        self.assertEqual(self.job()["error"], "assistant_screen_failed")
+        self.assertEqual(self.usage, [])
+        started, released = threading.Event(), threading.Event()
+
+        def capture(cancel):
+            started.set()
+            cancel.wait(2)
+            released.set()
+            return b"late frame"
+
+        assistant.capture_screen = capture
+        assistant.shortcut("next")
+        self.assertTrue(started.wait(1))
+        self.call("assistantAsk", self.meeting, "New question")
+        self.assertTrue(released.wait(1))
+        self.wait_for(lambda: self.job()["status"] == "done")
+        self.assertEqual([r.text for r in stream.requests], ["New question"])
+        self.assertEqual(len(self.usage), 1)
+
     def test_a_shortcut_that_cannot_ask_leaves_a_notice_for_the_pill(self):
         from meeting_prompts import DEFAULT_PROMPTS
 
@@ -448,6 +547,26 @@ class MeetingAssistantTests(unittest.TestCase):
             store.save(self.meeting, {"title": "Changed"})
 
 
+class ScreenFilterTests(unittest.TestCase):
+    def test_only_other_apps_reach_the_mac_compositor(self):
+        from clarify.desktop.meeting_screen import _other_apps
+
+        def app(pid, bundle=""):
+            return SimpleNamespace(
+                processID=lambda: pid, bundleIdentifier=lambda: bundle
+            )
+
+        slide = app(5, "example.slides")
+        apps = [
+            app(1),
+            app(2, "com.github.Electron"),
+            app(3, "com.clarify.desktop"),
+            app(4, "com.clarify.desktop.presentation.helper"),
+            slide,
+        ]
+        self.assertEqual(_other_apps(apps, {1, 2}), [slide])
+
+
 class PromptTests(unittest.TestCase):
     def test_interview_question_can_use_knowledge_outside_the_transcript(self):
         instruction, message = build_prompt(
@@ -516,12 +635,27 @@ class RouteTests(unittest.TestCase):
             config, build_provider_registry(http, chatgpt_session=Session())
         )
         result = route.generate(
-            RewriteRequest("Question", route.model_id, "auto", "Answer.", "Question"),
+            RewriteRequest(
+                "Question",
+                route.model_id,
+                "auto",
+                "Answer.",
+                "Question",
+                image_jpeg=b"abc",
+            ),
             lambda _delta: None,
             CancellationToken(),
         )
         self.assertEqual(result.text, "Meeting answer.")
-        self.assertEqual(http.calls[0][2]["json"]["service_tier"], "ultrafast")
+        body = http.calls[0][2]["json"]
+        self.assertEqual(body["service_tier"], "ultrafast")
+        self.assertEqual(
+            body["input"][0]["content"],
+            [
+                {"type": "input_text", "text": "Question"},
+                {"type": "input_image", "image_url": "data:image/jpeg;base64,YWJj"},
+            ],
+        )
 
     def test_default_is_the_local_summary_route_and_a_chosen_route_has_no_fallback(
         self,
@@ -646,7 +780,9 @@ class GeminiStreamTests(unittest.TestCase):
         adapter = GeminiAdapter(metadata, SimpleNamespace(request=request))
         pieces = []
         result = adapter.stream_text(
-            RewriteRequest("q", "gemini-2.5-flash", "auto", "system", "user"),
+            RewriteRequest(
+                "q", "gemini-2.5-flash", "auto", "system", "user", image_jpeg=b"abc"
+            ),
             ProviderConnection(
                 "key", "https://generativelanguage.googleapis.com/v1beta"
             ),
@@ -659,6 +795,13 @@ class GeminiStreamTests(unittest.TestCase):
             sent[0][0].endswith("models/gemini-2.5-flash:streamGenerateContent?alt=sse")
         )
         self.assertTrue(sent[0][1]["stream"])
+        self.assertEqual(
+            sent[0][1]["json"]["contents"][0]["parts"],
+            [
+                {"text": "user"},
+                {"inlineData": {"mimeType": "image/jpeg", "data": "YWJj"}},
+            ],
+        )
         self.assertTrue(response.closed.is_set())
 
 
@@ -693,7 +836,7 @@ class StreamTextTests(unittest.TestCase):
         adapter = self.adapter(response)
         pieces = []
         result = adapter.stream_text(
-            RewriteRequest("q", "gpt", "auto", "system", "user"),
+            RewriteRequest("q", "gpt", "auto", "system", "user", image_jpeg=b"abc"),
             ProviderConnection("sk-test", "https://api.openai.com/v1"),
             pieces.append,
             CancellationToken(),
@@ -705,6 +848,16 @@ class StreamTextTests(unittest.TestCase):
         self.assertTrue(url.endswith("/v1/chat/completions"))
         self.assertTrue(kwargs["stream"])
         self.assertTrue(kwargs["json"]["stream"])
+        self.assertEqual(
+            kwargs["json"]["messages"][1]["content"],
+            [
+                {"type": "text", "text": "user"},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": "data:image/jpeg;base64,YWJj"},
+                },
+            ],
+        )
 
     def test_stop_closes_a_waiting_stream(self):
         response = StreamResponse(

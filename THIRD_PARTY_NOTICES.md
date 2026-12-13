@@ -61,8 +61,8 @@ the portable package.
 ## Bundled in the macOS app
 
 The Apple Silicon app uses the Python, Qt, Electron, and Settings components
-listed above. It also includes PyObjC (MIT) for native Accessibility and pasteboard
-access, and PortAudio (MIT) for Core Audio input. The PortAudio copyright and
+listed above. It also includes PyObjC (MIT) for native Accessibility, pasteboard
+access and screen capture, and PortAudio (MIT) for Core Audio input. The PortAudio copyright and
 license text are available with the app and in the repository.
 [PortAudio license](licenses/portaudio-MIT.txt)
 

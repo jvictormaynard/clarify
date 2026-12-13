@@ -2,6 +2,7 @@
 
 pyobjc-framework-Cocoa>=12,<13
 pyobjc-framework-Quartz>=12,<13
+pyobjc-framework-ScreenCaptureKit>=12,<13
 
 # CPU runtime for optional post-stop meeting overlap recovery.
 numpy==2.3.5

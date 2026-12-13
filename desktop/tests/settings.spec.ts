@@ -56,7 +56,7 @@ settingsScenario({ locale: "en" }, () => {
     await expect(create).toBeFocused();
   });
 
-  test("saved meeting prompts save at once, record a shortcut and refuse a taken one", async ({ page }) => {
+  test("saved meeting prompts save at once, record a shortcut and refuse a taken one", async ({ page }, testInfo) => {
     await page.evaluate(() => {
       const desktop = window.clarifyDesktop!;
       desktop.separateMeetingWindow = true;
@@ -87,22 +87,48 @@ settingsScenario({ locale: "en" }, () => {
     await section.getByRole("button", { name: "Edit prompt: What should I say next?" }).click();
     const dialog = page.getByRole("dialog", { name: "Edit prompt" });
     await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveAttribute("placeholder", "What should I say next?");
+    const screen = dialog.getByRole("switch", { name: "Include a screenshot" });
+    await expect(screen).toBeDisabled();
     await dialog.getByRole("button", { name: "Set shortcut" }).click();
     const capture = dialog.getByRole("textbox", { name: "Shortcut" });
     await expect(capture).toBeFocused();
     await page.keyboard.press("Control+Shift+N");
     await expect(dialog.getByRole("button", { name: "Remove shortcut" })).toBeVisible();
+    await expect(screen).not.toBeChecked();
+    await screen.press("Space");
+    await expect(screen).toBeChecked();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toBeHidden();
     await expect(section.getByRole("button", { name: /Shortcut: Ctrl\+Shift\+N/ })).toBeVisible();
+
+    await section.getByRole("button", { name: /Shortcut: Ctrl\+Shift\+N/ }).click();
+    await expect(screen).toBeChecked();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [640, 820, 1040]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect(dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).resolves.toBeTruthy();
+      await expect(dialog.getByRole("button", { name: "Save" })).toBeInViewport();
+      await expect(screen).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`meeting-screen-${width}.png`) });
+    }
+    await dialog.getByRole("button", { name: "Remove shortcut" }).click();
+    await expect(screen).not.toBeChecked();
+    await expect(screen).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
 
     // Alt+L starts dictation, so a prompt cannot take it.
     await section.getByRole("button", { name: "Add prompt" }).click();
     const create = page.getByRole("dialog", { name: "New prompt" });
     await create.getByRole("textbox", { name: "Name" }).fill("Risks");
-    await create.getByRole("textbox", { name: "Prompt" }).fill("List the risks raised so far.");
+    await page.setViewportSize({ width: 640, height: 540 });
+    await create.getByRole("textbox", { name: "Prompt" }).fill("List the risks and who owns each one. ".repeat(100));
     await create.getByRole("button", { name: "Set shortcut" }).click();
     await expect(create.getByRole("textbox", { name: "Shortcut" })).toBeFocused();
+    const cancelCapture = create.getByRole("button", { name: "Cancel capture" });
+    const screenLabel = create.getByText("Include a screenshot", { exact: true });
+    const buttonBounds = await cancelCapture.boundingBox();
+    expect((await screenLabel.boundingBox())!.y).toBeGreaterThan(buttonBounds!.y + buttonBounds!.height);
     // Press the keys one by one: a combined Alt+L types "¬" on a macOS test host.
     await page.keyboard.down("Alt");
     await page.keyboard.press("KeyL");

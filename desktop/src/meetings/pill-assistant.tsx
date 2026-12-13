@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, MessageCircle, Square, X } from "lucide-react";
 import { electron } from "../platform";
-import { meetingFormat, meetingText as m } from "../pages/meetings-copy";
+import { meetingText as m } from "../pages/meetings-copy";
 import { AssistantLog, AssistantPrompts, sendOnEnter, useAssistantChat } from "./assistant";
 import type { AssistantState } from "./bridge";
 import "../styles/meetings.css";
@@ -195,8 +195,7 @@ export function PillCard({ assistant }: { assistant: PillAssistant }) {
   const { chat, card, log, follow, collapse, setOpen, showCard, instant, countdown, countdownBar } = assistant;
   const headingId = useId();
   if (!showCard) return null;
-  const provider = chat.route?.label ?? "";
-  return <div ref={card} data-pill-interactive className="meeting-assistant-card pill-assistant-card" data-instant={instant || undefined}
+  return <div ref={card} data-pill-interactive className="meeting-assistant-card pill-assistant-card" data-instant={instant || !!chat.notice || undefined}
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); collapse(); } }}>
     {/* No visible header: it would only repeat where the user is. The title stays
         for screen readers. The consent is its own question and Cancel closes it. */}
@@ -204,11 +203,11 @@ export function PillCard({ assistant }: { assistant: PillAssistant }) {
     {chat.consent === null && <button type="button" className="pill-assistant-close" aria-label={m("askClose")}
       onClick={() => setOpen(false)}><X aria-hidden="true" /></button>}
     {chat.consent !== null ? <div className="pill-assistant-consent" role="alertdialog" aria-labelledby={`${headingId}-consent`}>
-      <strong id={`${headingId}-consent`}>{meetingFormat("askConsentTitle", { provider })}</strong>
-      <p>{m("askConsentHint")}</p>
+      <strong id={`${headingId}-consent`}>{chat.consentTitle}</strong>
+      <p>{chat.consentHint}</p>
       <div>
         <button type="button" onClick={chat.cancelConsent}>{m("cancel")}</button>
-        <button type="button" className="pill-assistant-primary" onClick={() => void chat.accept()}>{m("askConsentConfirm")}</button>
+        <button type="button" className="pill-assistant-primary" onClick={() => void chat.accept()}>{chat.consentAction}</button>
       </div>
     </div> : <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />}
     {chat.errorText && <p className="error meeting-assistant-error" role="alert">{chat.errorText}</p>}

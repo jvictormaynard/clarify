@@ -20,7 +20,7 @@ import { MarkdownText, type CiteHandler } from "./markdown";
 const errorCode = (error: unknown) => error instanceof Error ? error.message : "assistant_failed";
 type Action = "copy" | "notes";
 /** A question waiting for cloud consent: typed text, or a saved prompt by its ID. */
-type Consent = { question: string; promptId?: string; fromShortcut?: boolean };
+type Consent = { question: string; promptId?: string; screen?: boolean };
 
 /**
  * The chat state shared by the meeting window and the pill. Python owns the
@@ -72,8 +72,12 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
   // A shortcut that could not ask. Consent is asked here; other reasons show as errors.
   const notice = assistant?.notice?.meetingId === meetingId ? assistant.notice : null;
   const noticeLabel = prompts.find(prompt => prompt.id === notice?.promptId)?.label ?? "";
-  const consent: Consent | null = asked ?? (notice?.code === "assistant_consent"
-    ? { question: noticeLabel, promptId: notice.promptId, fromShortcut: true } : null);
+  const screen = notice?.code === "assistant_screen_consent";
+  const consent: Consent | null = asked ?? (notice && (screen || notice.code === "assistant_consent")
+    ? { question: noticeLabel, promptId: notice.promptId, screen } : null);
+  const consentTitle = meetingFormat(consent?.screen ? "askScreenTitle" : "askConsentTitle", { provider: route?.label ?? "" });
+  const consentHint = m(consent?.screen ? "askScreenHint" : "askConsentHint");
+  const consentAction = m(consent?.screen ? "askScreenAllow" : "askConsentConfirm");
 
   const askedLatest = useRef(onAsked);
   askedLatest.current = onAsked;
@@ -126,6 +130,10 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
     const waiting = consent;
     if (!waiting || !route) return;
     try {
+      if (waiting.screen) {
+        await assistantConsent(`screen|${route.key}`);
+        return;
+      }
       await assistantConsent(route.key);
     } catch (failure) {
       cancelConsent();
@@ -154,13 +162,14 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
       setDone({ seq: message.seq, action });
     }
   }, []);
-  const shown = error || (notice && notice.code !== "assistant_consent" ? notice.code : "");
+  const shown = error || (notice && !screen && notice.code !== "assistant_consent" ? notice.code : "");
   const errorText = shown === "askNewChatError" || shown === "copyError"
     ? m(shown)
     : shown && meetingError(shown, "askSetup");
 
   return {
     route, job, streaming, supported, history, historyError, pending, pendingQuestion,
+    consentTitle, consentHint, consentAction,
     draft, setDraft, sending, consent, cancelConsent, done, error, setError, errorText, prompts, notice,
     send, askPrompt, stop, accept, clear, act, canAddToNotes: !!onAddToNotes && !readOnly,
     hasConversation: history.length > 0 || !!pending,
@@ -305,13 +314,12 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     field.current?.focus();
   };
 
-  const provider = route?.label ?? "";
   if (!chat.supported) return null;
   const question = chat.pending?.question || [...chat.history].reverse().find(item => item.role === "user")?.text;
   return <section className="meeting-assistant" aria-labelledby={headingId}
     onKeyDown={event => { if (event.key === "Escape" && open && !consent && !confirmClear) { event.stopPropagation(); close(); } }}>
     <h2 id={headingId} className="sr-only">{m("assistant")}</h2>
-    {open && chat.hasConversation && <div className="meeting-assistant-card" data-instant={instant || undefined}>
+    {open && chat.hasConversation && <div className="meeting-assistant-card" data-instant={instant || chat.job?.origin === "shortcut" || undefined}>
       <header className="meeting-assistant-header">
         <span>{m("assistant")}</span>
         <div className="meeting-assistant-tools">
@@ -343,9 +351,9 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     </div>
     {chat.errorText && <p className="error meeting-assistant-error" role="alert">{chat.errorText}</p>}
     <Confirm open={consent !== null} onOpenChange={next => { if (!next) chat.cancelConsent(); }}
-      title={meetingFormat("askConsentTitle", { provider })} description={m("askConsentHint")}>
+      title={chat.consentTitle} description={chat.consentHint}>
       <Button onClick={chat.cancelConsent}>{m("cancel")}</Button>
-      <Button variant="primary" onClick={() => void chat.accept()}>{m("askConsentConfirm")}</Button>
+      <Button variant="primary" onClick={() => void chat.accept()}>{chat.consentAction}</Button>
     </Confirm>
     <Confirm open={confirmClear} onOpenChange={next => { if (!next && !clearing) setConfirmClear(false); }}
       title={m("askNewChatTitle")} description={m("askNewChatHint")}>

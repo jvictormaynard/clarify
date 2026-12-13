@@ -483,6 +483,16 @@ class GeminiAdapter(ProviderAdapter):
                 f"No {self.metadata.display_name} model",
                 ProviderCapability.TEXT_GENERATION,
             )
+        content = [{"text": request.source_message}]
+        if request.image_jpeg:
+            content.append(
+                {
+                    "inlineData": {
+                        "mimeType": "image/jpeg",
+                        "data": base64.b64encode(request.image_jpeg).decode("ascii"),
+                    }
+                }
+            )
         response = self.http.request(
             "POST",
             normalize_provider_url(
@@ -496,8 +506,9 @@ class GeminiAdapter(ProviderAdapter):
             safe_to_retry=False,
             headers={**self._headers(connection), "Accept": "text/event-stream"},
             stream=True,
+            allow_redirects=False,
             json={
-                "contents": [{"parts": [{"text": request.source_message}]}],
+                "contents": [{"parts": content}],
                 "systemInstruction": {"parts": [{"text": request.instruction}]},
                 "generationConfig": {"temperature": request.temperature},
             },
@@ -878,6 +889,16 @@ class OpenAICompatibleAdapter(ProviderAdapter):
                 ProviderCapability.TEXT_GENERATION,
             )
         provider = self.metadata.provider_id
+        content = request.source_message
+        if request.image_jpeg:
+            encoded = base64.b64encode(request.image_jpeg).decode("ascii")
+            content = [
+                {"type": "text", "text": request.source_message},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/jpeg;base64,{encoded}"},
+                },
+            ]
         response = self.http.request(
             "POST",
             normalize_provider_url(
@@ -897,7 +918,7 @@ class OpenAICompatibleAdapter(ProviderAdapter):
                 "model": model_id,
                 "messages": [
                     {"role": "system", "content": request.instruction},
-                    {"role": "user", "content": request.source_message},
+                    {"role": "user", "content": content},
                 ],
                 "temperature": request.temperature,
                 "stream": True,

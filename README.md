@@ -29,12 +29,12 @@ translate selected text without opening a separate editor.
 
 > [!IMPORTANT]
 > Processing uses local speech models, personal provider keys, a connected ChatGPT
-> subscription for text, or free models requested by OpenCode on the user's computer.
+> subscription, or free models requested by OpenCode on the user's computer.
 > Clarify-funded inference is retired. An account supplies authentication and optional
 > library/history synchronization, plus authorization for remote computer access.
 > Signing in does not select a processing model or grant inference quota.
-> ChatGPT subscription access is text-only and uses that subscription's limits;
-> see [ChatGPT plan setup](docs/chatgpt-plan.md). OpenCode's catalog must explicitly
+> ChatGPT requests use the limits of your subscription.
+> See [ChatGPT plan setup](docs/chatgpt-plan.md). OpenCode's catalog must explicitly
 > report zero input/output prices. Free access has provider limits; a refusal does
 > not select a paid service automatically. Optional editing failure preserves the
 > transcript. Local speech assets download only after an explicit action.
@@ -338,6 +338,19 @@ Automatic paste temporarily writes the result and restores the user's Unicode
 text, HTML, RTF, and DIB image clipboard formats after a short bounded delay.
 If focus, paste confirmation, or clipboard ownership is lost, the generated
 result remains available for manual paste and the newer clipboard contents win.
+
+### Include a screenshot with a meeting prompt
+
+Open **Meetings → Meeting prompts and AI apps → Saved prompts**. Edit a prompt,
+set a shortcut, turn on **Include a screenshot**, and save. Choose an assistant
+model that accepts images. For example, try “Explain the slide and relate it
+to the last question in the transcript.”
+
+While a meeting records or is paused, point to the display you want to share
+and press the shortcut. Clarify excludes its windows and pill. The image can
+include other apps and notifications. If Clarify asks for permission, approve
+it and press the shortcut again. Typed questions and prompt buttons use text
+only. Screenshots require macOS 14 or later or Windows 10 version 2004 or later.
 
 ### Screen sharing
 
