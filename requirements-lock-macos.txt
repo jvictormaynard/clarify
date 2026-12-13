@@ -145,12 +145,20 @@ pyinstaller-hooks-contrib==2026.6
 pyobjc-core==12.2.2
     # via
     #   pyobjc-framework-cocoa
+    #   pyobjc-framework-coremedia
     #   pyobjc-framework-quartz
+    #   pyobjc-framework-screencapturekit
 pyobjc-framework-cocoa==12.2.2
     # via
     #   -r requirements-runtime-macos.txt
+    #   pyobjc-framework-coremedia
     #   pyobjc-framework-quartz
+    #   pyobjc-framework-screencapturekit
+pyobjc-framework-coremedia==12.2.2
+    # via pyobjc-framework-screencapturekit
 pyobjc-framework-quartz==12.2.2
+    # via -r requirements-runtime-macos.txt
+pyobjc-framework-screencapturekit==12.2.2
     # via -r requirements-runtime-macos.txt
 pyparsing==3.3.2
     # via pip-requirements-parser

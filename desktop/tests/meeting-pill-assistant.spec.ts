@@ -98,6 +98,10 @@ test("a shortcut that needs consent asks for it in the pill card and then asks t
     const meeting = () => publish({ event: "meeting-status", state: { status: "recording", id: "m1", level: .3, assistant } });
     Object.assign(window, {
       calls,
+      requestScreen: () => {
+        assistant = { ...assistant, job: null, notice: { meetingId: "m1", promptId: "next", code: "assistant_screen_consent" } };
+        meeting();
+      },
       clarifyDesktop: {
         subscribe(listener: typeof publish) { publish = listener; return () => {}; },
         ready: async () => { publish({ event: "workflow", state: { surface: "idle", uiLanguage: "en", language: "en" } }); meeting(); },
@@ -105,6 +109,10 @@ test("a shortcut that needs consent asks for it in the pill card and then asks t
         call: async (_channel: string, method: string, args: unknown[]) => {
           calls.push([method, args]);
           if (method === "assistantHistory") return [];
+          if (method === "assistantConsent" && args[0] === "screen|openai|api.openai.com") {
+            assistant = { ...assistant, notice: null };
+            meeting();
+          }
           if (method === "assistantPrompt") {
             assistant = { ...assistant, notice: null, revision: 1,
               job: { meetingId: "m1", requestId: "r1", origin: "typed", question: "What should I say next?", status: "streaming", text: "", error: "", durationMs: null } };
@@ -126,6 +134,15 @@ test("a shortcut that needs consent asks for it in the pill card and then asks t
     .filter(([method]) => method === "assistantConsent" || method === "assistantPrompt")))
     .toEqual([["assistantConsent", ["openai|api.openai.com"]], ["assistantPrompt", ["m1", "next"]]]);
   await expect(page.getByRole("log", { name: "Meeting assistant" }).getByText("What should I say next?")).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { requestScreen: () => void }).requestScreen());
+  const screen = page.getByRole("alertdialog", { name: "Allow screenshots for OpenAI?" });
+  await expect(screen).toContainText("press the shortcut again");
+  await screen.getByRole("button", { name: "Allow" }).click();
+  await expect(screen).toBeHidden();
+  const calls = await page.evaluate(() => (window as unknown as { calls: [string, unknown[]][] }).calls);
+  expect(calls.filter(([method]) => method === "assistantConsent").at(-1)?.[1]).toEqual(["screen|openai|api.openai.com"]);
+  expect(calls.filter(([method]) => method === "assistantPrompt")).toHaveLength(1);
 });
 
 test("a shortcut answer counts down after it finishes, pauses on hover and then closes", async ({ page }) => {

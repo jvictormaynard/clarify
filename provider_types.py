@@ -171,6 +171,8 @@ class RewriteRequest:
     temperature: float = 0.1
     # Optional latency policy. Adapters omit it for unsupported models.
     reasoning_effort: str | None = None
+    # One meeting shortcut only. Never include screenshot bytes in diagnostics.
+    image_jpeg: bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

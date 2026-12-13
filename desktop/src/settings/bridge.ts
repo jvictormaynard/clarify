@@ -15,7 +15,7 @@ export type Option = { id: string; label: string; serviceTiers?: string[] };
 export type DictationCleanupLevel = "preserve" | "light" | "clarity";
 export type WritingStyle = "formal" | "casual" | "very_casual" | "natural" | "informal" | "organized";
 export type HotkeyDefinition = { modifiers: string[]; key: string };
-export type MeetingPromptSetting = { id: string; name: string; text: string; shortcut: HotkeyDefinition | null; shortcutLabel?: string };
+export type MeetingPromptSetting = { id: string; name: string; text: string; shortcut: HotkeyDefinition | null; includeScreen?: boolean; shortcutLabel?: string };
 export type TextActionKind = "rewrite" | "translation" | "custom";
 export type TextAction = {
   id: string; name: string; prompt: string; kind: TextActionKind; enabled: boolean; revision: number;

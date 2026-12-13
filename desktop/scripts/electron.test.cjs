@@ -749,6 +749,17 @@ test('the pill assistant reaches only the active meeting and takes focus only wh
     assert.throws(() => call(method, args), /channel/, method);
   }
 
+  const screenKey = 'screen|openai|api.openai.com';
+  assert.throws(() => call('assistantConsent', [screenKey]), /channel/);
+  assistant.notice = {meetingId: 'note', promptId: 'next', code: 'assistant_screen_consent'};
+  input.write(JSON.stringify({event: 'meetings', state: {active: {status: 'recording', id: 'note'}, assistant}}) + '\n');
+  assert.throws(() => call('assistantConsent', ['screen|groq|api.groq.com']), /channel/);
+  const grant = call('assistantConsent', [screenKey]);
+  const request = JSON.parse(sent.trim().split('\n').at(-1));
+  assert.deepEqual(request.args, [screenKey]);
+  input.write(JSON.stringify({id: request.id, result: null}) + '\n');
+  await grant;
+
   control('assistantFocus', true);
   assert.equal(pill.focusable, true); assert.equal(pill.focused, true);
   assert.equal(e.passiveWindow.changes.at(-1), false);

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Pencil, Plus } from "lucide-react";
-import { Button, Field, Input, Notice, Row, Section, TextArea } from "../components/ui";
+import { Monitor, Pencil, Plus } from "lucide-react";
+import { Button, Field, Input, Notice, Row, Section, Switch, TextArea } from "../components/ui";
 import {
   Dialog, DialogFooter, DialogHeader, DialogPopup, DialogTitle,
 } from "../components/primitives/dialog";
@@ -33,7 +33,9 @@ export function MeetingPromptsSection({ controller }: SettingsPageProps) {
       : { id: `p${Date.now().toString(36)}`, name: "", text: "", shortcut: null, isNew: true });
   };
   const save = async (next: MeetingPromptSetting[]) => {
-    const saved = await controller.run("setMeetingPrompts", next.map(({ id, name, text, shortcut }) => ({ id, name, text, shortcut })));
+    const saved = await controller.run("setMeetingPrompts", next.map(
+      ({ id, name, text, shortcut, includeScreen = false }) => ({ id, name, text, shortcut, includeScreen }),
+    ));
     if (saved) setDraft(null);
     return !!saved;
   };
@@ -45,6 +47,7 @@ export function MeetingPromptsSection({ controller }: SettingsPageProps) {
       </Button>}>{m("promptsIntro")}</Notice>
       {prompts.map(prompt => <Row key={prompt.id} title={label(prompt)} hint={prompt.text}>
         <span className="meeting-prompt-tools">
+          {prompt.includeScreen && <span title={m("promptScreen")}><Monitor role="img" aria-label={m("promptScreen")} size={16} /></span>}
           {prompt.shortcut && <ShortcutButton shortcut={prompt.shortcut} label={`${m("promptShortcut")}: ${prompt.shortcutLabel}`}
             onClick={event => open(prompt, event.currentTarget)} />}
           <Button variant="quiet" size="icon" aria-label={`${m("promptEdit")}: ${label(prompt)}`} title={m("promptEdit")}
@@ -71,6 +74,7 @@ function PromptEditor({ draft, placeholder, controller, trigger, onClose, onSave
   const [saving, setSaving] = useState(false);
   const capture = useShortcutCapture(controller, shortcut => setValue(current => ({ ...current, shortcut })));
   const textId = useId();
+  const screenId = useId();
   const error = controller.error.startsWith("meeting_prompt") ? meetingError(controller.error, "promptsTitle") : "";
   const valid = !!value.text.trim() && (!!value.name.trim() || !!placeholder);
 
@@ -98,8 +102,14 @@ function PromptEditor({ draft, placeholder, controller, trigger, onClose, onSave
               onMouseUp={capture.mouse} onAuxClick={event => event.preventDefault()} />
               : <ShortcutButton shortcut={value.shortcut} disabled={capture.starting} onClick={() => void capture.begin()} />}
             {capture.capturing ? <Button variant="ghost" onClick={() => void capture.cancel()}>{m("promptShortcutCancel")}</Button>
-              : value.shortcut && <Button variant="ghost" onClick={() => setValue(current => ({ ...current, shortcut: null }))}>{m("promptShortcutRemove")}</Button>}
+              : value.shortcut && <Button variant="ghost" onClick={() => setValue(current => ({ ...current, shortcut: null, includeScreen: false }))}>{m("promptShortcutRemove")}</Button>}
           </span>
+        </Row>
+        <Row title={m("promptScreen")} htmlFor={screenId} hintId={`${screenId}-hint`}
+          hint={m(value.shortcut ? "promptScreenHint" : "promptScreenSetup")}>
+          <Switch id={screenId} label={m("promptScreen")} aria-describedby={`${screenId}-hint`}
+            disabled={!value.shortcut || saving || capture.capturing} checked={!!value.includeScreen}
+            onChange={includeScreen => setValue(current => ({ ...current, includeScreen }))} />
         </Row>
         {error && <p className="error" role="alert">{error}</p>}
       </div>

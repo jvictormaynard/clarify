@@ -37,7 +37,9 @@ five-hour limit across apps. That five-hour limit does not apply to Pro. Open
 **Manage usage in ChatGPT** to review your account and app limits. See
 [accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions).
 
-This provider handles text only. Audio capture and transcription need a separate
+A meeting prompt shortcut can also send a screenshot to OpenAI when you enable
+**Include a screenshot** and approve access. Choose a model that accepts images.
+Audio capture and transcription need a separate
 provider, such as Local Whisper. The plan flow does not support the transcription
 API. See [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 An auth, permission or quota failure stops the ChatGPT request. It never starts

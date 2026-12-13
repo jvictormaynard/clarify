@@ -61,8 +61,13 @@ class MeetingPrompt:
     name: str
     text: str
     shortcut: HotkeyDefinition | None = None
+    include_screen: bool = False
 
     def __post_init__(self):
+        if type(self.include_screen) is not bool or (
+            self.include_screen and not self.shortcut
+        ):
+            raise MeetingPromptError("meeting_prompt_invalid")
         if type(self.id) is not str or not _ID.fullmatch(self.id):
             raise MeetingPromptError("meeting_prompt_invalid")
         if (
@@ -105,6 +110,7 @@ class MeetingPrompt:
             value.get("name", ""),
             value.get("text", ""),
             definition,
+            value.get("includeScreen", False),
         )
 
     def to_mapping(self) -> dict[str, Any]:
@@ -112,6 +118,7 @@ class MeetingPrompt:
             "id": self.id,
             "name": self.name,
             "text": self.text,
+            "includeScreen": self.include_screen,
             "shortcut": self.shortcut.to_mapping() if self.shortcut else None,
         }
 

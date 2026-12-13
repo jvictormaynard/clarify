@@ -31,6 +31,20 @@ class MeetingPromptTests(unittest.TestCase):
             config_prompts({"meeting_prompts": [{"id": "x y"}]}), DEFAULT_PROMPTS
         )
 
+    def test_screenshots_require_an_explicit_boolean_and_a_shortcut(self):
+        old = {"id": "next", "text": "Answer", "shortcut": "Ctrl+Shift+N"}
+        self.assertFalse(parse_prompts([old])[0].include_screen)
+        enabled = {**old, "includeScreen": True}
+        prompt = parse_prompts([enabled])[0]
+        self.assertTrue(prompt.include_screen)
+        self.assertEqual(parse_prompts([prompt.to_mapping()]), (prompt,))
+        for invalid in (
+            {**enabled, "shortcut": None},
+            {**old, "includeScreen": "false"},
+        ):
+            with self.assertRaises(MeetingPromptError):
+                parse_prompts([invalid])
+
     def test_invalid_lists_are_rejected_with_a_stable_code(self):
         prompt = {
             "id": "c1",
