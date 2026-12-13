@@ -307,6 +307,44 @@ class ChatGPTProviderTests(ChatGPTProviderFixture, unittest.TestCase):
         self.assertEqual(result.text, "Edited source.")
         self.assertTrue(response.closed)
 
+    def test_catalog_advertises_only_supported_chatgpt_speed_choices(self):
+        adapter, _ = self.adapter(
+            Response(
+                payload={
+                    "models": [
+                        {
+                            "slug": "available-model",
+                            "visibility": "list",
+                            "service_tiers": [
+                                {"id": "ultrafast"},
+                                {"id": "priority"},
+                                {"id": "ultrafast"},
+                                {"id": "slow"},
+                                {"id": []},
+                                None,
+                            ],
+                        },
+                        {
+                            "slug": "no-tiers",
+                            "visibility": "list",
+                            "service_tiers": "priority",
+                        },
+                        {
+                            "slug": "hidden",
+                            "visibility": "hidden",
+                            "service_tiers": [{"id": "priority"}],
+                        },
+                    ]
+                }
+            )
+        )
+        self.assertEqual(
+            adapter.discover_models(self.connection).service_tiers,
+            {
+                "available-model": ("priority", "ultrafast"),
+            },
+        )
+
     def test_completed_stream_uses_finalized_items_when_terminal_output_is_empty(self):
         for snapshot in (
             {"status": "completed", "output": []},
@@ -659,6 +697,7 @@ class ChatGPTWorkflowIntegrationTests(unittest.TestCase):
                         "provider_id": "chatgpt",
                         "model_id": "available-model",
                         "account_id": "synthetic-account",
+                        "service_tier": "ultrafast",
                         "enabled": True,
                     },
                 },
@@ -689,6 +728,7 @@ class ChatGPTWorkflowIntegrationTests(unittest.TestCase):
         self.assertEqual(len(http.calls), 1)
         self.assertEqual(http.calls[0][1], "https://api.openai.com/v1/responses")
         self.assertNotIn("audio", http.calls[0][2]["json"])
+        self.assertEqual(http.calls[0][2]["json"]["service_tier"], "ultrafast")
 
 
 if __name__ == "__main__":
