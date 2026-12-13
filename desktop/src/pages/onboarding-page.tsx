@@ -14,6 +14,7 @@ import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription } fro
 import { ProviderBrandIcon } from "../components/provider-brand-icon";
 import { AccountSignIn, useSignInProviders, type SignInStep } from "../components/account-sign-in";
 import { ChatGPTPlan } from "../components/chatgpt-plan";
+import { ChatGPTSpeedPicker } from "../components/chatgpt-speed-picker";
 import type { SettingsPageProps } from "../settings/use-settings";
 
 export type { SetupPurpose } from "../settings/setup-flow";
@@ -60,6 +61,7 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
   const [speech, setSpeech] = useState("");
   const [provider, setProvider] = useState("none");
   const [model, setModel] = useState("");
+  const [speed, setSpeed] = useState("");
   const preparedProvider = useRef<string | null>(null);
   const setupChoice = ["openai", "groq", "gemini"].includes(provider) ? "openai" : provider;
   const [saving, setSaving] = useState(false);
@@ -85,15 +87,21 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
   const catalogKey = provider === "chatgpt" ? `${state.chatgptState?.accountId}:${state.chatgptState?.generation}` : provider;
   const previousCatalog = useRef(catalogKey);
   useEffect(() => {
-    if (previousCatalog.current !== catalogKey) { setModel(""); previousCatalog.current = catalogKey; }
-    if (selected?.models?.length && !selected.models.some(item => item.id === model)) setModel(selected.models.find(item => item.id === selected.modelId)?.id || selected.models[0].id);
+    if (previousCatalog.current !== catalogKey) { setModel(""); setSpeed(""); previousCatalog.current = catalogKey; }
+    if (selected?.models?.length && !selected.models.some(item => item.id === model)) {
+      setModel(selected.models.find(item => item.id === selected.modelId)?.id || selected.models[0].id);
+      setSpeed("");
+    }
   }, [catalogKey, model, selected?.models]);
   const pending = busy || !!setup?.busy || saving || state.providerBusy || controller.validatingProvider ||
     (step === "account" && accountBusy) ||
     (["speech", "install"].includes(step) && (state.localAsrBusy || state.localBenchmarkBusy));
   const installed = state.localAsrStatus === "installed" && browsedSpeechMatches;
   const priority = recommendation?.priority ?? "balanced";
-  const options = { priority, language, speechModelId: speechModel, textProvider: provider, textModelId: model || selected?.modelId || "" };
+  const textModelId = model || selected?.modelId || "";
+  const chatgptModel = provider === "chatgpt" ? selected?.models?.find(item => item.id === textModelId) : undefined;
+  const options = { priority, language, speechModelId: speechModel, textProvider: provider, textModelId,
+    textServiceTier: chatgptModel?.serviceTiers?.includes(speed) ? speed : "" };
   const textReady = provider === "none" || !!(selected?.connected && options.textModelId &&
     (!["chatgpt", "opencode"].includes(provider) || selected.models?.some(item => item.id === options.textModelId)));
   const accountAccepted = step === "account" && !!account?.signedIn;
@@ -153,7 +161,7 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
       if (!await run("selectWorkflow", "local_asr_refinement")) return false;
     }
     preparedProvider.current = value;
-    setProvider(value); setModel(""); setEndpointOpen(false);
+    setProvider(value); setModel(""); setSpeed(""); setEndpointOpen(false);
     return true;
   };
   const connectText = async () => {
@@ -311,7 +319,12 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
           {setup?.busy && provider === "opencode" && <div className="setup-connection-status" role="status"><progress aria-label={t("setup_connecting")} /><span>{t("setup_connecting")}</span></div>}
           {textError && <p className="error setup-error" role="alert">{t(textError)}</p>}
           {provider !== "none" && selected?.connected && <div className="setup-provider">
-            {(selected.models?.length ? <div className="setup-form-field"><p className="setup-field-label">{t("setup_rewriting_model")}</p><Picker label={t("setup_rewriting_model")} value={model || selected.modelId || ""} options={selected.models} disabled={pending} onChange={setModel} /></div> : !["chatgpt", "opencode"].includes(provider) && <Field title={t("setup_rewriting_model")} value={model || selected.modelId || ""} onChange={event => setModel(event.target.value)} />)}
+            {(selected.models?.length ? <div className="setup-form-field"><p className="setup-field-label">{t("setup_rewriting_model")}</p><Picker label={t("setup_rewriting_model")} value={textModelId} options={selected.models} disabled={pending} onChange={value => { setModel(value); setSpeed(""); }} /></div> : !["chatgpt", "opencode"].includes(provider) && <Field title={t("setup_rewriting_model")} value={textModelId} onChange={event => setModel(event.target.value)} />)}
+            {chatgptModel && !!chatgptModel.serviceTiers?.length && <div className="setup-form-field">
+              <p className="setup-field-label">{t("chatgpt_speed")}</p>
+              <ChatGPTSpeedPicker model={chatgptModel} value={options.textServiceTier} disabled={pending} onChange={setSpeed} />
+              <p className="hint">{t("chatgpt_speed_hint")}</p>
+            </div>}
           </div>}
           <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
             <DialogPopup className="setup-dialog" bottomStickOnMobile={false}>

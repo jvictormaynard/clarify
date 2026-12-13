@@ -107,4 +107,5 @@ class FakeChatGPTAdapter:
                 models[0]: "First account model",
                 models[1]: "Second account model",
             },
+            service_tiers={models[1]: ("priority", "ultrafast")},
         )

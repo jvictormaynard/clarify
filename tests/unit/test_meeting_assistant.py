@@ -33,6 +33,7 @@ from provider_types import (
     RewriteResult,
 )
 from repositories import AppConfig
+from tests.support.chatgpt_provider import Http, Response, Session, completed
 from workflow_config import WorkflowRoute, WorkflowScope
 
 
@@ -448,6 +449,30 @@ class MeetingAssistantTests(unittest.TestCase):
 
 
 class PromptTests(unittest.TestCase):
+    def test_interview_question_can_use_knowledge_outside_the_transcript(self):
+        instruction, message = build_prompt(
+            route(None),
+            {
+                "speakers": {},
+                "segments": [
+                    {"start": 122, "text": "What do HTTP status code ranges mean?"}
+                ],
+            },
+            [],
+            "recording",
+            [],
+            "Answer the last question from your own knowledge.",
+            None,
+        )
+        self.assertIn("Use your general knowledge", instruction)
+        self.assertIn("cite the lines that support it", instruction)
+        self.assertIn("[02:02] What do HTTP status code ranges mean?", message)
+        self.assertTrue(
+            message.endswith(
+                "Question: Answer the last question from your own knowledge."
+            )
+        )
+
     def test_long_transcript_keeps_the_newest_lines(self):
         meeting = {
             "title": "Planning",
@@ -471,6 +496,33 @@ class PromptTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
+    def test_chatgpt_meeting_stream_uses_the_configured_speed(self):
+        config = AppConfig.from_mapping(
+            {
+                "workflows": {
+                    "meeting_assistant": {
+                        "provider_id": "chatgpt",
+                        "model_id": "available-model",
+                        "enabled": True,
+                        "independent": True,
+                        "account_id": "synthetic-account",
+                        "service_tier": "ultrafast",
+                    },
+                },
+            }
+        )
+        http = Http(Response([completed("Meeting answer.")]))
+        route = configured_assistant(
+            config, build_provider_registry(http, chatgpt_session=Session())
+        )
+        result = route.generate(
+            RewriteRequest("Question", route.model_id, "auto", "Answer.", "Question"),
+            lambda _delta: None,
+            CancellationToken(),
+        )
+        self.assertEqual(result.text, "Meeting answer.")
+        self.assertEqual(http.calls[0][2]["json"]["service_tier"], "ultrafast")
+
     def test_default_is_the_local_summary_route_and_a_chosen_route_has_no_fallback(
         self,
     ):

@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { profileName } from "../settings/display-labels";
 import { Button, Field, Picker, Row, Section, SettingsDisclosure, Toggle } from "./ui";
+import { ChatGPTSpeedPicker } from "./chatgpt-speed-picker";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
 
 export function TextProfileEditor({ controller: c }: SettingsPageProps) {
@@ -9,6 +10,7 @@ export function TextProfileEditor({ controller: c }: SettingsPageProps) {
   const providers = c.state.textActionProviders ?? [];
   const provider = providers.find(item => item.id === editor?.value.providerId);
   const modelOptions = [...a.models];
+  const chatgptModel = editor?.value.providerId === "chatgpt" && a.models.find(model => model.id === editor.value.modelId);
   if (editor?.value.modelId && !modelOptions.some(model => model.id === editor.value.modelId)) modelOptions.unshift({ id: editor.value.modelId, label: editor.value.modelId });
   const statusMessages: Partial<Record<typeof a.modelStatus, string>> = {
     not_configured: "Configure a chave ou conecte sua conta em Modelos e serviços.",
@@ -28,10 +30,16 @@ export function TextProfileEditor({ controller: c }: SettingsPageProps) {
         <Section title={profileName(editor.value.id)}>
           <Toggle title={t("Ativar processamento")} checked={editor.value.enabled} onChange={enabled => a.change({ enabled })} />
           <Row title={t("Serviço")}><Picker label={t("Serviço do perfil")} value={editor.value.providerId} options={providers}
-            onChange={providerId => a.change({ providerId, modelId: providers.find(item => item.id === providerId)?.defaultModel ?? "", customEndpoint: "" })} /></Row>
+            onChange={providerId => a.change({ providerId, modelId: providers.find(item => item.id === providerId)?.defaultModel ?? "", customEndpoint: "", serviceTier: "" })} /></Row>
           <Row title={t("Modelo")}><Picker label={t("Modelo do perfil")} value={editor.value.modelId} options={modelOptions}
             busy={a.modelStatus === "loading"} onRefresh={() => void a.loadModels(true)}
-            onChange={modelId => a.change({ modelId })} /></Row>
+            onChange={modelId => a.change({ modelId, serviceTier: "" })} /></Row>
+          {chatgptModel && (chatgptModel.serviceTiers?.length || editor.value.serviceTier) ? (
+            <Row title={t("chatgpt_speed")} hint={t("chatgpt_speed_hint")}>
+              <ChatGPTSpeedPicker model={chatgptModel} value={editor.value.serviceTier ?? ""}
+                onChange={serviceTier => a.change({ serviceTier })} />
+            </Row>
+          ) : null}
           {status && <p className="hint" role="status">{t(status)}</p>}
           {editor.value.providerId !== "chatgpt" && <SettingsDisclosure title={t("Modelo e endereço personalizados")}>
             <Field title={t("ID do modelo")} value={editor.value.modelId} onChange={event => a.change({ modelId: event.target.value })}

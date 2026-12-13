@@ -74,6 +74,10 @@ class ProviderConnection:
     api_key: str
     base_url: str
     account_id: str = ""
+    service_tier: str = ""
+
+
+CHATGPT_SPEED_TIERS = ("priority", "ultrafast")
 
 
 @dataclass(frozen=True)
@@ -81,6 +85,7 @@ class ModelCatalog:
     audio_models: tuple[str, ...] = ()
     text_models: tuple[str, ...] = ()
     display_names: Mapping[str, str] = field(default_factory=dict)
+    service_tiers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -63,6 +63,41 @@ class ChatGPTSettingsTests(unittest.TestCase):
             dict(id=1, method="chatgptCommand", args=[action, value])
         )
 
+    def test_setup_saves_chatgpt_speed_for_each_text_workflow(self):
+        self.session.sign_in(open_browser=Mock())
+        state = self.settings.chatgptState
+        key = ("chatgpt", state["accountId"], str(state["generation"]))
+        self.settings._model_catalogs[key] = FakeChatGPTAdapter(
+            self.session
+        ).discover_models(None)
+        options = {
+            "language": "en",
+            "speechModelId": "ggml-base",
+            "textProvider": "chatgpt",
+            "textModelId": "personal-a",
+            "textServiceTier": "priority",
+        }
+        installer = Mock()
+        installer.status.return_value = {"state": "installed"}
+        with patch("local_asr_catalog.installer_for", return_value=installer):
+            self.assertTrue(
+                self.settings.personalSetupCommand("complete", json.dumps(options))
+            )
+            deadline = time.monotonic() + 3
+            while (
+                self.settings.personalSetupState["busy"] and time.monotonic() < deadline
+            ):
+                self.app.processEvents()
+                self.settings._drain_background_publications()
+                time.sleep(0.005)
+        self.assertFalse(self.settings.personalSetupState["busy"])
+        self.assertEqual(self.settings.personalSetupState["error"], "")
+        saved = self.settings.repositories.config.load()
+        self.assertEqual(saved.workflow("transcription").provider_id, "local_asr")
+        for scope in ("refinement", "local_asr_refinement", "rewrite", "translation"):
+            self.assertEqual(saved.workflow(scope).service_tier, "priority")
+            self.assertEqual(saved.workflow(scope).account_id, "personal")
+
     def test_connect_and_notice_are_separate_from_config_drafts_and_secrets(self):
         before = self.settings.repositories.config.load()
         self.assertIn("result", self.command("sign_in"))
@@ -134,7 +169,11 @@ class ChatGPTSettingsTests(unittest.TestCase):
             self.settings.routeModelOptions,
             [
                 {"id": "personal-z", "label": "First account model"},
-                {"id": "personal-a", "label": "Second account model"},
+                {
+                    "id": "personal-a",
+                    "label": "Second account model",
+                    "serviceTiers": ["priority", "ultrafast"],
+                },
             ],
         )
         catalog = self.settings.chatgptTextCatalog
@@ -144,6 +183,17 @@ class ChatGPTSettingsTests(unittest.TestCase):
         self.assertTrue(self.settings.savePreference("setRouteModelId", ["personal-a"]))
         self.assertEqual(repository.load().workflow("rewrite").model_id, "personal-a")
         self.assertEqual(repository.load().workflow("rewrite").account_id, "personal")
+        speed_args = [
+            "rewrite",
+            "personal-a",
+            "ultrafast",
+            "personal",
+            catalog["generation"],
+        ]
+        self.assertTrue(self.settings.savePreference("setRouteServiceTier", speed_args))
+        self.assertEqual(
+            repository.load().workflow("rewrite").service_tier, "ultrafast"
+        )
         self.assertTrue(self.settings.selectProvider("chatgpt"))
         self.assertFalse(self.settings.setProviderApiKey("secret"))
         self.assertFalse(self.settings.setProviderBaseUrl("https://evil.example"))
@@ -154,6 +204,10 @@ class ChatGPTSettingsTests(unittest.TestCase):
         self.assertEqual(self.settings.routeModelId, "")
         self.assertEqual(self.settings.chatgptTextCatalog["accountId"], "second")
         self.assertEqual(repository.load().workflow("rewrite").model_id, "")
+        self.assertEqual(repository.load().workflow("rewrite").service_tier, "")
+        self.assertFalse(
+            self.settings.savePreference("setRouteServiceTier", speed_args)
+        )
         self.assertFalse(
             self.settings.savePreference("setRouteModelId", ["personal-a"])
         )

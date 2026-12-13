@@ -202,6 +202,7 @@ class VoiceTranslationRoute:
     custom_endpoint: str = ""
     enabled: bool = True
     account_id: str = ""
+    service_tier: str = ""
 
     @classmethod
     def from_mapping(
@@ -238,6 +239,7 @@ class VoiceTranslationRoute:
             ),
             enabled=enabled,
             account_id=text("account_id", fallback_value=fallback.account_id),
+            service_tier=text("service_tier", fallback_value=fallback.service_tier),
         )
 
     def to_mapping(self) -> dict[str, Any]:
@@ -250,6 +252,8 @@ class VoiceTranslationRoute:
         }
         if self.account_id:
             values["account_id"] = self.account_id
+        if self.provider_id == "chatgpt":
+            values["service_tier"] = self.service_tier
         return values
 
     def diagnostic_mapping(self) -> dict[str, Any]:
@@ -281,6 +285,7 @@ def validate_voice_translation_route(
                 custom_endpoint=route.custom_endpoint,
                 enabled=route.enabled,
                 account_id=route.account_id,
+                service_tier=route.service_tier,
             ),
             WorkflowScope.TRANSLATION,
             registry=registry,
@@ -299,6 +304,7 @@ def validate_voice_translation_route(
         custom_endpoint=workflow_route.custom_endpoint,
         enabled=workflow_route.enabled,
         account_id=workflow_route.account_id,
+        service_tier=workflow_route.service_tier,
     )
 
 

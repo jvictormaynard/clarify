@@ -1246,7 +1246,10 @@ class QmlSettingsController(QObject):
                     ValueError("O catálogo mudou. Atualize os modelos do perfil.")
                 )
                 return False
-            model_catalog = (catalogRequestKey, tuple(m["id"] for m in state["models"]))
+            model_catalog = (
+                catalogRequestKey,
+                {m["id"]: m.get("serviceTiers", ()) for m in state["models"]},
+            )
 
         def save_profile(*args):
             return self._text_actions.save_profile(*args, model_catalog=model_catalog)
@@ -1291,7 +1294,7 @@ class QmlSettingsController(QObject):
             []
             if catalog is None
             else [
-                {"id": model, "label": catalog.display_names.get(model, model)}
+                self._text_model_option(catalog, model)
                 for model in dict.fromkeys(catalog.text_models)
             ]
         )
@@ -1708,16 +1711,27 @@ class QmlSettingsController(QObject):
             "accountId": state["accountId"],
             "generation": state["generation"],
             "models": [
-                {"id": model, "label": catalog.display_names.get(model, model)}
+                self._text_model_option(catalog, model)
                 for model in dict.fromkeys(catalog.text_models)
             ],
         }
 
-    def _chatgpt_model_account(self, model):
+    @staticmethod
+    def _text_model_option(catalog, model):
+        option = {"id": model, "label": catalog.display_names.get(model, model)}
+        tiers = getattr(catalog, "service_tiers", {}).get(model)
+        if tiers:
+            option["serviceTiers"] = list(tiers)
+        return option
+
+    def _chatgpt_model_account(self, model, service_tier=""):
         if not model:
             return ""
         catalog = self.chatgptTextCatalog
         state = self.chatgptState
+        option = next(
+            (item for item in catalog.get("models", []) if item["id"] == model), None
+        )
         if (
             not catalog.get("accountId")
             or catalog.get("accountId") != state["accountId"]
@@ -1725,9 +1739,11 @@ class QmlSettingsController(QObject):
             or state["busy"]
             or not state["connected"]
             or not state["planEnabled"]
-            or model not in {item["id"] for item in catalog.get("models", [])}
+            or option is None
         ):
             raise ValueError("Selecione um modelo disponível nesta conta ChatGPT.")
+        if service_tier and service_tier not in option.get("serviceTiers", ()):
+            raise ValueError("Choose a speed available for this ChatGPT model.")
         return catalog["accountId"]
 
     @Slot(str, str, result=bool)
@@ -1912,7 +1928,13 @@ class QmlSettingsController(QObject):
                 if route.provider_id == "chatgpt":
                     routes = routes.with_route(
                         scope,
-                        replace(route, model_id="", custom_endpoint="", account_id=""),
+                        replace(
+                            route,
+                            model_id="",
+                            custom_endpoint="",
+                            account_id="",
+                            service_tier="",
+                        ),
                     )
             fields = {
                 "workflows": routes,
@@ -1922,7 +1944,10 @@ class QmlSettingsController(QObject):
                 fields["voice_translation"] = replace(
                     config.voice_translation,
                     route=replace(
-                        config.voice_translation.route, model_id="", account_id=""
+                        config.voice_translation.route,
+                        model_id="",
+                        account_id="",
+                        service_tier="",
                     ),
                 )
             if hasattr(config, "chatgpt"):
@@ -2562,6 +2587,10 @@ class QmlSettingsController(QObject):
     @routeModelId.setter
     def routeModelId(self, value: str) -> None:
         self.setRouteModelId(value)
+
+    @Property(str, notify=routeChanged)
+    def routeServiceTier(self) -> str:
+        return self._selected_route().service_tier
 
     @Property(str, notify=routeChanged)
     def routePrompt(self) -> str:
@@ -3472,6 +3501,7 @@ class QmlSettingsController(QObject):
                 provider_id=provider_id,
                 custom_endpoint="",
                 account_id="",
+                service_tier="",
                 model_id=metadata.default_audio_model
                 if audio
                 else metadata.default_text_model,
@@ -3523,10 +3553,10 @@ class QmlSettingsController(QObject):
         return "idle"
 
     @Property("QVariantList", notify=modelCatalogChanged)
-    def routeModelOptions(self) -> list[dict[str, str]]:
+    def routeModelOptions(self) -> list[dict[str, Any]]:
         key = self._model_connection_key()
-        if key[0] == "chatgpt" and not self._chatgpt_ready():
-            return []
+        if key[0] == "chatgpt":
+            return self.chatgptTextCatalog.get("models", [])
         catalog = self._model_catalogs.get(key)
         if catalog is None:
             return []
@@ -3542,9 +3572,7 @@ class QmlSettingsController(QObject):
             names = {model: profile.label for model, profile in PROFILES.items()}
         return [
             {"id": model, "label": names.get(model, model)}
-            for model in (
-                dict.fromkeys(models) if key[0] == "chatgpt" else sorted(set(models))
-            )
+            for model in sorted(set(models))
         ]
 
     @Slot(result=bool)
@@ -3919,6 +3947,7 @@ class QmlSettingsController(QObject):
                 route,
                 model_id=model,
                 account_id=account_id if route.provider_id == "chatgpt" else "",
+                service_tier=route.service_tier if model == route.model_id else "",
             )
         )
 
@@ -4946,6 +4975,7 @@ class QmlSettingsController(QObject):
                     "textProvider",
                     "textModelId",
                     "priority",
+                    "textServiceTier",
                 }
                 or any(type(v) is not str for v in payload.values())
             ):
@@ -4993,6 +5023,7 @@ class QmlSettingsController(QObject):
                         self.personalSetupStateChanged.emit()
                     return ready
             if action in {"configure", "complete"}:
+                text_account = ""
                 if (
                     not self._processing_allowed()
                     or not self._account_can_change()
@@ -5014,7 +5045,9 @@ class QmlSettingsController(QObject):
                 if provider != "none" and not text_model:
                     raise ValueError("Select a text model.")
                 if provider == "chatgpt":
-                    self._chatgpt_model_account(text_model)
+                    text_account = self._chatgpt_model_account(
+                        text_model, payload.get("textServiceTier", "")
+                    )
                 if provider == "opencode" and text_model not in self._opencode_models:
                     raise ValueError(
                         "Connect OpenCode and select an available free model."
@@ -5090,6 +5123,7 @@ class QmlSettingsController(QObject):
                         device,
                         provider,
                         text_model,
+                        text_account,
                         config_before,
                     )
                 else:
@@ -5156,7 +5190,15 @@ class QmlSettingsController(QObject):
                     }
                     self.providerStateChanged.emit()
                 elif action == "complete":
-                    options, model, device, provider, text_model, before = result
+                    (
+                        options,
+                        model,
+                        device,
+                        provider,
+                        text_model,
+                        text_account,
+                        before,
+                    ) = result
                     config = self._config_repository.load()
                     if (
                         config != before
@@ -5164,6 +5206,17 @@ class QmlSettingsController(QObject):
                         or self.providerDirty
                         or not self._processing_allowed()
                         or not self._account_can_change()
+                    ):
+                        raise ValueError("Settings changed. Try setup again.")
+                    service_tier = (
+                        options.get("textServiceTier", "")
+                        if provider == "chatgpt"
+                        else ""
+                    )
+                    if (
+                        provider == "chatgpt"
+                        and text_account
+                        != self._chatgpt_model_account(text_model, service_tier)
                     ):
                         raise ValueError("Settings changed. Try setup again.")
                     routes = config.workflows.with_route(
@@ -5203,11 +5256,8 @@ class QmlSettingsController(QObject):
                                             config.openai.base_url
                                         )
                                         else "",
-                                        "account_id": self._chatgpt_model_account(
-                                            text_model
-                                        )
-                                        if provider == "chatgpt"
-                                        else "",
+                                        "account_id": text_account,
+                                        "service_tier": service_tier,
                                     }
                                     if provider != "none"
                                     else {}
@@ -5633,7 +5683,13 @@ class QmlSettingsController(QObject):
         }
         if not isinstance(method, str) or not isinstance(args, list):
             raise ValueError("Invalid settings value")
-        if method == "setOpenCodeRouteModel":
+        if method == "setRouteServiceTier":
+            valid = (
+                len(args) == 5
+                and all(type(arg) is str for arg in args[:4])
+                and type(args[4]) is int
+            )
+        elif method == "setOpenCodeRouteModel":
             valid = len(args) == 2 and all(type(arg) is str for arg in args)
         elif method in bool_methods:
             valid = len(args) == 1 and type(args[0]) is bool
@@ -5769,6 +5825,33 @@ class QmlSettingsController(QObject):
 
             return reset_app_hotkeys
         scope = self._selected_scope
+        if method == "setRouteServiceTier":
+            scope, model, tier, account_id, generation = args
+            state = self.chatgptState
+            if (
+                WORKFLOW_CAPABILITIES.get(scope) != ProviderCapability.TEXT_GENERATION
+                or not account_id
+                or account_id != self._chatgpt_model_account(model, tier)
+                or generation != state["generation"]
+            ):
+                raise ValueError("Choose a speed available for this ChatGPT model.")
+
+            def change_speed(config: AppConfig) -> AppConfig:
+                route = config.workflow(scope)
+                if (route.provider_id, route.model_id, route.account_id) != (
+                    "chatgpt",
+                    model,
+                    account_id,
+                ):
+                    raise ValueError("The ChatGPT model changed.")
+                return replace(
+                    config,
+                    workflows=config.workflows.with_route(
+                        scope, replace(route, service_tier=tier, independent=True)
+                    ),
+                )
+
+            return change_speed
         if method == "setOpenCodeRouteModel":
             scope, model = args
             if (
@@ -5795,6 +5878,7 @@ class QmlSettingsController(QObject):
                     independent=True,
                     custom_endpoint="",
                     account_id="",
+                    service_tier="",
                 )
                 return replace(
                     config, workflows=config.workflows.with_route(scope, route)
@@ -5822,6 +5906,7 @@ class QmlSettingsController(QObject):
                 )
                 fields["custom_endpoint"] = ""
                 fields["account_id"] = ""
+                fields["service_tier"] = ""
                 if (
                     scope == WorkflowScope.LOCAL_ASR_REFINEMENT.value
                     and APPLE_CLARITY_PROVIDER_ID in {provider, old_route.provider_id}
@@ -5845,6 +5930,11 @@ class QmlSettingsController(QObject):
                 if old_route.provider_id == "chatgpt"
                 else ""
             )
+            if (
+                model != old_route.model_id
+                or fields["account_id"] != old_route.account_id
+            ):
+                fields["service_tier"] = ""
         elif method == "setRouteEnabled":
             fields["enabled"] = args[0]
         else:  # useLocalAsr
