@@ -17,7 +17,7 @@ from hotkey_config import HotkeyDefinition, HotkeySettings, validate_hotkeys
 
 MAX_PROMPTS = 12
 MAX_NAME = 60
-MAX_TEXT = 4000
+MAX_TEXT = 32_000
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}", re.ASCII)
 PREFIX = "meeting_prompt:"
 

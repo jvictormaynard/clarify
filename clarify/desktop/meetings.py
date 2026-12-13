@@ -97,7 +97,7 @@ except ImportError:
 LOG = logging.getLogger(__name__)
 WINDOW_SECONDS = 60
 MAX_SECONDS = 4 * 60 * 60
-MAX_TEXT = 64 * 1024
+MAX_TEXT = 256 * 1024
 MAX_PACKET = MAX_CHUNK * 4
 WINDOWS_LIGHT_CPU_LIMIT = 2
 WINDOWS_LIGHT_PENDING_PACKETS = 200  # 64 s, at most 4 MiB of paired PCM

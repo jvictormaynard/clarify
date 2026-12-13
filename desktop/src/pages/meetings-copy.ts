@@ -236,12 +236,12 @@ const errorCopy = {
   assistant_setup: copy.askSetup,
   meeting_prompt_conflict: ["Another Clarify shortcut uses this key combination. Choose a different one.", "Outro atalho do Clarify usa esta combinação. Escolha outra.", "Otro atajo de Clarify usa esta combinación. Elige otra."],
   meeting_prompt_name: ["Give the prompt a name of 60 characters or fewer.", "Dê ao prompt um nome com até 60 caracteres.", "Dale al prompt un nombre de 60 caracteres como máximo."],
-  meeting_prompt_text: ["Write the prompt in 4,000 characters or fewer.", "Escreva o prompt com até 4.000 caracteres.", "Escribe el prompt con 4000 caracteres como máximo."],
+  meeting_prompt_text: ["Write the prompt in 32,000 characters or fewer.", "Escreva o prompt com até 32.000 caracteres.", "Escribe el prompt con 32 000 caracteres como máximo."],
   meeting_prompt_shortcut: ["Use a shortcut with a modifier key, such as Ctrl, Option or Shift.", "Use um atalho com uma tecla modificadora, como Ctrl, Option ou Shift.", "Usa un atajo con una tecla modificadora, como Ctrl, Option o Shift."],
   meeting_prompt_invalid: ["Could not save the prompts. Try again.", "Não foi possível salvar os prompts. Tente novamente.", "No se pudieron guardar los prompts. Inténtalo de nuevo."],
   meeting_prompt_missing: ["This saved prompt no longer exists.", "Este prompt salvo não existe mais.", "Este prompt guardado ya no existe."],
   assistant_route_changed: ["The model settings changed. Check the model and try again.", "As configurações de modelos mudaram. Verifique o modelo e tente novamente.", "Los ajustes de modelos cambiaron. Comprueba el modelo e inténtalo de nuevo."],
-  assistant_text_limit: ["Shorten your question to 4,000 characters or fewer.", "Encurte a pergunta para até 4.000 caracteres.", "Acorta la pregunta a 4000 caracteres o menos."],
+  assistant_text_limit: ["Shorten your question to 32,000 characters or fewer.", "Encurte a pergunta para até 32.000 caracteres.", "Acorta la pregunta a 32 000 caracteres o menos."],
   assistant_auth: ["The provider did not accept the key or sign-in. Check it in Model settings.", "O provedor não aceitou a chave ou o login. Verifique nas configurações de modelos.", "El proveedor no aceptó la clave o el inicio de sesión. Compruébalo en los ajustes de modelos."],
   assistant_rate_limit: ["The provider's limit was reached. Try again later.", "O limite do provedor foi atingido. Tente novamente mais tarde.", "Se alcanzó el límite del proveedor. Inténtalo más tarde."],
   assistant_timeout: ["The model took too long to answer. Try again.", "O modelo demorou demais para responder. Tente novamente.", "El modelo tardó demasiado en responder. Inténtalo de nuevo."],
@@ -251,6 +251,7 @@ const errorCopy = {
   assistant_screen_failed: ["Clarify could not capture the display without its windows. Nothing was sent.", "O Clarify não conseguiu capturar a tela sem as próprias janelas. Nada foi enviado.", "Clarify no pudo capturar la pantalla sin sus ventanas. No se envió nada."],
   assistant_screen_model: ["The assistant could not use the screenshot. Choose a model that accepts images or turn off screenshots for this shortcut.", "O assistente não conseguiu usar a captura. Escolha um modelo que aceite imagens ou desative a captura neste atalho.", "El asistente no pudo usar la captura. Elige un modelo que acepte imágenes o desactiva la captura en este atajo."],
   assistant_failed: ["The model could not answer. Try again.", "O modelo não conseguiu responder. Tente novamente.", "El modelo no pudo responder. Inténtalo de nuevo."],
+  assistant_context_limit: ["Your question and the assistant instructions are too long for this model. Shorten them or choose a model with a larger context.", "A pergunta e as instruções do assistente são longas demais para este modelo. Encurte os textos ou escolha um modelo com contexto maior.", "La pregunta y las instrucciones del asistente son demasiado largas para este modelo. Acorta los textos o elige un modelo con más contexto."],
   assistant_too_long: ["The answer was too long, so it was stopped.", "A resposta ficou longa demais e foi parada.", "La respuesta era demasiado larga y se detuvo."],
 } as const;
 

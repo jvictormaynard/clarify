@@ -43,7 +43,7 @@ const saves = new Map<string, SaveQueue>();
 const indexListeners = new Set<(meeting: Meeting) => void>();
 const pageSize = 50;
 const encoder = new TextEncoder();
-const fieldLimits = {title: 800, notes: 64 * 1024, summary: 64 * 1024};
+const fieldLimits = {title: 800, notes: 256 * 1024, summary: 256 * 1024};
 
 function fitsField(field: keyof EditPatch, value: string) {
   return !value.includes("\0") && encoder.encode(value).byteLength <= fieldLimits[field];
