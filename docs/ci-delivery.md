@@ -294,7 +294,13 @@ browser task as unexecuted. Headless Settings units do not need the Python super
 Set `CLARIFY_TEST_DURATIONS_JSON` for Python timings and
 `CLARIFY_TEST_DURATIONS_UNIT=test|file` for granularity. CI retains each lane's
 reports through `CLARIFY_CI_DURATIONS_DIR`. Use measurements to balance shards.
-Caches hold tool downloads only. Passing tests are not cached.
+
+Caches hold packages and tools: `.deb` files, Chromium, CocoaPods and the
+installed `mobile/node_modules`. Each key is the exact lock and runner version, so
+a changed lock installs again. Passing tests are not cached. A pull request can
+read the caches of `main`, but not those of another pull request. The
+`Seed CI caches` workflow fills them from `main` when a lock changes, and daily.
+Python packages have no cache, because `uv` downloads them as fast as a cache does.
 
 Compare queue, setup, build, test and publication times separately, including
 failed/canceled attempts. Track delivery intervals, repeated checks and escaped
