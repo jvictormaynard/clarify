@@ -1388,10 +1388,13 @@ class QtRecordingSession(RecordingSessionGateway):
         the workflow cannot offer Retry for audio that is already saved.
         """
 
+        with self._lock:
+            # stop_for_cancel replaces the token; keep the one this request owns.
+            token = self.provider_cancel_token
         try:
             return stream.finish(audio_bytes)
         except Exception:
-            if self.provider_cancel_token.cancelled:
+            if token.cancelled or self.cancel_event.is_set():
                 raise
             stream.cancel()
             # The full decode needs the same engine. Give the aborted live
