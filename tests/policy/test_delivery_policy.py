@@ -192,9 +192,9 @@ class DeliveryPolicyTests(unittest.TestCase):
             )
         diff.assert_called_once_with(Path("."), "b" * 40, "a" * 40)
         self.assertEqual(impact.event_jobs(Path("."), "push", {}, "a" * 40), set(JOBS))
-        for name in ("schedule", "workflow_dispatch"):
+        for name in ("schedule", "workflow_dispatch", "merge_group"):
             self.assertEqual(
-                impact.event_jobs(Path("."), name, {}, "a" * 40), set(JOBS)
+                impact.event_jobs(Path("."), name, {}, "a" * 40, True), set(JOBS)
             )
         self.assertEqual(
             impact.event_jobs(
@@ -207,6 +207,31 @@ class DeliveryPolicyTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             impact.event_jobs(Path("."), "untrusted-event", {}, "a" * 40)
+
+    def test_a_pull_request_defers_native_tasks_only_to_a_real_merge_queue(self):
+        event = {"pull_request": {"base": {"sha": "b" * 40}}}
+        with (
+            patch.object(impact, "changed_paths", return_value=["requirements.txt"]),
+            patch.object(impact, "git_links", return_value=False),
+        ):
+            jobs = {
+                queue: impact.event_jobs(
+                    Path("."), "pull_request", event, "a" * 40, queue
+                )
+                for queue in (False, True)
+            }
+            selection = impact.event_selection(
+                Path("."), "pull_request", event, "a" * 40, True
+            )
+            push = impact.event_jobs(
+                Path("."), "push", {"before": "b" * 40}, "a" * 40, True
+            )
+        self.assertEqual(jobs[False] - jobs[True], {"desktop_shell", "package"})
+        self.assertEqual(push, jobs[False])
+        self.assertIn("desktop_shell, package", selection["reason"])
+        self.assertTrue(impact.has_merge_queue([{"type": "merge_queue"}]))
+        for rules in ([], [{"type": "deletion"}], {"message": "Not Found"}, None):
+            self.assertFalse(impact.has_merge_queue(rules), rules)
 
     def test_known_release_tools_and_headless_units_do_not_select_product_builds(self):
         for path in (

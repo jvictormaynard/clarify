@@ -1,6 +1,7 @@
 """Plan and execute bounded validation without publication or hidden skipped gates."""
 
 import argparse
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,15 @@ def git(repo, *arguments):
         check=True,
         timeout=30,
     ).stdout
+
+
+def merge_queue():
+    """Ask GitHub whether main has a merge queue; a failure keeps all PR tasks."""
+    try:
+        return impact.has_merge_queue(evidence.GitHub().get("rules/branches/main"))
+    except (OSError, KeyError, ValueError, HTTPException) as error:
+        print(f"Merge queue unknown ({type(error).__name__})", file=sys.stderr)
+        return False
 
 
 def build_plan(repo, base="origin/main", full=False, quick=False):
@@ -365,7 +375,7 @@ def main(arguments=None):
                 evidence.emit(ROOT, os.environ, event, needs, args.emit_proof)
             else:
                 expected = impact.event_jobs(
-                    ROOT, os.environ["GITHUB_EVENT_NAME"], event, head
+                    ROOT, os.environ["GITHUB_EVENT_NAME"], event, head, merge_queue()
                 )
                 evidence.validate(ROOT, head, expected, needs, os.environ)
             print("All selected CI jobs passed")
@@ -378,7 +388,7 @@ def main(arguments=None):
             if head != os.environ["GITHUB_SHA"]:
                 raise ValueError("The checked-out source does not match the CI event")
             selection = impact.event_selection(
-                ROOT, os.environ["GITHUB_EVENT_NAME"], event, head
+                ROOT, os.environ["GITHUB_EVENT_NAME"], event, head, merge_queue()
             )
             jobs = set(selection["jobs"])
             jobs, reuse = evidence.plan(ROOT, head, jobs, os.environ)

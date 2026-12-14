@@ -5,6 +5,10 @@ tasks and their consumers. Exact merged PR evidence can satisfy selected compone
 under the rules below. Daily runs at 03:17 UTC and default manual runs validate
 every component, including the disposable installer lifecycle. Manual `scope`
 can select complete `desktop` or `mobile` validation without publishing.
+A merge queue run also validates every component. When `main` has a merge queue
+rule, a pull request leaves the native desktop, package, installer and iOS tasks
+to the queue, and its plan names them. Without that rule, or when the rules cannot
+be read, the pull request runs them itself.
 Contribution-branch pushes do not start a duplicate run. Validation does not
 publish a desktop or mobile release. Fork PRs need no signing or provider keys.
 

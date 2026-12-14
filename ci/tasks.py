@@ -24,6 +24,9 @@ JOBS = (
     "audit",
 )
 STANDARD = set(JOBS) - {"installer"}
+# A merge queue runs every task before a change reaches main. Only then can a pull
+# request leave these slow native tasks to the queue.
+QUEUE_ONLY = {"desktop_shell", "package", "installer", "ios"}
 ROOT = Path(__file__).resolve().parents[1]
 
 

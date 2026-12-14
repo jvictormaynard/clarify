@@ -73,6 +73,7 @@ test('PRs, main, scheduled and manual CI share one entry point', () => {
   assert.deepEqual(ci.on.pull_request.branches, ['main']);
   assert.deepEqual(ci.on.push.branches, ['main']);
   assert.ok(ci.on.schedule.length);
+  assert.ok(Object.hasOwn(ci.on, 'merge_group'));
   assert.ok(Object.hasOwn(ci.on, 'workflow_dispatch'));
   assert.ok(!Object.hasOwn(ci.on, 'pull_request_target'));
   assert.deepEqual(ci.permissions, { contents: 'read' });

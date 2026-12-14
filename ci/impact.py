@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
-from ci.tasks import JOBS
+from ci.tasks import JOBS, QUEUE_ONLY
 from scripts.sync_locales import CATALOG_PATH, DESKTOP_KEYS_PATH, native_catalog
 
 COMPONENTS = (
@@ -436,7 +436,14 @@ def explain(paths, selected, repo=None):
     return reasons
 
 
-def event_selection(repo, event_name, event, head):
+def has_merge_queue(rules):
+    """Read the active rules of main. Anything unexpected means no queue."""
+    return isinstance(rules, list) and any(
+        isinstance(rule, dict) and rule.get("type") == "merge_queue" for rule in rules
+    )
+
+
+def event_selection(repo, event_name, event, head, merge_queue=False):
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise ValueError("CI head must be a complete commit SHA")
 
@@ -450,6 +457,8 @@ def event_selection(repo, event_name, event, head):
 
     if event_name == "schedule":
         return result(JOBS, reason="Scheduled full validation")
+    if event_name == "merge_group":
+        return result(JOBS, reason="Full validation before the change reaches main")
     if event_name == "workflow_dispatch":
         scope = event.get("inputs", {}).get("scope", "full")
         if scope == "full":
@@ -484,6 +493,10 @@ def event_selection(repo, event_name, event, head):
             reason = (
                 "Full validation required by changed controls or unclassified paths"
             )
+        if event_name == "pull_request" and merge_queue and selected & QUEUE_ONLY:
+            later = ", ".join(sorted(selected & QUEUE_ONLY))
+            selected = selected - QUEUE_ONLY
+            reason = f"{reason}. The merge queue must still run: {later}"
         return result(selected, paths, reason)
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         # An unavailable diff is a request for full validation, never no checks.
@@ -493,8 +506,9 @@ def event_selection(repo, event_name, event, head):
         )
 
 
-def event_jobs(repo, event_name, event, head):
-    return set(event_selection(repo, event_name, event, head)["jobs"])
+def event_jobs(repo, event_name, event, head, merge_queue=False):
+    selection = event_selection(repo, event_name, event, head, merge_queue)
+    return set(selection["jobs"])
 
 
 def git_links(repo, revisions, paths, *, index=False):
