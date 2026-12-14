@@ -122,7 +122,8 @@ settingsScenario({ locale: "en" }, () => {
     const create = page.getByRole("dialog", { name: "New prompt" });
     await create.getByRole("textbox", { name: "Name" }).fill("Risks");
     await page.setViewportSize({ width: 640, height: 540 });
-    await create.getByRole("textbox", { name: "Prompt" }).fill("List the risks and who owns each one. ".repeat(100));
+    const longPrompt = "List the risks and who owns each one. ".repeat(300).trim();
+    await create.getByRole("textbox", { name: "Prompt" }).fill(longPrompt);
     await create.getByRole("button", { name: "Set shortcut" }).click();
     await expect(create.getByRole("textbox", { name: "Shortcut" })).toBeFocused();
     const cancelCapture = create.getByRole("button", { name: "Cancel capture" });
@@ -139,9 +140,14 @@ settingsScenario({ locale: "en" }, () => {
     await create.getByRole("button", { name: "Save" }).click();
     await expect(create).toBeHidden();
     await expect(section.getByText("Risks", { exact: true })).toBeVisible();
+    // The list shows the start of a long prompt; the editor keeps all of it.
+    const excerpt = section.getByText(/^List the risks/);
+    await expect(excerpt).toHaveText(/…$/);
+    expect((await excerpt.textContent())!.length).toBeLessThanOrEqual(201);
 
     await section.getByRole("button", { name: "Edit prompt: Risks" }).click();
-    await page.getByRole("dialog", { name: "Edit prompt" }).getByRole("button", { name: "Delete prompt" }).click();
+    await expect(dialog.getByRole("textbox", { name: "Prompt" })).toHaveValue(longPrompt);
+    await dialog.getByRole("button", { name: "Delete prompt" }).click();
     await expect(section.getByText("Risks", { exact: true })).toHaveCount(0);
     await expect(section.getByText("What should I say next?", { exact: true })).toBeVisible();
   });

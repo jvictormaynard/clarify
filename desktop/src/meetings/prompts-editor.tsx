@@ -9,9 +9,11 @@ import { meetingError, meetingText as m } from "../pages/meetings-copy";
 import { isMacDesktop, shortcutKey } from "../platform";
 import type { HotkeyDefinition, MeetingPromptSetting } from "../settings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
-import { useMeetings } from "./bridge";
+import { MAX_ASSISTANT_TEXT, useMeetings } from "./bridge";
 
 const MAX_PROMPTS = 12;
+/** A long prompt shows only its start in the list; the editor shows all of it. */
+const excerpt = (text: string) => text.length > 200 ? `${text.slice(0, 200).trimEnd()}…` : text;
 type Draft = MeetingPromptSetting & { isNew: boolean };
 
 /**
@@ -45,7 +47,7 @@ export function MeetingPromptsSection({ controller }: SettingsPageProps) {
       <Notice action={prompts.length < MAX_PROMPTS && <Button onClick={event => open(null, event.currentTarget)}>
         <Plus aria-hidden="true" />{m("promptsAdd")}
       </Button>}>{m("promptsIntro")}</Notice>
-      {prompts.map(prompt => <Row key={prompt.id} title={label(prompt)} hint={prompt.text}>
+      {prompts.map(prompt => <Row key={prompt.id} title={label(prompt)} hint={excerpt(prompt.text)}>
         <span className="meeting-prompt-tools">
           {prompt.includeScreen && <span title={m("promptScreen")}><Monitor role="img" aria-label={m("promptScreen")} size={16} /></span>}
           {prompt.shortcut && <ShortcutButton shortcut={prompt.shortcut} label={`${m("promptShortcut")}: ${prompt.shortcutLabel}`}
@@ -90,7 +92,7 @@ function PromptEditor({ draft, placeholder, controller, trigger, onClose, onSave
           onChange={event => setValue(current => ({ ...current, name: event.target.value }))} />
         <div className="meeting-prompt-text">
           <label htmlFor={textId}>{m("promptText")}</label>
-          <TextArea id={textId} value={value.text} maxLength={4000} aria-describedby={`${textId}-hint`}
+          <TextArea id={textId} value={value.text} maxLength={MAX_ASSISTANT_TEXT} aria-describedby={`${textId}-hint`}
             onChange={event => setValue(current => ({ ...current, text: event.target.value }))} />
           <p id={`${textId}-hint`} className="hint">{m("promptTextHint")}</p>
         </div>

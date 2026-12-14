@@ -361,6 +361,38 @@ class MeetingAssistantTests(unittest.TestCase):
         self.call("assistantDismiss")
         self.assertIsNone(self.controller.state()["assistant"]["notice"])
 
+    def test_a_long_saved_prompt_and_long_instructions_reach_the_model_whole(self):
+        from meeting_prompts import parse_prompts
+
+        stream = Stream()
+        stream.pieces = ["Answer."]
+        stream.release.release()
+        self.route = replace(route(stream, local=True), prompt="i" * 40_000 + " end")
+        text = "p" * 30_000 + " end"
+        prompts = parse_prompts([{"id": "c1", "name": "Long", "text": text}])
+        self.controller.assistant.prompts = lambda: (prompts, "en")
+        self.call("save", self.meeting, {"notes": "n" * 200_000 + " end"})
+        self.call("assistantPrompt", self.meeting, "c1")
+        self.wait_for(lambda: self.job()["status"] == "done")
+        sent = stream.requests[0]
+        self.assertTrue(sent.instruction.endswith("i end"))
+        self.assertTrue(sent.source_message.endswith(text))
+        self.assertIn("n end\n</notes>", sent.source_message)
+
+    def test_a_question_that_cannot_fit_keeps_the_current_answer(self):
+        stream = Stream()
+        stream.pieces = ["Answer."]
+        self.route = replace(route(stream, local=True), context_tokens=4000)
+        self.call("assistantAsk", self.meeting, "Short?")
+        self.assertEqual(
+            self.error("assistantAsk", self.meeting, "q" * 5000),
+            "assistant_context_limit",
+        )
+        self.assertEqual(self.job()["status"], "streaming")
+        self.assertEqual(len(self.call("assistantHistory", self.meeting)), 1)
+        stream.release.release()
+        self.wait_for(lambda: self.job()["status"] == "done")
+
     def long_meeting(self, lines=400):
         with self.controller.lock:
             for index in range(lines):
@@ -612,6 +644,29 @@ class PromptTests(unittest.TestCase):
         self.assertIn("is not included because of the model's context size", message)
         self.assertIn("Ana (the user): Line 3999.", message)
         self.assertLess(len(message), 4000 * 3)
+
+    def test_long_notes_use_free_space_and_leave_half_to_a_long_transcript(self):
+        meeting = {
+            "notes": "n" * 60_000 + " last note",
+            "speakers": {},
+            "segments": [{"start": 0, "text": "Opening."}],
+        }
+        local = replace(route(None, local=True), context_tokens=32_000)
+
+        def message():
+            return build_prompt(local, meeting, [], "completed", [], "Q?", None)[1]
+
+        self.assertIn("last note\n</notes>", message())
+        meeting["segments"] = [
+            {"start": index, "text": f"Line {index}. " + "t" * 80}
+            for index in range(2000)
+        ]
+        answer = message()
+        self.assertIn("The rest of the notes is not included", answer)
+        self.assertIn("Line 1999.", answer)
+        self.assertGreater(answer.count("n"), 35_000)
+        self.assertIn("(Earlier parts, summarized:)", answer)
+        self.assertLess(len(answer), 32_000 * 3)
 
 
 class RouteTests(unittest.TestCase):

@@ -11,6 +11,7 @@ import {
   assistantPrompt,
   assistantStop,
   meetingCopy,
+  MAX_ASSISTANT_TEXT,
   type AssistantJob,
   type AssistantMessage,
   type AssistantState,
@@ -338,7 +339,7 @@ export function MeetingAssistant({ meetingId, assistant, readOnly, openModels, o
     <div className={`meeting-assistant-composer${!route || readOnly ? " meeting-assistant-unavailable" : ""}`}>
       <label className="sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
       {route && !readOnly ? <TextArea id={fieldId} ref={field} unstyled shellClassName="meeting-assistant-field" rows={1}
-        maxLength={4000} value={chat.draft} placeholder={m("askPlaceholder")}
+        maxLength={MAX_ASSISTANT_TEXT} value={chat.draft} placeholder={m("askPlaceholder")}
         onChange={event => chat.setDraft(event.target.value)}
         onKeyDown={sendOnEnter(() => { setInstant(true); chat.send(); })} />
         : <p className="hint meeting-assistant-setup">

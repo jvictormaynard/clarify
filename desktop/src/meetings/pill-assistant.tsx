@@ -3,7 +3,7 @@ import { ArrowUp, MessageCircle, Square, X } from "lucide-react";
 import { electron } from "../platform";
 import { meetingText as m } from "../pages/meetings-copy";
 import { AssistantLog, AssistantPrompts, sendOnEnter, useAssistantChat } from "./assistant";
-import type { AssistantState } from "./bridge";
+import { MAX_ASSISTANT_TEXT, type AssistantState } from "./bridge";
 import "../styles/meetings.css";
 
 /** 10 s, plus 1 s for each 15 words, at most 30 s. */
@@ -162,7 +162,7 @@ export function PillComposer({ assistant, wave }: { assistant: PillAssistant; wa
   return <div className="pill-assistant-composer" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); collapse(); } }}>
     {wave}
     <label className="pill-sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
-    <textarea id={fieldId} ref={field} rows={1} maxLength={4000} value={chat.draft} placeholder={m("askPlaceholder")}
+    <textarea id={fieldId} ref={field} rows={1} maxLength={MAX_ASSISTANT_TEXT} value={chat.draft} placeholder={m("askPlaceholder")}
       onPointerDown={() => void focus()} onChange={event => chat.setDraft(event.target.value)} onKeyDown={sendOnEnter(() => send(true))} />
     {chat.streaming
       ? <button type="button" aria-label={m("askStop")} onClick={chat.stop}><Square className="meeting-assistant-swap" aria-hidden="true" /></button>

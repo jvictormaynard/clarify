@@ -179,6 +179,8 @@ export const meetingCancelInstall = () => call<void>("cancelInstall");
 export const meetingSummarize = (id: string, template: Template) => call<void>("summarize", id, template);
 export const meetingCopyMcpSetup = (target: "codexCommand" | "config") => call<void>("copyMcpSetup", target);
 export const meetingCopy = (text: string) => call<void>("copy", text);
+/** The Python limit for one question or saved prompt (meeting_prompts.MAX_TEXT). */
+export const MAX_ASSISTANT_TEXT = 32_000;
 export const assistantAsk = (id: string, question: string) => call<{ requestId: string }>("assistantAsk", id, question);
 export const assistantStop = (requestId: string) => call<void>("assistantStop", requestId);
 export const assistantHistory = (id: string) => call<AssistantMessage[]>("assistantHistory", id);

@@ -20,6 +20,7 @@ import uuid
 
 import requests
 
+from meeting_prompts import MAX_TEXT as MAX_QUESTION
 from provider_adapters import OpenAICompatibleAdapter, is_keyless_loopback_url
 from provider_http import (
     AuthenticationError,
@@ -47,11 +48,13 @@ except ImportError:
 
 
 LOG = logging.getLogger(__name__)
-MAX_QUESTION = 4000
 MAX_ANSWER = 64 * 1024
-MAX_NOTES = 8000
-MAX_HISTORY = 6000
+# One question of the maximum length still fits in the next question's history.
+MAX_HISTORY = 40_000
 HISTORY_MESSAGES = 12
+NOTES_CUT = (
+    "\n(The rest of the notes is not included because of the model's context size.)"
+)
 LOCAL_CONTEXT_TOKENS = 32_000
 # Apple's on-device model has a small context; the experiment keeps the newest part.
 APPLE_CONTEXT_TOKENS = 4_000
@@ -252,7 +255,7 @@ def identity(meeting, me):
     return "The user's speaker is not identified."
 
 
-def history_text(messages):
+def history_text(messages, limit):
     kept, size = [], 0
     for message in reversed(messages):
         if message["role"] == "assistant" and message["status"] == "error":
@@ -261,7 +264,7 @@ def history_text(messages):
         if not text:
             continue
         entry = ("User: " if message["role"] == "user" else "Assistant: ") + text
-        if size + len(entry) > MAX_HISTORY:
+        if size + len(entry) > limit:
             break
         kept.append(entry)
         size += len(entry)
@@ -341,7 +344,8 @@ def plan_context(route, meeting, live, status, history, question, me, *, screen=
     The transcript comes first and changes only at its end, so a provider with
     prompt caching can reuse the earlier part on the next question. When it is
     too long for the route, the newest part stays word for word and older parts
-    are replaced by stored summaries.
+    are replaced by stored summaries. The settings instruction and the question
+    are always complete; AssistantError says when they leave too little space.
     """
     instruction = INSTRUCTION + (
         f"\n\nAdditional instruction from the user's settings:\n{route.prompt}"
@@ -356,30 +360,36 @@ def plan_context(route, meeting, live, status, history, question, me, *, screen=
         if started
         else ""
     )
-    notes = meeting.get("notes", "").strip()[:MAX_NOTES]
-    conversation = history_text(history)
+    head = f"Meeting title: {meeting.get('title') or 'Untitled'}\nMeeting date: {date}"
+    about = f"Meeting status: {status}. {identity(meeting, me)}"
+    lines = transcript_lines(meeting.get("segments", []), live, meeting["speakers"], me)
+    size = lambda values: sum(len(value) + 1 for value in values)  # noqa: E731
+    room = (
+        route.context_tokens - ANSWER_TOKENS - (SCREEN_TOKENS if screen else 0)
+    ) * CHARS_PER_TOKEN
+    budget = room - len(instruction) - len(head) - len(about) - len(question) - 400
+    if budget < room // 10:
+        raise AssistantError("assistant_context_limit")
+    conversation = history_text(history, min(MAX_HISTORY, budget // 4))
+    budget -= len(conversation)
+    # Long notes can use the space that the transcript does not need, and at
+    # least half of it when both are long.
+    notes = meeting.get("notes", "").strip()
+    notes_limit = max(budget // 2, budget - size(lines))
+    if len(notes) > notes_limit:
+        notes = notes[: max(0, notes_limit - len(NOTES_CUT))] + NOTES_CUT
+    budget -= len(notes)
     tail = "\n\n".join(
         part
         for part in (
             f"<notes>\n{notes}\n</notes>" if notes else "",
-            f"Meeting status: {status}. {identity(meeting, me)}",
+            about,
             f"<conversation>\n{conversation}\n</conversation>" if conversation else "",
             f"Question: {question}",
         )
         if part
     )
-    head = f"Meeting title: {meeting.get('title') or 'Untitled'}\nMeeting date: {date}"
-    lines = transcript_lines(meeting.get("segments", []), live, meeting["speakers"], me)
-    budget = (
-        (route.context_tokens - ANSWER_TOKENS - (SCREEN_TOKENS if screen else 0))
-        * CHARS_PER_TOKEN
-        - len(instruction)
-        - len(head)
-        - len(tail)
-        - 400
-    )
     plan = ContextPlan(instruction, head, tail, [], lines)
-    size = lambda values: sum(len(value) + 1 for value in values)  # noqa: E731
     if size(lines) <= budget:
         return plan
     # The chunk size depends only on the route, never on the question.
@@ -648,9 +658,7 @@ class MeetingAssistant:
             meeting, live, status = snapshot
             history = self.store.assistant_messages(meeting_id, HISTORY_MESSAGES)
             me = self.store.assistant_me(meeting_id)
-            self._stop_current()
-            if self.store.add_assistant_message(meeting_id, "user", shown) is None:
-                raise AssistantError("meeting_missing")
+            # A question that cannot fit must not stop the answer before it.
             plan = plan_context(
                 route,
                 meeting,
@@ -661,6 +669,9 @@ class MeetingAssistant:
                 me,
                 screen=screen_prompt is not None,
             )
+            self._stop_current()
+            if self.store.add_assistant_message(meeting_id, "user", shown) is None:
+                raise AssistantError("meeting_missing")
             job = AssistantJob(meeting_id, shown, route, origin=origin)
             self.notice = None
             self.job = job
