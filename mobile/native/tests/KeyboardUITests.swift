@@ -1554,6 +1554,109 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(store.receipt(), "resumed")
     }
   }
+  func testInsertDrawsAtTheToolbarHeightAndFillsTheErrorPanelRow() async throws {
+    try await MainActor.run {
+      let (keyboard, store, window) = try self.makeDictationFixture()
+      defer { window.isHidden = true; try? FileManager.default.removeItem(at: store.root) }
+      let buttons = self.descendants(keyboard.view).compactMap { $0 as? UIButton }
+      let insert = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "clarify.keyboard.insert" })
+      let mic = try XCTUnwrap(buttons.first { $0 is RecordControl })
+      let cancel = try XCTUnwrap((insert.superview as? UIStackView)?.arrangedSubviews.first as? UIButton)
+      let capsule = try self.outputCapsule(keyboard)
+      func drawnHeight(_ button: UIButton) throws -> CGFloat {
+        guard let background = button.configuration?.background else { return button.bounds.height }
+        return button.bounds.height - background.backgroundInsets.top - background.backgroundInsets.bottom
+      }
+      // Run the error state between two ready states. The shared row must restore the toolbar style.
+      for phase in [DictationPhase.ready, .error, .ready] {
+        var state = store.snapshot(); state.phase = phase; state.operationID = UUID().uuidString
+        state.text = "Ready"; state.message = phase == .error ? "Failed" : nil
+        state.heartbeat = Date().timeIntervalSince1970
+        try store.write(state, to: "state.json"); keyboard.refreshFromStore(); keyboard.view.layoutIfNeeded()
+        XCTAssertFalse(insert.isHidden); XCTAssertGreaterThanOrEqual(insert.bounds.height, 44)
+        // UIKit detaches the label, but keeps its text, when a new configuration has no title.
+        let label = try XCTUnwrap(insert.titleLabel)
+        XCTAssertEqual(label.text, L("Inserir"), "\(phase)"); XCTAssertTrue(label.isDescendant(of: insert), "\(phase)")
+        let expected = try phase == .error ? drawnHeight(cancel) : drawnHeight(mic)
+        XCTAssertEqual(try drawnHeight(insert), expected, accuracy: 0.5, "\(phase)")
+        if phase == .ready { XCTAssertEqual(try drawnHeight(capsule), expected, accuracy: 0.5) }
+      }
+    }
+  }
+  func testClosedErrorStaysClosedAcrossKeyboardOpeningsUntilAnotherError() async throws {
+    try await MainActor.run {
+      let (original, store, window) = try self.makeDictationFixture()
+      var keyboard = original
+      defer {
+        keyboard.beginAppearanceTransition(false, animated: false); keyboard.endAppearanceTransition()
+        window.isHidden = true; try? FileManager.default.removeItem(at: store.root)
+      }
+      @MainActor func button(_ identifier: String) throws -> UIButton {
+        try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == identifier })
+      }
+      @MainActor func panelHidden() throws -> Bool {
+        let views = self.descendants(keyboard.view)
+        let panel = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "clarify.keyboard.recording-panel" })
+        XCTAssertEqual(try XCTUnwrap(views.compactMap { $0 as? KeyGridView }.first).isHidden, !panel.isHidden)
+        return panel.isHidden
+      }
+      @MainActor func reopen() throws {
+        keyboard = try self.replaceKeyboard(keyboard, store: store, window: window)
+        keyboard.refreshFromStore(); keyboard.view.layoutIfNeeded()
+      }
+      for (index, control) in ["clarify.keyboard.cancel", "clarify.keyboard.insert"].enumerated() {
+        // The same message in another operation is a new error.
+        var state = store.snapshot(); state.phase = .error; state.operationID = UUID().uuidString
+        state.message = "Failed"; state.text = "Kept \(index)"; state.heartbeat = Date().timeIntervalSince1970
+        try store.write(state, to: "state.json"); keyboard.refreshFromStore()
+        XCTAssertFalse(try panelHidden(), control)
+        try reopen(); XCTAssertFalse(try panelHidden(), "An open error must remain available")
+        if control == "clarify.keyboard.insert" { self.attemptExplicitInsertion(keyboard) }
+        else { try button(control).sendActions(for: .touchUpInside) }
+        XCTAssertTrue(try panelHidden(), control)
+        for _ in 0..<2 {
+          try reopen(); XCTAssertTrue(try panelHidden(), control)
+          XCTAssertEqual(try button("clarify.keyboard.insert").isHidden, control == "clarify.keyboard.insert",
+            "Close keeps the text available in the toolbar")
+        }
+      }
+    }
+  }
+  func testErrorPanelShowsTheTextThatInsertWillAdd() async throws {
+    try await MainActor.run {
+      let (keyboard, store, window) = try self.makeDictationFixture()
+      defer { window.isHidden = true; try? FileManager.default.removeItem(at: store.root) }
+      let labels = self.descendants(keyboard.view).compactMap { $0 as? UILabel }
+      let caption = try XCTUnwrap(labels.first { $0.accessibilityIdentifier == "clarify.keyboard.recording-status" })
+      let preview = try XCTUnwrap(labels.first { $0.accessibilityIdentifier == "clarify.keyboard.insert-preview" })
+      let insert = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UIButton }
+        .first { $0.accessibilityIdentifier == "clarify.keyboard.insert" })
+      func show(_ phase: DictationPhase, _ text: String?) throws {
+        var state = store.snapshot(); state.phase = phase; state.operationID = UUID().uuidString; state.text = text
+        state.message = phase == .error ? L(OutputPreferences.unappliedMessage) : nil
+        state.heartbeat = Date().timeIntervalSince1970
+        try store.write(state, to: "state.json"); keyboard.refreshFromStore(); keyboard.view.layoutIfNeeded()
+      }
+      let long = "First line\n\nsecond line " + String(repeating: "with more words ", count: 60)
+      for width in [CGFloat(320), 430] {
+        keyboard.view.frame.size.width = width
+        for text in ["Short", long] {
+          try show(.error, text)
+          XCTAssertFalse(insert.isHidden); XCTAssertFalse(preview.isHidden)
+          XCTAssertTrue(preview.text?.hasPrefix(text == long ? "“First line second line with" : "“Short”") == true)
+          let space = keyboard.view!
+          let shown = preview.convert(preview.bounds, to: space)
+          XCTAssertGreaterThanOrEqual(shown.height, preview.font.lineHeight)
+          XCTAssertGreaterThanOrEqual(shown.minY, caption.convert(caption.bounds, to: space).maxY)
+          XCTAssertLessThanOrEqual(shown.maxY, insert.convert(insert.bounds, to: space).minY)
+        }
+      }
+      try show(.error, nil)
+      XCTAssertTrue(insert.isHidden); XCTAssertTrue(preview.isHidden)
+      try show(.error, "Kept text"); try show(.ready, "Next result")
+      XCTAssertFalse(insert.isHidden); XCTAssertTrue(preview.isHidden, "The toolbar has no preview")
+    }
+  }
   func testCancelAfterCompletionBeforePollSuppressesAutomaticAndExplicitInsertion() async throws {
     try await MainActor.run {
       let (keyboard, store, window) = try self.makeDictationFixture()
@@ -1567,7 +1670,7 @@ final class KeyboardUITests: XCTestCase {
       let cancel = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UIButton }
         .first { $0.accessibilityIdentifier == "clarify.keyboard.cancel" })
       let insert = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UIButton }
-        .first { $0.title(for: .normal) == L("Inserir") })
+        .first { $0.accessibilityIdentifier == "clarify.keyboard.insert" })
       var state = store.snapshot(); state.phase = .ready; state.text = "Cancelled result"
       state.heartbeat = Date().timeIntervalSince1970
       // Do not poll here: the app completes while the keyboard still shows Cancel.
@@ -1643,7 +1746,7 @@ final class KeyboardUITests: XCTestCase {
           try store.write(result, to: "state.json")
           keyboard = try self.replaceKeyboard(keyboard, store: store, window: window)
           let insert = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UIButton }
-            .first { $0.title(for: .normal) == L("Inserir") })
+            .first { $0.accessibilityIdentifier == "clarify.keyboard.insert" })
           XCTAssertTrue(insert.isHidden, delivery)
           insert.sendActions(for: .touchUpInside); self.attemptExplicitInsertion(keyboard); keyboard.refreshFromStore()
           XCTAssertEqual(keyboard.field.before, "Keep this", delivery)
@@ -2410,7 +2513,7 @@ final class KeyboardUITests: XCTestCase {
         state.message = L(OutputPreferences.unappliedMessage); state.heartbeat = Date().timeIntervalSince1970
         try store.write(state, to: "state.json"); keyboard.refreshFromStore()
         let insert = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UIButton }
-          .first { $0.title(for: .normal) == L("Inserir") })
+          .first { $0.accessibilityIdentifier == "clarify.keyboard.insert" })
         XCTAssertFalse(insert.isHidden)
         if changeDocument { keyboard.field.documentIdentifier = UUID() }
         else { keyboard.field.selectedText = "Changed" }

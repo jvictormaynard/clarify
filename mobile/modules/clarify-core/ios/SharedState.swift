@@ -286,6 +286,10 @@ struct SharedState {
     guard !isCancelled(operationID) else { throw CancellationError() }
     try write(operationID, to: "receipt.json")
   }
+  // iOS creates a new keyboard for each opening. Keep the closed error here,
+  // because the app publishes the same error until the next dictation.
+  func dismissedError() -> String? { read("dismissed-error.json", as: String.self) }
+  func dismissError(_ identity: String) throws { try write(identity, to: "dismissed-error.json") }
 }
 
 // A nonsecret, short-lived measurement. The app publishes it independently of
