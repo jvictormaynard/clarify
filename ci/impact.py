@@ -108,8 +108,6 @@ PACKAGE_INPUTS = {
     "scripts/windows-build-paths.ps1",
     "scripts/deploy.ps1",
     "scripts/deployment_profile_backup.py",
-    "scripts/setup.ps1",
-    "scripts/install_bootstrap_tools.py",
     "scripts/check_settings_payload.py",
     "scripts/desktop_payload.py",
     "scripts/settings_inventory.py",
@@ -126,6 +124,9 @@ PACKAGE_INPUTS = {
     ".github/workflows/release.yml",
 }
 INSTALLER_INPUTS = {
+    # Only the installer baseline builds in the environment of setup.ps1.
+    "scripts/setup.ps1",
+    "scripts/install_bootstrap_tools.py",
     "scripts/build-installer.ps1",
     "scripts/test-installer.ps1",
     "scripts/build-manifest-container.ps1",

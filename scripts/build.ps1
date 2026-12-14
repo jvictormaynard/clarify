@@ -3,7 +3,9 @@ param(
     [string]$OutputDirectory,
     [ValidatePattern('^[a-z0-9][a-z0-9.-]{0,63}$')]
     [string]$PayloadIdentity,
-    [string]$DesktopShellDirectory
+    [string]$DesktopShellDirectory,
+    # An interpreter that already has the locked development dependencies.
+    [string]$Python
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,12 +28,14 @@ if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $repoRoot $OutputDirectory
 }
 
-& (Join-Path $PSScriptRoot "setup.ps1") -Dev -SkipGitHooks
-if (-not (Test-Path (Join-Path $repoRoot ".venv\Scripts\python.exe"))) {
+if (-not $Python) {
+    & (Join-Path $PSScriptRoot "setup.ps1") -Dev -SkipGitHooks
+    $Python = Join-Path $repoRoot ".venv\Scripts\python.exe"
+}
+if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
     throw "Could not prepare the build environment."
 }
 
-$python = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $entryPoint = Join-Path $repoRoot "clarify\desktop\qml_app.py"
 $qmlRoot = Join-Path $repoRoot "clarify\desktop\qml"
 $qmlPythonRoot = Join-Path $repoRoot "clarify\desktop"

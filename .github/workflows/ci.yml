@@ -284,9 +284,16 @@ jobs:
         with:
           python: ${{ env.pythonLocation }}/python.exe
           test: "false"
+      - name: Restore Qt source archives
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: build/qt-sources
+          # The build verifies the checksum of each archive.
+          key: qt-sources-${{ hashFiles('scripts/qt_sources.json') }}
       - name: Build portable executable
         shell: pwsh
-        run: .\scripts\build.ps1 -DesktopShellDirectory dist\desktop-shell
+        run: .\scripts\build.ps1 -DesktopShellDirectory dist\desktop-shell -Python "$env:pythonLocation\python.exe"
+      # This build has no -Python, so it also tests the environment of setup.ps1.
       - name: Build installer baseline only when required
         if: ${{ (needs.plan.outputs.installer == 'true') }}
         shell: pwsh
