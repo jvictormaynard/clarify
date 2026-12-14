@@ -156,6 +156,13 @@ computer are rows; Disconnect is a destructive row in its own group. An offline
 computer makes Check connection the primary button in the status card. Do not
 hide connection actions behind an expand toggle.
 
+The app connects by itself when it opens, and looks again for an offline computer
+while it stays open. While it connects, the pill says Connecting and a blue light
+moves along `ConnectionLine` from the iPhone to the computer. The line turns green
+when the computer is connected. A routine check of a connected computer shows
+nothing. The card shows the result of a check; never open an alert for it. All
+sentences below the pill use `type.body`.
+
 The connection has no Wi-Fi and internet modes. The status card says where it
 works in one line: on any network, or only on the same Wi-Fi network. When the
 phone cannot work on any network, one "Usar em qualquer rede" section gives the
@@ -216,6 +223,7 @@ animate. All values come from `motion` in `design-system.ts`.
 | Row press | Tint appears at once on touch-down and fades on release. | `accentSoft`, fade `state` 140 ms |
 | Step change (onboarding, guide) | Fade in and move up a short distance. | `enter` 240 ms, `enterOffset` 8, `easeOut` |
 | Welcome example | Show the waveform for 850 ms, then reveal the reply once. With Reduce Motion, show the reply immediately. | `enter` 240 ms, `enterOffset` 8, `easeOut` |
+| `ConnectionLine` | A blue light moves across five dots while the app connects. The dots then turn green one after the other. With Reduce Motion, the dots are blue and do not move. | `sweep` 1200 ms, `sweepStep` 110 ms, `stagger` 45 ms |
 | Screen push, sheets | Native stack and native sheet animation. Do not rebuild them in JavaScript. | |
 
 Rules:
@@ -224,9 +232,10 @@ Rules:
   transition (`transitionProperty`) for a two-state change and a shared value
   for continuous or interruptible motion.
 - Animate only `transform` and `opacity` (and `backgroundColor` for the row
-  highlight). Do not animate height, width, margin or padding.
+  highlight and the connection dots). Do not animate height, width, margin or padding.
 - Never use ease-in on interface motion. Never start from `scale(0)`.
-- Interface motion stays under 300 ms except for native sheets.
+- Interface motion stays under 300 ms except for native sheets and a loop that
+  shows waiting, such as `ConnectionLine`.
 - Exits are faster than entries. Press feedback shows on touch-down.
 - Motion must be interruptible. Use `withTiming` or a spring that starts from
   the current value.

@@ -106,6 +106,19 @@ final class ProcessingDestination {
     defer { automaticRefreshInProgress = false; automaticComputerRefresh = false }
     try? await computer.refresh(keepReadiness: true)
   }
+  /// An automatic check must not block a command that the user starts.
+  @MainActor var connectionCommandBlocked: Bool { !automaticRefreshInProgress && (computer.busy || account.isBusy) }
+  @MainActor func waitForAutomaticRefresh() async throws {
+    while automaticRefreshInProgress { try await Task.sleep(nanoseconds: 50_000_000) }
+  }
+  /// A check that the user starts. It takes the result of an automatic check that
+  /// already runs, because a second check at that time can only fail as busy.
+  @MainActor func refreshConnection() async throws {
+    guard automaticRefreshInProgress else { try await computer.refresh(); return }
+    try await waitForAutomaticRefresh()
+    guard computer.configured else { throw ComputerFailure.authentication }
+    guard computer.status != "offline" else { throw ComputerFailure.offline }
+  }
   /// The keyboard works while the app is in the background, where the app's own
   /// timer does not run. Retry an offline computer from 5 up to 120 seconds apart.
   @MainActor func recoverConnection(now: TimeInterval = ProcessInfo.processInfo.systemUptime) async {

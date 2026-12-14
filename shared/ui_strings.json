@@ -1474,6 +1474,11 @@
     "en": "Connecting to Clarify…",
     "es": "Conectando con Clarify…"
   },
+  "Conectando…": {
+    "pt": "Conectando…",
+    "en": "Connecting…",
+    "es": "Conectando…"
+  },
   "Conectar serviço": {
     "pt": "Conectar serviço",
     "en": "Connect service",
