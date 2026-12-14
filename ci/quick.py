@@ -97,6 +97,7 @@ def checks(repo, paths, jobs):
     controls = {
         "ci/impact.py": ("test_delivery_policy", "test_ci_evidence"),
         "ci/evidence.py": ("test_ci_evidence",),
+        "ci/gate.py": ("test_ci_gate",),
         "ci/tasks.py": ("test_delivery_policy", "test_validate"),
         "ci/cli.py": ("test_validate",),
         "ci/quick.py": ("test_validate",),

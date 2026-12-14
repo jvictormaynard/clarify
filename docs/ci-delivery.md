@@ -306,6 +306,12 @@ browser task as unexecuted. Headless Settings units do not need the Python super
 Set `CLARIFY_TEST_DURATIONS_JSON` for Python timings and
 `CLARIFY_TEST_DURATIONS_UNIT=test|file` for granularity. CI retains each lane's
 reports through `CLARIFY_CI_DURATIONS_DIR`. Use measurements to balance shards.
+Each shard also reports the tests that it collected and the tests that it ran.
+`CI required` fails if a test ran in no shard or in two shards.
+
+`ci/budgets.json` gives each job a time limit without the wait for a runner.
+`CI required` fails if a job exceeds its limit or has none. Find the cause before
+you increase a limit.
 
 Caches hold packages and tools: `.deb` files, Chromium, CocoaPods and the
 installed `mobile/node_modules`. Each key is the exact lock and runner version, so

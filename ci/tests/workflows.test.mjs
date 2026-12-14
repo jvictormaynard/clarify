@@ -70,6 +70,16 @@ test('every selected task has a job and a mandatory terminal result', () => {
   assert.ok(ci.jobs.required.steps.some(step => step.run === 'python scripts/ci.py --check-results'));
 });
 
+test('every job has a time budget and every budget has a job', () => {
+  const budgets = Object.keys(JSON.parse(readFileSync(resolve(root, 'ci/budgets.json'), 'utf8')));
+  const names = Object.entries(ci.jobs).filter(([id]) => id !== 'required').flatMap(([, job]) => job.uses
+    ? Object.values(workflows.get(job.uses.split('/').at(-1)).jobs).map(inner => `${job.name} / ${inner.name.replace(/^.*\|\| '(.*)' }}$/, '$1')}`)
+    : [job.name]);
+  // A matrix value follows " (", so compare the fixed part of the name.
+  const fixed = name => name.split(/ \(/)[0];
+  assert.deepEqual([...new Set(budgets.map(fixed))].sort(), [...new Set(names.map(fixed))].sort());
+});
+
 test('PRs, main, scheduled and manual CI share one entry point', () => {
   assert.deepEqual(ci.on.pull_request.branches, ['main']);
   assert.deepEqual(ci.on.push.branches, ['main']);

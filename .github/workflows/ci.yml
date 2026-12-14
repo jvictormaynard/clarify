@@ -101,6 +101,7 @@ jobs:
       QT_QUICK_CONTROLS_STYLE: Basic
       PYTHONFAULTHANDLER: "1"
       CLARIFY_TEST_DURATIONS_UNIT: test
+      CLARIFY_SHARDS_DIR: ${{ github.workspace }}/build/shards
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -109,6 +110,13 @@ jobs:
         with:
           platform: ${{ matrix.platform }}
       - run: python scripts/ci.py --task python --shard ${{ matrix.shard }}
+      - name: Report the tests of this shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shard-python-${{ strategy.job-index }}
+          path: build/shards/*.json
+          if-no-files-found: error
+          retention-days: 2
       - name: Retain test durations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -172,6 +180,7 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       QT_QUICK_CONTROLS_STYLE: Basic
+      CLARIFY_SHARDS_DIR: ${{ github.workspace }}/build/shards
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -185,6 +194,13 @@ jobs:
           python: ${{ matrix.platform == 'windows' && format('{0}/python.exe', env.pythonLocation) || format('{0}/bin/python', env.pythonLocation) }}
           native: "false"
           shard: ${{ matrix.shard }}
+      - name: Report the tests of this shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shard-settings-browser-${{ strategy.job-index }}
+          path: build/shards/*.json
+          if-no-files-found: error
+          retention-days: 2
   desktop_shell:
     name: Windows Electron package and native smoke
     needs: plan
@@ -433,8 +449,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
-      - name: Require every selected job and matrix to pass
+      - name: Read the tests of each shard
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: shard-*
+          path: build/shards
+      - name: Require every selected job, shard and time budget
         env:
+          CLARIFY_SHARDS_DIR: build/shards
           GH_TOKEN: ${{ github.token }}
           CI_NEEDS: ${{ toJSON(needs) }}
         run: python scripts/ci.py --check-results

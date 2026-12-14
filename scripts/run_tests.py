@@ -123,7 +123,7 @@ class DurationRunner(unittest.TextTestRunner):
     resultclass = DurationResult
 
 
-def duration_report(result, unit):
+def duration_report(result, unit, collected=()):
     records = result.records
     if unit == "file":
         files = {}
@@ -154,6 +154,8 @@ def duration_report(result, unit):
             "expected_failure": len(result.expectedFailures),
             "unexpected_success": len(result.unexpectedSuccesses),
         },
+        # Every identity before the shard split; CI proves that the shards cover it.
+        "collected": sorted(collected),
         "records": records,
     }
 
@@ -246,6 +248,7 @@ class SuiteProgram(unittest.TestProgram):
                     ),
                 }
             )
+        self.collected = [row["id"] for row in rows]
         if self.shard:
             cases = shard_cases(cases, self.shard)
             identities = {test.id() for test in cases}
@@ -389,7 +392,10 @@ def main(arguments=None):
         destination = Path(report_path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(
-            json.dumps(duration_report(program.result, unit), indent=2) + "\n",
+            json.dumps(
+                duration_report(program.result, unit, program.collected), indent=2
+            )
+            + "\n",
             encoding="utf-8",
         )
     if not args.list and program.result.testsRun == 0 and not program.result.skipped:

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from ci import evidence, impact
+from ci import evidence, gate, impact
 from ci.tasks import CHECKS, JOBS, ROOT, commands
 from scripts.run_tests import isolated_environment
 
@@ -376,6 +376,13 @@ def main(arguments=None):
                     ROOT, os.environ["GITHUB_EVENT_NAME"], event, head, merge_queue()
                 )
                 evidence.validate(ROOT, head, expected, needs, os.environ)
+                if os.environ["GITHUB_REPOSITORY"] == evidence.REPOSITORY:
+                    gate.check(
+                        Path(os.environ["CLARIFY_SHARDS_DIR"]),
+                        needs["plan"]["outputs"],
+                        evidence.GitHub(),
+                        os.environ,
+                    )
             print("All selected CI jobs passed")
             return 0
         if args.github_plan:
@@ -472,6 +479,10 @@ def main(arguments=None):
             )
         else:
             print(json.dumps(report, indent=2))
+            shards = os.environ.get("CLARIFY_SHARDS_DIR")
+            if args.shard and shards and report["status"] == "passed":
+                durations = Path(os.environ["RUNNER_TEMP"]) / "durations"
+                gate.write_shard(args.task, args.shard, ROOT, durations, shards)
         return {"passed": 0, "failed": 1, "incomplete": 2}[report["status"]]
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({"status": "failed", "error": str(error)}))
