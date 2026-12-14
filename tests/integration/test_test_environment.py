@@ -63,6 +63,33 @@ raise SystemExit(runner["main"](sys.argv[3:]))
             timeout=30,
         )
 
+    def test_a_git_hook_cannot_point_tests_at_the_real_repository(self):
+        from tests.support.suite_tree import suite_tree
+
+        with TemporaryDirectory() as directory:
+            root = suite_tree(directory)
+            real = root / "real"
+            subprocess.run(["git", "init", "-q", str(real)], check=True, timeout=10)
+            config = real / ".git/config"
+            before = config.read_bytes()
+            (root / "tests/unit/test_probe.py").write_text(
+                "import subprocess, tempfile, unittest\n"
+                "class Probe(unittest.TestCase):\n"
+                "    def test_fixture(self):\n"
+                "        with tempfile.TemporaryDirectory() as fixture:\n"
+                "            for args in (['init', '-q'], ['config', 'user.name', 'x']):\n"
+                "                subprocess.run(['git', *args], cwd=fixture, check=True)\n"
+            )
+            # Git sets GIT_DIR for a hook that starts in a linked worktree.
+            result = self.run_tree(
+                root,
+                "--suite",
+                "unit",
+                environment={**os.environ, "GIT_DIR": str(real / ".git")},
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(config.read_bytes(), before)
+
     def test_suite_durations_report_only_the_selected_directory(self):
         from tests.support.suite_tree import suite_tree
 

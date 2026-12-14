@@ -1,9 +1,46 @@
 """Bounded local feedback. Complete affected validation remains a CI obligation."""
 
+import json
 from pathlib import Path
 import sys
 
 from ci.tasks import commands
+
+
+def npm(repo, script, directory):
+    """Reuse the portable npm invocation of the shared component commands."""
+    check = next(
+        c for c in commands("settings_unit", repo) if c["id"] == "desktop-typecheck"
+    )
+    if "argv" not in check:
+        return {**check, "id": f"{directory}-{script}", "component": "quick"}
+    prefix = check["argv"][:-2]
+    tail = ["ci", "--no-fund", "--no-audit"] if script == "install" else ["run", script]
+    return {
+        "id": f"{directory}-{script}",
+        "component": "quick",
+        "argv": [*prefix, *tail],
+        "cwd": str(repo / directory),
+    }
+
+
+def installed(directory):
+    """Compare the record that npm keeps of its last install with the lock."""
+    try:
+        locked, present = (
+            json.loads((directory / name).read_text(encoding="utf-8"))["packages"]
+            for name in ("package-lock.json", "node_modules/.package-lock.json")
+        )
+    except (OSError, ValueError, KeyError):
+        return False
+    # npm leaves out optional packages for other platforms.
+    return all(
+        present[path].get("version") == package.get("version")
+        if path in present
+        else package.get("optional") or package.get("devOptional")
+        for path, package in locked.items()
+        if path
+    )
 
 
 def checks(repo, paths, jobs):
@@ -13,6 +50,11 @@ def checks(repo, paths, jobs):
 
     def run(name, argv, cwd=repo):
         result.append({"id": name, "component": "quick", "argv": argv, "cwd": str(cwd)})
+
+    def packages(directory):
+        # A new worktree has no packages and an updated one can have old packages.
+        if not installed(repo / directory):
+            result.append(npm(repo, "install", directory))
 
     python = sorted(p for p in paths if p.endswith(".py") and (repo / p).is_file())
     if python:
@@ -85,9 +127,11 @@ def checks(repo, paths, jobs):
     if any(
         p.startswith(("ci/", ".github/workflows/", ".github/actions/")) for p in paths
     ):
+        packages("ci")
         run("workflow-contracts", ["node", "--test", "ci/tests/workflows.test.mjs"])
 
     if "settings_unit" in jobs and any(p.startswith("desktop/") for p in paths):
+        packages("desktop")
         result.extend(commands("settings_unit", repo))
     if "desktop_shell" in jobs and any(
         p.startswith(("desktop/electron/", "desktop/electron-tests/")) for p in paths
@@ -103,15 +147,7 @@ def checks(repo, paths, jobs):
         and Path(p).suffix in {".ts", ".tsx", ".js", ".jsx", ".json"}
         for p in paths
     ):
-        # Reuse the portable npm invocation; do not run the export/native pipeline.
-        for check in commands("settings_unit", repo):
-            if check["id"] == "desktop-typecheck":
-                result.append(
-                    {
-                        **check,
-                        "id": "mobile-typecheck",
-                        "component": "quick",
-                        "cwd": str(repo / "mobile"),
-                    }
-                )
+        # Do not run the export or native pipeline here.
+        packages("mobile")
+        result.append(npm(repo, "check", "mobile"))
     return result

@@ -143,7 +143,7 @@ def stop_process(process):
 def run_plan(plan, timeout=3600, check_timeout=1800):
     deadline = time.monotonic() + timeout
     results = []
-    cancelled = False
+    cancelled = [False]  # The threads of a quick run share it.
     # Browser downloads belong to the tool cache, outside the isolated app profile.
     browser_cache = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
     if browser_cache is None:
@@ -168,12 +168,12 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
         # Each nested test runner owns its own report; never inherit an outer path.
         environment.pop("CLARIFY_TEST_DURATIONS_JSON", None)
         environment.pop("CLARIFY_TEST_DURATIONS_UNIT", None)
-        for check in plan["checks"]:
-            result = {"id": check["id"], "component": check["component"]}
-            results.append(result)
+        running = set()
+
+        def execute(check, result, output=None):
             reason = check.get("reason")
             remaining = deadline - time.monotonic()
-            if cancelled or remaining <= 0:
+            if cancelled[0] or remaining <= 0:
                 reason = (
                     reason
                     or "The validation run was cancelled or its total time limit expired."
@@ -190,7 +190,7 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
                     reason = "Local dotenv files prevent isolated frontend validation."
             if reason:
                 result.update(status="unexecuted", reason=reason)
-                continue
+                return
             started = time.monotonic()
             process = None
             try:
@@ -223,14 +223,17 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
                     cwd=check["cwd"],
                     env=check_env,
                     # Unittest -b replaces sys.stderr with a buffer without fileno.
-                    stdout=sys.__stderr__,
-                    stderr=sys.__stderr__,
+                    stdout=output or sys.__stderr__,
+                    stderr=output or sys.__stderr__,
                     start_new_session=os.name != "nt",
                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
                     if os.name == "nt"
                     else 0,
                 )
+                running.add(process)
                 code = process.wait(timeout=min(check_timeout, remaining))
+                if cancelled[0]:
+                    raise KeyboardInterrupt
                 result.update(
                     status="passed" if code == 0 else "failed", returncode=code
                 )
@@ -242,9 +245,48 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
                         stop_process(process)
                     except (OSError, subprocess.SubprocessError) as cleanup_error:
                         result["reason"] = f"Process cleanup failed: {cleanup_error}"
-                cancelled = isinstance(error, KeyboardInterrupt)
-                result.update(status="cancelled" if cancelled else "timed_out")
+                cancelled[0] = cancelled[0] or isinstance(error, KeyboardInterrupt)
+                result.update(status="cancelled" if cancelled[0] else "timed_out")
+            running.discard(process)
             result["duration_seconds"] = time.monotonic() - started
+
+        def parallel(items):
+            """Run independent quick checks together; print each output at its end."""
+            import tempfile
+            from concurrent.futures import ThreadPoolExecutor
+
+            def one(check, result):
+                with tempfile.TemporaryFile() as output:
+                    execute(check, result, output)
+                    output.seek(0)
+                    sys.__stderr__.write(output.read().decode(errors="replace"))
+                    sys.__stderr__.flush()
+
+            pool = ThreadPoolExecutor(max_workers=os.cpu_count() or 2)
+            try:
+                for future in [pool.submit(one, *item) for item in items]:
+                    future.result()
+            except KeyboardInterrupt:
+                cancelled[0] = True
+                for process in list(running):
+                    stop_process(process)
+            finally:
+                pool.shutdown(wait=True)
+
+        pairs = []
+        for check in plan["checks"]:
+            result = {"id": check["id"], "component": check["component"]}
+            results.append(result)
+            pairs.append((check, result))
+        if plan.get("mode") == "quick":
+            # Package installs come first; the checks of their folder need them.
+            installs = [item for item in pairs if item[0]["id"].endswith("-install")]
+            for item in installs:
+                execute(*item)
+            parallel([item for item in pairs if item not in installs])
+        else:
+            for item in pairs:
+                execute(*item)
     states = {result["status"] for result in results}
     status = (
         "failed"

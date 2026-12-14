@@ -29,11 +29,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @contextmanager
 def isolated_environment():
-    """Give tests and local checks a disposable profile without provider keys."""
+    """Give tests and local checks a disposable profile without provider keys.
+
+    Git hooks export GIT_DIR. Keep it out, or fixtures change the real repository.
+    """
     environment = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(("GEMINI_", "OPENAI_", "GROQ_", "REFINEMENT_"))
+        if not name.startswith(("GEMINI_", "OPENAI_", "GROQ_", "REFINEMENT_", "GIT_"))
         and not re.search(r"(?:TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY)$", name, re.I)
     }
     with TemporaryDirectory(prefix="clarify-test-profile-") as directory:

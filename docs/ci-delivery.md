@@ -267,7 +267,8 @@ python scripts/ci.py --task python --shard 1/2
 
 Use `--quick` for routine local feedback. It checks changed Python files, focused
 unit/policy cases, affected headless frontend checks and applicable instruction or
-workflow contracts. It runs commands serially and starts no browser, Qt shell,
+workflow contracts. It installs missing packages, then runs the checks in parallel.
+It starts no browser, Qt shell,
 packaging, service or mobile export. It includes committed and dirty changes.
 Its report uses `scope=quick`, leaves `ci_status=unverified` and lists complete
 `ci_required` obligations. Exit 0 proves only the quick scope. Focused reproduction

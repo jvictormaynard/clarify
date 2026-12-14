@@ -3,8 +3,7 @@ param(
     [string]$OutputDirectory,
     [ValidatePattern('^[a-z0-9][a-z0-9.-]{0,63}$')]
     [string]$PayloadIdentity,
-    [string]$DesktopShellDirectory,
-    [switch]$SkipGitHooks
+    [string]$DesktopShellDirectory
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,7 +11,7 @@ Set-StrictMode -Version Latest
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $DesktopShellDirectory) {
-    & (Join-Path $PSScriptRoot 'setup.ps1') -Dev -SkipGitHooks:$SkipGitHooks
+    & (Join-Path $PSScriptRoot 'setup.ps1') -Dev -SkipGitHooks
     & (Join-Path $PSScriptRoot 'build-desktop.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Desktop shell build failed.' }
     $DesktopShellDirectory = Join-Path $repoRoot 'dist\desktop-shell'
@@ -27,7 +26,7 @@ if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $repoRoot $OutputDirectory
 }
 
-& (Join-Path $PSScriptRoot "setup.ps1") -Dev -SkipGitHooks:$SkipGitHooks
+& (Join-Path $PSScriptRoot "setup.ps1") -Dev -SkipGitHooks
 if (-not (Test-Path (Join-Path $repoRoot ".venv\Scripts\python.exe"))) {
     throw "Could not prepare the build environment."
 }

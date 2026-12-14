@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -187,6 +188,28 @@ class ValidationPlanTests(unittest.TestCase):
         )
         self.assertTrue(any("test:unit" in args for args in commands))
 
+    def test_quick_installs_packages_that_do_not_match_the_lock(self):
+        def lock(**versions):
+            return json.dumps(
+                {
+                    "packages": {"": {}}
+                    | {n: {"version": v} for n, v in versions.items()}
+                }
+            )
+
+        def installs():
+            plan = validate.build_plan(self.repo, quick=True)
+            return "desktop-install" in [check["id"] for check in plan["checks"]]
+
+        self.write("desktop/src/changed.ts", "export {};\n")
+        self.write("desktop/package-lock.json", lock(tool="2"))
+        self.assertTrue(installs())
+        for record, expected in ((lock(tool="1"), True), (lock(), True)):
+            self.write("desktop/node_modules/.package-lock.json", record)
+            self.assertIs(installs(), expected, record)
+        self.write("desktop/node_modules/.package-lock.json", lock(tool="2"))
+        self.assertFalse(installs())
+
     def test_quick_plan_only_does_not_execute_and_rejects_full_or_task_modes(self):
         with (
             patch.object(validate, "ROOT", self.repo),
@@ -223,6 +246,28 @@ class ValidationExecutionTests(unittest.TestCase):
         self.assertEqual(report["results"][1]["status"], "unexecuted")
         report = validate.run_plan({"checks": [plan["checks"][1]]})
         self.assertEqual(report["status"], "incomplete")
+
+    def test_quick_checks_run_together_after_the_installs(self):
+        with TemporaryDirectory() as directory:
+            marker = Path(directory) / "installed"
+            wait = (
+                "import pathlib, sys, time; time.sleep(1); "
+                f"sys.exit(0 if pathlib.Path({str(marker)!r}).exists() else 3)"
+            )
+            plan = {
+                "mode": "quick",
+                "ci_required": [],
+                "checks": [
+                    self.check("first", wait),
+                    self.check("second", wait),
+                    self.check("desktop-install", f"open({str(marker)!r}, 'w')"),
+                ],
+            }
+            started = time.monotonic()
+            report = validate.run_plan(plan)
+        self.assertLess(time.monotonic() - started, 1.8)
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual([r["id"] for r in report["results"]][-1], "desktop-install")
 
     def test_buffered_stderr_does_not_disable_subprocess_checks(self):
         with patch("sys.stderr", io.StringIO()):

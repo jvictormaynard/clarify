@@ -6,7 +6,7 @@
     "build:desktop": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-desktop.ps1",
     "test": "python scripts/run_tests.py",
     "check": "python scripts/ci.py --task static",
-    "setup-hooks": "git config core.hooksPath .githooks",
+    "setup-hooks": "node scripts/setup-hooks.mjs",
     "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/build.ps1",
     "installer": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-installer.ps1",
     "setup": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/setup.ps1 -Dev",

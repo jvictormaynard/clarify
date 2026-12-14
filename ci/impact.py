@@ -29,7 +29,10 @@ POLICY_TOOLS = {
     "scripts/release_status.py",
     "scripts/app_store_handoff.py",
     "scripts/check_agent_skills.py",
-    "scripts/format_staged.py",
+    "scripts/locked.py",
+    "scripts/setup-hooks.mjs",
+    "hk.pkl",
+    "mise.toml",
 }
 FULL_INPUTS = {
     "ci/impact.py",
