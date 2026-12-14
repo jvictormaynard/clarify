@@ -8,7 +8,7 @@ import type { SettingsPageProps } from "../settings/use-settings";
 import { shortcutKeyName } from "../settings/display-labels";
 import { Button, Row, Section } from "./ui";
 
-type Repair = "microphone" | "route" | "monitoring" | "dictation" | "accessibility";
+type Repair = "shortcuts" | "microphone" | "route" | "monitoring" | "dictation" | "accessibility";
 
 export type SetupIssue = {
   id: string;
@@ -61,7 +61,7 @@ export function setupIssues(state: Settings): SetupIssue[] {
         label: t(state.inputMonitoringStatus === "settings" ? "Abrir Ajustes do Monitoramento de Entrada" : "Permitir atalhos globais"),
         external: state.inputMonitoringStatus === "settings",
         repair: "monitoring",
-      } : { label: t("setup_change_shortcut"), repair: "dictation" },
+      } : { label: t("setup_change_shortcut"), repair: "shortcuts" },
     });
   }
   if (state.microphoneStatusKind === "error" && state.microphoneStatus) {
@@ -93,7 +93,8 @@ export function SetupStatus({ controller }: SettingsPageProps) {
   const issues = setupIssues(state);
   const resolve = async (target: Repair) => {
     switch (target) {
-      case "dictation": return navigate("dictation");
+      case "dictation":
+      case "shortcuts": return navigate(target);
       case "route": return run("openRecordingSetup");
       case "microphone": return run("dictationPermissionCommand", "microphone");
       case "monitoring": return run("inputMonitoringCommand", state.inputMonitoringStatus === "settings" ? "open" : "request");

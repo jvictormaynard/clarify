@@ -1,7 +1,7 @@
 import { stopRecordingPlayback } from "./settings/recording-playback";
 import { t } from "./i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LoaderCircle, UserRound, PanelLeft } from "lucide-react";
+import { LoaderCircle, PanelLeft } from "lucide-react";
 import { Titlebar } from "./components/titlebar";
 import { Button } from "./components/ui";
 import { SettingsNavigation } from "./components/settings-navigation";
@@ -129,6 +129,7 @@ export function App() {
   }, [state?.audioPlaybackStopRequest]);
   const scrollArea = useRef<HTMLDivElement>(null);
   const restoreTabFocus = useRef(false);
+  const previousIndicator = useRef<string | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const settingsOpener = useRef<HTMLButtonElement>(null);
   const background = useRef(controller);
@@ -139,6 +140,15 @@ export function App() {
     if (scrollArea.current) scrollArea.current.scrollTop = 0;
     if (restoreTabFocus.current) {
       scrollArea.current?.querySelector<HTMLButtonElement>('.page-tab[aria-current="page"]')?.focus({ preventScroll: true });
+      const indicator = scrollArea.current?.querySelector<HTMLElement>(".page-tabs-indicator");
+      if (indicator && previousIndicator.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const style = getComputedStyle(indicator);
+        indicator.animate([{ transform: previousIndicator.current }, { transform: style.transform }], {
+          duration: parseFloat(style.getPropertyValue("--duration-tab")),
+          easing: style.getPropertyValue("--ease-out").trim(),
+        });
+      }
+      previousIndicator.current = null;
       restoreTabFocus.current = false;
     }
   }, [mainPage]);
@@ -153,7 +163,6 @@ export function App() {
         showBrand={false}
         navigation={state && !state.onboardingRequired && !state.practiceState?.open ? <Button variant="ghost" disabled={compact} aria-label={t("Barra lateral")} title={t("Barra lateral")} aria-expanded={!collapsed && !compact} aria-controls="desktop-sidebar" onClick={() => setCollapsed(value => !value)}><PanelLeft size={18} /></Button> : undefined}
         pageLabel={undefined}
-        actions={state && !state.onboardingRequired && !state.practiceState?.open ? <Button variant="ghost" aria-label={t("Conta")} title={t("Conta")} onClick={() => void controller.navigate("account")}><UserRound size={18} /></Button> : undefined}
         onClose={() => controller.setClosing(true)}
         onError={controller.setError}
       />
@@ -175,10 +184,11 @@ export function App() {
             // Each workspace owns its header. Restore tab focus after the header remounts.
             const tab = (event.target as Element).closest(".page-tab");
             restoreTabFocus.current = !!tab && !tab.hasAttribute("aria-current");
+            const indicator = tab?.parentElement?.querySelector(".page-tabs-indicator");
+            previousIndicator.current = event.detail && indicator ? getComputedStyle(indicator).transform : null;
           }}>
             <div className="page">
-              {mainPage !== "snippets" && mainPage !== "dictionary" && mainPage !== "actions" && mainPage !== "meetings" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate}
-                title={mainPage === "history" ? t("Histórico") : undefined} />}
+              {mainPage === "style" && <WorkspaceHeader page={mainPage} onNavigate={controller.navigate} />}
               <SettingsError controller={controller} />
               {!pageState ? (
                 <div className="connection" role="status">

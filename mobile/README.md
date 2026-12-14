@@ -26,30 +26,33 @@ background acceptance. Keyboard and background dictation retain the existing WAV
 path, selected before recording. A captured live operation is never replayed as
 WAV automatically. Backgrounding does not invoke a new whole-recording cancel.
 
-The mobile workspace has five direct tabs: **Início**, **Dicionário**,
-**Snippets**, **Estilo**, and **Ações**. Home contains keyboard activation and
-date-grouped history. Dictionary and Snippets open their lists and editors.
-Style contains dictation editing, tone and output language. Actions contains
-the text editor and action picker. The menu in each workspace header opens
-Settings, Account, processing, saved-action management and the setup guide.
-Computer-mode libraries stay on the paired computer. Nature guide cards reuse
-the desktop's bundled landscapes.
+The four tabs are **Início**, **Biblioteca**, **Estilo** and **Ações**.
+Home shows microphone activation and history by date. Library opens the
+dictionary and snippets. Use Style to select editing, tone and output language.
+Actions contains the text editor and action picker. Tap the gear on any tab
+to open Settings. You can manage the account and computer, change microphone
+and keyboard settings, review privacy options or open the setup guide.
+Computer-mode libraries stay on the paired computer. The iPhone and desktop
+load the same artwork from `shared/artwork`. It works offline.
 
 The app’s Style tab offers Improve clarity and Keep my words. Tone appears there
 when editing is allowed, with Keep my tone, Formal and Casual. New installations start
 with clarity editing and Keep my tone; existing saved choices remain unchanged.
-The Style tab’s More options contains output language and optional automatic
-text actions.
+The Output language control shows the selected language. Style also contains
+optional automatic text actions.
 Saved legacy choices remain visible until the user selects a current option.
 Keep my words ignores saved tone and translation choices for dictation without
 clearing them. Manual Rewrite and Translation remain separate actions.
-The keyboard shows the output-language flag and the applicable tone. Its menu
-offers output language, tone and automatic text actions directly. Translation
+The keyboard shows the output-language flag and the applicable tone. Tap the
+flag to select a tone directly or open the language picker. The menu shows
+the saved language and marks it as inactive when the editing mode keeps the
+original words. Automatic action shows the current choice if an action is
+available or already set. Translation
 actions are omitted from automatic dictation choices; Output language handles
 dictation translation. An existing saved translation remains read-only until
 the user changes it. Text-editing
 mode is changed only in the app’s Style tab. With selected text, the same control
-shows a wand and opens a separate menu
+shows a pencil and opens a separate menu
 for translation, tone and saved text actions. Tone edits keep the source language
 and use an operation-only preference snapshot. They do not change dictation
 preferences. Quick translation and tone editing require the advertised default
@@ -246,10 +249,10 @@ Authentication remains required and has a separate route. How to use is an
 explicit replay; it does not reset the general presentation marker. Keyboard and
 Full Access setup use manual confirmation, microphone readiness uses the real
 native session, and text insertion is not inferred from opening iPhone Settings.
-The welcome screen reuses the desktop keyboard animation and shows a still image
-with Reduce Motion. The keyboard setup page animates the four activation steps and stays still with
-Reduce Motion; the
-iPhone Settings page also includes setup and privacy help.
+The welcome screen shows a sample voice message that turns into a text reply.
+It uses no audio. The keyboard setup page illustrates the four activation steps.
+With Reduce Motion, each example shows its final state. The iPhone Settings
+page also includes setup and privacy help.
 The practice step has a local text field in the guide. Done is enabled only
 when that field contains non-whitespace text; it does not use a global transcript
 or require another app or manual confirmation. Practice text is not persisted.
@@ -632,8 +635,8 @@ still requires the complete workflow, Apple processing and internal-group checks
 
 1. Open Clarify, enter your email and press **Continuar**.
    Confirm the account code inside Clarify. Account processing is enabled
-   automatically. Read the processing notice before continuing. Account controls
-   remain in Conta; keyboard, microphone and history controls are in Conta → Ajustes.
+   automatically. Read the processing notice before continuing. Open Ajustes to manage
+   your account, keyboard, microphone and history.
 2. Add Clarify under iPhone Settings → General → Keyboard → Keyboards, and enable
    Full Access for the keyboard's shared command/result files.
 3. Activate the microphone in Clarify, then return to the application you use.

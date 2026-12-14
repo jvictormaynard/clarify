@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { isMacDesktop } from "../platform";
 import type { SettingsPageProps } from "../settings/use-settings";
 import type { TextActionKind } from "../settings/bridge";
-import { Button, Confirm, Field, Input, Picker, Row, Section, SettingsDisclosure, TextArea, Toggle } from "./ui";
+import { Button, Confirm, Input, Notice, Picker, Row, Section, SettingsDisclosure, TextArea, Toggle } from "./ui";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
 import { actionDisplayName } from "../settings/display-labels";
 import { textActionLanguages } from "./after-dictation-action";
@@ -14,7 +14,7 @@ import { profileName } from "../settings/display-labels";
 
 export function TextActionEditor({ controller: c }: SettingsPageProps) {
   const a = c.textActions, editor = a.editor;
-  const promptId = useId(), sampleId = useId();
+  const nameId = useId(), promptId = useId(), sampleId = useId();
   const profiles = c.state.textActionProfiles ?? [];
   const profile = profiles.find(item => item.id === editor?.action.processingProfileId);
   const unavailable = !profile || !profile.enabled || !profile.available || !editor?.action.enabled;
@@ -44,7 +44,7 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
     onClick={() => void a.refresh()}>{t("Atualizar ações")}</Button>;
   return <>
     <Dialog open={!!editor} onOpenChange={open => { if (!open) void a.close(); }}>
-      <DialogPopup className="text-action-editor max-w-4xl" bottomStickOnMobile={false} finalFocus={a.opener}>
+      <DialogPopup className={a.using ? "text-action-editor max-w-2xl" : "text-action-editor max-w-4xl"} bottomStickOnMobile={false} finalFocus={a.opener}>
         <DialogHeader><DialogTitle>{a.using && editor ? `${t("Usar ação")}: ${actionDisplayName(editor.action)}` : editor?.isNew ? t("Nova ação") : t("Editar ação")}</DialogTitle>
           {!a.using && <DialogDescription>{t("Defina as instruções e, se quiser, um atalho para esta ação.")}</DialogDescription>}
         </DialogHeader>
@@ -57,60 +57,62 @@ export function TextActionEditor({ controller: c }: SettingsPageProps) {
             </div>
             : notice && <SettingsNotice message={notice} />}
           {!permission.active && (a.error || contextChanged) && restoreRequired && <p className="hint action-editor-restore" role="status">{restoreHint}</p>}
-          <div className="page-content">
-            {!a.using && <>
-            {a.conflict && <Section title={t("A versão salva mudou")} grouped={false}>
-              <p className="hint" role="status">{a.conflict.action ? t("Compare a versão salva antes de manter seu rascunho. Nada será substituído sem salvar.") : t("Esta ação foi excluída. Você pode salvar seu rascunho como uma nova ação.")}</p>
-              {a.conflict.action && <><p>{a.conflict.action.name}</p><TextArea aria-label={t("Instruções da versão salva")} readOnly value={a.conflict.action.prompt} /></>}
-              <div className="inline-actions">{a.conflict.action && <Button onClick={() => a.resolveConflict(true)}>{t("Usar versão salva")}</Button>}
-                <Button onClick={() => a.resolveConflict(false)}>{a.conflict.action ? t("Manter meu rascunho") : t("Salvar rascunho como nova ação")}</Button></div>
-            </Section>}
-            <Section title={t("Ação de texto")}>
-              <Field title={t("Nome da ação")} value={actionDisplayName(editor.action)} maxLength={80} autoFocus
-                onChange={event => a.change({ name: event.target.value })} placeholder={t("Ex.: Resumir em tópicos")} />
-            </Section>
-            <Section title={t("Instruções")} grouped={false}>
-              <label className="sr-only" htmlFor={promptId}>{t("Instruções da ação")}</label>
-              <TextArea id={promptId} aria-describedby={`${promptId}-hint`} className="prompt min-h-48" value={editor.action.prompt}
-                onChange={event => a.change({ prompt: event.target.value })} placeholder={t("Descreva o que deve mudar no texto e o que deve ser preservado.")} />
-              <p id={`${promptId}-hint`} className="hint">{t("Até 8 KiB. O texto será tratado como conteúdo da ação.")}</p>
-            </Section>
-            <Section>
-              <Toggle title={t("Ativar ação")} checked={editor.action.enabled} onChange={enabled => a.change({ enabled })} />
-              <Row title={t("Atalho")} hint={a.capturing && isMacDesktop()
-                ? t(c.state.inputMonitoringStatus === "request" || c.state.inputMonitoringStatus === "settings"
-                  ? "O macOS precisa da sua autorização para atalhos com Fn ou só modificadores."
-                  : "Pressione e solte o atalho.")
-                : t("O atalho só será aplicado quando você salvar.")}>
-                {a.capturing ? <Input aria-label={t("Novo atalho da ação")} placeholder={t("Pressione as teclas…")} readOnly autoFocus
-                  data-native-hotkey-capture
-                  onKeyDownCapture={a.captureKey} onKeyUp={a.captureKey}
-                  onMouseDown={event => { if ([3, 4].includes(event.button)) event.preventDefault(); }}
-                  onMouseUp={a.captureMouse} onAuxClick={event => event.preventDefault()} />
-                  : <ShortcutButton shortcut={editor.action.shortcut} disabled={a.captureStarting || a.refreshing} onClick={() => void a.beginCapture()} />}
-                {a.capturing && <InputMonitoringButton controller={c} />}
-                {a.capturing ? <Button variant="ghost" onClick={() => void a.cancelCapture()}>{t("Cancelar captura")}</Button>
-                  : editor.action.shortcut && <Button variant="ghost" onClick={() => a.change({ shortcut: null })}>{t("Remover atalho")}</Button>}
-              </Row>
-              <SettingsDisclosure title={t("Advanced")}>
-                <Row title={t("Tipo de ação")}><Picker label={t("Tipo de ação")} value={editor.action.kind}
-                  options={[{ id: "custom", label: t("Personalizada") }, { id: "rewrite", label: t("Reescrita") }, { id: "translation", label: t("Tradução") }]}
-                  onChange={kind => a.change({ kind: kind as TextActionKind })} /></Row>
-                <Row title={t("Perfil de processamento")} hint={t("Use o serviço de texto configurado ou escolha um perfil específico.")}>
-                  <Picker label={t("Perfil de processamento")} value={editor.action.processingProfileId}
-                    options={[{ id: "default", label: t("Padrão do texto") }, ...profiles.filter(profile => profile.id !== "default").map(profile => ({ id: profile.id, label: profile.managed ? t("Conta Clarify") : profileName(profile.id) }))]}
-                    onChange={processingProfileId => a.change({ processingProfileId })} />
+          <div className="action-workspace" data-use={a.using || undefined}>
+            {!a.using && <div className="page-content">
+              {a.conflict && <Section title={t("A versão salva mudou")} grouped={false}>
+                <p className="hint" role="status">{a.conflict.action ? t("Compare a versão salva antes de manter seu rascunho. Nada será substituído sem salvar.") : t("Esta ação foi excluída. Você pode salvar seu rascunho como uma nova ação.")}</p>
+                {a.conflict.action && <><p>{a.conflict.action.name}</p><TextArea aria-label={t("Instruções da versão salva")} readOnly value={a.conflict.action.prompt} /></>}
+                <div className="inline-actions">{a.conflict.action && <Button onClick={() => a.resolveConflict(true)}>{t("Usar versão salva")}</Button>}
+                  <Button onClick={() => a.resolveConflict(false)}>{a.conflict.action ? t("Manter meu rascunho") : t("Salvar rascunho como nova ação")}</Button></div>
+              </Section>}
+              <Section grouped={false} title={<label htmlFor={nameId}>{t("Nome da ação")}</label>}>
+                <Input id={nameId} value={actionDisplayName(editor.action)} maxLength={80} autoFocus
+                  onChange={event => a.change({ name: event.target.value })} placeholder={t("Ex.: Resumir em tópicos")} />
+              </Section>
+              <Section title={t("Instruções")} grouped={false}>
+                <label className="sr-only" htmlFor={promptId}>{t("Instruções da ação")}</label>
+                <TextArea id={promptId} aria-describedby={`${promptId}-hint`} className="prompt min-h-32" value={editor.action.prompt}
+                  onChange={event => a.change({ prompt: event.target.value })} placeholder={t("Descreva o que deve mudar no texto e o que deve ser preservado.")} />
+                <p id={`${promptId}-hint`} className="hint">{t("Até 8 KiB. O texto será tratado como conteúdo da ação.")}</p>
+              </Section>
+              <Section>
+                <Toggle title={t("Ativar ação")} checked={editor.action.enabled} onChange={enabled => a.change({ enabled })} />
+                <Row title={t("Atalho")} hint={a.capturing && isMacDesktop()
+                  ? t(c.state.inputMonitoringStatus === "request" || c.state.inputMonitoringStatus === "settings"
+                    ? "O macOS precisa da sua autorização para atalhos com Fn ou só modificadores."
+                    : "Pressione e solte o atalho.")
+                  : t("O atalho só será aplicado quando você salvar.")}>
+                  {a.capturing ? <Input aria-label={t("Novo atalho da ação")} placeholder={t("Pressione as teclas…")} readOnly autoFocus
+                    data-native-hotkey-capture
+                    onKeyDownCapture={a.captureKey} onKeyUp={a.captureKey}
+                    onMouseDown={event => { if ([3, 4].includes(event.button)) event.preventDefault(); }}
+                    onMouseUp={a.captureMouse} onAuxClick={event => event.preventDefault()} />
+                    : <ShortcutButton shortcut={editor.action.shortcut} disabled={a.captureStarting || a.refreshing} onClick={() => void a.beginCapture()} />}
+                  {a.capturing && <InputMonitoringButton controller={c} />}
+                  {a.capturing ? <Button variant="ghost" onClick={() => void a.cancelCapture()}>{t("Cancelar captura")}</Button>
+                    : editor.action.shortcut && <Button variant="ghost" onClick={() => a.change({ shortcut: null })}>{t("Remover atalho")}</Button>}
                 </Row>
-                {profile && !profile.managed && profile.sourceScope !== "refinement" && <Button variant="text" onClick={() => c.textProfileEditor.open(profile)}>{t("Editar perfil")}</Button>}
-              </SettingsDisclosure>
-            </Section>
-            </>}
+                <SettingsDisclosure title={t("Advanced")}>
+                  <Row title={t("Tipo de ação")}><Picker label={t("Tipo de ação")} value={editor.action.kind}
+                    options={[{ id: "custom", label: t("Personalizada") }, { id: "rewrite", label: t("Reescrita") }, { id: "translation", label: t("Tradução") }]}
+                    onChange={kind => a.change({ kind: kind as TextActionKind })} /></Row>
+                  <Row title={t("Perfil de processamento")} hint={t("Use o serviço de texto configurado ou escolha um perfil específico.")}>
+                    <Picker label={t("Perfil de processamento")} value={editor.action.processingProfileId}
+                      options={[{ id: "default", label: t("Padrão do texto") }, ...profiles.filter(profile => profile.id !== "default").map(profile => ({ id: profile.id, label: profile.managed ? t("Conta Clarify") : profileName(profile.id) }))]}
+                      onChange={processingProfileId => a.change({ processingProfileId })} />
+                  </Row>
+                  {profile && !profile.managed && profile.sourceScope !== "refinement" && <Button variant="text" onClick={() => c.textProfileEditor.open(profile)}>{t("Editar perfil")}</Button>}
+                </SettingsDisclosure>
+              </Section>
+            </div>}
             <Section title={a.using ? t("Texto de entrada") : t("Testar ação")} grouped={false}>
-              {a.using && <>
-                {unavailable && <p className="error" role="status">{t("A ação ou o serviço de texto não está disponível. Verifique a configuração.")}</p>}
-                {unavailable && <Button onClick={async () => { if (await a.close(true)) await c.navigate(c.state.accountState?.managed ? "account" : "models"); }}>{t("Configurar processamento")}</Button>}</>}
+              {a.using && unavailable && <Notice action={<Button onClick={async () => {
+                if (await a.close(true)) await c.navigate(c.state.accountState?.managed ? "account" : "models");
+              }}>{t("Configurar processamento")}</Button>}>
+                {t("A ação ou o serviço de texto não está disponível. Verifique a configuração.")}
+              </Notice>}
               <label className="sr-only" htmlFor={sampleId}>{a.using ? t("Texto de entrada") : t("Texto de exemplo")}</label>
-              <TextArea id={sampleId} className="min-h-24" autoFocus={a.using} value={a.sample} onChange={event => a.setSample(event.target.value)}
+              <TextArea id={sampleId} className="min-h-40" autoFocus={a.using} value={a.sample} onChange={event => a.setSample(event.target.value)}
                 placeholder={a.using ? t("Cole o texto que você quer transformar.") : t("Cole um texto de exemplo.")} />
               <Row title={t("Idioma de saída")}><Picker label={t("Idioma de saída")}
                 value={a.sampleLanguage} options={[{ id: "auto", label: t("Keep original language") }, ...textActionLanguages]} onChange={a.setSampleLanguage} /></Row>

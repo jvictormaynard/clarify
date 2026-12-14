@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
 import { t } from "../i18n";
-import { Button } from "./ui";
+import { Button, Switch } from "./ui";
 import { PageSearch } from "./page-search";
 import { FeatureGuide, type GuideKind } from "./feature-guide";
 import { WorkspaceHeader } from "./workspace-header";
@@ -31,5 +31,26 @@ export function LibraryToolbar({ label, query, onQueryChange, refreshLabel, onRe
     <PageSearch label={label} query={query} onQueryChange={onQueryChange} />
     <Button variant="ghost" className="library-refresh" aria-label={refreshLabel} title={refreshLabel}
       disabled={busy || refreshing} onClick={() => void refresh()}><RefreshCw size={16} className={refreshing || busy ? "spin" : undefined} aria-hidden /></Button>
+  </div>;
+}
+
+// A single edit target keeps the row easy to hit without a second pencil button.
+export function LibraryEntryRow({ name, detail, enabled, editLabel, toggleLabel, removeLabel, onEdit, onToggle, onRemove }: {
+  name: string; detail: string; enabled: boolean;
+  editLabel: string; toggleLabel: string; removeLabel: string;
+  onEdit: () => void; onToggle: (enabled: boolean) => void; onRemove: () => void;
+}) {
+  return <div className="library-entry" data-enabled={enabled}>
+    <div className="library-entry-copy">
+      <Button variant="ghost" size="multiline" aria-label={editLabel} aria-description={name} title={editLabel} onClick={onEdit}>
+        <span className="library-entry-name">{name}</span>
+        {detail && <span className="library-entry-detail">{detail}</span>}
+      </Button>
+    </div>
+    <div className="library-entry-actions">
+      <Switch label={toggleLabel} checked={enabled} onChange={onToggle} />
+      <Button variant="quiet" size="icon" aria-label={removeLabel}
+        title={removeLabel} onClick={onRemove}><Trash2 size={16} /></Button>
+    </div>
   </div>;
 }

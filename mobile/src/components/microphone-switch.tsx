@@ -4,7 +4,7 @@ import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import Core from '../../modules/clarify-core';
 import { t } from '../i18n';
 import { isBusy, report, useClarify } from '../state/clarify';
-import { Card, IconTile, space, type, ui, useLargeText, usePalette } from './ui';
+import { Card, space, type, ui, useLargeText, usePalette } from './ui';
 
 export function MicrophoneSwitch({ compact = false, bare = false }: { compact?: boolean; bare?: boolean } = {}) {
   const c = usePalette();
@@ -40,7 +40,6 @@ export function MicrophoneSwitch({ compact = false, bare = false }: { compact?: 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>{toggle}{changing && <ActivityIndicator size="small" color={c.accent} />}</View>
     </View>
     : <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-      <IconTile icon={enabled ? 'mic.fill' : 'mic.slash'} size={40} tint={enabled ? c.background : c.muted} background={enabled ? c.text : c.accentSoft} />
       {copy}
       {changing && <ActivityIndicator size="small" color={c.accent} />}
       {toggle}

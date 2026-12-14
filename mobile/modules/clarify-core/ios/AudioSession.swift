@@ -118,6 +118,7 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
       name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
   }
   func publish() {
+    state.recordingStartedAt = [.recording, .locked].contains(state.phase) ? startedAt?.timeIntervalSince1970 : nil
     state.heartbeat = Date().timeIntervalSince1970
     state.processingContext = ProcessingDestination.shared.historyContext
     state.computerMode = ProcessingDestination.shared.computerMode

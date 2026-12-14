@@ -2,13 +2,13 @@ import { ArrowUp, Check, ChevronDown, ChevronLeft, Delete, Globe, Mic, Plus, Arr
 import { t, uiLanguage } from "../i18n";
 import { LanguageMark } from "./language-mark";
 import { writingStyleNames } from "../settings/writing-style-options";
-import landscape from "../assets/iphone-demo-landscape.webp";
+import resonance from "../../../shared/artwork/resonance.webp";
 
 // A full-resolution iPhone canvas, scaled only at its outer camera layer.
 // Recording replaces the keys, as it does in the native Clarify extension.
 export function IPhoneDemo() {
   return <div className="iphone-demo" aria-hidden="true">
-    <img className="iphone-demo-landscape" src={landscape} alt="" />
+    <img className="iphone-demo-art" src={resonance} alt="" />
     <div className="iphone-demo-light" />
     <div className="iphone-demo-camera">
       <div className="iphone-demo-device">

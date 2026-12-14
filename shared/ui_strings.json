@@ -144,6 +144,11 @@
     "en": "Automatic action",
     "es": "Acción automática"
   },
+  "{language} · não aplicado": {
+    "pt": "{language} · não aplicado",
+    "en": "{language} · not applied",
+    "es": "{language} · no se aplica"
+  },
   "Configure a chave ou conecte sua conta em Modelos e serviços.": {
     "pt": "Configure a chave ou conecte sua conta em Modelos e serviços.",
     "en": "Set up your key or connect your account in Models and services.",

@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useIsFocused } from 'expo-router';
-import { Animated, AppState, Easing, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Easing, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { t, uiLanguage } from '../i18n';
+import { t } from '../i18n';
 import { report } from '../state/clarify';
 import { IconButton, IconTile, motion, radius, space, type, ui, usePalette, useReducedMotion } from './ui';
 
@@ -28,20 +28,6 @@ export function PrivacyNote({ children }: { children: ReactNode }) {
     <SymbolView name="checkmark.shield" size={18} tintColor={c.accent} accessible={false} />
     <Text style={[ui.small, { color: c.muted, flex: 1 }]}>{children}</Text>
   </View>;
-}
-
-// Exported from desktop IPhoneDemo and its 12-second CSS timeline, in each UI language.
-const demos = {
-  pt: { animation: require('../../assets/onboarding/iphone-demo-pt.gif'), still: require('../../assets/onboarding/iphone-demo-pt.png') },
-  en: { animation: require('../../assets/onboarding/iphone-demo-en.gif'), still: require('../../assets/onboarding/iphone-demo-en.png') },
-  es: { animation: require('../../assets/onboarding/iphone-demo-es.gif'), still: require('../../assets/onboarding/iphone-demo-es.png') },
-};
-// width is in points. A percentage width lets the image keep its own 393-point width.
-export function OnboardingDemo({ width }: { width: number }) {
-  const reduced = useReducedMotion();
-  const demo = demos[uiLanguage];
-  return <Image source={reduced ? demo.still : demo.animation} resizeMode="cover" accessible={false}
-    style={{ width, height: Math.round(width * 150 / 393) }} />;
 }
 
 export function WelcomeBenefits() {

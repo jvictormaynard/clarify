@@ -1,6 +1,5 @@
 import { t } from "../i18n";
 import { useRef, useState } from "react";
-import { LogIn, UserRound } from "lucide-react";
 import { Button, Confirm, Field, Section, SettingsDisclosure } from "../components/ui";
 
 import type { SettingsPageProps } from "../settings/use-settings";
@@ -35,7 +34,7 @@ export function AccountPage({ controller }: SettingsPageProps) {
     {account.error && <p role="alert" className="error">{t(account.error)}</p>}
     {account.syncError && <p role="alert" className="error">{t(account.syncError)}</p>}
     <fieldset className="account-sections" disabled={accountBusy || dirty}>
-      {!account.signedIn ? <Section className="account-card" title={<><LogIn size={16} aria-hidden="true" />{t("Entrar ou criar conta")}</>}>
+      {!account.signedIn ? <Section className="account-card" title={t("Entrar ou criar conta")}>
         {!account.endpoint && <p className="hint">{t("O serviço ainda não está configurado nesta versão. Os modos locais e com chave própria continuam disponíveis.")}</p>}
         <AccountSignIn account={account} command={command} busy={accountBusy}
           onContinueWithoutAccount={() => {
@@ -50,7 +49,7 @@ export function AccountPage({ controller }: SettingsPageProps) {
           </div>
         </SettingsDisclosure>
       </Section> : <>
-        <Section className="account-card" title={<><UserRound size={16} aria-hidden="true" /><span className="account-email">{account.email}</span></>}>
+        <Section className="account-card" title={<span className="account-email">{account.email}</span>}>
           <p className="hint">{t("Seu dicionário, snippets e novas transcrições da conta são sincronizados automaticamente. Atalhos e chaves permanecem neste computador.")}</p>
           {account.dictionaryConflict && <>
             <p className="hint">{t("A escolha abaixo se aplica somente às palavras ou snippets alterados nos dois dispositivos. As outras alterações serão combinadas.")}</p>

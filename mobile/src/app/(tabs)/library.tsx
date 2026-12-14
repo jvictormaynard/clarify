@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { router, useIsFocused } from 'expo-router';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Core from '../../../modules/clarify-core';
-import { NavigationRow, Section, space, ui, usePalette } from '../../components/ui';
+import { LibraryDestination } from '../../components/feature-art';
+import { space, ui, usePalette } from '../../components/ui';
 import { WorkspaceHeader } from '../../components/workspace-header';
 import { useComputerName } from '../../components/computer-library';
 import { useClarify } from '../../state/clarify';
@@ -11,7 +12,7 @@ import { t } from '../../i18n';
 
 const count = (value: number, one: string, many: string) => value === 1 ? t(one) : t(many, { count: value });
 
-// Dictionary, snippets and saved actions in one place. In computer mode the rows
+// Dictionary and snippets share this page. In computer mode the links
 // open the computer's lists, so the computer stays the only copy.
 export default function Library() {
   const c = usePalette();
@@ -32,13 +33,13 @@ export default function Library() {
   return <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.background }}>
     <ScrollView testID="app.library" style={{ flex: 1 }} contentContainerStyle={[ui.content, { paddingTop: 0 }]} contentInsetAdjustmentBehavior="automatic">
       <View style={{ marginHorizontal: -space.lg }}><WorkspaceHeader title={t('Biblioteca')} subtitle={t('Suas palavras e textos salvos.')} /></View>
-      <Section title={t('Personalizar o Clarify')}
-        detail={computer ? t('O dicionário e os snippets ficam em {computer}. As alterações feitas aqui valem para o ditado no iPhone e no computador.', { computer: computerName }) : undefined}>
-        <NavigationRow testID="library.dictionary" title={t('Dicionário')} icon="book" onPress={() => router.push('/dictionary')}
+      <View style={{ gap: space.md }}>
+        <LibraryDestination kind="dictionary" testID="library.dictionary" title={t('Dicionário')} onPress={() => router.push('/dictionary')}
           detail={detail(counts?.dictionary, '1 palavra', '{count} palavras', 'Nomes e palavras que você usa.')} />
-        <NavigationRow testID="library.snippets" title={t('Snippets')} icon="text.quote" onPress={() => router.push('/snippets')}
+        <LibraryDestination kind="snippets" testID="library.snippets" title={t('Snippets')} onPress={() => router.push('/snippets')}
           detail={detail(counts?.snippets, '1 snippet', '{count} snippets', 'Insira textos salvos com uma frase.')} />
-      </Section>
+        {computer && <Text style={[ui.small, { color: c.muted }]}>{t('O dicionário e os snippets ficam em {computer}. As alterações feitas aqui valem para o ditado no iPhone e no computador.', { computer: computerName })}</Text>}
+      </View>
     </ScrollView>
   </SafeAreaView>;
 }

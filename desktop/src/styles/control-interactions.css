@@ -36,3 +36,12 @@
     [data-slot="button"]:active { scale: none !important; }
   }
 }
+
+/* Pointer release settles sooner than press. Keyboard activation stays still. */
+[data-slot="button"]:not(:active) {
+  transition-duration: var(--duration-hover), var(--duration-hover), var(--duration-hover), var(--duration-hover), var(--duration-release);
+}
+[data-slot="button"]:focus-visible,
+[data-slot="switch"]:focus-visible,
+[data-slot="switch"]:focus-visible [data-slot="switch-thumb"] { transition: none; }
+[data-slot="button"]:not(:disabled, [aria-disabled="true"], [data-window-control]):active:focus-visible { scale: none; }

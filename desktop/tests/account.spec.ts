@@ -282,7 +282,7 @@ settingsScenario({ signedIn: true }, () => {
     await navigate(page, "Estilo");
     const settings = await openSettings(page, "Geral");
     await settings.getByRole("button", { name: "Modelos e serviços", exact: true }).click();
-    await settings.getByRole("button", { name: "Gerenciar conexões" }).click();
+    await settings.getByRole("button", { name: "Serviços na nuvem" }).click();
     await expect(settings.getByRole("combobox", { name: "Serviço na nuvem", exact: true })).toBeVisible();
     await openReviewSettings(page);
     await navigate(page, "Conta Clarify");

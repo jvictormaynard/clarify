@@ -76,7 +76,7 @@ final class AppFlowUITests: XCTestCase {
   func tab(_ label: String) {
     if label == "Ajustes" {
       if app.descendants(matching: .any)["app.preferences"].firstMatch.exists { return }
-      press("workspace.menu"); press("menu.settings"); return
+      press("workspace.settings"); return
     }
     if app.descendants(matching: .any)["app.preferences"].firstMatch.exists { press("Fechar") }
     let button = app.tabBars.buttons[label].firstMatch
@@ -416,27 +416,31 @@ final class AppFlowUITests: XCTestCase {
     capture("account"); back()
     XCTAssertTrue(app.descendants(matching: .any)["app.preferences"].firstMatch.exists)
     press("settings.processing"); capture("processing"); back()
-    press("settings.output")
+    tab("Estilo")
     press("output.policy.clarity"); press("output.style.casual"); press("output.more"); press("output.language.de")
     capture("output-preferences")
-    press("output.close")
-    press("settings.output"); press("output.more")
+    tab("Início")
+    tab("Estilo")
     let german = app.descendants(matching: .any)["output.language.de"].firstMatch
+    if !german.exists { press("output.more") }
     XCTAssertTrue(german.waitForExistence(timeout: 15))
     XCTAssertTrue(german.isSelected)
-    press("output.close")
-    press("settings.microphone"); capture("microphone-keyboard"); back()
+    tab("Ajustes")
+    press("settings.microphone")
+    XCTAssertTrue(app.descendants(matching: .any)["settings.autocorrect"].firstMatch.waitForExistence(timeout: 15))
+    capture("microphone-keyboard"); back()
     press("settings.privacy"); capture("privacy"); back()
     press("settings.guide")
     XCTAssertTrue(app.descendants(matching: .any)["onboarding.keyboard"].firstMatch.waitForExistence(timeout: 15))
     capture("guide-keyboard"); press("onboarding.back")
     XCTAssertTrue(app.descendants(matching: .any)["app.preferences"].firstMatch.exists)
     verifyActions()
-    tab("Ajustes"); press("settings.output"); press("output.more")
+    tab("Estilo")
     let sharedLanguage = app.descendants(matching: .any)["output.language.ru"].firstMatch
+    if !sharedLanguage.exists { press("output.more") }
     XCTAssertTrue(sharedLanguage.waitForExistence(timeout: 15))
     XCTAssertTrue(sharedLanguage.isSelected, "Text actions and dictation use the same output language")
-    press("output.close"); press("settings.account")
+    tab("Ajustes"); press("settings.account")
     signOutKeepingComputer()
   }
   func testCompactKeyboardAndActionLayout() {
@@ -448,9 +452,9 @@ final class AppFlowUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["clarify-e2e@example.test"].firstMatch.waitForExistence(timeout: 15))
     XCTAssertFalse(app.staticTexts["Uso nesta semana"].exists)
     capture("compact-account"); back()
-    press("settings.output")
+    tab("Estilo")
     press("output.policy.clarity"); press("output.style.casual"); press("output.more"); press("output.language.de")
-    capture("compact-output"); press("output.close")
+    capture("compact-output")
     tab("Ações")
     let text = app.textViews["actions.text"], draft = "a\nb\nc"
     enter(draft, in: text, name: "compact-composer")

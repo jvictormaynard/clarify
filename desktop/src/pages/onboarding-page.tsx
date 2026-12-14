@@ -177,6 +177,9 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
   };
   const titles: Record<Step, string> = { language: "setup_choose_language", welcome: "setup_choose_rewriting", purpose: "setup_choose_purpose", devices: "Where will you use Clarify?", account: accountAccepted ? "You’re signed in" : "Sign in or create an account", speech: cloudSpeechSetup ? "setup_cloud_speech_title" : "Prepare dictation", text: provider === "opencode" ? "setup_free_models_title" : provider === "chatgpt" ? "setup_subscription_title" : "setup_connect_plan", install: "setup_install" };
   return <main className="onboarding onboarding-page onboarding-flow personal-setup" data-step={step}>
+    <div className="setup-art" aria-hidden="true">
+      <div className="setup-signature"><ClarifyLogo size={60} />Clarify</div>
+    </div>
     <div className="onboarding-content">
       <div className="onboarding-heading">
         {step === "language" && <div className="setup-brand"><ClarifyLogo size={36} /><span>Clarify</span></div>}

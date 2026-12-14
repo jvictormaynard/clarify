@@ -29,37 +29,39 @@ export function RecordingOptions({
     />
   );
   return (
-    <SettingsDisclosure title={t("Limites e parada automática")}>
+    <>
       <Toggle
         title={t("Stop after silence")}
         checked={value.enabled}
         onChange={onEnabledChange}
       />
-      {input(
-        "silence",
-        t("Tempo de silêncio"),
-        t("Segundos de silêncio para encerrar a gravação."),
-        !value.enabled,
-      )}
-      {input(
-        "maximum",
-        t("Duração máxima"),
-        t("Em segundos. Deixe vazio para não definir um limite."),
-      )}
-      {input(
-        "warning",
-        t("Aviso antes do limite"),
-        t("Segundos antes de atingir a duração máxima."),
-      )}
-      <SettingsDisclosure title={t("Advanced")}>
-      {input(
-        "threshold",
-        t("Limiar de voz"),
-        t("De 0 a 1. Valores menores detectam sons mais baixos."),
-        !value.enabled,
-      )}
-      {input("speech", t("Tempo mínimo de fala"), t("Em segundos."), !value.enabled)}
+      <SettingsDisclosure title={t("Limites e parada automática")}>
+        {input(
+          "silence",
+          t("Tempo de silêncio"),
+          t("Segundos de silêncio para encerrar a gravação."),
+          !value.enabled,
+        )}
+        {input(
+          "maximum",
+          t("Duração máxima"),
+          t("Em segundos. Deixe vazio para não definir um limite."),
+        )}
+        {input(
+          "warning",
+          t("Aviso antes do limite"),
+          t("Segundos antes de atingir a duração máxima."),
+        )}
+        <SettingsDisclosure title={t("Advanced")}>
+          {input(
+            "threshold",
+            t("Limiar de voz"),
+            t("De 0 a 1. Valores menores detectam sons mais baixos."),
+            !value.enabled,
+          )}
+          {input("speech", t("Tempo mínimo de fala"), t("Em segundos."), !value.enabled)}
+        </SettingsDisclosure>
       </SettingsDisclosure>
-    </SettingsDisclosure>
+    </>
   );
 }

@@ -173,11 +173,11 @@ The sign-in form supports email codes, Google, Microsoft and GitHub. The server'
 same login-code verification and session machinery for both paths. New-account
 limits still apply; no usable password is saved. Legacy separate endpoints remain
 available. Authentication forms are shared with desktop Settings and the iOS
-sign-in screen. Once the selected destination is configured, the bottom tabs
-contain Dictation, Actions, Library and Settings. Library opens Dictionary and
-Snippets. Settings separates account, processing destination, dictation output,
-microphone and keyboard, and history and privacy. It also opens the explicit
-guide replay. The tabs, Settings and guide routes share the destination guard. An account
+sign-in screen. After setup, the tab bar shows Home, Library, Style and
+Actions. Library opens Dictionary and Snippets. Style controls editing, tone
+and output language. Each tab opens Settings, where the user can manage the
+account, processing destination, microphone, keyboard, history and privacy,
+or replay the guide. The tabs, Settings and guide routes share the destination guard. An account
 transition invalidates active work and requires the connection to be checked again.
 
 Desktop setup guides language, a hardware-based speech recommendation, optional

@@ -35,7 +35,10 @@ update the shared implementation and this guide together when the standard
 changes. Do not create another style guide or copy the metrics into `AGENTS.md`.
 
 The pill and quick menus have one React/Electron implementation. Qt/QML owns
-only the native file-import panel and its existing theme. Preserve passive pill
+only the native file-import panel and its dark theme. The panel shows the
+audio destination above the route controls. Choose files is the main action
+until the user selects files. Then Transcribe becomes the main action.
+Preserve passive pill
 focus and the native input ownership contracts.
 
 ## Source reference
@@ -74,18 +77,18 @@ primitive utilities provide the final control states.
 | Focus / error | Brand blue / `#c9302c` light, `#f87171` dark |
 | Border / subtle divider / input border | White at 7% / 5% / 10% |
 | Sidebar / hover / selection | Window chrome / ink at 5% / a raised panel-colored chip with `--shadow-selected` |
-| Typography | System UI (SF Pro on macOS, Segoe UI Variable on Windows, bundled Inter as fallback); body 14/20, metadata 13/20; page titles 30/36 at 700 with -0.025em tracking and a 15/22 muted subtitle; Settings titles 24/30 at 700; dialog titles 22/28 at 600 |
-| Geometry | 36 px inputs and normal buttons; 8 px controls; 12 px cards (`--radius-card`); 14 px content panel (`--radius-panel`); 16 px dialogs |
+| Typography | System UI (SF Pro on macOS, Segoe UI Variable on Windows, bundled Inter as fallback); body 14/20, metadata 13/20; workspace and Settings titles 30/36 at 700 with -0.035em tracking and a 14/21 subtitle; dialog titles 22/28 at 600 |
+| Geometry | 36 px inputs and normal buttons; 8 px controls; 14 px cards (`--radius-card`), 16 px content panel (`--radius-panel`); 16 px dialogs |
 | Window | 216 px sidebar, 256 px maximized, 60 px collapsed; 44 px header |
 | Content | Raised panel with `--shadow-panel`; padding 36/40 px; max content width max(800 px, 50vw) |
 | Forms | 14 px/600 section titles outside the card; 56 px minimum rows; 14 px/500 row labels; 13 px descriptions; free-text fields in a two-column row are at least 288 px wide |
 | Row descriptions | 18 px line height; balanced wrapping; 672 px maximum |
-| Navigation | 12 px outer inset; 34 px rows with 7/10 px padding and 2 px gap; 17 px icons; 14/20 type at weight 500 |
+| Navigation | 12 px outer inset; 38 px rows with 9/12 px padding and a 4 px gap, 18 px icons; 14/20 type at weight 500 |
 | Menus | 28 px minimum row height from 640 px; 32 px below; 16/18 px icons |
 | Scrollbars | 6 px; foreground at 8%, 12% on hover; 3 px radius |
 | Advanced disclosure | 40 px minimum trigger; 12 px/500 muted label; 14 px chevron; 6 px gap; 12/16 px side padding |
 | Spacing | 4, 8, 12, 16, 20, 24 and 32 px |
-| Motion | Press 160 ms to scale 0.97; hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 180 ms; switches 100/150 ms; immediate page navigation |
+| Motion | Press 150 ms to scale 0.97, release in 100 ms, hover tones 150 ms ease; popovers 160 ms from scale 0.96; dialogs 220 ms from scale 0.96; tab indicator 180 ms; switches 100/150 ms; immediate page navigation |
 
 The root font size is 16 px so rem-based control geometry remains predictable. Shared
 controls have one desktop size in every window: `styles.css` sets the `sm`
@@ -93,7 +96,7 @@ breakpoint to 0, so a narrow window such as the 540 px meeting window never
 gets the control kit's phone text sizes or bottom-sheet dialogs. Do not add
 viewport breakpoints to control sizes; use `pointer-coarse:` for touch.
 The body uses the system UI font at 14/20. Page titles use 30/36 at weight
-700 with -0.025em tracking; Settings titles use 24/30 at 700.
+700 with -0.035em tracking in the workspace and in Settings.
 Use monospace for captured keybindings, versions and technical metadata. Error and warning
 states need text as well as color. Lucide supplies shared icons.
 
@@ -121,7 +124,9 @@ Use the tokens; do not write a duration, curve or press scale in a page.
 | `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | Entry, exit and press feedback |
 | `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | An element that moves on screen |
 | `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | Sheets and drawers |
-| `--duration-press` / `--press-scale` | 160 ms / 0.97 | Pressed buttons |
+| `--duration-press` / `--press-scale` | 150 ms / 0.97 | Pressed buttons |
+| `--duration-release` | 100 ms | Button release |
+| `--duration-tab` | 180 ms | Tab indicator after a pointer selection |
 | `--duration-hover` | 150 ms, `ease` | Hover and selected tones |
 | `--duration-popover` | 160 ms | Menus, pickers and tooltips |
 | `--duration-dialog` | 220 ms | Dialogs and their backdrops |
@@ -136,8 +141,8 @@ Decide by frequency first:
   `--ease-out`. Never use `ease-in` for interface motion.
 - Rare moments (onboarding steps, success confetti) can add delight.
 
-Every shared `Button` scales to `--press-scale` while pressed and returns with
-`--ease-out`. Disabled and busy buttons do not scale. Sidebar rows scale to 0.98.
+Shared buttons scale to `--press-scale` under the pointer and return with
+`--ease-out`. Full rows, keyboard actions and disabled or busy buttons stay still. Sidebar rows scale to 0.98.
 Anchored popups use the `popover-motion` utility in `styles/primitives.css`. They
 fade and scale from 0.96 at Base UI's `--transform-origin`, so they grow from
 their trigger. Exit takes 110 ms. Dialogs are not anchored: they scale from 0.96
@@ -272,8 +277,9 @@ Pages use the feature-facing facade in `components/ui.tsx`:
   Use a `text` Button for navigation and an outline Button for a retry.
   Do not put a bare `div` with a hint and a button inside a section.
 - `EmptyState`: the shared empty, no-result and first-use state for lists and
-  panels. It has one 40 px icon tile, an optional short title and one sentence
-  of guidance. Use `bordered` when it replaces a whole list or panel. Use
+  panels. Use a 52 px icon tile, an optional short title and one sentence
+  of guidance. The optional `scene` replaces the tile with local artwork
+  for first use. Omit the photo in short windows and search results. Use `bordered` when it replaces a whole list or panel. Use
   `SearchX` as the icon for a filtered list with no results. Do not repeat the
   page's primary action inside it.
 - `Confirm`: controlled modal dialog with title, description and explicit actions.
@@ -290,8 +296,8 @@ fit, the edge that hides a tab fades; keyboard focus removes the fade. Keep the 
 `Intro` for a brief instruction only when it helps users complete the task.
 Models and services lists the current model and status for each task. Open a
 task to edit it. Back restores focus to that task. Local models opens the
-speech picker and the speed check directly. Manage connections opens services
-and local models. If an API key is pending, the footer names the service and
+speech picker and the speed check directly. Cloud services contains API keys and provider sign-in.
+Local Whisper setup links go directly to Local models. If an API key is pending, the footer names the service and
 offers validation. Closing the window never validates a key.
 
 Put connection status, recovery and advanced options beside the control they
@@ -360,9 +366,10 @@ The sidebar shows task groups from `getNavigationGroups()`: Home, Library
 several pages shows them as tabs under its page header, and the sidebar reopens
 the page last viewed in that group. Page IDs stay unchanged for preferences and
 commands. Home retains the `history` PageId and the existing history owner. The
-logo sits above Dictation shortcut. This button shows the current keys and
-opens the shortcut editor. Settings stays below the main entries.
-Account also opens from the top bar. The sidebar can collapse to a 60 px rail.
+logo sits above the task groups. Settings and the dictation shortcut stay at
+the bottom. The shortcut shows the current keys and opens the editor.
+Account sits at the bottom of the Settings sidebar. The workspace sidebar can
+collapse to a 60 px rail.
 
 Home shows date-grouped history without shortcut, practice, microphone setup or
 synchronization controls above it. The one exception is a problem that stops
@@ -371,23 +378,22 @@ history, with one `Row` per problem and the action that fixes it. Only the first
 action is `primary`. After a repair, move focus to the next unresolved item.
 The section stays still. Each problem disappears when it is fixed.
 <!-- 2026-12-11: "if some settings are wrong, or not set up, should be extremely easy for the user to know what's up, and to fix it" -->
- All workspace search controls use the shared PageSearch component. History
+All workspace search controls use the shared PageSearch component. History
 queries are debounced and keep cursor pagination; closing search clears its filter.
-History search shares the first visible date
-heading row. Clear transcript text lives in Settings → Data & Privacy and retains its
+History search sits next to the page title. It stays open while the user
+loads more results or inspects an entry. Clear transcript text lives in Settings → Data & Privacy and retains its
 confirmation and account context. Each local calendar day has its own bordered list, with its date heading
 above it and space between days. Date labels reuse the mobile formatter: localized
 Today, then short month/day dates, with the year for older years. Use natural
 capitalization, 15 px semibold type with a 22 px line height, and refresh Today at local midnight. Pagination extends the existing day list
-instead of starting another one. Rows are text first: the transcript leads, and one
-muted metadata line below it shows the time, then the device icon and name. The
-device is always visible. The transcript, metadata and expanded comparison share
-the same left edge. Rows tint on hover only on devices that can hover.
+instead of starting another one. When the list has at least 610 px of space, show time and device
+in a separate column. In narrow lists and rows with audio controls, show both
+below the transcript. Rows tint on hover only on devices that can hover.
 Original text is muted; Result keeps the foreground color. A note above the
 comparison, such as "The original and the result are the same", has a 12 px gap
 before the Result heading. Correction follows the
-comparison as a secondary action. Copy and delete appear
-on hover or keyboard focus and remain visible for coarse pointers. Both icons
+comparison as a secondary action. Keep Copy visible. Show Delete
+on hover or keyboard focus and always show it for coarse pointers. Both icons
 share one toolbar and equal hit areas. Copy feedback changes the icon to a
 checkmark for 1.8 seconds without adding visible text. Opening a
 transcript uses the shared 200 ms accordion transition to reveal bounded Original
@@ -398,27 +404,34 @@ scrollbar sits next to the panel border; padding belongs inside the scroll area.
 Never derive total usage
 or WPM from a bounded history page.
 
-Settings opens a 960 by 640 px controlled dialog. Its Settings label sits inside
-the sidebar; there is no full-width title bar. Keep the accessible dialog title
-visually hidden and the X at the top right. It preserves the main page
-behind it. Its navigation has a 192 px inner width plus 8 px padding per side;
-compact windows use a section picker. Content scrolls separately from navigation.
-Show a footer only for pending changes or an unresolved close request.
-Dictation groups the recording shortcut, microphone, practice and recording
-controls. App contains the app language, supported startup and update options,
-version and Copy version. Links to About open App. Legacy shortcut links open
-Dictation. Keep Devices, Models and services, Data & Privacy and Account separate.
+Settings opens a 960 by 640 px dialog. Its 220 px sidebar contains the
+title, search field and section buttons. Compact windows put the section
+picker beside search. Each pane scrolls separately. Keep the dialog title
+available to assistive technology and the close button at the top right.
+Show the footer for pending changes or an unresolved close request.
 
-Libraries and Actions share a title row with Info and a right-aligned Add button. Search and
-an icon-only refresh button form the header bar of the list card. Search sits on the left and refresh on the right. Refresh
+Search matches translated control labels and section names. It ignores case
+and accents. Enter opens the first result. Arrow Down moves to the result
+list. Escape clears a search. Filtering keeps the current form mounted.
+A model task shows its title and a link back to Models and services.
+
+Dictation contains the microphone, recording controls and practice.
+Shortcuts contains the recording and app shortcuts. App contains the interface
+language, supported startup and update options, and version information.
+Links to About open App. Devices contains iPhone pairing and download links.
+Data & Privacy contains history controls and diagnostics.
+
+Libraries and Actions share a title row with Info and a right-aligned Add button. Place the search field and
+refresh button above the list. Search sits on the left and refresh on the right. Refresh
 reloads stored rows and synchronizes account library changes without saving or
 discarding library drafts. Actions uses
 the existing catalog refresh and the same list card. A row whose name is a
-button keeps the name text on the list's 16 px edge. Libraries use compact lists and separate Add/Edit
-dialogs. Search starts as an
-icon, opens and focuses its field on click, and closes on an outside click or
-Escape. Closing clears the filter; outside dismissal preserves the clicked
-action, and Escape returns focus to the search icon. Keep one shared vertical
+button keeps the name text on the list's 16 px edge. The name and detail form one edit button in Dictionary and Snippets.
+Keep the switch and removal button separate. Show up to three lines of a
+snippet in the list. The editor shows the full text. Search shows a label
+before activation. A click focuses the field without moving other controls.
+An outside click or Escape clears the filter. Preserve the clicked action.
+Escape returns focus to the search button. Keep one shared vertical
 gap between the list and its help disclosure. Dictionary dialogs
 use a 480 px inner content width; Snippets uses 640 px. Both use the dialog
 title style and a 24 px gap between fields. Save term or Save snippet commits the current change once. Leave the editor
@@ -428,8 +441,9 @@ matching options in the editor.
 
 Meetings use the same owners. `WorkspaceHeader` holds New meeting as the page's
 primary action. Show setup first if needed. Keep prompts and AI app connections below the meeting list.
-The meeting list is a `.library-list` card with `PageSearch` in its header bar,
-and empty or no-result lists use `EmptyState`. The meeting editor, in the page
+Place `PageSearch` above the meeting list. When meetings open in their own
+windows, show the calendar date, start time, available duration and status in
+each row. Use `EmptyState` for empty lists and searches with no results. The meeting editor, in the page
 or in its own window, uses the Settings title style for the editable title and
 `SettingsTabs` for Notes, Transcript and Generated notes. The editor has no
 cards: the capture state is one status line under the title, with Pause and
@@ -461,11 +475,13 @@ review opens the matching local or cloud context under Models and services.
 The user enables review there. Show the Apple Intelligence pause message on
 Style when automatic actions are unavailable for local review.
 
-Dictation contains audio input, recording and app shortcuts. Edit a saved
-action's shortcut in Actions. Models and services contains service connections,
+Edit a saved action's shortcut in Writing → Actions. Models and services contains service connections,
 local model installation, audio transcription, dictation review and saved
 action profiles. The pill keeps its output-language shortcut.
 
+The action editor puts the test area beside the instructions at a content
+width of 760 px or more. At smaller widths, it places the test area below them.
+Use action opens a narrower dialog with the input and result in one column.
 Action name, instructions, profile and shortcut remain local drafts until Save.
 Cancel discards the dialog draft. Closing with unsaved edits asks whether to keep
 editing or discard. A shortcut input receives focus only after the backend has
@@ -493,17 +509,23 @@ actions to an account.
 ## Page titles and feature guides
 
 Use `WorkspaceHeader` for the workspace heading, main action and group tabs.
+The workspace tabs use text labels. On pointer input, move the indicator from its
+current position. Keyboard input and reduced motion change it immediately.
+At 880 by 620 px and above, the first two setup steps show a glass waveform and the
+Clarify mark next to the controls. Keep the wave static. The live meter is
+reserved for recording.
 Show History on Home. Put the shortcut example in the empty state. When
 history is off, link to Data & Privacy. Show a short example in each empty
-library. Keep animated examples inside the optional guide.
+library. Keep animated examples inside the optional guide. Style shows a
+local example of clarity editing when the user selects that mode. The service
+status stays with the controls. An example never sends a request.
 
 Dictionary, Snippets and Actions have an info button beside the page title.
 Hover or keyboard focus shows “How it works” with a short fade and scale
-transition. The button opens a shared three-step visual guide. The guides use distinct nature scenes: green forest for Dictionary, warm dunes
-for Snippets and a cool rocky coast for Actions. Each card and its full guide
-share a scene and a dark overlay for clear text. Illustrated cards have no border,
-so photo colors cannot bleed through a translucent outline. Devices keeps the blue mountain
-lake. Examples keep the mobile CTA's restrained motion.
+transition. The button opens a shared three-step visual guide. The desktop and iPhone apps use the same local images in `shared/artwork`.
+Green glass pages identify Dictionary, amber strips identify Snippets and a
+violet curve identifies Actions. A dark overlay keeps text legible. Illustrated
+cards have no border. Devices uses the blue waveform from setup. Examples keep the mobile CTA's restrained motion.
 Side arrows and Left/Right keys change steps; Escape and Close dismiss the guide
 and return focus to the info button. Reopening starts at the first step.
 Reduced motion shows complete static examples. Examples never run providers,

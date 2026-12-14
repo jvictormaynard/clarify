@@ -15,7 +15,7 @@ import "../styles/setup-devices.css";
 
 const badges = { de, en, es, pt, ru };
 
-function Laptop() {
+export function Laptop() {
   return <div aria-hidden className="setup-laptop">
     <div className="laptop-screen">
       <ClarifyLogo size={36} />

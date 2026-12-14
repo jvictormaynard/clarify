@@ -548,11 +548,11 @@ test("desktop navigation: Settings sections retain keyboard navigation at every 
       await page.getByRole("option", { name: "Modelos e serviços" }).click();
     } else {
       await expect(navigation.getByRole("button")).toHaveText([
-        "Ditado", "Aplicativo", "Dispositivos", "Modelos e serviços", "Dados e privacidade", "Conta",
+        "Ditado", "Atalhos", "Modelos e serviços", "Dispositivos", "Dados e privacidade", "Aplicativo", "Conta",
       ]);
-      await navigation.getByRole("button", { name: "Aplicativo", exact: true }).focus();
+      await navigation.getByRole("button", { name: "Ditado", exact: true }).focus();
       await page.keyboard.press("Tab");
-      await expect(navigation.getByRole("button", { name: "Dispositivos", exact: true })).toBeFocused();
+      await expect(navigation.getByRole("button", { name: "Atalhos", exact: true })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(navigation.getByRole("button", { name: "Modelos e serviços", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
@@ -564,6 +564,28 @@ test("desktop navigation: Settings sections retain keyboard navigation at every 
     await closeSettings(page);
   }
   await expect(page.locator(".floating-save")).toHaveCount(0);
+});
+
+test("settings search opens the matching controls and keeps pending drafts", async ({ page }) => {
+  const dialog = await openSettings(page, "Ditado");
+  const search = dialog.getByRole("searchbox", { name: "Buscar configurações" });
+  await search.fill("chave de api");
+  await search.press("Enter");
+  await expect(dialog.locator("#cloud-services")).toBeVisible();
+  const key = dialog.getByLabel("Chave de API", { exact: true });
+  await key.fill("fixture-only");
+  await search.fill("diagnostico");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(key).toHaveValue("fixture-only");
+  await page.setViewportSize({ width: 640, height: 740 });
+  await search.fill("diagnostico");
+  await search.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Gerar diagnóstico" })).toBeFocused();
+  await search.fill("chave de api");
+  await search.press("Enter");
+  await expect(key).toHaveValue("fixture-only");
 });
 
 test("desktop navigation: global search shortcuts are not intercepted", async ({ page }) => {
@@ -622,26 +644,27 @@ test("settings organization: action Save and Cancel operate from the action cata
   for (const id of ["rewrite", "translation"]) expect(state.textActions.find((action: any) => action.id === id).prompt).toMatch(/^Saved /);
   });
 
-  test("settings organization: service setup precedes local options and an installed model can be used directly", async ({ page }) => {
-    await navigate(page, "Modelos e serviços");
-    await page.getByRole("button", { name: "Gerenciar conexões" }).click();
-    const cloud = await page.getByRole("heading", { name: /^Serviços na nuvem/ }).boundingBox();
-    const local = await page.getByRole("heading", { name: /^Modelos locais/ }).boundingBox();
-    expect(cloud!.y).toBeLessThan(local!.y);
+  test("settings organization: local installations and cloud connections have separate controls", async ({ page }) => {
+    const settings = await openSettings(page, "Modelos e serviços");
+    await settings.getByRole("button", { name: "Serviços na nuvem" }).click();
+    await expect(settings.locator("#cloud-services")).toBeVisible();
+    await expect(settings.locator("#local-models")).toHaveCount(0);
+    await settings.getByRole("button", { name: "Voltar" }).click();
+    await settings.getByRole("button", { name: "Modelos locais", exact: true }).click();
+    await expect(settings.locator("#cloud-services")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Usar este modelo", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Usar este modelo", exact: true }).click();
     await expect(settingsDialog(page).getByRole("heading", { name: "Transcrição de áudio", exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Serviço", exact: true })).toContainText("Local Whisper");
     await navigate(page, "Modelos e serviços");
-    await page.getByRole("button", { name: "Gerenciar conexões" }).click();
-    const activeLocal = await page.getByRole("heading", { name: /^Modelos locais/ }).boundingBox();
-    const otherCloud = await page.getByRole("heading", { name: /^Serviços na nuvem/ }).boundingBox();
-    expect(activeLocal!.y).toBeLessThan(otherCloud!.y);
+    await page.getByRole("button", { name: "Serviços na nuvem" }).click();
+    await expect(settings.locator("#cloud-services")).toBeVisible();
+    await expect(settings.locator("#local-models")).toHaveCount(0);
   });
 
   test("settings organization: a completed local selection preserves a later tab choice", async ({ page }) => {
     const settings = await openSettings(page, "Modelos e serviços");
-    await page.getByRole("button", { name: "Gerenciar conexões" }).click();
+    await page.getByRole("button", { name: "Modelos locais", exact: true }).click();
     const profiles = settings.getByRole("button", { name: "Modelos das ações" });
     let release!: () => void;
     let started!: () => void;
@@ -667,13 +690,12 @@ test("settings organization: action Save and Cancel operate from the action cata
     await expect(settings.getByRole("heading", { name: "Modelos das ações" })).toBeVisible();
     await expect(settings.getByRole("button", { name: "Editar perfil de Reescrita" })).toBeVisible();
     await settings.getByRole("button", { name: "Configurar revisão na nuvem", exact: true }).click();
-    await openDisclosure(page, "Outra fonte de transcrição");
     await expect(settings.getByRole("combobox", { name: "Contexto da revisão", exact: true })).toContainText("Ditado na nuvem");
     await page.evaluate(() => (window as any).__testDesktop.window("recording-setup", "services:groq"));
-    await expect(settings.getByRole("heading", { name: "Gerenciar conexões", exact: true })).toBeVisible();
+    await expect(settings.getByRole("heading", { name: "Serviços na nuvem", exact: true })).toBeVisible();
     await expect(settings.getByRole("combobox", { name: "Serviço na nuvem" })).toContainText("Groq");
     const sections = settings.locator(".settings-dialog-content section");
-    await expect(sections.first()).toHaveAttribute("id", "local-models");
+    await expect(sections.first()).toHaveAttribute("id", "cloud-services");
   });
 
   test("settings organization: local cleanup setup opens and activates the local review context", async ({ page }) => {
@@ -682,7 +704,6 @@ test("settings organization: action Save and Cancel operate from the action cata
     await page.getByRole("option", { name: "Local Whisper", exact: true }).click();
     await expect(page.getByRole("combobox", { name: "Serviço", exact: true })).toContainText("Local Whisper");
     await openReviewSettings(page);
-    await openDisclosure(page, "Outra fonte de transcrição");
     await expect(page.getByRole("combobox", { name: "Contexto da revisão", exact: true })).toContainText("Transcrição local");
     const localReview = page.getByRole("switch", { name: "Ativar revisão por IA", exact: true });
     if (await localReview.isChecked()) await localReview.click();
@@ -695,7 +716,6 @@ test("settings organization: action Save and Cancel operate from the action cata
     const reviewTab = settingsDialog(page).getByRole("heading", { name: "Edição do ditado", exact: true });
     await expect(reviewTab).toBeVisible();
     await expect(reviewTab).toBeFocused();
-    await openDisclosure(page, "Outra fonte de transcrição");
     await expect(page.getByRole("combobox", { name: "Contexto da revisão", exact: true })).toContainText("Transcrição local");
     await localReview.click();
     await expect(localReview).toBeChecked();
@@ -792,7 +812,7 @@ test.describe("OpenCode cloud service", () => {
 
   test("connects to free models without an API key", async ({ page }, testInfo) => {
     await navigate(page, "Modelos e serviços");
-    await page.getByRole("button", { name: "Gerenciar conexões" }).click();
+    await page.getByRole("button", { name: "Serviços na nuvem" }).click();
     const cloud = page.locator("#cloud-services");
     const select = cloud.getByRole("combobox", { name: "Serviço na nuvem", exact: true });
     await select.click();
@@ -808,7 +828,7 @@ test.describe("OpenCode cloud service", () => {
     await expect(page.getByRole("heading", { name: "Modelos das ações", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Editar perfil de Reescrita", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Voltar" }).click();
-    await page.getByRole("button", { name: "Gerenciar conexões", exact: true }).click();
+    await page.getByRole("button", { name: "Serviços na nuvem", exact: true }).click();
     await select.click();
     await page.getByRole("option", { name: "OpenAI", exact: true }).click();
     await expect(cloud.getByLabel("Chave de API", { exact: true })).toBeVisible();
@@ -817,7 +837,7 @@ test.describe("OpenCode cloud service", () => {
 
 test("provider selection: pending selection cannot transfer a key typed for the visible provider", async ({ page }) => {
   await navigate(page, "Modelos e serviços");
-    await page.getByRole("button", { name: "Gerenciar conexões" }).click();
+    await page.getByRole("button", { name: "Serviços na nuvem" }).click();
   const provider = page.getByRole("combobox", { name: "Serviço na nuvem", exact: true });
   const key = page.getByLabel("Chave de API", { exact: true });
   await expect(key).toBeEnabled();
@@ -1502,7 +1522,6 @@ test("recording options stay in the new window and preserve drafts until save", 
 
 test("local cleanup and custom route settings are editable without legacy navigation", async ({ page }) => {
   await openReviewSettings(page);
-  await openDisclosure(page, "Outra fonte de transcrição");
   await page.getByRole("combobox", { name: "Contexto da revisão", exact: true }).click();
   await page.getByRole("option", { name: "Transcrição local", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Contexto da revisão", exact: true })).toBeFocused();
@@ -1517,7 +1536,6 @@ test("local cleanup and custom route settings are editable without legacy naviga
   await expect(page.getByRole("textbox", { name: "Instruções", exact: true })).toHaveValue("Revisão local independente.");
   await navigate(page, "Geral");
   await openReviewSettings(page);
-  await openDisclosure(page, "Outra fonte de transcrição");
   await page.getByRole("combobox", { name: "Contexto da revisão", exact: true }).click();
   await page.getByRole("option", { name: "Transcrição local", exact: true }).click();
   await openReviewSettings(page);
@@ -1542,7 +1560,7 @@ test("model comparison tests the selected model without changing the saved route
 
 test("local model removal requires confirmation and cancel keeps the model", async ({ page }) => {
   await navigate(page, "Modelos e serviços");
-    await page.getByRole("button", { name: "Gerenciar conexões" }).click();
+  await page.getByRole("button", { name: "Modelos locais", exact: true }).click();
   await openDisclosure(page, "Opções do modelo local");
   await page.getByRole("button", { name: "Remover modelo", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Remover modelo local?", exact: true })).toContainText("reinstalá-lo");

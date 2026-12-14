@@ -6,6 +6,7 @@ import { Button, ChoiceRow, EmptyState, Group, NativeSheet, Notice, Section, Tex
 import { useClarify } from '../state/clarify';
 import { errorMessage } from '../errors';
 import { t } from '../i18n';
+import { targetLanguages } from '../text-actions';
 import { dictationPolicyOptions } from '../dictation-policy';
 
 // The action mode needs an action. Its row opens a picker sheet, and a choice in the sheet
@@ -64,6 +65,7 @@ export function DictationPolicyControls({ outputLanguage, tone, more }: { output
   const footer = computer
     ? { testID: 'output.policy.action.refresh', label: t('Atualizar ações'), onPress: () => void reload() }
     : { testID: 'output.policy.action.manage', label: t('Gerenciar ações'), onPress: () => { setPicking(false); router.push('/text-actions'); } };
+  const language = targetLanguages.find(item => item.value === outputLanguage)?.label ?? t('Idioma original');
   const listed = options.actions.length > 0 || !!retired;
   return <>
     <Section title={t('Edição do texto')}>
@@ -79,7 +81,7 @@ export function DictationPolicyControls({ outputLanguage, tone, more }: { output
       action={{ label: t('Escolher ação'), disabled: pending || !options.actionsSupported, onPress: () => { setError(''); setPicking(true); } }}>
       {t('A ação mudou. Escolha uma ação da lista atual.')}</Notice>}
     {options.toneAllowed && tone}
-    <TextButton testID="output.more" expanded={expanded} onPress={() => setExpanded(!expanded)}>{t('Mais opções')}</TextButton>
+    <TextButton testID="output.more" expanded={expanded} onPress={() => setExpanded(!expanded)}>{`${t('Idioma de saída')} · ${language}`}</TextButton>
     {expanded && <>
       <View style={{ paddingHorizontal: space.xxs }}><Text style={[ui.small, { color: c.muted }]}>{t('Idioma e tom se aplicam à revisão e às ações de texto.')}</Text></View>
       {more}

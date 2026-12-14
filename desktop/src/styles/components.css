@@ -19,6 +19,16 @@
 }
 .settings-dialog { height: min(760px, calc(100dvh - 64px)); }
 .text-action-editor { width: min(896px, calc(100vw - 32px)); }
+.text-action-editor-content { container: action-editor / inline-size; }
+.action-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+.action-workspace .section-fields { gap: 10px; }
+.action-workspace .section-fields > .section-notice { padding: 12px 16px; background: var(--surface-sunken); border-radius: var(--radius-lg); }
+.action-workspace .settings-section > h2 { min-height: 0; padding: 0; }
+.action-workspace .text-action-preview { display: grid; gap: 12px; }
+@container action-editor (min-width: 760px) {
+  .action-workspace:not([data-use]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+  .action-workspace:not([data-use]) > .settings-section { align-self: stretch; border-inline-start: 1px solid var(--border); padding-inline-start: 32px; }
+}
 .profile-editor { width: min(576px, calc(100vw - 32px)); }
 .settings-dialog-layout {
   display: grid;
@@ -54,14 +64,15 @@
 .action-editor-recovery p { margin: 0; }
 .action-editor-recovery > [data-slot="button"] { flex-shrink: 0; }
 .action-editor-restore { margin: calc(-1 * var(--space-3)) 0 16px; }
-.settings-dialog-label { padding: 8px 12px 12px; color: var(--muted-foreground); font-size: 13px; font-weight: 500; line-height: 20px; }
-.settings-dialog .page-content,
-.text-action-editor .page-content { gap: 24px; }
+.settings-dialog-label { padding: 12px 12px 16px; color: var(--foreground); font-size: 16px; font-weight: 620; line-height: 20px; }
+.settings-dialog .page-content { gap: 24px; }
+.text-action-editor .text-action-editor-content { padding-top: 8px; }
+.text-action-editor .page-content { gap: 18px; }
 .settings-dialog-unsaved { margin-right: auto; color: var(--muted-foreground); font-size: 12px; }
-/* The action name is a ghost button with 8 px padding; the row inset puts its text on the list's 16 px edge. */
-.text-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; min-width: 0; min-height: 60px; padding: 12px 12px 12px 8px; }
+/* The name opens the action. Its shortcut opens the editor. */
+.text-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; min-height: 68px; padding: 12px 12px 12px 16px; }
 .library-list > * + .text-action-row { border-top: 1px solid var(--border-subtle); }
-.text-action-summary { flex: 1; min-width: min(200px, 100%); overflow-wrap: anywhere; }
+.text-action-summary { flex: 1; min-width: min(140px, 100%); overflow-wrap: anywhere; }
 .text-action-summary h3,
 .text-action-preview h3 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; }
 .text-action-summary p { margin: 4px 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
@@ -144,6 +155,15 @@
 
 .row-control > .inline-actions { margin: 0; }
 
+/* Short controls can stay beside the label in a narrow editor or dialog. */
+@container settings-row (min-width: 16rem) and (width < 32rem) {
+  .row-layout:has(> .row-control > [data-slot="switch"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 16px;
+  }
+}
 @container settings-row (min-width: 32rem) {
   .row > .row-layout {
     display: grid;
@@ -175,6 +195,8 @@
     max-width: 288px;
   }
 
+  [data-setting="microphone"] .row > .row-layout { grid-template-columns: minmax(112px, 1fr) minmax(0, 396px); gap: 12px; }
+  [data-setting="microphone"] .row-control > [data-slot="combobox-trigger"] { flex: 1 1 160px; }
   /* Free text needs room for its placeholder and a typical value. The shell's
      own w-full utility follows the track, so a minimum sets the track width. */
   .row-control > .control:has(> input:not([type="number"])) {
@@ -465,7 +487,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 184px;
+  min-height: 230px;
   padding: 40px 24px;
   text-align: center;
   color: var(--muted-foreground);
@@ -478,16 +500,15 @@
 .empty-state-icon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--muted);
-  color: var(--muted-foreground);
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-card);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
-.empty-state-title { color: var(--foreground); font-size: 15px; font-weight: 550; line-height: 22px; }
-.empty-state > .hint { max-width: 36ch; margin: 0; font-size: 13px; line-height: 20px; text-wrap: balance; }
+.empty-state-title { color: var(--foreground); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -.015em; }
+.empty-state > .hint { max-width: 42ch; margin: 0; font-size: 14px; line-height: 20px; text-wrap: balance; }
 
 .section-content > .row + .hint,
 .section-content > .row + p.hint {
@@ -537,11 +558,15 @@
 .auth-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .account-sign-in .auth-form-actions > .primary { width: auto; margin-inline-start: auto; }
 
-.model-tasks { display: grid; min-width: 0; }
-.model-tasks .button { display: flex; width: 100%; text-align: start; justify-content: space-between; padding: 16px; height: auto; gap: 12px; }
-.model-tasks .button + .button { border-top: 1px solid var(--border); }
-.model-tasks .button > span { display: grid; min-width: 0; gap: 4px; white-space: normal; overflow-wrap: anywhere; }
+.model-tasks { display: grid; min-width: 0; border-radius: inherit; overflow: clip; }
+.model-tasks .button { border-radius: 0; --press-scale: 1; }
+.model-tasks .button:active { background: var(--accent); }
+.editing-status { display: block; margin-bottom: 3px; color: var(--foreground); }
+.section-notice:has(.editing-status) { padding-block: 16px; background: var(--surface-sunken); border-radius: var(--radius-card) var(--radius-card) 0 0; }
+.model-tasks .button { display: flex; width: 100%; text-align: start; justify-content: space-between; padding: 12px 16px; height: auto; gap: 12px; }
+.model-tasks .button + .button { border-top: 1px solid var(--border-subtle); }
+.model-tasks .button > span { display: grid; min-width: 0; gap: 2px; white-space: normal; overflow-wrap: anywhere; }
 .model-tasks .hint { margin: 0; font-weight: 400; }
 
-.model-heading { display: flex; align-items: center; gap: 16px; }
-.model-heading h3 { font-weight: 600; outline: none; }
+.model-heading { display: grid; justify-items: start; gap: 8px; }
+.model-heading h2 { font-size: 26px; font-weight: 680; line-height: 32px; letter-spacing: -.03em; outline: none; }

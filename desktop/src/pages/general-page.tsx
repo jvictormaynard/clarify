@@ -10,7 +10,7 @@ export function GeneralPage({ controller }: SettingsPageProps) {
   const macDesktop = isMacDesktop();
   return (
     <>
-      <Section title={t("Aplicativo")}>
+      <Section>
         <Row title={t("App language")}>
           <Picker literalLabels label={t("App language")} value={state.uiLanguage || "en"}
             options={interfaceLanguages}
@@ -18,6 +18,7 @@ export function GeneralPage({ controller }: SettingsPageProps) {
         </Row>
         {!macDesktop && (
           <Toggle
+            setting="startup"
             title={t("Iniciar com o Windows")}
             hint={t("Deixe o Clarify pronto quando você precisar.")}
             checked={state.autostart}
@@ -26,7 +27,7 @@ export function GeneralPage({ controller }: SettingsPageProps) {
         )}
       </Section>
       {!macDesktop && state.applicationVersion && (
-        <Section title={t("Atualizações")}>
+        <Section data-setting="updates" title={t("Atualizações")}>
           <Toggle
             title={t("Atualização automática")}
             hint={t("Baixe e instale novas versões em segundo plano. O Clarify reinicia após concluir suas tarefas e fechar os Settings.")}
@@ -51,7 +52,7 @@ export function GeneralPage({ controller }: SettingsPageProps) {
           </Row>
         </Section>
       )}
-      <Section title={t("Sobre")}>
+      <Section data-setting="about" title={t("Sobre")}>
         <Row title={`Clarify · ${state.applicationVersion || "—"}`}>
           <Button disabled={!state.applicationVersion} onClick={async () => {
             try { await navigator.clipboard.writeText(state.applicationVersion ?? ""); setCopied(true); }

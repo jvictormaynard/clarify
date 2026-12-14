@@ -19,7 +19,7 @@ TextField {
     background: Rectangle {
         radius: field.visualTheme.fieldRadius
         color: field.enabled ? field.visualTheme.control : field.visualTheme.controlDisabled
-        border.color: field.activeFocus ? field.visualTheme.secondaryText : field.visualTheme.border
+        border.color: field.activeFocus ? field.visualTheme.focusRing : field.visualTheme.border
         Behavior on border.color { ColorAnimation { duration: 100 } }
     }
 }

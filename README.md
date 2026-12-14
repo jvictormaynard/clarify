@@ -87,8 +87,8 @@ registration is deferred until a business account is available.
 - Gemini, OpenAI, Groq, Local Whisper, and compatible custom endpoints
 - Native Windows hotkeys and system tray integration
 - Portuguese, English and Spanish interfaces, independently of dictation language
-- A React/Electron workspace with Dictation, Style, Text actions, Dictionary, Snippets and History
-- A Settings dialog for General, Devices, Models and services, Shortcuts, Privacy and Clarify account
+- A React/Electron workspace with Home, Library, Writing and Meetings
+- Searchable settings for dictation, shortcuts, models and services, devices, privacy, the app and your account
 - Named text actions with custom instructions, optional shortcuts and previews
 - Hold the dictation shortcut to record, or double-tap it for hands-free recording
 - A personal dictionary for names and technical terms, with per-term enablement
@@ -308,8 +308,9 @@ See [macOS shortcuts](docs/development.md#macos-setup) for the Mac defaults.
 | `Alt + V` (default) | Record and translate speech |
 | `Alt + R` (default) | Show or hide Clarify |
 
-All five global shortcuts can be captured, validated, and reset in **Settings →
-Atalhos** (Shortcuts). Standalone Ctrl, Alt, Shift or Windows keys and the Mouse 4
+Open **Settings → Shortcuts** to change the dictation, voice translation and
+window shortcuts. Use **Writing → Actions** to change the shortcuts for
+rewriting and text translation. Standalone Ctrl, Alt, Shift or Windows keys and the Mouse 4
 and Mouse 5 side buttons are also supported. Ordinary combinations such as Ctrl+C
 keep their behavior. Hover over the pill's flag to open the vertical language list
 and select a flag. Hold the dictation shortcut while you speak and release it

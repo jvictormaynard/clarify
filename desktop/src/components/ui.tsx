@@ -146,11 +146,13 @@ export function Switch({
 }
 
 export function Toggle({
+  setting,
   title,
   hint,
   checked,
   onChange,
 }: {
+  setting?: string;
   title: string;
   hint?: string;
   checked: boolean;
@@ -161,6 +163,7 @@ export function Toggle({
   return (
     <Row title={title} hint={hint} htmlFor={id} hintId={hintId}>
       <Switch
+        data-setting={setting}
         id={id}
         label={title}
         aria-describedby={hintId}
@@ -215,14 +218,16 @@ export function Notice({ children, action }: { children: ReactNode; action?: Rea
  * The shared empty, no-result and first-use state for lists and panels.
  * Show one icon tile, an optional short title and one sentence of guidance.
  */
-export function EmptyState({ icon: Icon, title, children, bordered = false }: {
-  icon: LucideIcon; title?: ReactNode; children?: ReactNode; bordered?: boolean;
+export function EmptyState({ icon: Icon, title, children, action, scene, bordered = false }: {
+  icon: LucideIcon; title?: ReactNode; children?: ReactNode; action?: ReactNode; bordered?: boolean;
+  scene?: "history" | "dictionary" | "snippets" | "actions" | "meetings";
 }) {
   return (
-    <div className="empty-state" data-slot="empty-state" data-bordered={bordered || undefined}>
-      <span className="empty-state-icon" aria-hidden="true"><Icon size={18} /></span>
+    <div className="empty-state" data-slot="empty-state" data-guide={scene} data-bordered={bordered || undefined}>
+      <span className="empty-state-icon" aria-hidden="true"><Icon size={22} /></span>
       {title && <strong className="empty-state-title">{title}</strong>}
       {children && <p className="hint">{children}</p>}
+      {action}
     </div>
   );
 }

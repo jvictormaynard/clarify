@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { router, useFocusEffect } from 'expo-router';
 import { ActivityIndicator, ScrollView, Text } from 'react-native';
 import Core, { type OutputPreferences } from '../../modules/clarify-core';
-import { Button, ChoiceRow, Section, ui, usePalette } from '../components/ui';
+import { Button, ChoiceRow, Group, Section, ui, usePalette } from '../components/ui';
 import { isBusy, useClarify } from '../state/clarify';
 import { errorMessage } from '../errors';
 import { outputStyleLabel, outputStyles } from '../output-preferences';
@@ -72,11 +72,11 @@ export default function Output({ close = true, introduction }: { close?: boolean
       disabled={pending || busy || !account?.mode}
       onPress={() => { void load(); void refreshSupport(); }}>{t('Tentar carregar novamente')}</Button>}
     {!preferences && !error && <ActivityIndicator />}
-    <DictationPolicyControls outputLanguage={preferences?.language} more={preferences && <><Section title={t('Idioma de saída')}>
+    <DictationPolicyControls outputLanguage={preferences?.language} more={preferences && <><Group>
         {[{ value: 'auto', label: `🌐 ${t('Idioma original')}` }, ...targetLanguages].map(item => <ChoiceRow key={item.value}
           testID={`output.language.${item.value}`} title={item.label} selected={preferences.language === item.value} disabled={pending || refreshing || (!supported && item.value !== 'auto')}
           onPress={() => void save('language', item.value)} />)}
-      </Section>
+      </Group>
       {!supported && <Section title={t('Tom')}><ChoiceRow testID="output.style.default" title={t('Padrão')} selected={preferences.style === 'default'}
           disabled={pending || refreshing} onPress={() => void save('style', 'default')} /></Section>}
       </>} tone={preferences && <Section title={t('Tom')}>

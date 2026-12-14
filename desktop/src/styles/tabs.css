@@ -49,7 +49,7 @@
   transition: color var(--duration-hover) ease;
 }
 
-.segmented-tab:hover,
+@media (hover: hover) and (pointer: fine) { .segmented-tab:hover { color: var(--foreground); } }
 .segmented-tab[data-active] { color: var(--foreground); }
 
 /* The same sliding underline as page tabs. */
@@ -62,9 +62,9 @@
   transform: translateX(var(--active-tab-left)) scaleX(calc(var(--active-tab-width) / 1px));
   height: 2px;
   border-radius: 2px;
-  background: var(--foreground);
+  background: var(--brand);
   transition-property: transform;
-  transition-duration: 180ms;
+  transition-duration: var(--duration-tab);
   transition-timing-function: var(--ease-out);
 }
 .segmented-tabs-list:has(:focus-visible) :is(.segmented-tabs-indicator, .segmented-tab) { transition: none; }

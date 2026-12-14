@@ -39,7 +39,7 @@ const buttonVariants = cva(
       },
       variant: {
         default:
-          "border-primary bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/18%),0_1px_2px_rgb(0_0_0/40%)] [:hover,[data-pressed]]:bg-primary/90 [:disabled,:active,[data-pressed]]:shadow-none",
+          "border-primary bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/18%),0_1px_2px_rgb(0_0_0/18%)] [:hover,[data-pressed]]:bg-primary/90 [:disabled,:active,[data-pressed]]:shadow-none",
         destructive:
           "not-disabled:inset-shadow-[0_1px_--theme(--color-white/16%)] [--control-icon-color:currentColor] border-destructive-solid bg-destructive-solid text-white shadow-destructive-solid/24 shadow-xs [:active,[data-pressed]]:inset-shadow-[0_1px_--theme(--color-black/8%)] [:disabled,:active,[data-pressed]]:shadow-none [:hover,[data-pressed]]:bg-destructive-solid/90",
         "destructive-outline":
@@ -52,7 +52,7 @@ const buttonVariants = cva(
           "[--control-icon-color:currentColor] border-transparent text-muted-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-destructive",
         link: "border-transparent underline-offset-4 [:hover,[data-pressed]]:underline",
         outline:
-          "[--control-icon-color:var(--contrast-muted-foreground)] border-border bg-secondary text-foreground shadow-[inset_0_1px_0_rgb(255_255_255/4%)] [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:border-input [:disabled,:active,[data-pressed]]:shadow-none",
+          "[--control-icon-color:var(--contrast-muted-foreground)] border-input bg-card text-foreground shadow-xs/5 [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:border-input [:disabled,:active,[data-pressed]]:shadow-none",
         secondary:
           "border-transparent bg-secondary text-secondary-foreground [:active,[data-pressed]]:bg-secondary/80 [:hover,[data-pressed]]:bg-secondary/90",
       },

@@ -13,15 +13,14 @@ export function DictationModelSettings({ controller: c }: SettingsPageProps) {
   if (!("scope" in modelsView)) return null;
   const { tab, scope } = modelsView;
   return <Section>
-    {tab === "review" && <><p className="hint">{t(scope === "local_asr_refinement" ? "Transcrição local" : "Ditado na nuvem")} · {t("“um send it friday” → “Send it Friday.”")}</p>
-    <SettingsDisclosure title={t("Other transcription source")}><Row title={t("Revisar transcrições de")}>
+    {tab === "review" && <Row title={t("Revisar transcrições de")}>
       <Picker label={t("Contexto da revisão")} value={scope}
         options={[{ id: "refinement", label: t("Ditado na nuvem") }, { id: "local_asr_refinement", label: t("Transcrição local") }]}
         onChange={value => {
           const next = reviewScopes.find(option => option === value);
           if (next) void c.openModelsTab("review", next);
         }} />
-    </Row></SettingsDisclosure></>}
+    </Row>}
     {c.routeLoading
       ? <div className="connection" role="status"><LoaderCircle size={22} className="spin" />{t("Carregando…")}</div>
       : state.selectedScope !== scope

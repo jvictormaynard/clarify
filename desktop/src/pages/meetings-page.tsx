@@ -540,11 +540,17 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
               <Button ref={node => { if (node) listRows.current.set(row.id, node); else listRows.current.delete(row.id); }}
                 variant="ghost" className="meeting-list-row" disabled={separateEditor && !!active && active.id !== row.id}
                 aria-current={selected?.id === row.id ? "true" : undefined} onClick={() => select(row.id)}>
+                {separateEditor && <span className="meeting-calendar" aria-hidden>
+                  <span>{new Intl.DateTimeFormat(uiLanguage, { month: "short" }).format(date)}</span>
+                  <strong>{new Date(date).getDate()}</strong>
+                </span>}
                 <span className="meeting-row-title">{row.title.trim() || m("untitled")}</span>
                 <span className="meeting-row-meta">
-                  <time dateTime={new Date(date).toISOString()}>{dateLabel(date)}</time>
-                  <MeetingStatus status={row.status} />
+                  <time dateTime={new Date(date).toISOString()}>{dateLabel(date, separateEditor)}</time>
+                  {separateEditor && row.duration > 0 && <span className="meeting-duration">{elapsed(row.duration)}</span>}
+                  {!separateEditor && <MeetingStatus status={row.status} />}
                 </span>
+                {separateEditor && <MeetingStatus status={row.status} />}
               </Button>
             </li>;
           })}
@@ -552,7 +558,7 @@ export function MeetingsPage({ controller, meetingOpen, acknowledgeMeetingOpen }
         {listBusy && !visible.length && <p className="hint" role="status">{m("loading")}</p>}
         {emptyList && query && <EmptyState bordered icon={SearchX} title={m("noResults")} />}
         {emptyList && !query && (separateEditor || needsSetup) &&
-          <EmptyState bordered icon={CalendarDays} title={m("empty")}>{!needsSetup && m("emptyHint")}</EmptyState>}
+          <EmptyState bordered scene="meetings" icon={CalendarDays} title={m("empty")}>{!needsSetup && m("emptyHint")}</EmptyState>}
         {listError && <div className="meeting-message">
           <p className="error" role="alert">{m("listError")}</p>
           <Button onClick={() => void load(query)}>{m("retry")}</Button>

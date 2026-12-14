@@ -12,7 +12,7 @@ export async function openDisclosure(page: Page, name: string) {
 }
 
 export function settingsSectionLabel(section: string) {
-  const aliases: Record<string, string> = { Geral: "Ditado", Sistema: "Aplicativo", Sobre: "Aplicativo", Atalhos: "Ditado", Privacidade: "Dados e privacidade", "Conta Clarify": "Conta", General: "Dictation", System: "App", About: "App", Shortcuts: "Dictation", Privacy: "Data & Privacy", "Clarify account": "Account", Atajos: "Dictado", Privacidad: "Datos y privacidad", "Cuenta Clarify": "Cuenta" };
+  const aliases: Record<string, string> = { Geral: "Ditado", Sistema: "Aplicativo", Sobre: "Aplicativo", Privacidade: "Dados e privacidade", "Conta Clarify": "Conta", General: "Dictation", System: "App", About: "App", Privacy: "Data & Privacy", "Clarify account": "Account", Privacidad: "Datos y privacidad", "Cuenta Clarify": "Cuenta" };
   return aliases[section] ?? section;
 }
 
@@ -75,12 +75,13 @@ export function workspaceGroupFor(name: string, language: "pt" | "en" | "es" = "
 
 export async function openModelsPanel(page: Page, tab: string, language = "pt") {
   const dialog = settingsDialog(page);
-  if (!await dialog.getByRole("heading", { level: 2, name: /^(Modelos e serviços|Models and services)$/ }).isVisible()) {
+  if (!await dialog.locator(".model-heading").isVisible() &&
+      !await dialog.getByRole("heading", { level: 2, name: /^(Modelos e serviços|Models and services)$/ }).isVisible()) {
     await openSettings(page, language === "en" ? "Models and services" : "Modelos e serviços");
   }
-  const label = ({"Dictation cleanup": "Dictation editing", "Revisão do ditado": "Edição do ditado", "Services and local models": "Manage connections", "Serviços e modelos locais": "Gerenciar conexões"} as Record<string, string>)[tab] ?? tab;
+  const label = ({"Dictation cleanup": "Dictation editing", "Revisão do ditado": "Edição do ditado", "Services and local models": "Cloud services", "Serviços e modelos locais": "Serviços na nuvem"} as Record<string, string>)[tab] ?? tab;
   const task = dialog.getByRole("button", { name: label, exact: true });
-  const title = dialog.locator(".model-heading h3").filter({ hasText: label });
+  const title = dialog.locator(".model-heading h2").filter({ hasText: label });
   if (!await title.isVisible()) {
     if (await dialog.locator(".model-heading").isVisible()) await dialog.getByRole("button", { name: /^(Back|Voltar)$/ }).click();
     await task.click();

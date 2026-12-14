@@ -1,20 +1,38 @@
-.library-page { display: grid; gap: 24px; font-size: 14px; line-height: 20px; }
+.library-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; font-size: 14px; line-height: 20px; }
 .library-page > .hint { margin: 0; }
 .library-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-/* Directly above a list, the toolbar becomes the list card's header bar. */
-.library-toolbar:has(+ .library-list) { margin-bottom: -24px; padding: 6px; border: 1px solid var(--border); border-bottom-color: var(--border-subtle); border-radius: var(--radius-card) var(--radius-card) 0 0; background: var(--card); }
-.library-toolbar + .library-list { border-top: 0; border-radius: 0 0 var(--radius-card) var(--radius-card); }
+.library-toolbar .page-search { max-width: 320px; }
+.library-toolbar .library-refresh { margin-left: auto; }
 .library-page .library-refresh.button { width: 36px; height: 36px; padding: 8px; flex-shrink: 0; }
-.library-page .button:not(.quiet, .multiline), .library-editor .button { min-height: 36px; height: auto; padding: 8px 16px; border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 550; }
+.library-page .workspace-page-actions .button, .library-editor .button { min-height: 36px; height: auto; padding: 8px 16px; border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 550; }
 .library-page input, .library-editor input { height: 36px; line-height: 24px; font-size: 16px; }
 .library-list { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); margin-bottom: 0; overflow: hidden; background: var(--card); box-shadow: var(--shadow-card); }
-.library-entry { display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--border-subtle); transition: background-color var(--duration-hover) ease; }
-@media (hover: hover) { .library-entry:hover { background: var(--accent); } }
+.library-entry { display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 0 12px 0 0; border-bottom: 1px solid var(--border-subtle); transition: background-color var(--duration-hover) ease; }
+@media (hover: hover) and (pointer: fine) { .library-entry:hover { background: var(--accent); } }
 .library-entry:last-child { border-bottom: 0; }
-.library-entry-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.library-entry-name { font-weight: 400; }
-.library-entry-detail { white-space: pre-wrap; color: var(--muted-foreground); margin: 4px 0 0; }
-.library-entry-detail:empty { display: none; }
+.library-entry-copy { flex: 1; min-width: 0; }
+.library-entry-copy .button {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  min-height: 60px;
+  padding: 12px 16px;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  --press-scale: 1;
+  background: transparent;
+}
+.library-entry[data-enabled="false"] .library-entry-copy .button { color: var(--muted-foreground); }
+.library-entry-actions .button:hover { color: var(--destructive); }
+@media (hover: hover) and (pointer: fine) {
+  .library-entry:not(:hover, :focus-within) .library-entry-actions .button { opacity: 0; }
+}
+
+.library-entry-name { font-weight: 550; }
+.library-entry-detail { white-space: pre-wrap; color: var(--muted-foreground); font-weight: 400; font-size: 13px;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .library-entry-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .library-entry-actions [data-slot="switch"] { margin-right: 8px; }
 .library-editor[data-slot="dialog-popup"] { width: 530px; min-width: min(530px, calc(100vw - 32px)); max-width: calc(100vw - 32px); padding: 24px; border: 1px solid var(--border); border-radius: 12px; overflow: auto; }
@@ -31,7 +49,7 @@
 .library-editor-actions { display: flex; justify-content: flex-end; gap: 12px; }
 @media (max-width: 639px) {
   .library-toolbar { flex-wrap: wrap; }
-  .library-entry { align-items: flex-start; gap: 8px; }
+  .library-entry { gap: 8px; }
   .library-entry-actions { gap: 4px; }
 }
 
@@ -40,7 +58,12 @@
 .library-field input { height: 34px; }
 
 
-.action-use { opacity: 0; }
-.text-action-row:is(:hover, :focus-within) .action-use { opacity: 1; }
+.text-action-summary h3 .button { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.action-use { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; line-height: 18px; font-weight: 400; }
+.text-action-row:is(:hover, :focus-within) .action-use { color: var(--brand); }
+.text-action-controls .text-button { color: var(--brand); }
+.text-action-controls .shortcut-control { width: auto; min-width: 116px; }
+.library-entry-actions { max-width: 100%; }
+.library-editor-actions { flex-wrap: wrap; }
 .library-editor-fields { min-width: 0; padding: 0; border: 0; }
 .library-editor .settings-disclosure-content { display: grid; gap: 12px; padding: 12px; }

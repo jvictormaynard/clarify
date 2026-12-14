@@ -1,5 +1,5 @@
-import { moveButtonFocus } from "./button-navigation";
-import { useLayoutEffect, useRef } from "react";
+import { SettingsIndex, type SettingsDestination } from "./settings-index";
+import { useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { getSettingsSections } from "../settings/navigation";
@@ -11,14 +11,10 @@ import { PrivacyPage } from "../pages/privacy-page";
 import { AccountPage } from "../pages/account-page";
 import { DevicesPage } from "../pages/devices-page";
 import { SettingsError } from "./settings-error";
-import { Button, Picker } from "./ui";
+import { Button } from "./ui";
 import { Dialog, DialogPopup, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
 
-function GeneralSettings({ controller }: SettingsPageProps) {
-  return <><ShortcutsPage recordingOnly controller={controller} /><DictationPage controller={controller} /></>;
-}
-
-const sections = { dictation: GeneralSettings, general: GeneralPage, devices: DevicesPage, models: ModelsPage, privacy: PrivacyPage, account: AccountPage, about: GeneralPage };
+const sections = { dictation: DictationPage, shortcuts: ShortcutsPage, general: GeneralPage, devices: DevicesPage, models: ModelsPage, privacy: PrivacyPage, account: AccountPage, about: GeneralPage };
 
 export function SettingsDialog({ controller: c, returnFocus }: SettingsPageProps & { returnFocus: () => HTMLButtonElement | null }) {
   const section = c.settingsSection;
@@ -30,35 +26,43 @@ export function SettingsDialog({ controller: c, returnFocus }: SettingsPageProps
     if (section === "models" && c.modelsView.tab === "overview" && previousTask.current !== "overview")
       content.current.querySelector<HTMLButtonElement>(`[data-model-task="${previousTask.current}"]`)?.focus();
     previousTask.current = section === "models" ? c.modelsView.tab : "overview";
-    if (section === "models" && c.modelsView.tab !== "overview") content.current.querySelector<HTMLElement>(".model-heading h3")?.focus();
+    if (section === "models" && c.modelsView.tab !== "overview") content.current.querySelector<HTMLElement>(".model-heading h2")?.focus();
   }, [section, c.modelsView.tab]);
   const Page = sections[section];
-  const options = getSettingsSections().filter(item => item.id !== "about");
-  const info = options.find(item => item.id === section)!;
+  const info = getSettingsSections().find(item => item.id === section)!;
+  const [jump, setJump] = useState<SettingsDestination>();
+  useLayoutEffect(() => {
+    if (!jump) return;
+    setJump(undefined);
+    if (!content.current || section !== jump.section) return;
+    if (jump.tab) {
+      content.current.scrollTop = 0;
+      content.current.querySelector<HTMLElement>(".model-heading h2")?.focus();
+      return;
+    }
+    const target = jump.anchor && content.current.querySelector<HTMLElement>(`[data-setting="${jump.anchor}"]`);
+    const control = "button:not(:disabled), input:not(:disabled)";
+    const focus = target ? target.matches(control) ? target : target.querySelector<HTMLElement>(control) : null;
+    (focus ?? content.current.querySelector<HTMLElement>(".settings-page-header h2"))?.focus({ preventScroll: true });
+    if (target) target.scrollIntoView({ block: "nearest" });
+    else content.current.scrollTop = 0;
+  }, [jump, section]);
   const dirty = c.hasSettingsDrafts();
   return <Dialog open={c.settingsOpen} onOpenChange={open => { if (!open) c.requestCloseSettings(); }}>
     <DialogPopup className="settings-dialog max-w-[960px] w-[min(960px,calc(100vw-2rem))]" bottomStickOnMobile={false} finalFocus={returnFocus}
       initialFocus={() => c.modelsView.tab === "review" && section === "models"
-        ? content.current?.querySelector<HTMLElement>(".model-heading h3") : undefined}>
+        ? content.current?.querySelector<HTMLElement>(".model-heading h2") : undefined}>
       <DialogTitle className="sr-only">{t("Configurações")}</DialogTitle>
       <DialogDescription className="sr-only">{t("Preferências, modelos, atalhos e conta do Clarify.")}</DialogDescription>
       <div className="settings-dialog-layout">
-        <nav onKeyDown={event => moveButtonFocus(event)} className="settings-dialog-navigation" aria-label={t("Seções das configurações")}>
-          <span className="settings-dialog-label" aria-hidden="true">{t("Configurações")}</span>
-          <div className="settings-switcher">
-            <Picker label={t("Seções das configurações")} options={options} value={section} onChange={value => {
-              const target = options.find(item => item.id === value);
-              if (target) void c.navigate(target.id);
-            }} />
-          </div>
-          {options.map(({ id, label, icon: Icon }) =>
-            <button key={id} type="button" className="navigation-item" aria-label={label} title={label}
-              aria-current={section === id ? "page" : undefined} onClick={() => void c.navigate(id)}>
-              <Icon size={16} aria-hidden /><span>{label}</span>
-            </button>)}
-        </nav>
+        <SettingsIndex controller={c} onSelect={(target, fromSearch) => {
+          if (fromSearch) setJump(target);
+          if (target.tab) void c.openModelsTab(target.tab);
+          else void c.navigate(target.section);
+        }} />
         <div className="settings-dialog-content" ref={content}>
-          <header className="settings-page-header"><h2>{info.label}</h2></header>
+          {(section !== "models" || c.modelsView.tab === "overview") &&
+            <header className="settings-page-header"><h2 tabIndex={-1}>{info.label}</h2></header>}
           <SettingsError controller={c} />
           {c.state.onboardingPracticePending && c.state.personalSetupState?.cloudSpeechSetup && <div className="inline-actions">
             <span>{t("setup_cloud_speech_title")}</span>
