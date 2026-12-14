@@ -22,10 +22,9 @@
     "@expo/mcp-tunnel": "0.3.1",
     "@types/node": "^22.20.5",
     "@types/react": "~19.2.2",
-    "eslint": "^9.39.5",
+    "bun": "1.4.5-canary.20261214.1",
     "eslint-config-expo": "~57.0.2",
     "patch-package": "8.0.1",
-    "typescript": "~6.0.3",
     "zod": "4.6.7"
   },
   "overrides": {
@@ -40,11 +39,11 @@
     "postinstall": "patch-package --error-on-fail && node scripts/verify-react-native-source.cjs --source-only",
     "start": "expo start",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "test:native": "swift test --package-path modules/clarify-core",
     "check": "node scripts/check.cjs",
     "ios": "expo run:ios",
-    "lint": "expo lint"
+    "lint": "bun lint --no-script ."
   },
   "private": true
 }
