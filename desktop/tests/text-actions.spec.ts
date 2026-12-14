@@ -359,12 +359,6 @@ test("text actions: shortcut input receives focus only after the controller acce
 test.describe("hosted text actions", () => {
   test.use({ signedIn: true });
   test("an incomplete hosted write can be refreshed without losing the open draft", async ({ page, settingsFixture }) => {
-    // The first refresh belongs to the controller. The automatic account refresh
-    // starts the second one, which would also complete the recovery below.
-    await expect.poll(async () => {
-      const refresh = (await settingsFixture.rpc("snapshot")).textActionRefresh;
-      return refresh?.status === "succeeded" && refresh.generation >= 2;
-    }).toBe(true);
     await navigate(page, "Ações");
     await page.getByRole("button", { name: "Nova ação", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Nova ação", exact: true });

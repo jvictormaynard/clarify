@@ -1387,30 +1387,31 @@ test("draft prompt survives navigation; invalid retention cannot save", async ({
   await page.screenshot({ path: testInfo.outputPath("settings-text-draft.png"), animations: "disabled" });
 });
 
-test("microphone preview stops on navigation and all pages fit", async ({ page }, testInfo) => {
+test("microphone preview stops on navigation", async ({ page }) => {
   await navigate(page, "Ditado");
   await page.getByRole("button", { name: "Testar microfone" }).click();
   await expect(page.getByRole("button", { name: "Parar teste" })).toBeVisible();
   await navigate(page, "Sistema"); await navigate(page, "Ditado");
   await expect(page.getByRole("button", { name: "Testar microfone" })).toBeVisible();
-  for (const width of [640, 820, 1040]) {
-      await page.setViewportSize({ width, height: 760 });
-      for (const name of ["Ditado", "Estilo", "Ações", "Dicionário", "Snippets", "Início", "Geral", "Atalhos", "Modelos e serviços", "Privacidade", "Conta Clarify"]) {
-            await navigate(page, name);
-            const inSettings = await settingsDialog(page).isVisible();
-            await expect((inSettings ? settingsDialog(page) : page).getByRole("heading", { level: inSettings ? 2 : 1, name: inSettings ? settingsSectionLabel(name) : workspaceTitle(name), exact: true })).toBeVisible();
-            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-            if (inSettings) {
-              const bounds = (await settingsDialog(page).boundingBox())!;
-              expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.y).toBeGreaterThanOrEqual(0);
-              expect(bounds.x + bounds.width).toBeLessThanOrEqual(width); expect(bounds.y + bounds.height).toBeLessThanOrEqual(760);
-            }
-            await page.screenshot({ path: testInfo.outputPath(`${width}-${name}.png`), animations: "disabled" });
-          }
-
-    }
-
 });
+
+for (const width of [640, 820, 1040]) {
+  test(`all pages fit in a ${width} pixel window`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 760 });
+    for (const name of ["Ditado", "Estilo", "Ações", "Dicionário", "Snippets", "Início", "Geral", "Atalhos", "Modelos e serviços", "Privacidade", "Conta Clarify"]) {
+      await navigate(page, name);
+      const inSettings = await settingsDialog(page).isVisible();
+      await expect((inSettings ? settingsDialog(page) : page).getByRole("heading", { level: inSettings ? 2 : 1, name: inSettings ? settingsSectionLabel(name) : workspaceTitle(name), exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (inSettings) {
+        const bounds = (await settingsDialog(page).boundingBox())!;
+        expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.y).toBeGreaterThanOrEqual(0);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width); expect(bounds.y + bounds.height).toBeLessThanOrEqual(760);
+      }
+      await page.screenshot({ path: testInfo.outputPath(`${width}-${name}.png`), animations: "disabled" });
+    }
+  });
+}
 
 test("navigation preserves the page container, brightness and horizontal geometry", async ({ page }) => {
   await expect(page.locator(".page")).toBeVisible();
