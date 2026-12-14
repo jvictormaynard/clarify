@@ -11,7 +11,7 @@ export default defineConfig({
   testDir: "./tests", timeout: 30000,
   // Each test owns its Python controller and page, so tests can share the machine.
   fullyParallel: true, workers: process.env.CI ? "100%" : undefined,
-  // Unit contracts live in unit-tests/ and use vitest.config.ts.
+  // Unit contracts live in unit-tests/ and use bunfig.toml.
   testMatch: "**/*.spec.ts",
   outputDir: "./test-results/browser",
   use: {

@@ -187,7 +187,7 @@ def path_components(path: str) -> set[str]:
     if path in POLICY_TOOLS:
         return {"static"}
     if path.startswith(("desktop/unit-tests/", "desktop/test-support/")) or path in {
-        "desktop/vitest.config.ts",
+        "desktop/bunfig.toml",
         "desktop/tsconfig.unit.json",
         "desktop/scripts/test-unit.mjs",
     }:
