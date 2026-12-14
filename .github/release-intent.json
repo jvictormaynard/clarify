@@ -1,15 +1,15 @@
 {
   "schema": 2,
   "component": "mobile",
-  "version": "0.17.4",
-  "base_sha": "228dfdd3cac293a6fe4f27e2fb28cae3a7e0aee4",
-  "notes": "Internal TestFlight build to measure faster computer checks over cellular and verify dictation with the existing Mac pairing.",
+  "version": "0.18.0",
+  "base_sha": "99666dfe41ea619fb6ba42d3706f8cdc4b7e9055",
+  "notes": "Internal TestFlight build for Clarify Interno. Test the redesigned iPhone app, settings, keyboard and Live Activity. Verify language selection, the 40 pt recording controls and finishing dictation from the Lock Screen on a physical iPhone. No App Store submission or public release.",
   "evidence": {
-    "build": "103",
-    "highest_build": "102",
+    "build": "104",
+    "highest_build": "103",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-06T01:07:03Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/47591376732",
+    "checked_at": "2026-12-14T08:53:41Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/49248475896",
     "internal_testing": true
   }
 }
