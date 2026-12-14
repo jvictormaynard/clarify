@@ -68,8 +68,9 @@ the desktop TLS private key nor a processing credential. The phone's inner TLS
 session ends at the desktop. The relay forwards encrypted bytes over the
 desktop's outgoing, CA-validated TLS connection.
 
-The native client probes trusted routes serially before selecting one. A private
-LAN probe has a 1.5-second deadline; a public DNS probe has a five-second deadline.
+Pairing probes the QR routes serially before selecting one. A later status check
+uses the paths together, as described in
+[Connection speed](#connection-speed). A private LAN probe has a 1.5-second deadline; a public DNS probe has a five-second deadline.
 Pairing probes status without a token, then submits one pairing POST. An uncertain
 pairing or processing reply cannot trigger another POST through a different route.
 Cancellation and destination changes invalidate stale discovery results.
@@ -89,8 +90,7 @@ store. A Settings snapshot must not expose permanent device credentials.
 ## Internet access through WebRTC
 
 Internet access is the standard connection. There is no Wi-Fi mode and internet
-mode for the user to choose. The iPhone tries the paired LAN routes first and the
-WebRTC peer next. New hosts use direct WebRTC data channels with TURN fallback.
+mode for the user to choose. The iPhone uses the first path that answers. New hosts use direct WebRTC data channels with TURN fallback.
 They do not create Cloudflare tunnels. Mobile access itself stays opt-in on the
 desktop. The computer must remain awake and run Clarify.
 
@@ -136,9 +136,33 @@ The phone confirms the connection before each dictation or text request and open
 a new peer if the old one is gone. Nothing has been sent at that point, so this is
 not a replay. The check also starts with the recording, which hides most of the
 delay. While the keyboard session is active and the computer is offline, the app
-tries again after 5 seconds, with longer pauses up to 120 seconds. A status check
+tries again after 5 seconds, with longer pauses up to 120 seconds. The open app
+checks when it starts, when it becomes active and when the user opens the computer
+page. It looks for an offline computer again after 5 seconds, with longer pauses up
+to 60 seconds. A check that the user starts takes the result of an automatic check
+that already runs. A status check
 over a peer has a five-second deadline. Background checks keep the last readiness
 until they have a result, so they do not block a new recording.
+
+### Connection speed
+
+A path that does not answer must not delay the next one. A status check starts
+the paths in this order and accepts the first validated reply:
+
+1. The open peer, if there is one. After 0.5 seconds without a reply, or at once
+   after an error, the check starts the next path.
+2. All saved LAN routes together. The internet path starts 0.3 seconds later.
+3. A new WebRTC peer, and then any older DNS route.
+
+On a cellular-only network the new peer starts before the LAN routes. The check
+closes or cancels the paths that did not answer first. Only this status read can
+use more than one path; a pairing, processing or registration request cannot.
+
+Each side stops ICE gathering 250 ms after its first relay candidate. Slow TURN
+routes can otherwise keep WebKit gathering until the 10-second limit. The phone
+opens its ticket while the hidden page loads. The computer and the phone send
+`wait` to the signaling service, which then holds the request until an offer or
+answer arrives. An app or service without `wait` support uses repeated polls.
 
 The older Cloudflare and TLS relay modules remain for stored-route compatibility
 and historical tests. They are not the new host's default connection path.

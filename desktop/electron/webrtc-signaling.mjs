@@ -14,16 +14,21 @@ export function signaling(url, authorization, host) {
   };
 }
 
-export async function connectComputer({signal, host, pinnedPublicKey, relay = false, abort, onClose}) {
-  const {ticket} = await signal('create', {relay});
-  const {iceServers} = await signal('turn', {ticket});
+async function openTicket(signal, relay) {
+  const opened = await signal('create', {relay, turn: true});
+  return opened.iceServers ? opened : {...opened, ...await signal('turn', {ticket: opened.ticket})};
+}
+
+// The app can open the ticket while its page loads and pass it as `setup`.
+export async function connectComputer({signal, host, pinnedPublicKey, relay = false, abort, onClose, setup}) {
+  const {ticket, iceServers} = setup ?? await openTicket(signal, relay);
   const client = await clientOffer({iceServers, relay, onClose});
   try {
     await signal('offer', {ticket, payload: client.offer});
     const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
       abort?.throwIfAborted();
-      const {answer} = await signal('poll', {ticket});
+      const {answer} = await signal('poll', {ticket, wait: true});
       if (answer) { await client.accept({ticket, host, answer, pinnedPublicKey}); return client; }
       await new Promise(resolve => setTimeout(resolve, 150));
     }
@@ -32,9 +37,8 @@ export async function connectComputer({signal, host, pinnedPublicKey, relay = fa
 }
 
 export async function answerComputer({signal, ticket, host, privateKey, dispatch, relay = false, onClose}) {
-  const {offer, relay: forcedRelay} = await signal('poll', {ticket});
+  const [{offer, relay: forcedRelay}, {iceServers}] = await Promise.all([signal('poll', {ticket}), signal('turn', {ticket})]);
   if (!offer) throw Error('offer_missing');
-  const {iceServers} = await signal('turn', {ticket});
   const result = await hostAnswer({ticket, host, offer, privateKey, iceServers, relay: relay || forcedRelay, dispatch, onClose});
   try { await signal('answer', {ticket, payload: result.answer}); return result; }
   catch (error) { result.pc.close(); throw error; }

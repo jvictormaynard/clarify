@@ -10,15 +10,17 @@ const peers = new Map();
 let stopped = false;
 window.addEventListener('pagehide', () => { stopped=true; for (const peer of [...peers.values()]) peer.close(); });
 while (!stopped) {
+  const started = Date.now();
   try {
-    for (const [ticket, peer] of peers) {
+    // Renew the established peers together with the lookup. A phone that waits
+    // for an answer must not also wait for a slow reply about another peer.
+    const [{tickets}] = await Promise.all([signal('pending', {wait: true}), ...[...peers].map(async ([ticket, peer]) => {
       try { await signal('poll', {ticket}); peer.failingSince = undefined; }
       catch {
         peer.failingSince ??= Date.now();
         if (Date.now() - peer.failingSince >= SIGNALING_GRACE) peer.close();
       }
-    }
-    const {tickets} = await signal('pending');
+    })]);
     for (const ticket of tickets) {
       if (peers.has(ticket) || peers.size >= 8) continue;
       let peer, retired = false;
@@ -39,5 +41,7 @@ while (!stopped) {
       });
     }
   } catch { /* A failed lookup or new peer does not affect established peers. */ }
-  await new Promise(resolve => setTimeout(resolve, 1000));
+  // The service holds the lookup until a phone arrives. Space the lookups for a
+  // service that replies at once, and after a ticket that cannot be answered.
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, 1000 - (Date.now() - started))));
 }

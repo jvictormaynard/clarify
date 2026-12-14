@@ -812,6 +812,24 @@ test('bounded ICE gathering keeps a relay candidate already in the SDP', async (
   await assert.rejects(() => gather(peer(relay.replace('typ relay', 'typ host')), 0), /ice_timeout/);
 });
 
+test('ICE gathering ends soon after the first relay candidate', async () => {
+  const { gather } = await webRTCModule;
+  const peer = Object.assign(new EventTarget(), {
+    iceGatheringState: 'gathering', localDescription: { type: 'offer', sdp: 'v=0\r\n' },
+  });
+  let done = false;
+  const result = gather(peer, 2000, 20).then(() => { done = true; });
+  const add = type => {
+    peer.localDescription.sdp += `a=candidate:1 1 udp 100 192.0.2.1 50000 typ ${type}\r\n`;
+    peer.dispatchEvent(new Event('icecandidate'));
+  };
+  const started = Date.now();
+  add('host'); await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(done, false, 'a host address alone does not work from another network');
+  add('relay'); await result;
+  assert.ok(Date.now() - started < 1000, 'gathering waited for slower relay addresses');
+});
+
 class Channel {
   readyState='open'; bufferedAmount=0; sent=[];
   send(value){this.sent.push(value);}

@@ -95,13 +95,25 @@ import WebKit
 
   private func loadAndConnect(forceRelay: Bool) async throws {
     guard !closed, let view, let url = Self.resources.url(forResource: "computer-webrtc", withExtension: "html", subdirectory: "ComputerWebRTC") ?? Self.resources.url(forResource: "computer-webrtc", withExtension: "html") else { throw ComputerFailure.offline }
+    // The first page load starts a WebKit process. Open the ticket during it.
+    let setup = startSignal { [weak self] in
+      guard let self else { throw ComputerFailure.offline }
+      let opened = try await self.signal(["action": "create", "relay": forceRelay, "turn": true])
+      let ticket = opened["ticket"] as? String ?? ""
+      let grant = opened["iceServers"] != nil ? opened : try await self.signal(["action": "turn", "ticket": ticket])
+      if self.loaded != nil { self.connectionStage = .loadWebKit }
+      return ["ticket": ticket, "iceServers": grant["iceServers"] ?? []] as [String: Any]
+    }
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       loaded = continuation; view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
     guard !closed else { throw ComputerFailure.offline }
-    let args: [String: Any] = ["host": computerID.uuidString.lowercased(), "key": binding.public_key, "relay": forceRelay]
+    let args: [String: Any] = ["host": computerID.uuidString.lowercased(), "key": binding.public_key,
+      "relay": forceRelay, "setup": try await setup.value]
+    guard !closed else { throw ComputerFailure.offline }
+    connectionStage = .gatherICE
     let result = try await evaluate("""
-      try { await window.clarifyRTC.connect(host, key, relay); return true; }
+      try { await window.clarifyRTC.connect(host, key, relay, setup); return true; }
       catch (error) { return error?.message; }
       """, arguments: args)
     guard (result as? Bool) == true else {
@@ -243,8 +255,31 @@ import WebKit
       if connectionFailure == "unclassified" { connectionFailure = "peer_closed" }
       replyHandler(true, nil); close(); return
     }
-    guard tasks.count < 8, let action = value["action"] as? String, ["create", "turn", "offer", "poll", "close"].contains(action),
-      CloudAccount.shared.acceptsTextIdentity(identity), let token = identity.credential else { replyHandler(nil, "unauthorized"); return }
+    // Native code opened the ticket. The page can only continue that session.
+    guard tasks.count < 8, let action = value["action"] as? String, ["offer", "poll", "close"].contains(action) else {
+      replyHandler(nil, "unauthorized"); return
+    }
+    _ = startSignal { [weak self] in
+      do {
+        guard let self else { throw ComputerFailure.offline }
+        let object = try await self.signal(value)
+        replyHandler(object, nil); return object
+      } catch { replyHandler(nil, "signaling_unavailable"); throw error }
+    }
+  }
+  /// `close()` cancels every signaling task that has not finished.
+  private func startSignal(_ work: @escaping @MainActor () async throws -> Any) -> Task<Any, Error> {
+    let id = UUID()
+    let task = Task<Any, Error> {
+      defer { tasks.removeValue(forKey: id) }
+      return try await work()
+    }
+    tasks[id] = task
+    return task
+  }
+  private func signal(_ value: [String: Any]) async throws -> [String: Any] {
+    guard !closed, let action = value["action"] as? String, CloudAccount.shared.acceptsTextIdentity(identity),
+      let token = identity.credential else { throw ComputerFailure.authentication }
     if connectedAt == nil {
       switch action {
       case "create": connectionStage = .createTicket
@@ -254,43 +289,35 @@ import WebKit
       default: break
       }
     }
-    let id = UUID()
-    let task = Task<Any, Error> {
-      defer { tasks.removeValue(forKey: id) }
-      do {
-        let request = try signalRequest(value, token: token)
-        let (stream, response) = try await session.bytes(for: request)
-        var bytes = Data()
-        for try await byte in stream {
-          guard bytes.count < 131072 else { throw ComputerFailure.invalidResponse }
-          bytes.append(byte)
-        }
-        guard !closed, CloudAccount.shared.acceptsTextIdentity(identity) else { throw ComputerFailure.authentication }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-          if connectedAt == nil { connectionFailure = "signal_http_\(status)" }
-          throw ComputerFailure.authentication
-        }
-        let object = try ComputerJSON.object(bytes, maximum: 131072)
-        if action == "create" {
-          guard let ticket = object["ticket"] as? String, ComputerInvitation.base64URL(ticket, bytes: 32) != nil else {
-            throw ComputerFailure.invalidResponse
-          }
-          self.ticket = ticket
-        }
-        if connectedAt == nil {
-          if action == "turn" { connectionStage = .gatherICE }
-          if action == "poll", let answer = object["answer"], !(answer is NSNull) { connectionStage = .openChannel }
-        }
-        replyHandler(object, nil); return object
-      } catch {
-        if connectedAt == nil, !closed, let networkError = error as? URLError {
-          connectionFailure = "signal_network_\(networkError.errorCode)"
-        }
-        replyHandler(nil, "signaling_unavailable"); throw error
+    do {
+      let request = try signalRequest(value, token: token)
+      let (stream, response) = try await session.bytes(for: request)
+      var bytes = Data()
+      for try await byte in stream {
+        guard bytes.count < 131072 else { throw ComputerFailure.invalidResponse }
+        bytes.append(byte)
       }
+      guard !closed, CloudAccount.shared.acceptsTextIdentity(identity) else { throw ComputerFailure.authentication }
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      guard status == 200 else {
+        if connectedAt == nil { connectionFailure = "signal_http_\(status)" }
+        throw ComputerFailure.authentication
+      }
+      let object = try ComputerJSON.object(bytes, maximum: 131072)
+      if action == "create" {
+        guard let ticket = object["ticket"] as? String, ComputerInvitation.base64URL(ticket, bytes: 32) != nil else {
+          throw ComputerFailure.invalidResponse
+        }
+        self.ticket = ticket
+      }
+      if connectedAt == nil, action == "poll", let answer = object["answer"], !(answer is NSNull) { connectionStage = .openChannel }
+      return object
+    } catch {
+      if connectedAt == nil, !closed, let networkError = error as? URLError {
+        connectionFailure = "signal_network_\(networkError.errorCode)"
+      }
+      throw error
     }
-    tasks[id] = task
   }
 }
 #endif
