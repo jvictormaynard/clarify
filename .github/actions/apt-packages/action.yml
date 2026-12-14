@@ -1,0 +1,23 @@
+name: Ubuntu packages
+description: Install Ubuntu packages without a full package index download.
+inputs:
+  packages:
+    description: Package names, separated by spaces
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install Ubuntu packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        read -ra packages <<< "$PACKAGES"
+        # The manual page index takes longer to rebuild than the installation.
+        sudo rm -f /var/lib/man-db/auto-update
+        # The runner image includes a package index. Download a new one only when
+        # the archive no longer has a version that the index names.
+        if ! sudo apt-get install -y --no-install-recommends "${packages[@]}"; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+        fi

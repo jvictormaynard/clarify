@@ -47,6 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -300,19 +301,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-            requirements-lock-windows.txt
-      - name: Install pinned bootstrap tools
-        run: python scripts/install_bootstrap_tools.py --lock-file requirements-lock-windows.txt
       - name: Install locked build dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements-dev.txt -c requirements-lock-windows.txt
+        uses: ./.github/actions/python-env
+        with:
+          platform: windows
+          qt: "true"
       - name: Validate and build Settings
         uses: ./.github/actions/settings-build
         with:
@@ -455,6 +448,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
