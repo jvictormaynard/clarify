@@ -79,6 +79,26 @@ class CancelRestartTests(unittest.TestCase):
             self.assertIsNone(snapshot.pretranscribed)
             self.assertFalse(session.audio_path.exists())
 
+    def test_failed_live_finish_keeps_snapshot_for_full_decode_and_retry(self):
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "clarify.desktop.qml_runtime._data_directory",
+                return_value=Path(directory),
+            ),
+        ):
+            session = QtRecordingSession(Recorder())
+            session.start()
+            stream = Mock()
+            stream.finish.side_effect = RuntimeError("finalization timed out")
+            stream.worker.is_alive.return_value = False
+            session.local_stream = stream
+            snapshot = session.stop()
+            stream.cancel.assert_called()
+            self.assertEqual(snapshot.audio_bytes, b"a" * 1600)
+            self.assertIsNone(snapshot.pretranscribed)
+            session.fail(RuntimeError("Transcription processing failed"))
+
     def test_next_hotkey_waits_for_owner_then_starts_without_second_press(self):
         with (
             TemporaryDirectory() as directory,

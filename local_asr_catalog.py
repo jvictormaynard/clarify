@@ -489,7 +489,11 @@ class EnginePool:
                 elif model == "nemotron-3.5-streaming":
                     from local_asr_live import NativeEngine
 
-                    self._engines[key] = NativeEngine(installer_for(model))
+                    # Cancellation must stop native compute. Otherwise a slow
+                    # finalize keeps the recording owner busy and blocks Retry.
+                    self._engines[key] = NativeEngine(
+                        installer_for(model), native_abort=True
+                    )
                 else:
                     self._engines[key] = LocalASRSidecarManager(
                         installer_for(model, device), compute_device=device

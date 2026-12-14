@@ -1366,17 +1366,40 @@ class QtRecordingSession(RecordingSessionGateway):
             except Exception:
                 # Optional local benchmark fixtures cannot break dictation.
                 pass
+        stream = getattr(self, "local_stream", None)
         return RecordingSnapshot(
             self.audio_path,
             audio_bytes,
             cancel_token=self.provider_cancel_token,
             duration_seconds=duration_seconds,
             pretranscribed=(
-                self.local_stream.finish(audio_bytes)
-                if finalize_stream and getattr(self, "local_stream", None) is not None
+                self._finish_local_stream(stream, audio_bytes)
+                if finalize_stream and stream is not None
                 else None
             ),
         )
+
+    LOCAL_STREAM_RELEASE_SECONDS = 5.0
+
+    def _finish_local_stream(self, stream, audio_bytes: bytes):
+        """Return the live transcript, or None to decode the saved recording.
+
+        A slow or failed live finish must not discard the snapshot: without it
+        the workflow cannot offer Retry for audio that is already saved.
+        """
+
+        try:
+            return stream.finish(audio_bytes)
+        except Exception:
+            if self.provider_cancel_token.cancelled:
+                raise
+            stream.cancel()
+            # The full decode needs the same engine. Give the aborted live
+            # session a bounded moment to release it.
+            worker = getattr(stream, "worker", None)
+            if worker is not None and worker.is_alive():
+                worker.join(self.LOCAL_STREAM_RELEASE_SECONDS)
+            return None
 
     def persist_audio(self, snapshot: RecordingSnapshot) -> None:
         """Retain before provider work, including an explicitly accepted Undo."""
