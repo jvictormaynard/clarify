@@ -45,7 +45,9 @@ def release_jobs(component: str) -> set[str]:
     raise ValueError(f"Unknown release component: {component}")
 
 
-def commands(task, repo=ROOT):
+def commands(task, repo=ROOT, shard=None):
+    if shard and task not in {"python", "settings_browser"}:
+        raise ValueError("--shard requires --task python or settings_browser")
     repo = Path(repo).resolve()
     python = sys.executable
     checks = []
@@ -66,10 +68,11 @@ def commands(task, repo=ROOT):
                 "scripts/run_tests.py",
                 *[arg for suite in suites for arg in ("--suite", suite)],
                 "-v",
+                *(["--shard", shard] if shard else []),
             ],
         )
 
-    def npm(script, directory):
+    def npm(script, directory, shard=None):
         # npm.cmd cannot be executed directly by CreateProcess on Windows.
         # Use the installed npm CLI through Node; all arguments are fixed here.
         node = shutil.which("node") or "node"
@@ -85,6 +88,8 @@ def commands(task, repo=ROOT):
         if os.name == "nt" and not cli.is_file():
             gate(f"{directory}-{script}", "Node and its npm CLI must be installed.")
         else:
+            if shard:
+                argv.extend(["--", f"--shard={shard}"])
             run(f"{directory}-{script}", argv, directory)
 
     if task == "policy":
@@ -131,7 +136,7 @@ def commands(task, repo=ROOT):
             return checks
         npm("build", "desktop")
         npm("test:boot", "desktop")
-        npm("test:browser", "desktop")
+        npm("test:browser", "desktop", shard)
     elif task == "desktop_shell":
         if sys.platform != "win32":
             gate(

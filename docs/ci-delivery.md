@@ -99,7 +99,7 @@ Component runners own collection and assertions.
 | `python` | Unit, contract and integration suites; two shards on Linux and Windows |
 | `qt` | Qt/QML, DPI and retained GUI compatibility on both platforms; Windows contracts on Windows |
 | `settings_unit` | UI design policy, shared-color synchronization, types and headless units; no controller or browser |
-| `settings_browser` | Production build and boot, browser behavior, isolated Python bridge |
+| `settings_browser` | Production build and boot, browser behavior, isolated Python bridge; three shards |
 | `desktop_shell` | Windows Electron host tests, actual package build and native smoke with isolated Python fixture |
 | `package` | Electron shell, inventory, Windows EXE, embedded payload, startup, update recovery |
 | `installer` | Disposable Windows install, upgrade, repair, rollback and removal |
@@ -215,7 +215,10 @@ Native builds use `scripts/build-desktop.ps1 -Python <path> -SkipInstall` after
 The portable build embeds that directory through `-DesktopShellDirectory`.
 The Settings browser job runs on Linux. When CI selects Windows packaging, it
 also runs the Windows browser and startup checks in parallel with the package
-job. The browser action does not repeat the independent Settings unit lane. The package
+job. Three shards split the browser tests on each platform, and a workflow
+contract fails when a shard is missing. The tests use one development bundle,
+which keeps the React warnings. The Vite dev server is too slow for parallel
+pages. The browser action does not repeat the independent Settings unit lane. The package
 job does not repeat the Electron suite from the required shell lane.
 Release candidates run native packaged smoke after building their shell.
 Electron downloads are cached by exact runtime version, platform and

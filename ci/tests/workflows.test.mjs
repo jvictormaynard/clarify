@@ -88,6 +88,16 @@ test('Python shards and Qt tests cover Linux and Windows independently', () => {
   assert.ok(ci.jobs.qt.steps.some(step => step.run === 'python scripts/ci.py --task qt'));
 });
 
+test('every sharded job runs all of its shards', () => {
+  const sharded = [...workflows].flatMap(([file, workflow]) => Object.entries(workflow.jobs)
+    .filter(([, job]) => job.strategy?.matrix?.shard)
+    .map(([name, job]) => [`${file} ${name}`, job.strategy.matrix.shard]));
+  assert.deepEqual(sharded.map(([name]) => name), ['ci.yml python', 'ci.yml settings_browser']);
+  for (const [name, shards] of sharded) {
+    assert.deepEqual(shards, shards.map((_, index) => `${index + 1}/${shards.length}`), name);
+  }
+});
+
 test('Settings unit tests need neither Qt nor a browser', () => {
   assert.ok(ci.jobs.settings_unit.steps.some(step => step.run === 'python scripts/ci.py --task settings_unit'));
   assert.ok(!ci.jobs.settings_unit.steps.some(step => /playwright|python-env|settings-build/.test(step.uses || step.run || '')));

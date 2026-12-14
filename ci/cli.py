@@ -298,8 +298,8 @@ def main(arguments=None):
     args = parser.parse_args(arguments)
     if args.quick and args.full:
         parser.error("--quick cannot be combined with --full")
-    if args.shard and args.task != "python":
-        parser.error("--shard requires --task python")
+    if args.shard and not args.task:
+        parser.error("--shard requires --task")
     try:
         if args.inspect_run is not None:
             from ci.diagnostics import inspect_run
@@ -395,10 +395,7 @@ def main(arguments=None):
             )
             return 0
         if args.task:
-            checks = commands(args.task)
-            if args.shard:
-                for check in checks:
-                    check["argv"].extend(["--shard", args.shard])
+            checks = commands(args.task, shard=args.shard)
             plan = {"schema": 2, "task": args.task, "checks": checks}
         else:
             plan = build_plan(ROOT, base=args.base, full=args.full, quick=args.quick)

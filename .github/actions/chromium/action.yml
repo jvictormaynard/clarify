@@ -20,10 +20,10 @@ runs:
       with:
         path: ${{ steps.version.outputs.path }}
         key: playwright-chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.version }}-${{ hashFiles('desktop/package-lock.json') }}
-    - name: Install missing browser downloads and system dependencies
+    - name: Install missing browser downloads
       shell: pwsh
       working-directory: desktop
-      run: npx --no-install playwright install --with-deps chromium
+      run: npx --no-install playwright install chromium
     - name: Save Chromium downloads from main
       if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25

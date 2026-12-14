@@ -183,7 +183,7 @@ jobs:
         working-directory: desktop
       - run: python scripts/ci.py --task settings_unit
   settings_browser:
-    name: Settings browser, bridge and production boot (${{ matrix.platform }})
+    name: Settings browser, bridge and production boot (${{ matrix.platform }} ${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.settings_browser == 'true'
     runs-on: ${{ matrix.platform == 'windows' && needs.plan.outputs.windows || needs.plan.outputs.linux }}
@@ -191,7 +191,8 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(needs.plan.outputs.package == 'true' && '["linux","windows"]' || '["linux"]') }}
-    timeout-minutes: 35
+        shard: [1/3, 2/3, 3/3]
+    timeout-minutes: 15
     env:
       QT_QPA_PLATFORM: offscreen
       QT_QUICK_CONTROLS_STYLE: Basic
@@ -207,6 +208,7 @@ jobs:
         with:
           python: ${{ matrix.platform == 'windows' && format('{0}/python.exe', env.pythonLocation) || format('{0}/bin/python', env.pythonLocation) }}
           native: "false"
+          shard: ${{ matrix.shard }}
   desktop_shell:
     name: Windows Electron package and native smoke
     needs: plan

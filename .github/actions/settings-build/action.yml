@@ -10,6 +10,9 @@ inputs:
   test:
     description: Run the isolated browser and Python bridge tests
     default: "true"
+  shard:
+    description: Part of the browser suite to run, such as 1/3; empty runs all tests
+    default: ""
   smoke:
     description: Run native packaged smoke for a release candidate
     default: "false"
@@ -52,9 +55,11 @@ runs:
         CLARIFY_TEST_PYTHON: ${{ inputs.python }}
         CLARIFY_TEST_BROWSER: chromium
         QT_QPA_PLATFORM: offscreen
+        SHARD: ${{ inputs.shard }}
       run: |
         $env:CLARIFY_TEST_FIXTURE = Join-Path $env:GITHUB_WORKSPACE 'tests/web_settings_fixture.py'
-        & $env:CLARIFY_TEST_PYTHON ../scripts/ci.py --task settings_browser
+        $shard = if ($env:SHARD) { @('--shard', $env:SHARD) } else { @() }
+        & $env:CLARIFY_TEST_PYTHON ../scripts/ci.py --task settings_browser @shard
         if ($LASTEXITCODE -ne 0) { throw 'Settings browser, bridge or boot checks failed.' }
     - name: Build Electron shell and dependency inventory
       if: ${{ (inputs.native == 'true') }}
@@ -87,7 +92,7 @@ runs:
       if: ${{ (always() && inputs.test == 'true') }}
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: Settings-tests-${{ github.job }}-${{ runner.os }}-${{ github.sha }}
+        name: Settings-tests-${{ github.job }}-${{ strategy.job-index }}-${{ runner.os }}-${{ github.sha }}
         path: desktop/test-results/
         if-no-files-found: ignore
         retention-days: 7
