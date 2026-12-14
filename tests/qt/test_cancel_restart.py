@@ -79,6 +79,53 @@ class CancelRestartTests(unittest.TestCase):
             self.assertIsNone(snapshot.pretranscribed)
             self.assertFalse(session.audio_path.exists())
 
+    def test_failed_live_finish_keeps_snapshot_for_full_decode_and_retry(self):
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "clarify.desktop.qml_runtime._data_directory",
+                return_value=Path(directory),
+            ),
+        ):
+            session = QtRecordingSession(Recorder())
+            session.start()
+            stream = Mock()
+            stream.finish.side_effect = RuntimeError("finalization timed out")
+            stream.worker.is_alive.return_value = False
+            session.local_stream = stream
+            snapshot = session.stop()
+            stream.cancel.assert_called()
+            self.assertEqual(snapshot.audio_bytes, b"a" * 1600)
+            self.assertIsNone(snapshot.pretranscribed)
+            session.fail(RuntimeError("Transcription processing failed"))
+
+    def test_cancel_during_live_finish_is_not_treated_as_a_live_failure(self):
+        from workflows import CancellationToken
+
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "clarify.desktop.qml_runtime._data_directory",
+                return_value=Path(directory),
+            ),
+        ):
+            session = QtRecordingSession(Recorder())
+            session.start()
+
+            def cancel_for_undo(_audio):
+                # stop_for_cancel cancels this request and installs a new token.
+                session.provider_cancel_token.cancel()
+                session.provider_cancel_token = CancellationToken()
+                raise RuntimeError("Capture recognition was cancelled")
+
+            stream = Mock()
+            stream.finish.side_effect = cancel_for_undo
+            session.local_stream = stream
+            with self.assertRaises(RuntimeError):
+                session.stop()
+            stream.worker.join.assert_not_called()
+            session.cancel()
+
     def test_next_hotkey_waits_for_owner_then_starts_without_second_press(self):
         with (
             TemporaryDirectory() as directory,
