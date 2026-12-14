@@ -155,7 +155,10 @@ SDP messages are immutable once submitted. TURN credentials use coturn's
 HMAC-SHA1 REST scheme with a 15-minute expiry. Native status preparation replaces
 an aging connection before a new operation after five minutes, leaving time for
 capture and finalization. Existing processing is never replayed on that connection.
-Host or account revocation closes peers at the next authenticated poll. Terminal
+The host keeps a peer through signaling failures of less than 20 seconds, because
+one lost reply does not show a revocation. Host or account revocation fails every
+authenticated poll and closes the peers after that period. Each processing
+request still checks the paired device token immediately. Terminal
 channel closure immediately retires the host bridge and notifies native code.
 The phone retains an old transport only for bounded cancellation or revocation,
 then closes it. The keyboard never receives those credentials.

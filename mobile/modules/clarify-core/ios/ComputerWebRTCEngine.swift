@@ -47,15 +47,23 @@ import WebKit
       throw ComputerFailure.authentication
     }
     super.init()
-    let config = WKWebViewConfiguration()
-    config.websiteDataStore = .nonPersistent()
-    config.mediaTypesRequiringUserActionForPlayback = .all
+    let config = Self.webConfiguration()
     config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "signal")
     let view = WKWebView(frame: .zero, configuration: config)
     view.navigationDelegate = self; self.view = view
     let network = URLSessionConfiguration.ephemeral
     network.httpCookieStorage = nil; network.urlCache = nil; network.timeoutIntervalForRequest = 10
     session = URLSession(configuration: network, delegate: self, delegateQueue: .main)
+  }
+  static func webConfiguration() -> WKWebViewConfiguration {
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.mediaTypesRequiringUserActionForPlayback = .all
+    // This view is never in a window. By default WebKit suspends such a page
+    // after a few idle seconds. The peer then stops answering ICE checks and the
+    // computer drops it, while this side still reports an open channel.
+    if #available(iOS 17.0, macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
+    return config
   }
   func connect(forceRelay: Bool) async throws {
     let start = DispatchTime.now()

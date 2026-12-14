@@ -122,12 +122,23 @@ on the peer.
 Electron main owns the hidden data-channel peer and its private Python pipe.
 Settings and pill renderers cannot access that pipe. The iOS containing app owns
 a hidden WKWebView with bundled transport code; the existing audio session owns
-the microphone. Account sessions stay in native code, and the keyboard receives
+the microphone. That view is never in a window, so the app turns off WebKit's
+default suspension of idle detached pages. A suspended page stops answering ICE
+checks, and the computer then drops the peer. iOS 16 has no public control for
+this, so it depends on the recovery below. Account sessions stay in native code, and the keyboard receives
 no connection secret. Disconnect, account transition and host shutdown cancel
 peer-owned work. An uncertain processing response is never replayed on another
 route. TURN sees encrypted packets and network metadata; relay bandwidth is an
 operator cost. Deployment and physical-iPhone/cellular acceptance remain separate
 from the Linux transport harness. See [operator setup and transport bounds](../connect/webrtc/README.md).
+
+The phone confirms the connection before each dictation or text request and opens
+a new peer if the old one is gone. Nothing has been sent at that point, so this is
+not a replay. The check also starts with the recording, which hides most of the
+delay. While the keyboard session is active and the computer is offline, the app
+tries again after 5 seconds, with longer pauses up to 120 seconds. A status check
+over a peer has a five-second deadline. Background checks keep the last readiness
+until they have a result, so they do not block a new recording.
 
 The older Cloudflare and TLS relay modules remain for stored-route compatibility
 and historical tests. They are not the new host's default connection path.

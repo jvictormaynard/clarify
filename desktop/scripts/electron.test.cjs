@@ -876,3 +876,65 @@ test('terminal channel closure retires its owner exactly once and blocks later d
   await assert.rejects(rpc.receive('{}'),/response_uncertain/);
   assert.equal(closed,1); assert.equal(dispatched,0);
 });
+
+test('brief signaling failures keep an established computer peer, and lasting ones end it', async t => {
+  const answered = 'a'.repeat(43), broken = 'b'.repeat(43);
+  const calls = [];
+  let outage = false, tickets = [answered], stop;
+  class Peer extends EventTarget {
+    iceGatheringState = 'complete'; connectionState = 'new'; closed = false;
+    async setRemoteDescription(offer) { if (offer.sdp === 'broken') throw Error('invalid_offer'); }
+    async createAnswer() { return {}; }
+    async setLocalDescription() { this.localDescription = {toJSON: () => ({type: 'answer', sdp: 'v=0'})}; }
+    close() { this.closed = true; }
+  }
+  const opened = [];
+  const {privateKey} = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']);
+  const closed = [];
+  const globals = {
+    RTCPeerConnection: class extends Peer { constructor() { super(); opened.push(this); } },
+    window: {
+      addEventListener: (_name, listener) => { stop = listener; },
+      computerWebRTC: {
+        start: async () => ({host: 'pc', privateJwk: await crypto.subtle.exportKey('jwk', privateKey)}),
+        closePeer: async ticket => { closed.push(ticket); },
+        dispatch: async () => ({}),
+        signal: async (action, fields = {}) => {
+          calls.push(action);
+          if (outage) throw Error('connection_unavailable');
+          if (action === 'pending') { const value = tickets; tickets = []; return {tickets: value}; }
+          if (action === 'turn') return {iceServers: []};
+          return {offer: {type: 'offer', sdp: fields.ticket === broken ? 'broken' : 'v=0'}, relay: false};
+        },
+      },
+    },
+  };
+  const previous = Object.fromEntries(Object.keys(globals).map(name => [name, globalThis[name]]));
+  Object.assign(globalThis, globals);
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  const settle = async () => { for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve)); };
+  const seconds = async count => { for (let i = 0; i < count; i++) { await settle(); t.mock.timers.tick(1000); } await settle(); };
+  try {
+    // The worker module runs until its page closes, so its import stays pending.
+    void import('../electron/webrtc-worker.mjs');
+    for (let i = 0; i < 100 && !calls.includes('answer'); i++) await settle();
+    await seconds(2);
+    assert.equal(opened.length, 1);
+    tickets = [broken];
+    await seconds(3);
+    assert.equal(opened.length, 2);
+    assert.equal(opened[0].closed, false, 'another phone with a bad offer ended this peer');
+    outage = true; await seconds(10);
+    assert.equal(opened[0].closed, false, 'a ten-second outage ended the peer');
+    outage = false; await seconds(5);
+    outage = true; await seconds(15);
+    assert.equal(opened[0].closed, false, 'a recovered poll did not reset the outage');
+    await seconds(10);
+    assert.equal(opened[0].closed, true);
+    assert.deepEqual(closed, [answered]);
+  } finally {
+    stop?.(); t.mock.timers.tick(1000); await settle();
+    t.mock.timers.reset();
+    for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[name]; else globalThis[name] = value; }
+  }
+});

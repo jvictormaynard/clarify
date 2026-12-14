@@ -48,9 +48,11 @@ final class ProcessingDestination {
   }
   var configured: Bool { computer.configured }
   var isBusy: Bool { computer.busy }
-  @MainActor var textStartBlocked: Bool {
-    explicitAccountAction != nil || (computer.busy && !automaticComputerRefresh)
-  }
+  @MainActor private var nextRecovery: TimeInterval = 0
+  @MainActor private var recoveryDelay: TimeInterval = 5
+  @MainActor var textStartBlocked: Bool { explicitAccountAction != nil || dictationStartBlocked }
+  /// A recording can start during an automatic check. It waits before its upload.
+  @MainActor var dictationStartBlocked: Bool { computer.busy && !automaticComputerRefresh }
   func captureTextIdentity() -> TextAccountIdentity? { nil }
   var textActions: TextActionCatalog { computer.textActions }
   var processingCapabilities: ProcessingCapabilities { computer.processingCapabilities }
@@ -93,9 +95,35 @@ final class ProcessingDestination {
     if computer.configured, !computer.busy {
       automaticComputerRefresh = true
       defer { automaticComputerRefresh = false }
-      try await computer.refresh()
+      try await computer.refresh(keepReadiness: true)
     }
     return changed
+  }
+  /// Confirms or repairs the connection without an account command.
+  @MainActor func checkConnection() async {
+    guard explicitAccountAction == nil, !automaticRefreshInProgress, computer.configured, !computer.busy else { return }
+    automaticRefreshInProgress = true; automaticComputerRefresh = true
+    defer { automaticRefreshInProgress = false; automaticComputerRefresh = false }
+    try? await computer.refresh(keepReadiness: true)
+  }
+  /// The keyboard works while the app is in the background, where the app's own
+  /// timer does not run. Retry an offline computer from 5 up to 120 seconds apart.
+  @MainActor func recoverConnection(now: TimeInterval = ProcessInfo.processInfo.systemUptime) async {
+    guard computer.configured, computer.status == "offline" else { nextRecovery = 0; recoveryDelay = 5; return }
+    guard !computer.busy, now >= nextRecovery else { return }
+    nextRecovery = now + recoveryDelay; recoveryDelay = min(120, recoveryDelay * 2)
+    await checkConnection()
+  }
+  /// Nothing has been sent yet, so an operation can safely wait for the current
+  /// check and open a new connection before its only POST.
+  @MainActor private func prepareConnection(_ owner: ProcessingCapture) async throws {
+    while automaticRefreshInProgress || computer.busy {
+      try await Task.sleep(nanoseconds: 50_000_000)
+      guard acceptsHistory(owner) else { throw CancellationError() }
+    }
+    try await computer.refresh(keepReadiness: true)
+    try Task.checkCancellation()
+    guard acceptsHistory(owner) else { throw CancellationError() }
   }
   @MainActor func authorizeComputerConnection(_ action: String, value: String, library: LocalLibrary) async throws {
     guard computerMode, !computer.busy || automaticComputerRefresh else { throw ComputerFailure.busy }
@@ -174,7 +202,7 @@ final class ProcessingDestination {
     let capture = captureHistory()
     if computerMode {
       guard configured else { throw ComputerFailure.authentication }
-      try await computer.refresh()
+      try await prepareConnection(capture)
       guard computer.actionReadiness.available || computer.textActions.actions.contains(where: { $0.enabled && $0.ready }) else { throw ComputerFailure.notReady }
       try await prepare()
       try Task.checkCancellation()
@@ -200,6 +228,7 @@ final class ProcessingDestination {
     let capture = captureHistory()
     let wav = try await ComputerAudio.convert(url)
     guard computerMode, acceptsHistory(capture) else { throw CancellationError() }
+    try await prepareConnection(capture)
     let result = try await computer.process(operationID, wav: wav, language: "auto", preferences: preferences, policy: policy)
     guard computerMode, acceptsHistory(capture), !result.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CancellationError() }
     return ProcessingDictation(transcript: result.transcript, text: result.text, rewritten: result.rewritten, successful: result.successful,

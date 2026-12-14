@@ -16,6 +16,7 @@ final class ComputerConnection {
   typealias GrantRequest = @MainActor (ComputerRemoteRegistration, UUID) async throws -> ComputerConnectGrant
   /// Opens a connected peer for a computer, verified against the key in its QR.
   typealias PeerOpener = @MainActor (UUID, ComputerWebRTCBinding, Bool, @escaping () -> Void) async throws -> ComputerWebRTCTransport
+  private static let peerStatusTimeout: TimeInterval = 5
   private var webRTC: ComputerWebRTCTransport?
   private var webRTCIdentity = UUID()
   private var webRTCStatus: WebRTCStatus?
@@ -169,8 +170,8 @@ final class ComputerConnection {
       do {
         peer = try await openPeer(invitation.computerID, binding, false) { [weak self] in
           guard let self, self.webRTCIdentity == peerID, self.webRTC != nil else { return }
-          for operation in self.operations.values { operation.live?.cancel() }
-          self.webRTC = nil; self.ready = false; self.actionReadiness = .unavailable; self.webRTCStatus = .failed
+          self.webRTCStatus = .failed
+          self.losePeer()
         }
       } catch is CancellationError { throw CancellationError() }
       catch { try Task.checkCancellation(); throw ComputerFailure.offline }
@@ -315,15 +316,21 @@ final class ComputerConnection {
       catch ComputerFailure.offline { /* The computer card shows the remote check result. */ }
     }
   }
-  @MainActor func refresh(registerRemote: Bool = false, preferInternet: Bool = false) async throws {
+  /// A background check passes `keepReadiness`, so the last result stays visible
+  /// and a recording can start while the check runs.
+  @MainActor func refresh(registerRemote: Bool = false, preferInternet: Bool = false, keepReadiness: Bool = false) async throws {
     guard let credential else { throw ComputerFailure.authentication }
-    guard !busy, !preferInternet || operations.isEmpty else { throw ComputerFailure.busy }
-    let owner = generation; busy = true; ready = false; activeRoute = nil; status = "offline"
-    actionReadiness = .unavailable
-    textActions = .loading; outputPreferencesSupported = false; processingCapabilities = .unavailable
+    // A check can retire the peer, so it must not run below an active operation.
+    guard !busy, operations.isEmpty || (!preferInternet && webRTC == nil) else { throw ComputerFailure.busy }
+    let owner = generation; busy = true; activeRoute = nil
+    if !keepReadiness {
+      ready = false; status = "offline"; actionReadiness = .unavailable
+      textActions = .loading; outputPreferencesSupported = false; processingCapabilities = .unavailable
+    }
     defer { busy = false }
     var refreshed = false
     defer {
+      if !refreshed, generation == owner { status = "offline" }
       if !refreshed { textActions = .unavailable; outputPreferencesSupported = false; processingCapabilities = .unavailable; actionReadiness = .unavailable; ready = false; activeRoute = nil }
     }
     if let current = webRTC, !current.canStartOperation {
@@ -333,15 +340,21 @@ final class ComputerConnection {
       webRTCIdentity = UUID(); webRTC?.close(); webRTC = nil
     }
     let internetFirst = preferInternet || (operations.isEmpty && !registerRemote && isCellular())
-    if internetFirst {
+    // An open peer can be dead without a close event, for example after a network
+    // change. Open at most one new peer to replace it in the same check.
+    var opened = false
+    refreshed = try await refreshPeer(credential, owner: owner, registerRemote: registerRemote)
+    if !refreshed, internetFirst {
+      opened = true
       try await connectWebRTC(credential, owner: owner, forceRelay: preferInternet)
+      refreshed = try await refreshPeer(credential, owner: owner, registerRemote: registerRemote)
     }
-    refreshed = try await refreshRoutes(credential, owner: owner, registerRemote: registerRemote)
-    if !refreshed, !internetFirst, webRTC == nil {
+    if !refreshed {
+      refreshed = try await refreshRoutes(credential.routes, credential, owner: owner, registerRemote: registerRemote)
+    }
+    if !refreshed, !opened {
       try await connectWebRTC(credential, owner: owner, forceRelay: false)
-      if webRTC != nil {
-        refreshed = try await refreshRoutes(credential, owner: owner, registerRemote: false)
-      }
+      refreshed = try await refreshPeer(credential, owner: owner, registerRemote: false)
     }
     guard accepts(owner) else { throw CancellationError() }
     if !refreshed { throw ComputerFailure.offline }
@@ -364,9 +377,7 @@ final class ComputerConnection {
         let peer = try await openPeer(credential.computerID, binding, forceRelay) { [weak self] in
           guard let self, self.generation == owner, self.webRTCIdentity == connectionID else { return }
           self.webRTCStatus = .failed
-          guard self.webRTC != nil else { return }
-          for operation in self.operations.values { operation.live?.cancel() }
-          self.webRTC = nil; self.ready = false; self.actionReadiness = .unavailable
+          self.losePeer()
         }
         do {
           try Task.checkCancellation()
@@ -385,23 +396,31 @@ final class ComputerConnection {
       }
     }
   }
-  @MainActor private func statusResponse(route: ComputerRoute, token: String, owner: UInt64) async throws -> (Data, Int) {
-    let hadPeer = webRTC != nil
-    do {
-      return try await send("GET", path: "/v1/computer/status", route: route, token: token, timeout: route.statusTimeout, owner: owner)
-    } catch ComputerFailure.offline where hadPeer {
-      // Only status is safe to repeat on the paired route after losing a peer.
-      webRTC?.close(); webRTC = nil; webRTCIdentity = UUID()
-      webRTCStatus = .failed
-      return try await send("GET", path: "/v1/computer/status", route: route, token: token, timeout: route.statusTimeout, owner: owner)
-    }
+  /// A lost idle peer does not show that the computer is unavailable. Keep its
+  /// last readiness; every operation checks the connection again before its POST.
+  @MainActor private func losePeer() {
+    guard webRTC != nil else { return }
+    for operation in operations.values { operation.live?.cancel() }
+    webRTC = nil; activeRoute = nil
   }
-  @MainActor private func refreshRoutes(_ credential: ComputerCredential, owner: UInt64, registerRemote: Bool) async throws -> Bool {
-    for route in credential.routes {
+  /// One status check over the open peer. A failed check retires that peer.
+  @MainActor private func refreshPeer(_ credential: ComputerCredential, owner: UInt64, registerRemote: Bool) async throws -> Bool {
+    guard webRTC != nil, let route = credential.routes.first else { return false }
+    if try await refreshRoutes([route], credential, owner: owner, registerRemote: registerRemote) { return true }
+    webRTCIdentity = UUID(); webRTC?.close(); webRTC = nil
+    webRTCStatus = .failed
+    return false
+  }
+  @MainActor private func refreshRoutes(_ routes: [ComputerRoute], _ credential: ComputerCredential, owner: UInt64, registerRemote: Bool) async throws -> Bool {
+    for route in routes {
       try Task.checkCancellation()
       guard accepts(owner) else { throw CancellationError() }
       do {
-        let (data, code) = try await statusResponse(route: route, token: credential.sessionToken, owner: owner)
+        // The short private-LAN deadline does not apply to a peer. Its reply can
+        // cross a relay on cellular, and a timeout closes the whole connection.
+        let timeout = webRTC == nil ? route.statusTimeout : Self.peerStatusTimeout
+        let (data, code) = try await send("GET", path: "/v1/computer/status", route: route,
+          token: credential.sessionToken, timeout: timeout, owner: owner)
         guard accepts(owner) else { throw CancellationError() }
         if [401, 403].contains(code) { try invalidate(); throw ComputerFailure.authentication }
         guard code == 200 else { throw ComputerFailure.invalidResponse }
