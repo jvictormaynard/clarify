@@ -281,12 +281,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 22.21.1
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci --no-fund
+      - uses: ./.github/actions/mobile-packages
       - run: python ../scripts/ci.py --task mobile
       - name: Check Expo configuration
         run: npx --yes expo-doctor

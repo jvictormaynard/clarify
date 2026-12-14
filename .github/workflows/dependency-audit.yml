@@ -46,11 +46,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - if: matrix.component == 'mobile'
+        uses: ./.github/actions/mobile-packages
+      - if: matrix.component != 'mobile'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22.21.1
           cache: npm
           cache-dependency-path: ${{ matrix.component }}/package-lock.json
-      - run: npm ci --ignore-scripts --no-fund
+      - if: matrix.component != 'mobile'
+        run: npm ci --ignore-scripts --no-fund
         working-directory: ${{ matrix.component }}
       - run: python3 scripts/javascript_dependency_audit.py --component ${{ matrix.component }}

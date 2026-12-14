@@ -198,9 +198,14 @@ def path_components(path: str) -> set[str]:
         return {"mobile", "ios"}
     if path.startswith(".github/actions/python-env/"):
         return DESKTOP_BUILD.copy()
+    if path.startswith(".github/actions/chromium/"):
+        return {"settings"}
+    if path.startswith(".github/actions/mobile-packages/"):
+        return {"mobile", "ios", "audit"}
     if path in {
         ".github/workflows/release-preparation.yml",
         ".github/workflows/release-promotion.yml",
+        ".github/workflows/cache-seed.yml",
     }:
         return set()
     if path in {"LICENSE", "THIRD_PARTY_NOTICES.md"}:
