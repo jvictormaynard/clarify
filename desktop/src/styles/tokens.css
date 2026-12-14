@@ -10,7 +10,7 @@
   --placeholder: var(--muted-foreground);
   --ring: var(--brand);
   --sidebar-foreground: var(--foreground);
-  --sidebar-muted-foreground: var(--muted-foreground);
+  --sidebar-muted-foreground: color-mix(in srgb, var(--foreground) 24%, var(--muted-foreground));
   --sidebar-icon-color: var(--muted-foreground);
   --contrast-muted-foreground: var(--muted-foreground);
   --secondary-foreground: var(--foreground);
@@ -37,11 +37,11 @@
   --pill-tooltip-shadow: 0 4px 14px #0004;
   --shadow-popover: 0 12px 36px #0006, 0 2px 6px #0003;
   --radius: 12px;
-  --control-radius: 6px;
+  --control-radius: 8px;
   --sidebar-width: 216px;
   --sidebar-content-inset: 12px;
   --sidebar-row-content-inset: 8px;
-  --sidebar-control-gap: 8px;
+  --sidebar-control-gap: 11px;
   --workspace-titlebar-scroll-fade-height: 24px;
   --app-scrollbar-width: 6px;
   --color-text: var(--foreground);
@@ -82,7 +82,9 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --duration-press: 160ms;
+  --duration-press: 150ms;
+  --duration-release: 100ms;
+  --duration-tab: 180ms;
   --duration-hover: 150ms;
   --duration-popover: 160ms;
   --duration-dialog: 220ms;
@@ -124,8 +126,8 @@
   --window-control-hover: rgb(10 10 12 / 6%);
   --app-scrollbar-thumb: rgb(10 10 12 / 14%);
   --app-scrollbar-thumb-hover: rgb(10 10 12 / 24%);
-  --shadow-card: 0 1px 2px rgb(10 10 12 / 4%);
-  --shadow-panel: 0 0 0 1px var(--border), 0 10px 32px -16px rgb(10 10 12 / 18%);
+  --shadow-card: 0 2px 4px -2px rgb(10 10 12 / 6%);
+  --shadow-panel: 0 4px 16px -6px rgb(10 10 12 / 8%);
   --shadow-selected: 0 0 0 1px var(--border), 0 1px 2px rgb(10 10 12 / 6%);
   --shadow-dialog: 0 0 0 1px var(--border), 0 28px 72px -20px rgb(10 10 12 / 32%);
   --shadow-popover: 0 0 0 1px var(--border), 0 16px 40px -12px rgb(10 10 12 / 22%);
@@ -156,7 +158,6 @@
     --border-subtle: rgb(255 255 255 / 5%);
     --input: rgb(255 255 255 / 12%);
     --destructive: #f87171;
-  --destructive-solid: #dc2626;
     --destructive-solid: #dc2626;
     --destructive-surface: rgb(248 113 113 / 14%);
     --success: #34d399;

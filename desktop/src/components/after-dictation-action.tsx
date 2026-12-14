@@ -10,7 +10,7 @@ export const textActionLanguages = [{ id: "pt", label: "Português" }, { id: "en
 
 type EditingMode = "natural" | "preserve" | "light" | "clarity" | "action";
 
-function editingMode(state: Settings): EditingMode {
+export function editingMode(state: Settings): EditingMode {
   const level = state.dictationCleanupLevel;
   if (level === "preserve" || level === "light") return level;
   if (state.afterDictationTextActionId && !state.afterDictationActionPaused) return "action";
@@ -73,7 +73,11 @@ export function TextEditing({ controller: c }: SettingsPageProps) {
   }
 
   return <>
-    {issue && <Notice action={!state.accountState?.managed && <Button variant="text" onClick={() => void c.openModelsTab("review")}>{t("Configurar revisão")}</Button>}><span>{t("Keep my words")}</span> · <span>{t(reviewMessages[issue])}</span></Notice>}
+    {issue && <Notice action={!state.accountState?.managed &&
+      <Button variant="text" onClick={() => void c.openModelsTab("review")}>{t("Configurar revisão")}</Button>}>
+      <strong className="editing-status">{t("Review is off")}</strong>
+      <span>{t(reviewMessages[issue])}</span>
+    </Notice>}
     <Row title={t("Após o ditado")} hint={showActions ? undefined : modeHint}>
       <Picker triggerRef={modeTrigger} literalLabels label={t("Após o ditado")} value={showActions ? "action" : mode} disabled={disabled}
         options={[

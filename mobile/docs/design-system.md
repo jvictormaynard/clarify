@@ -28,13 +28,13 @@ Spacing uses a 4-point scale: `space.xxs` 4, `xs` 8, `sm` 12, `md` 16, `lg` 20,
 `xl` 24 and `xxl` 32. Page content has 20 points of side padding and a maximum
 width of 640 points (`ui.content`).
 
-Radii get smaller as shapes nest: `radius.icon` 8 for icon tiles,
-`radius.control` 12 for buttons, fields and notices, `radius.card` 16 for cards
-and groups, and `radius.hero` 20 for image cards. `radius.round` makes circles.
+Radii get smaller as shapes nest: `radius.icon` 10 for icon tiles,
+`radius.control` 14 for buttons, fields and notices, `radius.card` 18 for cards
+and groups, and `radius.hero` 22 for image cards. `radius.round` makes circles.
 
 Sizes: every touch target is at least `size.touch` (44 points). Buttons and
 fields are `size.control` (50 points) high. Rows are at least `size.row`
-(52 points) high. Row icon tiles are `size.iconTile` (30 points).
+(56 points) high. Row icon tiles are `size.iconTile` (34 points).
 
 The type scale uses the system font. Weight and size set hierarchy. Large text
 has negative tracking. All text follows Dynamic Type. Page and sheet titles stop growing at
@@ -43,14 +43,14 @@ has negative tracking. All text follows Dynamic Type. Page and sheet titles stop
 
 | Style | Size / line height | Use |
 | --- | --- | --- |
-| `type.largeTitle` | 32 / 38, bold | Page title (`Title`, tab headers). |
+| `type.largeTitle` | 34 / 40, bold | Page title (`Title`, tab headers). |
 | `type.title` | 22 / 28, semibold | Sheet title, image card title, account email. |
 | `type.headline` | 17 / 22, semibold | Card titles, list item names, empty-state titles. |
 | `type.row` | 17 / 22 | Row titles. |
 | `type.body` | 16 / 22 | Paragraphs and field text. |
 | `type.callout` | 15 / 20 | Secondary paragraphs. |
 | `type.footnote` | 13 / 18 | Details, captions, timestamps. |
-| `type.label` | 13 / 18, semibold | Section labels above a group. |
+| `type.label` | 15 / 20, semibold | Section labels above a group. |
 
 Use `c.text` for primary text and `c.muted` for secondary text. Use `c.danger`
 only for errors and destructive actions. Use `c.warning` and `c.warningSoft`
@@ -60,19 +60,19 @@ fields, notices and the pressed row highlight.
 The palette is black and white, like the desktop app. Primary actions use the
 text color (black in light mode, white in dark mode). `c.brand` is the Clarify
 blue from `shared/ui-colors.json`; use it only as a signal, such as the selected
-checkmark. `c.success` marks a working connection, such as the dot of a ready
+tab, a checkmark or the recording ring. `c.success` marks a working connection, such as the dot of a ready
 computer. Do not use either color for a button background or a large surface.
 
 ## Components
 
 | Component | Use |
 | --- | --- |
-| `Title`, `ScreenHeader` | Large page title with an optional subtitle. `ScreenHeader` puts its action above the title. |
-| `WorkspaceHeader` | Tab page header: menu control, optional accessory and large title. |
+| `Title`, `ScreenHeader` | Large page title with an optional subtitle. `ScreenHeader` keeps the action beside the title. At accessibility sizes the action moves above the title. |
+| `WorkspaceHeader` | Tab header with a large title, optional accessory and Settings button. |
 | `Card` | A surface for mixed content (text, fields, buttons). |
 | `Group` | An inset grouped list. It draws separators between rows and pads other content. |
 | `Section` | A `type.label` heading above a `Group`, with an optional footnote below it. |
-| `NavigationRow` | Opens another screen. Icon tile, title, optional detail, chevron. |
+| `NavigationRow` | Opens another screen. At accessibility sizes the title and detail use the space of the icon tile. The chevron stays visible. |
 | `ChoiceRow` | One choice in a list. A checkmark shows the selected value. Set `opens` when the choice needs a value from a list (see [choices that need a value](#choices-that-need-a-value)). |
 | `ToggleRow` | A setting with a native iOS switch. |
 | `ActionRow` | A text action in a group, such as Copy or Delete. Set `destructive` for deletion. |
@@ -82,7 +82,8 @@ computer. Do not use either color for a button background or a large surface.
 | `IconButton` | A 44-point icon control. `filled` draws the round close/back style. |
 | `IconTile` | A glyph in a rounded square. |
 | `Notice` | Status, warning or error text with an optional recovery action next to it. |
-| `EmptyState` | Icon, title and explanation when a list has no items. |
+| `EmptyState` | A title and explanation for an empty list. The 52-point icon tile is optional. |
+| `LibraryDestination` | One button for each library. The title and detail form one VoiceOver label. Use the same offline artwork as the guide. |
 | `Field`, `SearchField` | Labeled text field and filled search field. Both keep native drafts (see [native text drafts](../README.md#native-text-drafts)). |
 | `NativeSheet` | A page sheet with a title and a close button. |
 | `EditorSheet`, `ModalHeader` | A page sheet for an editor, with Cancel and Save in the header. |
@@ -90,7 +91,7 @@ computer. Do not use either color for a button background or a large surface.
 | `StepContent` | Animates the change between onboarding and guide steps. |
 | `StatusPill` | A short state label with a colored dot: `ok`, `idle`, `warning` or `danger`. The text carries the meaning; the dot is a signal. |
 | `Steps` | Numbered steps for a short setup task, one sentence each. Use it instead of a long path written in one paragraph. |
-| `NatureCard` | The image card for onboarding and guides. Do not use it as a page introduction; tab pages use the `WorkspaceHeader` subtitle. |
+| `OnboardingDemo` | A local example of a spoken reply turning into text. It uses no microphone or service. |
 
 ### Space between stacked controls
 
@@ -129,9 +130,15 @@ dictionary and snippets live on the paired computer. Library shows their counts
 and the computer name, and each list says once where it is saved
 (`ComputerLibraryLocation`). A failed read or save uses `ComputerLibraryProblem`:
 a `Notice` with Try again for an offline computer, and the reloaded list with
-the edit still open for a conflict. The side menu leads with the
-paired computer and its state; How to use, Settings and Account sit at the
-bottom. Home shows the paired computer as a chip in its header.
+the edit still open for a conflict. Each tab opens Settings with one tap.
+Settings contains the account, processing destination, microphone and keyboard,
+history and privacy, and the guide. Microphone and keyboard includes autocorrect.
+Use Style for editing, tone and output language. The language control shows
+the current choice. Home shows the paired computer below its title. The name
+wraps inside the chip and uses the same scale limit as the title.
+Use one 20-point content inset for the header and the list. Show the transcript
+first, then the time and device. The ring around the microphone changes when
+recording starts. Keep Cancel at least 44 points high.
 
 Give each destination one entry point per surface. Do not repeat a tab or the
 computer card as a row on another tab. A tab's large title and subtitle scroll
@@ -205,10 +212,10 @@ animate. All values come from `motion` in `design-system.ts`.
 | Interaction | Rule | Value |
 | --- | --- | --- |
 | Tab switch, settings toggle, scrolling | No custom animation. Use the platform default. | |
-| Button and icon press | Scale on touch-down; release fast. | `pressScale` 0.97, `press` 120 ms, `cssEase.out` |
-| Row press | Tint appears at once on touch-down and fades on release. | `accentSoft`, fade `state` 180 ms |
+| Button and icon press | Scale on touch-down; release fast. | `pressScale` 0.97, `press` 140 ms, `release` 100 ms, `cssEase.out` |
+| Row press | Tint appears at once on touch-down and fades on release. | `accentSoft`, fade `state` 140 ms |
 | Step change (onboarding, guide) | Fade in and move up a short distance. | `enter` 240 ms, `enterOffset` 8, `easeOut` |
-| Side menu | Slide from the leading edge; leave faster than it enters. | `drawerEnter` 320 ms on `easeSheet`, `drawerExit` 220 ms on `easeOut`, scrim `scrimOpacity` 0.4 |
+| Welcome example | Show the waveform for 850 ms, then reveal the reply once. With Reduce Motion, show the reply immediately. | `enter` 240 ms, `enterOffset` 8, `easeOut` |
 | Screen push, sheets | Native stack and native sheet animation. Do not rebuild them in JavaScript. | |
 
 Rules:
@@ -219,8 +226,7 @@ Rules:
 - Animate only `transform` and `opacity` (and `backgroundColor` for the row
   highlight). Do not animate height, width, margin or padding.
 - Never use ease-in on interface motion. Never start from `scale(0)`.
-- Interface motion stays under 300 ms. The side menu and sheets are the
-  exceptions.
+- Interface motion stays under 300 ms except for native sheets.
 - Exits are faster than entries. Press feedback shows on touch-down.
 - Motion must be interruptible. Use `withTiming` or a spring that starts from
   the current value.
@@ -228,7 +234,6 @@ Rules:
   a worklet, so keep them out of `useAnimatedStyle` and `withTiming` callbacks.
 - Reduce Motion is part of the first version of an animation. With Reduce
   Motion on, keep opacity changes and remove movement and scale: press feedback
-  changes opacity to `reducedPressOpacity`, steps only fade, and the side menu
-  only fades. Read the setting with `useReducedMotion()` from `ui.tsx`.
+  changes opacity to `reducedPressOpacity` and steps only fade. Read the setting with `useReducedMotion()` from `ui.tsx`.
 - Haptics are not part of the system yet. If you add `expo-haptics`, use one
   haptic for each committed event, at the same moment as the visual change.

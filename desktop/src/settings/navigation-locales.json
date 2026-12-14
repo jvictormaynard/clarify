@@ -728,5 +728,65 @@
     "en": "Sign in with a code sent by email.",
     "pt": "Entre com um código enviado por e-mail.",
     "es": "Accede con un código enviado por correo."
+  },
+  "Turn a phrase into saved text": {
+    "en": "Turn a phrase into saved text",
+    "pt": "Use uma frase para inserir um texto salvo",
+    "es": "Usa una frase para insertar texto guardado"
+  },
+  "Turn on history to save future dictations on this computer.": {
+    "en": "Turn on history to save future dictations on this computer.",
+    "pt": "Ative o histórico para salvar os próximos ditados neste computador.",
+    "es": "Activa el historial para guardar los próximos dictados en este equipo."
+  },
+  "Save names and uncommon words": {
+    "en": "Save names and uncommon words",
+    "pt": "Salve nomes e palavras pouco comuns",
+    "es": "Guarda nombres y palabras poco comunes"
+  },
+  "Choose how to spell names and terms in your dictations.": {
+    "en": "Choose how to spell names and terms in your dictations.",
+    "pt": "Escolha a grafia de nomes e termos nos ditados.",
+    "es": "Elige cómo escribir nombres y términos en tus dictados."
+  },
+  "Insert saved text by saying a short phrase.": {
+    "en": "Insert saved text by saying a short phrase.",
+    "pt": "Diga uma frase curta para inserir um texto salvo.",
+    "es": "Di una frase corta para insertar texto guardado."
+  },
+  "Run a saved instruction on selected or pasted text.": {
+    "en": "Run a saved instruction on selected or pasted text.",
+    "pt": "Aplique uma instrução salva ao texto selecionado ou colado.",
+    "es": "Aplica una instrucción guardada al texto seleccionado o pegado."
+  },
+  "Models by task": {
+    "en": "Models by task",
+    "pt": "Modelos por tarefa",
+    "es": "Modelos por tarea"
+  },
+  "Local models and connections": {
+    "en": "Local models and connections",
+    "pt": "Modelos locais e conexões",
+    "es": "Modelos locales y conexiones"
+  },
+  "Example of clarity editing": {
+    "en": "Example of clarity editing",
+    "pt": "Exemplo de revisão para clareza",
+    "es": "Ejemplo de edición para mejorar la claridad"
+  },
+  "Review is off": {
+    "en": "Review is off",
+    "pt": "Revisão desativada",
+    "es": "Revisión desactivada"
+  },
+  "Search settings": {
+    "en": "Search settings",
+    "pt": "Buscar configurações",
+    "es": "Buscar en ajustes"
+  },
+  "API keys, ChatGPT and OpenCode": {
+    "en": "API keys, ChatGPT and OpenCode",
+    "pt": "Chaves de API, ChatGPT e OpenCode",
+    "es": "Claves de API, ChatGPT y OpenCode"
   }
 }

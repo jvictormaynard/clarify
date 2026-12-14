@@ -161,7 +161,7 @@ async function snapshot(page: Page) {
 
 async function selectChatGPT(page: Page) {
   await navigate(page, "Models and services");
-  await page.getByRole("button", { name: "Manage connections", exact: true }).click();
+  await page.getByRole("button", { name: "Cloud services", exact: true }).click();
   await page.getByRole("combobox", { name: "Cloud service", exact: true }).click();
   await page.getByRole("option", { name: "ChatGPT (subscription)", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "API key", exact: true })).toHaveCount(0);
@@ -264,7 +264,7 @@ test("ChatGPT connects without API keys, refreshes account catalogs and persists
   await openReviewSettings(page, "en");
   await expect(speed).toHaveText("Fast");
   await navigate(page, "Models and services");
-  await page.getByRole("button", { name: "Manage connections", exact: true }).click();
+  await page.getByRole("button", { name: "Cloud services", exact: true }).click();
   await menu.click();
   await page.getByRole("menuitem", { name: "Add ChatGPT account", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "ChatGPT account", exact: true })).toContainText("Second");
@@ -282,7 +282,7 @@ test("ChatGPT connects without API keys, refreshes account catalogs and persists
   expect((await snapshot(page)).routeModelId).toBe("personal-z");
   await expect(speed).toHaveCount(0);
   await navigate(page, "Models and services");
-  await page.getByRole("button", { name: "Manage connections", exact: true }).click();
+  await page.getByRole("button", { name: "Cloud services", exact: true }).click();
   await menu.click();
   await page.getByRole("menuitem", { name: "Sign out of ChatGPT", exact: true }).click();
   await expect(page.getByText("ChatGPT not connected", { exact: true })).toBeVisible();

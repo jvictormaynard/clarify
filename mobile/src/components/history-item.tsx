@@ -77,16 +77,15 @@ export function HistoryItem({ entry, first, last, onOpen, onDelete }: {
         <Pressable accessibilityRole={entry.audioOnly ? undefined : 'button'} accessibilityLabel={`${text}. ${historyTime(entry.createdAt, uiLanguage)}. ${source}`}
           accessibilityActions={actions.filter(item => !item.disabled).map(item => ({ name: item.id, label: item.title }))}
           onAccessibilityAction={event => choose(event.nativeEvent.actionName)}
-          onPress={entry.audioOnly ? undefined : onOpen} style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: large ? 'column' : 'row', alignItems: 'flex-start', gap: large ? space.xxs : 14, opacity: pressed && !entry.audioOnly ? 0.6 : 1 })}>
-          {/* At accessibility sizes the time and source go above the text instead of in a narrow column. */}
-          <View style={large ? { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, rowGap: 2 } : { alignItems: 'flex-start', gap: 4, width: 64, flexShrink: 0, paddingTop: 2 }}>
+          onPress={entry.audioOnly ? undefined : onOpen} style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'column', alignItems: 'stretch', gap: space.xs, opacity: pressed && !entry.audioOnly ? 0.6 : 1 })}>
+          <Text numberOfLines={large ? 6 : 4} style={[ui.body, { color: failed ? c.warning : entry.audioOnly ? c.muted : c.text, minWidth: 0 }]}>{text}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, rowGap: space.xxs }}>
             <Text style={[ui.small, { color: c.muted, fontVariant: ['tabular-nums'] }]}>{historyTime(entry.createdAt, uiLanguage)}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <SymbolView name={entry.sourceDevice === 'desktop' ? 'desktopcomputer' : 'iphone'} size={13} tintColor={c.muted} accessible={false} />
               <Text style={[ui.small, { color: c.muted }]}>{source}</Text>
             </View>
           </View>
-          <Text numberOfLines={large ? 6 : 4} style={[ui.body, { color: failed ? c.warning : entry.audioOnly ? c.muted : c.text, flex: large ? undefined : 1, minWidth: 0, alignSelf: 'stretch' }]}>{text}</Text>
         </Pressable>
         {failed && <Pressable accessibilityRole="button" accessibilityLabel={t('Tentar transcrição novamente')}
           disabled={busy || !state.configured} onPress={retry}

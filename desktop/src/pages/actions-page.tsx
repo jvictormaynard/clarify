@@ -1,7 +1,7 @@
 import { ShortcutButton } from "../components/shortcut-button";
 import { useState } from "react";
 import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
-import { LoaderCircle, MoreVertical, Plus, Copy, SearchX, Sparkles, Trash2 } from "lucide-react";
+import { LoaderCircle, MoreVertical, Plus, Copy, SearchX, Zap, Trash2 } from "lucide-react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { Button, EmptyState } from "../components/ui";
@@ -23,7 +23,7 @@ export function ActionsPage({ controller: c }: SettingsPageProps) {
 
     {c.state.textActionsError && <p className="error" role="alert">{t(c.state.textActionsError)}</p>}
     <div className="library-list" role="group" aria-label={t("Minhas ações")}>
-      {!actions.length && <EmptyState icon={c.state.textActionsBusy ? LoaderCircle : Sparkles}>{c.state.textActionsBusy ? t("Carregando…") : t("Crie uma ação para usar suas instruções em outros aplicativos.")}</EmptyState>}
+      {!actions.length && <EmptyState scene={c.state.textActionsBusy ? undefined : "actions"} icon={c.state.textActionsBusy ? LoaderCircle : Zap}>{c.state.textActionsBusy ? t("Carregando…") : t("Crie uma ação para usar suas instruções em outros aplicativos.")}</EmptyState>}
       {actions.length > 0 && !visible.length && <EmptyState icon={SearchX}>{t("Nenhum resultado encontrado.")}</EmptyState>}
       {visible.map(action => {
         const profile = c.state.textActionProfiles?.find(item => item.id === action.processingProfileId);

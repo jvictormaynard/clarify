@@ -1,10 +1,10 @@
 import { t } from "../i18n";
 import { useEffect, useState } from "react";
-import { Plus, Pencil, X, TextQuote, SearchX } from "lucide-react";
+import { Plus, TextQuote, SearchX } from "lucide-react";
 import type { Snippet } from "../settings/bridge";
 import { dictionaryIdentity } from "../settings/dictionary-identity";
 import { Confirm, Button, Input, Switch, TextArea, EmptyState } from "../components/ui";
-import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
+import { LibraryEntryRow, LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
 import { LibraryEditor } from "../components/library-editor";
 import type { SettingsPageProps } from "../settings/use-settings";
 import "../styles/libraries.css";
@@ -68,19 +68,14 @@ export function SnippetsPage({ controller }: SettingsPageProps) {
       refreshLabel={t("Atualizar {label}", { label: t("Snippets") })} busy={!!controller.state.accountState?.busy} onRefresh={() => controller.run("refreshLibrary", controller.state.snippetContext)} />
     {(controller.state.accountState?.syncError || controller.state.accountState?.error) && <p className="error" role="alert">{t(controller.state.accountState.syncError || controller.state.accountState.error)}</p>}
     <div className="library-list">
-      {visible.map(({ entry, index }) => <div className="library-entry" key={index}>
-        <div className="library-entry-copy"><span className="library-entry-name">{entry.trigger}</span>
-          <p className="library-entry-detail">{entry.replacement}</p>
-        </div>
-        <div className="library-entry-actions">
-          <Switch label={t("Usar snippet {v0}", { v0: index + 1 })} checked={entry.enabled}
-            onChange={enabled => void controller.setLibraryPreference("snippets", index, "enabled", enabled)} />
-          <Button variant="quiet" size="icon" aria-label={t("Editar snippet {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
-          <Button variant="quiet" size="icon" aria-label={t("Remover snippet {v0}", { v0: index + 1 })}
-            onClick={() => setRemoving(entry)}><X size={16} /></Button>
-        </div>
-      </div>)}
-      {!visible.length && <EmptyState icon={entries.length ? SearchX : TextQuote}>{entries.length ? t("Nenhum snippet encontrado.") : t("Say “my signature” to insert “Best regards, Alex”.")}</EmptyState>}
+      {visible.map(({ entry, index }) => <LibraryEntryRow key={index}
+        name={entry.trigger} detail={entry.replacement} enabled={entry.enabled}
+        editLabel={t("Editar snippet {v0}", { v0: index + 1 })}
+        toggleLabel={t("Usar snippet {v0}", { v0: index + 1 })}
+        removeLabel={t("Remover snippet {v0}", { v0: index + 1 })}
+        onEdit={() => open(index)} onRemove={() => setRemoving(entry)}
+        onToggle={enabled => void controller.setLibraryPreference("snippets", index, "enabled", enabled)} />)}
+      {!visible.length && <EmptyState scene={entries.length ? undefined : "snippets"} title={!entries.length && t("Turn a phrase into saved text")} icon={entries.length ? SearchX : TextQuote}>{entries.length ? t("Nenhum snippet encontrado.") : t("Say “my signature” to insert “Best regards, Alex”.")}</EmptyState>}
     </div>
     <Confirm open={!!removing} onOpenChange={open => { if (!open && !controller.saving) setRemoving(null); }}
       title={t("Remove “{name}”?", { name: removing?.trigger || "" })} description={controller.error || t("Esta ação não pode ser desfeita.")}>

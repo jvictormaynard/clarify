@@ -22,7 +22,7 @@ TextArea {
         color: field.flat ? "transparent" : field.enabled
             ? field.visualTheme.control : field.visualTheme.controlDisabled
         border.width: field.flat ? 0 : 1
-        border.color: field.activeFocus ? field.visualTheme.secondaryText : field.visualTheme.border
+        border.color: field.activeFocus ? field.visualTheme.focusRing : field.visualTheme.border
         Behavior on border.color { ColorAnimation { duration: 100 } }
     }
 }

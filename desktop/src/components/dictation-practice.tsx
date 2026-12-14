@@ -28,8 +28,8 @@ const statusMessages: Record<string, string> = {
 };
 
 export function PracticeEntry({ controller }: SettingsPageProps) {
-  return <Section title={t("practice_title")}>
-    <Row title={t("practice_optional")} hint={t("practice_repeat_hint")}>
+  return <Section data-setting="practice">
+    <Row title={t("practice_title")} hint={t("practice_repeat_hint")}>
       <Button onClick={() => void controller.run("practiceCommand", "open")}>{t("practice_open")}</Button>
     </Row>
   </Section>;

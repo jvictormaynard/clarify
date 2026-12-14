@@ -4,8 +4,10 @@ import { t } from "../i18n";
 import { getMainPages, navigationGroupOf, type MainPageId, type PageId } from "../settings/navigation";
 
 const subtitles: Partial<Record<string, string>> = {
-  library: "Palavras e atalhos de texto que o Clarify escreve do seu jeito.",
-  writing: "Escolha como o Clarify ajusta o texto depois que você fala.",
+  dictionary: "Choose how to spell names and terms in your dictations.",
+  snippets: "Insert saved text by saying a short phrase.",
+  actions: "Run a saved instruction on selected or pasted text.",
+  style: "Escolha como o Clarify ajusta o texto depois que você fala.",
   meetings: "Grave reuniões e mantenha a transcrição e as notas em um só lugar.",
 };
 
@@ -24,7 +26,7 @@ export function WorkspaceHeader({ page, onNavigate, title, subtitle, info, actio
   const group = navigationGroupOf(page);
   const pages = getMainPages();
   const tabs = group.pages.length > 1 ? group.pages.map(id => pages.find(item => item.id === id)!) : [];
-  const description = subtitle ?? (subtitles[group.id] ? t(subtitles[group.id]!) : undefined);
+  const description = subtitle ?? (subtitles[page] ? t(subtitles[page]!) : undefined);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const active = list.current?.querySelector<HTMLElement>("[aria-current='page']");
@@ -47,7 +49,9 @@ export function WorkspaceHeader({ page, onNavigate, title, subtitle, info, actio
     {actions && <div className="workspace-page-actions">{actions}</div>}
     {tabs.length > 0 && <div className="page-tabs" onKeyDown={event => moveButtonFocus(event, true)} ref={list} role="group" aria-label={group.label}>
       {tabs.map(tab => <button type="button" key={tab.id} className="page-tab"
-        aria-current={tab.id === page ? "page" : undefined} onClick={() => void onNavigate(tab.id)}>{tab.label}</button>)}
+        aria-current={tab.id === page ? "page" : undefined} onClick={() => void onNavigate(tab.id)}>
+        {tab.label}
+      </button>)}
       <span className="page-tabs-indicator" aria-hidden="true" />
     </div>}
   </header>;

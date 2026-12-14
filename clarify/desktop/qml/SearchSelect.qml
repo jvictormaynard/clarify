@@ -59,14 +59,14 @@ Button {
         anchors.right: parent.right; anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         rotation: menu.visible ? 180 : 0
-        Behavior on rotation { NumberAnimation { duration: 100 } }
+
     }
     background: Rectangle {
         radius: control.visualTheme.fieldRadius
         color: !control.enabled ? control.visualTheme.controlDisabled
             : control.hovered || control.down || control.visualFocus || menu.visible
               ? control.visualTheme.controlHover : control.visualTheme.control
-        border.color: control.visualTheme.border
+        border.color: control.visualFocus || menu.visible ? control.visualTheme.focusRing : control.visualTheme.border
         Behavior on border.color { ColorAnimation { duration: 100 } }
     }
     function choose(index) {
@@ -135,7 +135,7 @@ Button {
                 Label {
                     Layout.fillWidth: true; Layout.margins: 5
                     visible: !control.searchable
-                    text: control.caption; color: control.visualTheme.subtleText; font.pixelSize: 10
+                    text: control.caption; color: control.visualTheme.subtleText; font.pixelSize: 12
                 }
                 AppButton {
                     objectName: control.objectName + "Refresh"
@@ -160,7 +160,7 @@ Button {
                 Layout.fillWidth: true; Layout.margins: 6
                 visible: control.statusText !== "" || control.count === 0
                 text: control.statusText || (search.text ? qsTr("No matching results") : qsTr("No options available"))
-                wrapMode: Text.WordWrap; color: control.visualTheme.subtleText; font.pixelSize: 11
+                wrapMode: Text.WordWrap; color: control.visualTheme.subtleText; font.pixelSize: 12
             }
             ListView {
                 id: results
@@ -241,7 +241,7 @@ Button {
                     visible: text !== ""
                     Layout.preferredWidth: 132; Layout.preferredHeight: 28
                     contentItem: Label {
-                        text: parent.text; color: control.visualTheme.subtleText; font.pixelSize: 11
+                        text: parent.text; color: control.visualTheme.subtleText; font.pixelSize: 12
                         verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
                     }
                     onClicked: { menu.close(); control.secondaryRequested() }

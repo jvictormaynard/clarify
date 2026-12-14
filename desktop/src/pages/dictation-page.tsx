@@ -1,5 +1,4 @@
 import { PracticeEntry } from "../components/dictation-practice";
-import { ShortcutsPage } from "./shortcuts-page";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import {
@@ -15,7 +14,7 @@ export function DictationPage({ controller }: SettingsPageProps) {
   const { state, run, recording, setRecording } = controller;
   return (
     <>
-      <Section title={t("Entrada de áudio")}>
+      <Section data-setting="microphone" title={t("Entrada de áudio")}>
         <Row title={t("Microfone")}>
           <Picker
             label={t("Microfone")}
@@ -27,18 +26,6 @@ export function DictationPage({ controller }: SettingsPageProps) {
             onRefresh={() => void run("refreshMicrophones")}
             busy={state.microphoneInventoryBusy}
           />
-        </Row>
-        <div className="mic-test">
-          {state.microphoneTestBusy && <div className="wave" aria-label={t("Nível do microfone")}>
-            {Array.from({ length: 36 }, (_, i) => (
-              <i
-                key={i}
-                style={{
-                  height: `${3 + (state.microphoneTestBusy ? state.microphoneTestLevel * (10 + 25 * Math.abs(Math.sin(i * 1.9))) : 0)}px`,
-                }}
-              />
-            ))}
-          </div>}
           <Button
             disabled={state.microphoneInventoryBusy}
             onClick={() =>
@@ -51,7 +38,19 @@ export function DictationPage({ controller }: SettingsPageProps) {
           >
             {state.microphoneTestBusy ? t("Parar teste") : t("Testar microfone")}
           </Button>
-        </div>
+        </Row>
+        {state.microphoneTestBusy && <div className="mic-test">
+          <div className="wave" aria-label={t("Nível do microfone")}>
+            {Array.from({ length: 36 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  height: `${3 + (state.microphoneTestLevel * (10 + 25 * Math.abs(Math.sin(i * 1.9))))}px`,
+                }}
+              />
+            ))}
+          </div>
+        </div>}
         {state.microphoneInventoryBusy && <p className="hint" role="status">{t("Carregando…")}</p>}
         {state.microphoneTestStatus && (
           <p className="hint" role="status">
@@ -61,15 +60,14 @@ export function DictationPage({ controller }: SettingsPageProps) {
           </p>
         )}
       </Section>
-      <PracticeEntry controller={controller} />
-      <ShortcutsPage controller={controller} />
-      <Section title={t("Controles de gravação")}>
+      <Section data-setting="recording" title={t("Controles de gravação")}>
         <RecordingOptions
           value={{ ...(recording ?? recordingDraft(state.recordingControls)), enabled: state.recordingControls.vad.enabled }}
           onChange={setRecording}
           onEnabledChange={(enabled) => void run("setRecordingVadEnabled", enabled)}
         />
       </Section>
+      <PracticeEntry controller={controller} />
     </>
   );
 }

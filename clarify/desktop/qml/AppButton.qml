@@ -12,6 +12,8 @@ Button {
 
     implicitHeight: control.theme.fieldHeight
     hoverEnabled: true
+    padding: 6
+    activeFocusOnTab: true
 
     contentItem: Item {
         Image {
@@ -40,12 +42,12 @@ Button {
             text: control.text
             color: !control.enabled
                    ? control.theme.dim
-                   : control.primary ? control.theme.text
-                   : control.quiet ? control.theme.dim : control.theme.subtleText
+                   : control.primary ? control.theme.card
+                   : control.quiet && !control.hovered ? control.theme.secondaryText : control.theme.text
             horizontalAlignment: control.contentAlignment
             verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 12
-            font.weight: Font.Normal
+            font.pixelSize: control.theme.fieldFontSize
+            font.weight: control.primary ? Font.DemiBold : Font.Medium
             elide: Text.ElideRight
         }
     }
@@ -54,11 +56,13 @@ Button {
         radius: control.theme.fieldRadius
         color: !control.enabled
                ? control.theme.controlDisabled
-               : control.hovered || control.down || control.checked || control.visualFocus
+               : control.primary ? (control.down ? control.theme.subtleText : control.hovered ? control.theme.secondaryText : control.theme.text)
+               : control.down ? control.theme.controlPressed
+               : control.hovered || control.checked || control.visualFocus
                  ? control.theme.controlHover
                  : control.quiet ? "transparent" : control.theme.control
-        border.width: control.quiet ? 0 : 1
-        border.color: control.theme.border
+        border.width: control.visualFocus ? 2 : control.quiet || control.primary ? 0 : 1
+        border.color: control.visualFocus ? control.theme.focusRing : control.theme.border
 
         Behavior on color {
             ColorAnimation { duration: 110; easing.type: Easing.OutCubic }

@@ -222,3 +222,50 @@
   .personal-setup .setup-footer { max-width: none; display: flex; flex-wrap: wrap; justify-content: center; }
   .personal-setup .setup-footer > button { width: auto; min-height: 36px; }
 }
+
+
+.setup-art { display: none; }
+@media (min-width: 880px) and (min-height: 620px) {
+  .personal-setup:is([data-step="language"], [data-step="purpose"]) { padding-inline: calc(42vw + 24px) 32px; }
+  .personal-setup:is([data-step="language"], [data-step="purpose"]) .setup-art {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset: 52px auto 16px 16px;
+    width: calc(42vw - 24px);
+    overflow: hidden;
+    border-radius: var(--radius-2xl);
+    background: var(--brand) url("../../../shared/artwork/resonance.webp") center 32% / cover;
+    color: var(--brand-foreground);
+    pointer-events: none;
+  }
+  .setup-signature {
+    position: absolute;
+    top: 22%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 44px;
+    font-weight: 600;
+    letter-spacing: -.05em;
+  }
+  .personal-setup .setup-brand { display: none; }
+}
+.personal-setup .onboarding-heading h1 { font-weight: 650; }
+.setup-brand { font-size: 24px; gap: 8px; }
+.setup-brand svg { color: var(--brand); }
+.setup-choice:has(:checked), .setup-choice:has([data-checked]),
+.setup-languages .button[aria-pressed="true"] { background: var(--brand-soft); }
+.setup-choice strong { font-weight: 600; font-size: 15px; }
+.setup-choice small { font-size: 13px; }
+.setup-languages, .personal-setup[data-step="language"] .setup-footer { width: min(100%, 336px); max-width: 336px; }
+.personal-setup .setup-footer > button { border-radius: var(--radius-xl); }
+@media (min-height: 601px) {
+  .setup-languages {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+    padding: 5px;
+  }
+}

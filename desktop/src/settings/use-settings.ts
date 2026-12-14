@@ -891,11 +891,12 @@ export function useSettings() {
     finally { setSelectingProvider(false); }
   };
   const openModelServices = async (provider: string) => {
+    if (provider === "local_asr") return openModelsTab("local");
     const opening = openModelsTab("services");
     const epoch = navigationEpoch.current;
     await opening;
     const snapshot = current.current;
-    if (epoch === navigationEpoch.current && provider !== "local_asr" &&
+    if (epoch === navigationEpoch.current &&
         snapshot?.selectedProviderId !== provider && snapshot?.providers.some(item => item.id === provider)) {
       await selectProvider(provider);
     }

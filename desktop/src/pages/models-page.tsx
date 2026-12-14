@@ -1,6 +1,7 @@
 import { SpeechPriority, SpeechSelection, SpeedCheck } from "../components/speech-advice";
 import { speechModelOption, speechModelRequirements } from "../settings/speech-models";
 import { t } from "../i18n";
+import { modelTaskLabels } from "../settings/navigation";
 import type { SettingsPageProps } from "../settings/use-settings";
 import {
   Button,
@@ -13,7 +14,7 @@ import {
   SettingsPage,
   Toggle,
 } from "../components/ui";
-import { ArrowLeft, ChevronRight, Check, LoaderCircle, Download, AudioLines, HardDrive, WandSparkles, MessageSquare, Cable, TextCursorInput } from "lucide-react";
+import { ArrowLeft, ChevronRight, Check, LoaderCircle, Download } from "lucide-react";
 import { ChatGPTPlan } from "../components/chatgpt-plan";
 import { DictationModelSettings } from "../components/dictation-model-settings";
 import { actionDisplayName, profileName } from "../settings/display-labels";
@@ -57,14 +58,8 @@ export function ModelsPage({ controller }: SettingsPageProps) {
   );
   const openCodeInstalled = openCodeOption?.runtimeInstalled;
   const cloudSection = (
-      <Section
-        key="cloud-services" id="cloud-services"
-        title={
-          <>{t("Serviços na nuvem")}{!openCode && <span className="badge">{t(state.selectedProviderId === "chatgpt" ? "Seu plano ChatGPT" : "Sua chave de API")}</span>}
-          </>
-        }
-      >
-        <Row title={t("Serviço")}>
+      <Section id="cloud-services">
+        <Row title={t("Serviço")} hint={openCode ? undefined : t(state.selectedProviderId === "chatgpt" ? "Seu plano ChatGPT" : "Sua chave de API")}>
           <Picker
             label={t("Serviço na nuvem")}
             disabled={selectingProvider || controller.providerDirty}
@@ -148,13 +143,7 @@ export function ModelsPage({ controller }: SettingsPageProps) {
       </Section>
   );
   const localSection = (
-      <Section
-        key="local-models" id="local-models"
-        title={tab === "local" ? undefined :
-          <>{t("Modelos locais")}<span className="badge">{t("No seu computador")}</span>
-          </>
-        }
-      >
+      <Section id="local-models">
         <div className="speech-model">
           <Picker
             label={t("Modelo local")}
@@ -285,28 +274,35 @@ export function ModelsPage({ controller }: SettingsPageProps) {
         ? t("Set up") : t("Pronto para usar");
     return [route.provider, scope === "transcription" && localFirst ? activeLabel : route.model, status].filter(Boolean).join(" · ");
   };
-  const tasks = [
-    { id: "transcription", icon: AudioLines, title: t("Transcrição de áudio"), detail: routeLabel("transcription") },
-    { id: "review", icon: WandSparkles, title: t("Dictation editing"), detail: routeLabel(localFirst ? "local_asr_refinement" : "refinement") },
-    { id: "profiles", icon: TextCursorInput, title: t("Modelos das ações"), detail: (state.textActionProfiles ?? []).filter(p => !p.managed).map(p => profileName(p.id)).join(" · ") },
-    { id: "assistant", icon: MessageSquare, title: t("Assistente da reunião"), detail: routeLabel("meeting_assistant") },
-    { id: "local", icon: HardDrive, title: t("Modelos locais"), detail: localFirst && activeLabel ? activeLabel : t("Find, install and compare speech models") },
-    { id: "services", icon: Cable, title: t("Manage connections"), detail: t("Serviços na nuvem") },
+  const processing = [
+    { id: "transcription", detail: routeLabel("transcription") },
+    { id: "review", detail: routeLabel(localFirst ? "local_asr_refinement" : "refinement") },
+    { id: "profiles", detail: (state.textActionProfiles ?? []).filter(p => !p.managed).map(p => profileName(p.id)).join(" · ") },
+    { id: "assistant", detail: routeLabel("meeting_assistant") },
   ] as const;
-  if (tab === "overview") return <Section><div className="model-tasks">
-    {tasks.map(task => <Button variant="ghost" size="multiline" key={task.id} data-model-task={task.id} aria-label={task.title} onClick={() => void controller.openModelsTab(task.id)}>
-      <task.icon aria-hidden size={18} /><span className="flex-1">{task.title}<span className="hint">{task.detail}</span></span><ChevronRight size={16} aria-hidden />
-    </Button>)}
-  </div></Section>;
+  const connections = [
+    { id: "local", detail: localFirst && activeLabel ? activeLabel : t("Find, install and compare speech models") },
+    { id: "services", detail: t("API keys, ChatGPT and OpenCode") },
+  ] as const;
+  if (tab === "overview") return <>
+    {[{ title: t("Models by task"), items: processing },
+      { title: t("Local models and connections"), items: connections },
+    ].map(({ title, items }) => <Section key={title} title={title}>
+      <div className="model-tasks">
+        {items.map(task => <Button variant="ghost" size="multiline" key={task.id} data-model-task={task.id}
+          aria-label={t(modelTaskLabels[task.id])} onClick={() => void controller.openModelsTab(task.id)}>
+          <span className="flex-1">{t(modelTaskLabels[task.id])}<span className="hint">{task.detail}</span></span>
+          <ChevronRight size={16} aria-hidden />
+        </Button>)}
+      </div>
+    </Section>)}
+  </>;
   return <SettingsPage.Root>
     <div className="model-heading">
-      <Button variant="text" onClick={() => void controller.openModelsTab("overview")}><ArrowLeft size={16} />{t("Voltar")}</Button>
-      <h3 tabIndex={-1}>{tasks.find(task => task.id === tab)?.title}</h3>
+      <Button variant="text" aria-label={t("Voltar")} onClick={() => void controller.openModelsTab("overview")}><ArrowLeft size={16} />{t("Modelos e serviços")}</Button>
+      <h2 tabIndex={-1}>{t(modelTaskLabels[tab])}</h2>
     </div>
-    {tab === "local" ? localSection : tab === "services" ? <>
-      {localFirst ? localSection : cloudSection}
-      {localFirst ? cloudSection : localSection}
-    </> : tab === "profiles" ?
+    {tab === "local" ? localSection : tab === "services" ? cloudSection : tab === "profiles" ?
           <Section>
             <p className="hint">{t("As ações usam estes perfis. Alterar um perfil não altera suas instruções.")}</p>
             {(state.textActionProfiles ?? []).filter(profile => !profile.managed).map(profile => (

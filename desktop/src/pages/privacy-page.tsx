@@ -27,7 +27,7 @@ function Diagnostics() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  return <Section title={t("Diagnóstico")}>
+  return <Section data-setting="diagnostics" title={t("Diagnóstico")}>
     <Notice action={<Button loading={busy} onClick={() => void generate()}>{t("Gerar diagnóstico")}</Button>}>
       {t("Gere um arquivo com versão, ambiente e erros técnicos. Revise antes de compartilhar. Nada é enviado automaticamente.")}
     </Notice>

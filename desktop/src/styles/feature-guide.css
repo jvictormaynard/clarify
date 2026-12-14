@@ -6,23 +6,23 @@
 .feature-guide-dialog { max-width: 600px; padding: 0; overflow: auto; }
 .feature-guide-stage { position: relative; isolation: isolate; flex-shrink: 0; height: 320px; overflow: hidden; border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; }
 
-/* Each guide has its own nature scene and a scoped overlay for readable copy. */
+/* Each guide has its own glass artwork and a scoped overlay for readable copy. */
 .feature-guide-stage {
-  background-image: var(--guide-shade), var(--guide-landscape);
+  background-image: var(--guide-shade), var(--guide-art);
   background-size: cover;
   background-position: center;
 }
 [data-guide="dictionary"] {
-  --guide-landscape: url("../assets/guide-dictionary-landscape.webp");
-  --guide-shade: linear-gradient(90deg, #07180be6, #07180b30);
+  --guide-art: url("../../../shared/artwork/lexicon.webp");
+  --guide-shade: linear-gradient(90deg, #031c19db, #031c1924);
 }
 [data-guide="snippets"] {
-  --guide-landscape: url("../assets/guide-snippets-landscape.webp");
+  --guide-art: url("../../../shared/artwork/fragments.webp");
   --guide-shade: linear-gradient(90deg, #2a1409d9, #2a140926);
 }
 [data-guide="actions"] {
-  --guide-landscape: url("../assets/guide-actions-landscape.webp");
-  --guide-shade: linear-gradient(90deg, #07171de6, #07171d30);
+  --guide-art: url("../../../shared/artwork/inflection.webp");
+  --guide-shade: linear-gradient(90deg, #110b1ae6, #110b1a22);
 }
 .guide-backdrop { display: none; }
 .guide-scene { height: 100%; padding: 32px 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
@@ -69,3 +69,56 @@
 @keyframes guide-copied { 0%, 40% { opacity: 0; transform: scale(.8); } 50%, 90% { opacity: 1; transform: scale(1); } }
 @media(max-width: 600px) { .feature-guide-stage { height: 290px; } .guide-scene { padding-inline: 56px; } .guide-example { padding: 16px; } .guide-message-text { font-size: 15px; } .feature-guide-copy { padding: 20px; } }
 @media(prefers-reduced-motion: reduce) { .feature-guide-dialog *, .guide-tooltip { animation: none !important; transition: none !important; } .guide-reveal { clip-path: none; } .guide-copy-icon { opacity: 0; } .guide-check-icon { opacity: 1; } }
+
+/* First-use art belongs to the feature it introduces. Search results stay plain. */
+[data-guide="history"], [data-guide="meetings"] { --guide-shade: linear-gradient(90deg, #020b29de, #020b2922); --guide-art: url("../../../shared/artwork/resonance.webp"); }
+.empty-state[data-guide] {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  min-height: 284px;
+  padding: 38px 6% 38px 45%;
+  align-items: flex-start;
+  text-align: left;
+}
+.empty-state[data-guide]::before {
+  content: "";
+  position: absolute;
+  inset: 0 61% 0 0;
+  background: var(--guide-art) center / cover;
+}
+.empty-state[data-guide] .empty-state-icon { display: none; }
+.empty-state[data-guide] .empty-state-title { font-size: 24px; line-height: 29px; letter-spacing: -.03em; text-wrap: balance; }
+.empty-state[data-guide] > .hint { line-height: 21px; text-wrap: pretty; }
+@media (max-width: 590px), (max-height: 520px) {
+  .empty-state[data-guide] { min-height: 210px; padding: 24px; }
+  .empty-state[data-guide]::before { display: none; }
+}
+
+.writing-example {
+  margin: 0;
+  border-radius: var(--radius-card);
+  padding: clamp(20px, 3vw, 36px);
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 20px;
+  background: var(--guide-shade), var(--guide-art) center / cover;
+}
+.writing-example figcaption {
+  max-width: 14ch;
+  font-size: 23px;
+  line-height: 1.18;
+  font-weight: 600;
+  color: var(--brand-foreground);
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+.writing-sample { background: var(--card); padding: 18px 20px; border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
+.writing-sample span { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--muted-foreground); }
+.writing-sample p { font-size: 15px; line-height: 21px; margin: 3px 0 0; }
+.writing-sample p:first-of-type { border-bottom: 1px solid var(--border); margin-bottom: 12px; padding-bottom: 12px; }
+@media (max-width: 660px) {
+  .writing-example { grid-template-columns: 1fr; gap: 14px; }
+  .writing-example figcaption { max-width: none; font-size: 18px; }
+}

@@ -96,13 +96,13 @@ export default function Home() {
       sections={sections} stickySectionHeadersEnabled={false} keyExtractor={(entry) => `${entry.localOnly ? 'local' : 'account'}:${entry.id}`}
       onEndReached={() => { if (cursor) void load(cursor, true); }} onEndReachedThreshold={0.4}
       ListHeaderComponent={<View testID="app.home" collapsable={false} style={{ gap: space.md }}>
-        <WorkspaceHeader title="Clarify" accessory={<ComputerChip />} />
+        <View style={{ marginHorizontal: -space.lg }}><WorkspaceHeader title="Clarify" accessory={<ComputerChip />} /></View>
         {/* One dictation card: the keyboard switch, then the hold-to-talk control. */}
         <Card style={{ padding: 0, gap: 0 }}>
           <View style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}><MicrophoneSwitch bare /></View>
           {account?.mode === 'computer' && <>
             <Divider />
-            <View style={{ alignItems: 'center', gap: space.sm, paddingTop: space.xl, paddingBottom: space.lg, paddingHorizontal: space.md }}>
+            <View style={{ alignItems: 'center', gap: space.sm, paddingTop: space.xxl, paddingBottom: space.xl, paddingHorizontal: space.md }}>
               <RecordButton />
               <Text style={[ui.small, { color: c.muted, textAlign: 'center' }]}>{t('Segure para falar. Deslize para cima para travar.')}</Text>
             </View>
@@ -114,7 +114,7 @@ export default function Home() {
       renderSectionHeader={({ section }) => <View style={{ paddingTop: space.lg, paddingBottom: space.xs, paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{historyDayTitle(section.date, today, uiLanguage, t("Hoje"))}</Text></View>}
       renderItem={({ item, index, section }) => <HistoryItem entry={item} first={index === 0} last={index === section.data.length - 1}
         onOpen={() => { setOriginal(false); setSelected(item); }} onDelete={() => remove(item)} />}
-      ListEmptyComponent={!loading && !error ? <View style={{ paddingTop: space.xs }}><EmptyState icon="text.bubble" title={t('Seu histórico está vazio')}
+      ListEmptyComponent={!loading && !error ? <View style={{ paddingTop: space.xs }}><EmptyState title={t('Seu histórico está vazio')}
         detail={account?.historyAccount ? t("Seus próximos ditados aparecerão aqui e nos dispositivos conectados à sua conta.") : t("Seus próximos ditados aparecerão aqui. O histórico fica somente neste iPhone.")}>
         </EmptyState></View> : null}
       ListFooterComponent={loading ? <ActivityIndicator style={{ padding: space.lg }} /> : error ? <View style={{ paddingTop: space.md }}><Button onPress={() => void load()}>{t("Tentar carregar novamente")}</Button></View> : cursor ? <View style={{ paddingTop: space.md }}><Button onPress={() => void load(cursor, true)}>{t("Carregar mais")}</Button></View> : null}

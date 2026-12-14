@@ -1,10 +1,10 @@
 import { t } from "../i18n";
 import { useEffect, useState } from "react";
-import { Plus, Pencil, X, BookOpen, SearchX } from "lucide-react";
+import { Plus, BookOpen, SearchX } from "lucide-react";
 import type { DictionaryEntry } from "../settings/bridge";
 import { dictionaryIdentity } from "../settings/dictionary-identity";
-import { Confirm, SettingsDisclosure, Button, Input, Switch, EmptyState } from "../components/ui";
-import { LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
+import { Confirm, SettingsDisclosure, Button, Input, EmptyState } from "../components/ui";
+import { LibraryEntryRow, LibraryPageHeader, LibraryToolbar } from "../components/library-page-layout";
 import { LibraryEditor } from "../components/library-editor";
 import type { SettingsPageProps } from "../settings/use-settings";
 import "../styles/libraries.css";
@@ -68,19 +68,14 @@ export function DictionaryPage({ controller }: SettingsPageProps) {
       refreshLabel={t("Atualizar {label}", { label: t("Dicionário") })} busy={!!controller.state.accountState?.busy} onRefresh={() => controller.run("refreshLibrary", controller.state.snippetContext)} />
     {(controller.state.accountState?.syncError || controller.state.accountState?.error) && <p className="error" role="alert">{t(controller.state.accountState.syncError || controller.state.accountState.error)}</p>}
     <div className="library-list">
-      {visible.map(({ entry, index }) => <div className="library-entry" key={index}>
-        <div className="library-entry-copy"><span className="library-entry-name">{entry.term}</span>
-          <p className="library-entry-detail">{[entry.pronunciation, entry.aliases.map(alias => alias.trim()).filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</p>
-        </div>
-        <div className="library-entry-actions">
-          <Switch label={t("Usar termo {v0}", { v0: index + 1 })} checked={entry.enabled}
-            onChange={enabled => void controller.setLibraryPreference("dictionary", index, "enabled", enabled)} />
-          <Button variant="quiet" size="icon" aria-label={t("Editar termo {v0}", { v0: index + 1 })} onClick={() => open(index)}><Pencil size={16} /></Button>
-          <Button variant="quiet" size="icon" aria-label={t("Remover termo {v0}", { v0: index + 1 })}
-            onClick={() => setRemoving(entry)}><X size={16} /></Button>
-        </div>
-      </div>)}
-      {!visible.length && <EmptyState icon={entries.length ? SearchX : BookOpen}>{entries.length ? t("Nenhum termo encontrado.") : t("For example, “São Paulo”")}</EmptyState>}
+      {visible.map(({ entry, index }) => <LibraryEntryRow key={index}
+        name={entry.term} detail={[entry.pronunciation, entry.aliases.map(alias => alias.trim()).filter(Boolean).join(", ")].filter(Boolean).join(" · ")} enabled={entry.enabled}
+        editLabel={t("Editar termo {v0}", { v0: index + 1 })}
+        toggleLabel={t("Usar termo {v0}", { v0: index + 1 })}
+        removeLabel={t("Remover termo {v0}", { v0: index + 1 })}
+        onEdit={() => open(index)} onRemove={() => setRemoving(entry)}
+        onToggle={enabled => void controller.setLibraryPreference("dictionary", index, "enabled", enabled)} />)}
+      {!visible.length && <EmptyState scene={entries.length ? undefined : "dictionary"} title={!entries.length && t("Save names and uncommon words")} icon={entries.length ? SearchX : BookOpen}>{entries.length ? t("Nenhum termo encontrado.") : t("For example, “São Paulo”")}</EmptyState>}
     </div>
     <Confirm open={!!removing} onOpenChange={open => { if (!open && !controller.saving) setRemoving(null); }}
       title={t("Remove “{name}”?", { name: removing?.term || "" })} description={controller.error || t("Esta ação não pode ser desfeita.")}>

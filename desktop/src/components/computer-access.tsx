@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CircleCheck, LoaderCircle, Smartphone } from "lucide-react";
+import { Laptop } from "./setup-devices";
+import { ClarifyLogo } from "./clarify-logo";
+import { CircleCheck, LoaderCircle } from "lucide-react";
 import { t } from "../i18n";
 import { Button, Input, Notice, Row, Section, Switch } from "./ui";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./primitives/dialog";
@@ -146,12 +148,16 @@ export function ComputerAccess({ controller, onSetupDone }: SettingsPageProps & 
           onClick={() => void run("computerCommand", "revoke", device.id)}>{t("Revogar")}</Button>
       </Row>)}
   </Section>}
-  <Section title={t("Connect iPhone")}>
-    <Row title={t("Conectar celular")}
+  <Section>
+    {access && !access.enabled && !unavailable && <div className="pairing-preview" aria-hidden="true">
+      <Laptop />
+      <div className="pairing-phone"><ClarifyLogo size={20} /></div>
+    </div>}
+    <Row title={t("Connect iPhone")}
       hint={t("Use os modelos deste computador no iPhone.")}>
       <Button variant={!devices.length && !open ? "primary" : "default"} disabled={!access || access.error === "unavailable" || access.blocked || busy}
         onClick={() => { setOpen(true); if (access?.running) pair(); }}>
-        <Smartphone size={16} />{t("Conectar celular")}
+        {t("Conectar celular")}
       </Button>
     </Row>
     {access?.enabled && <>

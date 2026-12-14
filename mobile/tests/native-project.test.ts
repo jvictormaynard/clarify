@@ -96,6 +96,15 @@ test('extension sources have one Xcode group and the keyboard excludes account c
       const phase = project.pbxSourcesBuildPhaseObj(targetId);
       const sourceRefs = phase.files.map((file: { value: string }) => buildFiles[file.value].fileRef);
       assert.deepEqual(sourceRefs, groupRefs, `${target} compiles the files in its group`);
+      if (target === 'ClarifyActivity') {
+        const intent = sourceRefs.find((ref: string) => references[ref].path.includes('FinishDictationIntent.swift'));
+        assert.ok(intent, 'The activity must declare the Finish action');
+        const app = project.pbxSourcesBuildPhaseObj(project.getFirstTarget().uuid);
+        const appFile = app.files.find((file: { value: string }) => buildFiles[file.value].fileRef === intent);
+        assert.ok(appFile, 'The app must be able to run the same Finish action');
+        assert.ok(!phase.files.some((file: { value: string }) => file.value === appFile.value),
+          'The app and widget must have separate build files for the shared source');
+      }
       for (const ref of sourceRefs) {
         const source = references[ref].path.replace(/^"|"$/g, '');
         assert.ok(source.startsWith(`${target}/`));

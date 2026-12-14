@@ -6,10 +6,17 @@ import type { SettingsPageProps } from "../settings/use-settings";
 import { Button, Row, Section } from "../components/ui";
 import { shortcutKeyName } from "../settings/display-labels";
 
-export function ShortcutsPage({ controller, recordingOnly = false }: SettingsPageProps & { recordingOnly?: boolean }) {
+export function ShortcutsPage({ controller }: SettingsPageProps) {
+  return <>
+    <ShortcutGroup controller={controller} recordingOnly />
+    <ShortcutGroup controller={controller} recordingOnly={false} />
+  </>;
+}
+
+function ShortcutGroup({ controller, recordingOnly }: SettingsPageProps & { recordingOnly: boolean }) {
   const { state, run, setCapture, setConfirmAction } = controller;
   return (
-    <Section title={recordingOnly ? undefined : t("Atalhos do aplicativo")}>
+    <Section title={recordingOnly ? t("Atalho de ditado") : t("Atalhos do aplicativo")}>
       {!recordingOnly && !!state.hotkeyUnavailable?.length && <p className="hint" role="status">
         {t("Atalhos indisponíveis ({v0})", {v0: state.hotkeyUnavailable.map(item => item.split("+").map(shortcutKeyName).join("+")).join(", ")})}
       </p>}

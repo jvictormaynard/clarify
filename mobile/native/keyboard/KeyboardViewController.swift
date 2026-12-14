@@ -34,21 +34,6 @@ final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
   }
 }
 
-final class RecordingGlyph: UIView {
-  private let icon = UIImageView(image: UIImage(systemName: "mic.fill"))
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    isUserInteractionEnabled = false; isAccessibilityElement = false
-    icon.tintColor = .systemBackground; icon.contentMode = .scaleAspectFit
-    icon.translatesAutoresizingMaskIntoConstraints = false; addSubview(icon)
-    NSLayoutConstraint.activate([
-      icon.widthAnchor.constraint(equalToConstant: 22), icon.heightAnchor.constraint(equalToConstant: 22),
-      icon.centerXAnchor.constraint(equalTo: centerXAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor)
-    ])
-  }
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-}
-
 final class RecordControl: UIButton {
   var onAction: ((String) -> Void)?
   override init(frame: CGRect) {
@@ -56,6 +41,17 @@ final class RecordControl: UIButton {
     addAction(UIAction { [weak self] _ in self?.startRecording() }, for: .touchUpInside)
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+  override var isHighlighted: Bool {
+    didSet {
+      guard oldValue != isHighlighted else { return }
+      let pressed = isHighlighted
+      UIView.animate(withDuration: pressed ? 0.07 : 0.14, delay: 0,
+        options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
+        self.alpha = pressed ? 0.72 : 1
+        self.transform = pressed && !UIAccessibility.isReduceMotionEnabled ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
+      }
+    }
+  }
   @objc private func startRecording() { if isEnabled && !isHidden { onAction?("start") } }
   override func accessibilityActivate() -> Bool {
     guard isEnabled, !isHidden else { return false }
@@ -80,7 +76,12 @@ final class RecordingWaveform: UIView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false; isAccessibilityElement = false
-    for bar in bars { bar.backgroundColor = .label; bar.layer.cornerRadius = 2; addSubview(bar) }
+    for (index, bar) in bars.enumerated() {
+      let distance = abs(CGFloat(index) - 5.5)
+      bar.backgroundColor = UIColor.label.withAlphaComponent(1 - distance * 0.075)
+      bar.layer.cornerRadius = 2
+      addSubview(bar)
+    }
     motionObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
       object: nil, queue: .main) { [weak self] _ in
         guard let self else { return }
@@ -174,13 +175,21 @@ private struct ActivationLink: View {
 class KeyboardViewController: UIInputViewController {
   var store = SharedState()
   private let mic = RecordControl()
-  private let glyph = RecordingGlyph()
-  private let status = UILabel()
-  private let detail = UILabel()
-  private var detailTop: NSLayoutConstraint?
-  private var detailCenter: NSLayoutConstraint?
-  private var detailTrailing: NSLayoutConstraint?
-  private var errorTrailing: NSLayoutConstraint?
+  // All three toolbar controls draw at 40 points inside 44-point tap targets.
+  private static let toolbarInset: CGFloat = 2
+  private static func recordingButton(symbol: String, pointSize: CGFloat) -> UIButton.Configuration {
+    var configuration = UIButton.Configuration.filled()
+    configuration.image = UIImage(systemName: symbol)
+    configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+    configuration.contentInsets = .zero
+    configuration.baseForegroundColor = .systemBackground
+    configuration.baseBackgroundColor = .label
+    configuration.cornerStyle = .capsule
+    configuration.background.backgroundInsets = NSDirectionalEdgeInsets(
+      top: toolbarInset, leading: toolbarInset, bottom: toolbarInset, trailing: toolbarInset)
+    return configuration
+  }
+
   private let insert = UIButton(type: .system)
   private let cancel = UIButton(type: .system)
   private let finishRecordingButton = UIButton(type: .system)
@@ -188,8 +197,12 @@ class KeyboardViewController: UIInputViewController {
   private let recordingPanel = UIView()
   private let waveform = RecordingWaveform()
   private let recordingStatus = UILabel()
-  private var recordingStatusTop: NSLayoutConstraint?
-  private var errorStatusTop: NSLayoutConstraint?
+  private let elapsed = UILabel()
+  private let clock = UIStackView()
+  private let actions = UIStackView()
+  private var toolbarPlacement: [NSLayoutConstraint] = []
+  private var panelPlacement: [NSLayoutConstraint] = []
+  private var globeClearance: NSLayoutConstraint?
   private var dismissedError: String?
   private let processingSpinner = UIActivityIndicatorView(style: .medium)
   private let globe = UIButton(type: .system)
@@ -268,34 +281,15 @@ class KeyboardViewController: UIInputViewController {
     super.viewDidLoad()
     // Public API disables the OS dictation action. iOS owns its bottom-bar icon.
     hasDictationKey = true
-    status.font = .systemFont(ofSize: 15, weight: .semibold)
-    status.accessibilityIdentifier = "clarify.keyboard.status"
-    detail.font = .systemFont(ofSize: 11); detail.textColor = .secondaryLabel
-    detail.accessibilityIdentifier = "clarify.keyboard.detail"
-    detail.numberOfLines = 1; detail.lineBreakMode = .byTruncatingTail
-    mic.backgroundColor = .label; mic.layer.cornerRadius = 22
+    // The microphone is taller than the checkmark at the same symbol point size.
+    mic.configuration = Self.recordingButton(symbol: "mic.fill", pointSize: 11.5)
     mic.isAccessibilityElement = true; mic.accessibilityTraits = .button
     mic.accessibilityIdentifier = "clarify.keyboard.record"
     mic.accessibilityLabel = L("Gravar")
     mic.accessibilityHint = L("Toque para começar o ditado.")
     mic.onAction = { [weak self] action in self?.send(action) }
-    mic.addSubview(glyph); glyph.translatesAutoresizingMaskIntoConstraints = false
-    detailTop = detail.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 3)
-    detailCenter = detail.centerYAnchor.constraint(equalTo: mic.centerYAnchor)
-    detailTrailing = detail.trailingAnchor.constraint(equalTo: insert.leadingAnchor, constant: -4)
-    errorTrailing = detail.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -8)
-    NSLayoutConstraint.activate([
-      glyph.leadingAnchor.constraint(equalTo: mic.leadingAnchor), glyph.trailingAnchor.constraint(equalTo: mic.trailingAnchor),
-      glyph.topAnchor.constraint(equalTo: mic.topAnchor), glyph.bottomAnchor.constraint(equalTo: mic.bottomAnchor)
-    ])
     insert.setTitle(L("Inserir"), for: .normal)
-    insert.isHidden = true; cancel.isHidden = true
-    insert.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
     insert.addTarget(self, action: #selector(insertResult), for: .touchUpInside)
-    cancel.setImage(UIImage(systemName: "xmark"), for: .normal); cancel.accessibilityLabel = L("Cancelar gravação")
-    cancel.tintColor = .label
-    cancel.accessibilityIdentifier = "clarify.keyboard.cancel"
-    cancel.addAction(UIAction { [weak self] _ in self?.cancelRecording() }, for: .touchUpInside)
     keys.previewContainer = view
     keys.onKeyPress = { [weak self] in self?.feedback.pressKey() }
     keys.onPrepareCursor = { [weak self] in
@@ -328,12 +322,6 @@ class KeyboardViewController: UIInputViewController {
     suggestions.clipsToBounds = true
     suggestions.accessibilityIdentifier = "clarify.keyboard.suggestions"
     addToDictionary.accessibilityIdentifier = "clarify.output-preferences"
-    addToDictionary.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-    addToDictionary.titleLabel?.adjustsFontSizeToFitWidth = true
-    addToDictionary.titleLabel?.minimumScaleFactor = 0.75
-    addToDictionary.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 16, weight: .regular), forImageIn: .normal)
-    addToDictionary.imageEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: -10)
-    addToDictionary.layer.cornerRadius = 22
     addToDictionary.showsMenuAsPrimaryAction = true
     addToDictionary.setContentHuggingPriority(UILayoutPriority(999), for: .horizontal)
     addToDictionary.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
@@ -341,18 +329,12 @@ class KeyboardViewController: UIInputViewController {
     undoDictation.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 22, weight: .medium), forImageIn: .normal)
     undoDictation.tintColor = .label; undoDictation.isHidden = true
     undoDictation.addAction(UIAction { [weak self] _ in self?.toggleDictationEdit() }, for: .touchUpInside)
-    for element in [status, detail, mic, insert, keys, suggestions, addToDictionary, undoDictation] {
+    for element in [mic, keys, suggestions, addToDictionary, undoDictation] {
       element.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(element)
     }
     NSLayoutConstraint.activate([
       mic.topAnchor.constraint(equalTo: view.topAnchor, constant: 7), mic.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
       mic.widthAnchor.constraint(equalToConstant: 44), mic.heightAnchor.constraint(equalToConstant: 44),
-      status.topAnchor.constraint(equalTo: view.topAnchor, constant: 10), status.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-      status.trailingAnchor.constraint(lessThanOrEqualTo: insert.leadingAnchor, constant: -4),
-      detailTop!, detail.leadingAnchor.constraint(equalTo: status.leadingAnchor), detailTrailing!,
-      detail.heightAnchor.constraint(lessThanOrEqualToConstant: 44),
-      insert.centerYAnchor.constraint(equalTo: mic.centerYAnchor), insert.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -4),
-      insert.widthAnchor.constraint(equalToConstant: 48),
       keys.topAnchor.constraint(equalTo: view.topAnchor, constant: 58), keys.heightAnchor.constraint(equalToConstant: keySizing.gridHeight),
       keys.leadingAnchor.constraint(equalTo: view.leadingAnchor), keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       suggestions.leadingAnchor.constraint(equalTo: addToDictionary.trailingAnchor, constant: 4),
@@ -455,6 +437,7 @@ class KeyboardViewController: UIInputViewController {
     super.viewDidDisappear(animated); attached = false; timer?.invalidate(); timer = nil
     keys.cancelAllPresses()
     waveform.update(level: 0, recording: false)
+    processingSpinner.stopAnimating()
     dictationEdit = nil; undoDictation.isHidden = true
     invalidateActivationSource()
     typing.reset()
@@ -527,6 +510,7 @@ class KeyboardViewController: UIInputViewController {
     let previousContext = state.processingContext
     state = store?.snapshot() ?? DictationSnapshot()
     if previousContext != state.processingContext {
+      recordingError = nil
       dismissedError = nil
       operationID = nil; documentID = nil; textOperationID = nil; textSelection = nil; recordingRequest.reset()
     }
@@ -539,22 +523,7 @@ class KeyboardViewController: UIInputViewController {
       operationID = state.operationID; documentID = nil; recordingRequest.reset()
     }
     let available = hasFullAccess && state.configured
-    activation?.view.isHidden = !hasFullAccess || state.isLive
     mic.isEnabled = available && state.isLive && !state.phase.busy && recordingRequest.action == nil
-    insert.isHidden = !canInsertResult
-    if !hasFullAccess {
-      status.text = L("Ative o Acesso Total"); detail.text = L("Ajustes > Geral > Teclado > Clarify")
-    } else if state.isLive, state.phase == .error {
-      status.text = L("Não foi possível concluir"); detail.text = state.message
-    } else if !state.configured {
-      status.text = state.computerMode ? L("Conecte seu computador") : L("Entre no Clarify")
-      detail.text = L("Abra o Clarify para configurar.")
-    } else if !state.isLive {
-      status.text = L("Ative o microfone"); detail.text = L("Toque em Começar.")
-    } else {
-      status.text = nil; detail.text = recordingError
-    }
-    updateToolbar()
     updateRecordingPanel()
     if attached, state.phase == .ready, let id = operationID, state.operationID == id,
        !isCancelled(id), documentID == textDocumentProxy.documentIdentifier,
@@ -562,115 +531,186 @@ class KeyboardViewController: UIInputViewController {
   }
   private func configureRecordingPanel() {
     recordingPanel.accessibilityIdentifier = "clarify.keyboard.recording-panel"
-    recordingPanel.backgroundColor = .clear; recordingPanel.isOpaque = false
     recordingPanel.isHidden = true
-    recordingStatus.font = .preferredFont(forTextStyle: .subheadline)
-    recordingStatus.textAlignment = .center; recordingStatus.textColor = .secondaryLabel
+    recordingStatus.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17, weight: .medium), maximumPointSize: 23)
     recordingStatus.adjustsFontForContentSizeCategory = true
-    recordingStatus.adjustsFontSizeToFitWidth = true; recordingStatus.minimumScaleFactor = 0.75
+    recordingStatus.textAlignment = .center
+    recordingStatus.adjustsFontSizeToFitWidth = true
+    recordingStatus.minimumScaleFactor = 0.75
     recordingStatus.accessibilityIdentifier = "clarify.keyboard.recording-status"
-    recordingStatus.numberOfLines = 2
-    finishRecordingButton.backgroundColor = .label; finishRecordingButton.tintColor = .systemBackground
-    finishRecordingButton.layer.cornerRadius = 22
+    elapsed.font = .monospacedDigitSystemFont(ofSize: 16, weight: .medium)
+    elapsed.accessibilityIdentifier = "clarify.keyboard.elapsed"
+    elapsed.accessibilityTraits.insert(.updatesFrequently)
+    let dot = UIView()
+    dot.backgroundColor = .systemRed
+    dot.layer.cornerRadius = 4
+    clock.spacing = 6
+    clock.alignment = .center
+    clock.addArrangedSubview(dot)
+    clock.addArrangedSubview(elapsed)
+    processingSpinner.hidesWhenStopped = true
+    processingSpinner.isHidden = true
+    processingSpinner.color = .label
+
+    cancel.accessibilityIdentifier = "clarify.keyboard.cancel"
+    cancel.addAction(UIAction { [weak self] _ in self?.cancelRecording() }, for: .touchUpInside)
     finishRecordingButton.accessibilityIdentifier = "clarify.keyboard.finish"
+    finishRecordingButton.configuration = Self.recordingButton(symbol: "checkmark", pointSize: 13.5)
     finishRecordingButton.accessibilityLabel = L("Finalizar gravação")
-    finishRecordingButton.addAction(UIAction { [weak self] _ in self?.finishRecording() }, for: .touchUpInside)
-    cancel.isHidden = false
-    cancel.backgroundColor = .tertiarySystemFill; cancel.layer.cornerRadius = 22
-    globe.setImage(UIImage(systemName: "globe"), for: .normal); globe.tintColor = .label
+    finishRecordingButton.addAction(UIAction { [weak self] _ in self?.send("finish") }, for: .touchUpInside)
+    retryRecordingButton.accessibilityIdentifier = "clarify.keyboard.retry"
+    retryRecordingButton.setTitle(L("Tentar novamente"), for: .normal)
+    retryRecordingButton.accessibilityLabel = L("Tentar transcrição novamente")
+    retryRecordingButton.addAction(UIAction { [weak self] _ in self?.send("retry") }, for: .touchUpInside)
+    globe.setImage(UIImage(systemName: "globe"), for: .normal)
+    globe.tintColor = .label
     globe.accessibilityIdentifier = "clarify.keyboard.recording-globe"
     globe.accessibilityLabel = L("Próximo teclado")
     globe.addTarget(self, action: #selector(nextRecordingKeyboard(_:event:)), for: .allTouchEvents)
-    processingSpinner.color = .systemBackground; processingSpinner.hidesWhenStopped = true
-    retryRecordingButton.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
-    retryRecordingButton.backgroundColor = .secondarySystemFill; retryRecordingButton.layer.cornerRadius = 22
-    retryRecordingButton.accessibilityIdentifier = "clarify.keyboard.retry"
-    retryRecordingButton.accessibilityLabel = L("Tentar transcrição novamente")
-    retryRecordingButton.addAction(UIAction { [weak self] _ in self?.send("retry") }, for: .touchUpInside)
-    view.addSubview(recordingPanel); recordingPanel.translatesAutoresizingMaskIntoConstraints = false
-    for element in [cancel, finishRecordingButton, retryRecordingButton, waveform, recordingStatus, globe] {
-      recordingPanel.addSubview(element); element.translatesAutoresizingMaskIntoConstraints = false
+
+    let content = UIStackView(arrangedSubviews: [waveform, processingSpinner, recordingStatus])
+    content.axis = .vertical
+    content.alignment = .center
+    content.spacing = 12
+    actions.spacing = 10
+    actions.distribution = .fillEqually
+    for button in [cancel, retryRecordingButton, insert] {
+      button.layer.cornerRadius = 22
+      button.backgroundColor = button === cancel ? .secondarySystemFill : .label
+      button.setTitleColor(button === cancel ? .label : .systemBackground, for: .normal)
+      button.titleLabel?.font = UIFontMetrics(forTextStyle: .callout).scaledFont(for: .systemFont(ofSize: 16, weight: .semibold), maximumPointSize: 20)
+      button.titleLabel?.adjustsFontSizeToFitWidth = true
+      button.titleLabel?.minimumScaleFactor = 0.65
+      button.titleLabel?.lineBreakMode = .byTruncatingTail
+      button.isHidden = true
+      actions.addArrangedSubview(button)
     }
-    finishRecordingButton.addSubview(processingSpinner); processingSpinner.translatesAutoresizingMaskIntoConstraints = false
-    recordingStatusTop = recordingStatus.topAnchor.constraint(equalTo: waveform.bottomAnchor, constant: 12)
-    errorStatusTop = recordingStatus.topAnchor.constraint(equalTo: recordingPanel.topAnchor, constant: 76)
-    NSLayoutConstraint.activate([
+    for element in [recordingPanel, actions] {
+      view.addSubview(element)
+      element.translatesAutoresizingMaskIntoConstraints = false
+    }
+    for element in [content, clock, globe, finishRecordingButton] {
+      recordingPanel.addSubview(element)
+      element.translatesAutoresizingMaskIntoConstraints = false
+    }
+    // Insert shares the action row. Outside the panel it lives beside the mic.
+    toolbarPlacement = [
+      actions.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
+      actions.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -6),
+      actions.widthAnchor.constraint(equalToConstant: 80)
+    ]
+    let preferredWidth = cancel.widthAnchor.constraint(equalToConstant: 123)
+    preferredWidth.priority = .defaultHigh
+    panelPlacement = [
+      actions.centerXAnchor.constraint(equalTo: recordingPanel.centerXAnchor),
+      actions.bottomAnchor.constraint(equalTo: recordingPanel.bottomAnchor, constant: -14),
+      actions.leadingAnchor.constraint(greaterThanOrEqualTo: recordingPanel.leadingAnchor, constant: 12),
+      preferredWidth
+    ]
+    globeClearance = actions.leadingAnchor.constraint(greaterThanOrEqualTo: globe.trailingAnchor, constant: 4)
+    NSLayoutConstraint.activate(toolbarPlacement + [
       recordingPanel.leadingAnchor.constraint(equalTo: view.leadingAnchor), recordingPanel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      recordingPanel.topAnchor.constraint(equalTo: view.topAnchor), recordingPanel.bottomAnchor.constraint(equalTo: view.topAnchor, constant: keySizing.contentHeight),
-      cancel.leadingAnchor.constraint(equalTo: recordingPanel.leadingAnchor, constant: 10), cancel.topAnchor.constraint(equalTo: recordingPanel.topAnchor, constant: 7),
-      cancel.widthAnchor.constraint(equalToConstant: 44), cancel.heightAnchor.constraint(equalToConstant: 44),
-      finishRecordingButton.trailingAnchor.constraint(equalTo: recordingPanel.trailingAnchor, constant: -10), finishRecordingButton.topAnchor.constraint(equalTo: cancel.topAnchor),
-      finishRecordingButton.widthAnchor.constraint(equalToConstant: 44), finishRecordingButton.heightAnchor.constraint(equalToConstant: 44),
-      retryRecordingButton.trailingAnchor.constraint(equalTo: finishRecordingButton.trailingAnchor),
-      retryRecordingButton.topAnchor.constraint(equalTo: finishRecordingButton.topAnchor),
-      retryRecordingButton.widthAnchor.constraint(equalToConstant: 44), retryRecordingButton.heightAnchor.constraint(equalToConstant: 44),
-      processingSpinner.centerXAnchor.constraint(equalTo: finishRecordingButton.centerXAnchor), processingSpinner.centerYAnchor.constraint(equalTo: finishRecordingButton.centerYAnchor),
-      waveform.centerXAnchor.constraint(equalTo: recordingPanel.centerXAnchor), waveform.centerYAnchor.constraint(equalTo: recordingPanel.centerYAnchor, constant: -16),
-      waveform.widthAnchor.constraint(equalToConstant: 144), waveform.heightAnchor.constraint(equalToConstant: 56),
-      recordingStatusTop!, recordingStatus.centerXAnchor.constraint(equalTo: recordingPanel.centerXAnchor),
-      recordingStatus.leadingAnchor.constraint(greaterThanOrEqualTo: recordingPanel.leadingAnchor, constant: 20), recordingStatus.trailingAnchor.constraint(lessThanOrEqualTo: recordingPanel.trailingAnchor, constant: -20),
-      recordingStatus.bottomAnchor.constraint(lessThanOrEqualTo: recordingPanel.bottomAnchor, constant: -58),
-      globe.leadingAnchor.constraint(equalTo: cancel.leadingAnchor), globe.bottomAnchor.constraint(equalTo: recordingPanel.bottomAnchor, constant: -6),
+      recordingPanel.topAnchor.constraint(equalTo: view.topAnchor), recordingPanel.heightAnchor.constraint(equalToConstant: keySizing.contentHeight),
+      finishRecordingButton.centerXAnchor.constraint(equalTo: mic.centerXAnchor),
+      finishRecordingButton.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
+      finishRecordingButton.widthAnchor.constraint(equalTo: mic.widthAnchor),
+      finishRecordingButton.heightAnchor.constraint(equalTo: mic.heightAnchor),
+      clock.trailingAnchor.constraint(equalTo: finishRecordingButton.leadingAnchor, constant: -14),
+      clock.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
+      dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8),
+      content.centerXAnchor.constraint(equalTo: recordingPanel.centerXAnchor),
+      content.centerYAnchor.constraint(equalTo: recordingPanel.centerYAnchor),
+      content.widthAnchor.constraint(equalTo: recordingPanel.widthAnchor, constant: -40),
+      content.topAnchor.constraint(greaterThanOrEqualTo: recordingPanel.topAnchor, constant: 60),
+      waveform.widthAnchor.constraint(equalToConstant: 132), waveform.heightAnchor.constraint(equalToConstant: 52),
+      actions.heightAnchor.constraint(equalToConstant: 44),
+      globe.leadingAnchor.constraint(equalTo: recordingPanel.leadingAnchor, constant: 6),
+      globe.bottomAnchor.constraint(equalTo: recordingPanel.bottomAnchor, constant: -14),
       globe.widthAnchor.constraint(equalToConstant: 44), globe.heightAnchor.constraint(equalToConstant: 44)
     ])
+    view.bringSubviewToFront(addToDictionary)
   }
+
   private func updateRecordingPanel() {
     let pending = recordingRequest.action
-    // A saved audio interruption must not cover the keys after the session ends.
-    let error = pending != "retry" && (outputPreferenceError != nil || (state.isLive && state.phase == .error && state.message != nil && dismissedError != errorIdentity))
-    let visible = hasFullAccess && ((state.isLive && (state.phase.busy || pending != nil)) || error)
-    let recording = [.recording, .locked].contains(state.phase) && pending != "cancel"
-    let processing = [.transcribing, .rewriting].contains(state.phase) || pending == "finish" || pending == "retry"
-    retryRecordingButton.isHidden = !error || outputPreferenceError != nil || !state.canRetryRecording
-    retryRecordingButton.isEnabled = pending == nil
-    finishRecordingButton.isEnabled = recording && pending == nil
-    finishRecordingButton.setImage(processing ? nil : UIImage(systemName: "checkmark"), for: .normal)
-    finishRecordingButton.alpha = (recording && pending == nil) || processing ? 1 : 0.4
-    if processing { processingSpinner.startAnimating() } else { processingSpinner.stopAnimating() }
-    cancel.isEnabled = pending != "cancel"
-    cancel.accessibilityLabel = error ? L("Fechar") : L("Cancelar gravação")
-    cancel.alpha = cancel.isEnabled ? 1 : 0.4
+    // An interruption from an expired session must never cover the keys.
+    let sessionError = state.isLive && state.phase == .error && dismissedError != errorIdentity ? state.message : nil
+    let error = pending == nil ? outputPreferenceError ?? recordingError ?? sessionError : nil
+    let visible = hasFullAccess && ((state.isLive && (state.phase.busy || pending != nil)) || error != nil)
+    insert.isHidden = (visible && error == nil) || !canInsertResult
+    actions.isHidden = !visible && insert.isHidden
+    mic.isHidden = visible
+    activation?.view.isHidden = visible || !hasFullAccess || state.isLive
+    guard visible || recordingPanelVisible else { updateToolbar(); return }
+
+    let recording = visible && pending == nil && error == nil && [.recording, .locked].contains(state.phase)
+    let processing = visible && !recording && error == nil
+    let partial = recording ? state.livePartial : nil
+    let caption: String
+    if let error { caption = error }
+    else if let partial { caption = String(partial.suffix(240)) }
+    else if pending == "cancel" { caption = L("Cancelando…") }
+    else if pending == "start" { caption = L("Preparando…") }
+    else if recording { caption = L("Ouvindo…") }
+    else if state.phase == .rewriting { caption = L("Reescrevendo…") }
+    else { caption = L("Transcrevendo…") }
+
+    let panelChanged = visible != recordingPanelVisible
+    if panelChanged {
+      recordingPanelVisible = visible
+      NSLayoutConstraint.deactivate(visible ? toolbarPlacement : panelPlacement)
+      NSLayoutConstraint.activate(visible ? panelPlacement : toolbarPlacement)
+    }
     globe.isHidden = !needsInputModeSwitchKey
-    let partial = recording && !processing && !error ? state.livePartial : nil
-    let caption = partial.map { String($0.suffix(240)) } ?? (error ? (outputPreferenceError ?? state.message!) : pending == "cancel" ? L("Cancelando…") : pending == "start" ? L("Preparando…") :
-      state.phase == .rewriting ? L("Reescrevendo…") : processing ? L("Transcrevendo…") : L("Ouvindo…"))
+    globeClearance?.isActive = visible && !globe.isHidden
+    cancel.isHidden = !visible
+    cancel.isEnabled = pending != "cancel"
+    let dismiss = error != nil
+    let cancelTitle = dismiss ? L("Fechar") : L("Cancelar")
+    if cancel.currentTitle != cancelTitle { cancel.setTitle(cancelTitle, for: .normal) }
+    cancel.accessibilityLabel = dismiss ? L("Fechar") : recording ? L("Cancelar gravação") : L("Cancelar")
+    finishRecordingButton.isEnabled = recording
+    finishRecordingButton.isHidden = !recording && pending != "start"
+    finishRecordingButton.alpha = recording ? 1 : 0.38
+    retryRecordingButton.isHidden = !dismiss || outputPreferenceError != nil || recordingError != nil || !state.canRetryRecording
+    retryRecordingButton.isEnabled = pending == nil
+    if recording, let start = state.recordingStartedAt, start.isFinite {
+      let seconds = Int(min(300, max(0, Date().timeIntervalSince1970 - start)))
+      let stamp = String(format: "%d:%02d", seconds / 60, seconds % 60)
+      if elapsed.text != stamp { elapsed.text = stamp }
+      clock.isHidden = false
+    } else { clock.isHidden = true }
+
+    let spinning = processing && attached && !UIAccessibility.isReduceMotionEnabled
+    if spinning != processingSpinner.isAnimating {
+      if spinning { processingSpinner.startAnimating() } else { processingSpinner.stopAnimating() }
+    }
+    if recording || !waveform.isHidden {
+      waveform.isHidden = !recording
+      let level = recording ? store?.audioMeter()?.level(for: state.operationID) ?? 0 : 0
+      waveform.update(level: level, recording: attached && recording)
+    }
     recordingStatus.lineBreakMode = partial == nil ? .byTruncatingTail : .byTruncatingHead
     recordingStatus.accessibilityLabel = partial.map { L("Transcrição ao vivo") + ": " + $0 }
-    waveform.isHidden = error; finishRecordingButton.isHidden = error
-    recordingStatus.numberOfLines = error ? 0 : 2
-    if errorStatusTop?.isActive != error {
-      (error ? recordingStatusTop : errorStatusTop)?.isActive = false
-      (error ? errorStatusTop : recordingStatusTop)?.isActive = true
-    }
+    recordingStatus.numberOfLines = dismiss ? 0 : 2
     if visible, partial == nil, recordingStatus.text != caption, UIAccessibility.isVoiceOverRunning {
       UIAccessibility.post(notification: .announcement, argument: caption)
     }
-    recordingStatus.text = caption
-    let level = visible && recording && !processing ? store?.audioMeter()?.level(for: state.operationID) ?? 0 : 0
-    waveform.update(level: level, recording: attached && visible && recording && !processing)
-    if visible != recordingPanelVisible {
-      recordingPanelVisible = visible
-      let change = { self.recordingPanel.isHidden = !visible; self.keys.isHidden = visible }
+    if recordingStatus.text != caption || !visible { recordingStatus.text = visible ? caption : nil }
+    updateToolbar()
+    if panelChanged {
+      let change = {
+        self.recordingPanel.isHidden = !visible
+        self.keys.isHidden = visible
+      }
       if UIAccessibility.isReduceMotionEnabled || !attached { UIView.performWithoutAnimation(change) }
-      else { UIView.transition(with: view, duration: 0.16, options: [.transitionCrossDissolve, .allowUserInteraction], animations: change) }
+      else { UIView.transition(with: view, duration: 0.15, options: [.transitionCrossDissolve, .beginFromCurrentState, .allowUserInteraction], animations: change) }
       if UIAccessibility.isVoiceOverRunning {
         let focus: UIView = visible ? recordingStatus : mic
         UIAccessibility.post(notification: .layoutChanged, argument: focus)
       }
     }
-    if visible {
-      // These may also be updated by a host selection callback while recording.
-      for element in [status, detail, mic, insert, suggestions, undoDictation] { element.isHidden = true }
-      activation?.view.isHidden = true
-      view.bringSubviewToFront(recordingPanel)
-      view.bringSubviewToFront(addToDictionary)
-      if error, canInsertResult {
-        insert.isHidden = false; view.bringSubviewToFront(insert)
-      }
-      updateToolbar()
-    } else { mic.isHidden = false; updateToolbar() }
   }
-  @objc private func finishRecording() { send("finish") }
   @objc private func nextRecordingKeyboard(_ sender: UIButton, event: UIEvent?) {
     if let event { handleInputModeList(from: sender, with: event) } else { advanceToNextInputMode() }
   }
@@ -686,7 +726,9 @@ class KeyboardViewController: UIInputViewController {
     let proxy = textDocumentProxy, replaced = textDocumentProxy.selectedText ?? ""
     typing.reset(); dictationEdit = nil; proxy.insertText(text)
     dictationEdit = DictationEdit(text: text, replaced: replaced, proxy: proxy)
-    insert.isHidden = true; updateCapitalization(); updateSuggestions()
+    if state.phase == .error { dismissedError = errorIdentity }
+    updateRecordingPanel()
+    updateCapitalization(); updateSuggestions()
   }
   private var canInsertResult: Bool {
     guard let id = state.operationID, let store, state.isLive, !state.phase.busy,
@@ -737,7 +779,7 @@ class KeyboardViewController: UIInputViewController {
       dictionaryRevision = state.libraryRevision; dictionaryCheckedAt = Date()
     }
     if !applyingDictationEdit, let edit = dictationEdit, !edit.isCurrent(proxy) { dictationEdit = nil }
-    let showEdit = dictationEdit != nil && available && insert.isHidden
+    let showEdit = !recordingPanelVisible && dictationEdit != nil && available && insert.isHidden
     undoDictation.isHidden = !showEdit
     if let edit = dictationEdit {
       undoDictation.setImage(UIImage(systemName: edit.removed ? "arrow.uturn.forward" : "arrow.uturn.backward"), for: .normal)
@@ -750,13 +792,16 @@ class KeyboardViewController: UIInputViewController {
       (state.computerMode ? L("Conecte seu computador") : L("Entre no Clarify")) : nil
     if addToDictionary.configuration?.title != title || addToDictionary.configuration?.subtitle != setupTitle || (addToDictionary.configuration?.image != nil) != wand {
       var configuration = UIButton.Configuration.filled()
-      configuration.title = title; configuration.image = wand ? UIImage(systemName: "wand.and.stars") : nil
+      configuration.title = title; configuration.image = wand ? UIImage(systemName: "pencil.line") : nil
       configuration.subtitle = setupTitle
       configuration.titleAlignment = .center
       configuration.titleLineBreakMode = .byTruncatingTail
       configuration.imagePlacement = .trailing; configuration.imagePadding = 8
       configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
-      configuration.baseBackgroundColor = .label; configuration.baseForegroundColor = .systemBackground
+      configuration.baseBackgroundColor = wand ? .systemBackground : .tertiarySystemFill
+      configuration.baseForegroundColor = .label
+      let inset: CGFloat = setupTitle == nil ? Self.toolbarInset : 0
+      configuration.background.backgroundInsets = NSDirectionalEdgeInsets(top: inset, leading: 0, bottom: inset, trailing: 0)
       configuration.cornerStyle = .capsule
       configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .regular)
       configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
@@ -775,7 +820,8 @@ class KeyboardViewController: UIInputViewController {
     addToDictionary.isHidden = false; addToDictionary.isEnabled = hasFullAccess && store != nil
     addToDictionary.accessibilityLabel = L("Saída do ditado") + ": " + preferences.language.title + (state.toneAllowed ? ", " + preferences.style.title : "")
     addToDictionary.accessibilityHint = dictionaryError ?? (wand ? L("Preferências e ações para o texto selecionado.") : L("Altera o idioma e o estilo do próximo ditado."))
-    if !hasFullAccess || !state.configured { addToDictionary.accessibilityHint = detail.text }
+    if !hasFullAccess { addToDictionary.accessibilityHint = L("Ajustes > Geral > Teclado > Clarify") }
+    else if !state.configured { addToDictionary.accessibilityHint = L("Abra o Clarify para configurar.") }
     let menuState = SelectedTextMenuState(selection: selection, context: state.processingContext,
       computerMode: state.computerMode, language: ClarifyLocale.language,
       enabled: hasFullAccess && state.isLive && state.configured && available,
@@ -788,18 +834,15 @@ class KeyboardViewController: UIInputViewController {
     if selectedTextMenuState != menuState {
       addToDictionary.menu = outputMenu(menuState); selectedTextMenuState = menuState
     }
-    capsuleLeading?.constant = recordingPanelVisible ? 64 : showEdit ? 60 : 10
-    dictionaryTrailing?.constant = recordingPanelVisible ? (insert.isHidden ? -8 : -56) : !state.isLive ? -82 : insert.isHidden ? -8 : -56
+    capsuleLeading?.constant = showEdit ? 60 : 10
+    dictionaryTrailing?.constant = recordingPanelVisible ? (clock.isHidden ? -8 : -84) :
+      !state.isLive ? -82 : insert.isHidden ? -8 : -94
     // Suggestions use the remaining toolbar width. The existing recording panel
     // also shows complete errors without changing the keyboard's fixed height.
     let showingError = hasFullAccess && state.isLive && state.phase == .error
-    suggestions.isHidden = !typing.autocorrectionEnabled || selection != nil || showEdit || !insert.isHidden || !available || showingError || !state.isLive
-    status.isHidden = true; detail.isHidden = true
+    suggestions.isHidden = recordingPanelVisible || !typing.autocorrectionEnabled || selection != nil || showEdit || !insert.isHidden || !available || showingError || !state.isLive
     if showingError { addToDictionary.accessibilityHint = state.message }
     if let outputPreferenceError { addToDictionary.accessibilityHint = outputPreferenceError }
-    if recordingPanelVisible {
-      for element in [status, detail, mic, suggestions, undoDictation] { element.isHidden = true }
-    }
   }
   private func menuIsCurrent(_ captured: SelectedTextMenuState) -> Bool {
     guard selectedTextMenuState == captured, currentTextSelection() == captured.selection,
@@ -819,54 +862,85 @@ class KeyboardViewController: UIInputViewController {
           self.outputPreferenceError = L("Não foi possível salvar a preferência de saída. Tente novamente.")
           UIAccessibility.post(notification: .announcement, argument: self.outputPreferenceError)
         }
-        self.updateToolbar(); self.updateRecordingPanel()
+        self.updateRecordingPanel()
       }
     }
     let language = UIMenu(title: L("Idioma de saída"), children: OutputLanguage.allCases.map {
       preference("language", $0.rawValue, $0.menuTitle, selected: $0 == captured.preferences.language)
     })
-    let styles: [OutputStyle] = [.natural, .formal, .casual]
-    var styleChoices: [UIMenuElement] = styles.map {
-      preference("style", $0.rawValue, $0.title, selected: $0 == captured.preferences.style, enabled: captured.toneAllowed)
-    }
-    if [.default, .very_casual, .informal, .organized].contains(captured.preferences.style), captured.preferencesSupported || captured.preferences.style != .default {
-      let old = captured.preferences.style
-      styleChoices.append(UIAction(title: old.title, attributes: .disabled, state: .on) { _ in })
-    }
+    let keepsOriginal = ["preserve", "light"].contains(captured.dictationMode)
+    let savedLanguage = captured.preferences.language
+    language.subtitle = keepsOriginal && savedLanguage != .auto
+      ? L("{language} · não aplicado", ["language": savedLanguage.title]) : savedLanguage.title
+    var output: [UIMenuElement] = [language]
+    if let automatic = automaticActionMenu(captured) { output.append(automatic) }
 
-    func policy(_ mode: String, title: String, saved: TextActionDescriptor? = nil) -> UIAction {
-      let supported = captured.dictationModes.contains(mode) && (saved == nil || (saved!.enabled && saved!.ready && (saved!.kind != "translation" || captured.preferences.language != .auto)))
-      return UIAction(title: title, attributes: captured.enabled && supported ? [] : .disabled,
-        state: captured.dictationMode == mode && (saved == nil || captured.dictationActionID == saved!.id) ? .on : .off) { [weak self] _ in
-        guard let self, self.menuIsCurrent(captured), supported, captured.enabled else { return }
-        do {
-          try self.store?.send("dictation_policy", operationID: UUID().uuidString, context: captured.context,
-            text: mode, language: captured.preferences.language.rawValue, actionID: saved?.id, actionRevision: saved?.revision)
-        } catch { self.outputPreferenceError = error.localizedDescription; self.updateToolbar() }
+    // Only offer a tone picker if it can change the next dictation. Older
+    // services must still let the user reset a saved style to Default.
+    let canReset = !captured.preferencesSupported && captured.preferences.style != .default
+    var groups: [UIMenuElement] = []
+    if (captured.toneAllowed && captured.preferencesSupported) || canReset {
+      let styles: [OutputStyle] = [.natural, .formal, .casual]
+      let current = captured.preferences.style
+      var choices: [UIMenuElement] = styles.map {
+        preference("style", $0.rawValue, $0.title, selected: $0 == current, enabled: captured.toneAllowed)
       }
+      if !styles.contains(current), captured.preferencesSupported || current != .default {
+        choices.append(UIAction(title: current.title, attributes: .disabled, state: .on) { _ in })
+      }
+      if !captured.preferencesSupported {
+        choices.append(preference("style", "default", L("Padrão"), selected: current == .default))
+      }
+      groups.append(UIMenu(title: L("Tom"), options: .displayInline, children: choices))
+    } else {
+      let tone = UIAction(title: L("Tom"), attributes: .disabled) { _ in }
+      switch captured.dictationMode {
+      case "preserve": tone.subtitle = L("Manter minhas palavras")
+      case "light": tone.subtitle = L("Ajustar apenas espaços")
+      default: tone.subtitle = L("Indisponível")
+      }
+      output.append(tone)
     }
-    if !captured.preferencesSupported {
-      styleChoices.append(preference("style", "default", L("Padrão"), selected: captured.preferences.style == .default))
-    }
-    let automaticActionOff = policy("clarity", title: L("Não aplicar ação automaticamente"))
-    automaticActionOff.state = captured.dictationMode == "action" ? .off : .on
-    var automaticChoices: [UIMenuElement] = [automaticActionOff]
-    if captured.dictationMode == "action", let selected = captured.catalog.actions.first(where: {
-      $0.id == captured.dictationActionID && $0.kind == "translation"
-    }) {
-      automaticChoices.append(UIAction(title: selected.name, attributes: .disabled, state: .on) { _ in })
-    }
-    automaticChoices += captured.catalog.actions.filter { $0.enabled && $0.kind != "translation" }.map {
-      policy("action", title: $0.name, saved: $0)
-    }
-    let automaticAction = UIMenu(title: L("Aplicar ação de texto"), children: automaticChoices)
-    let output: [UIMenuElement] = [language, UIMenu(title: L("Tom"), children: styleChoices), automaticAction]
-    var groups: [UIMenuElement] = [UIMenu(title: L("Saída do ditado"), options: .displayInline, children: output)]
+    groups.insert(UIMenu(title: L("Saída do ditado"), options: .displayInline, children: output), at: 0)
     if !captured.preferencesSupported, captured.preferences.language != .auto || captured.preferences.style != .default {
       groups.append(UIAction(title: L("Atualize o serviço para usar estas preferências de saída."), attributes: .disabled) { _ in })
     }
     return UIMenu(children: groups)
   }
+
+  private func automaticActionMenu(_ captured: SelectedTextMenuState) -> UIMenu? {
+    let active = captured.dictationMode == "action"
+    let current = active ? captured.catalog.actions.first { $0.id == captured.dictationActionID } : nil
+    let actions = captured.catalog.actions.filter { $0.enabled && $0.kind != "translation" }
+    // Keep an exit for a retired or missing action, even with an empty catalog.
+    guard active || (actions.contains(where: \.ready) && captured.dictationModes.contains("action")) else { return nil }
+
+    func choice(_ saved: TextActionDescriptor?) -> UIAction {
+      let mode = saved == nil ? "clarity" : "action"
+      let selected = saved.map { $0.id == current?.id } ?? !active
+      let enabled = captured.enabled && captured.dictationModes.contains(mode) && (saved?.ready ?? true)
+      return UIAction(title: saved?.name ?? L("Desativada"), attributes: enabled ? [] : .disabled,
+        state: selected ? .on : .off) { [weak self] _ in
+        // Off also represents modes like Keep my words. Tapping it again
+        // must not replace the user's editing mode with clarity.
+        guard let self, enabled, self.menuIsCurrent(captured), saved != nil || active else { return }
+        do {
+          try self.store?.send("dictation_policy", operationID: UUID().uuidString, context: captured.context,
+            text: mode, language: captured.preferences.language.rawValue, actionID: saved?.id, actionRevision: saved?.revision)
+        } catch { self.outputPreferenceError = error.localizedDescription; self.updateRecordingPanel() }
+      }
+    }
+
+    var choices: [UIMenuElement] = [choice(nil)]
+    if let current, !current.enabled || current.kind == "translation" {
+      choices.append(UIAction(title: current.name, attributes: .disabled, state: .on) { _ in })
+    }
+    choices += actions.map(choice)
+    let menu = UIMenu(title: L("Ação automática"), children: choices)
+    menu.subtitle = active ? (current?.name ?? L("Indisponível")) : L("Desativada")
+    return menu
+  }
+
   private func selectionMenu(_ captured: SelectedTextMenuState) -> UIMenu {
     // Quick edits use only the advertised default definition. A deleted or
     // unavailable default must not silently select another saved prompt.
@@ -945,6 +1019,7 @@ class KeyboardViewController: UIInputViewController {
   }
   private var errorIdentity: String { (state.operationID ?? "") + "|" + (state.message ?? "") }
   @objc private func cancelRecording() {
+    if recordingError != nil { recordingError = nil; updateRecordingPanel(); return }
     if outputPreferenceError != nil { outputPreferenceError = nil; updateRecordingPanel(); return }
     if state.phase == .error, recordingRequest.action == nil { dismissedError = errorIdentity; updateRecordingPanel(); return }
     send("cancel")

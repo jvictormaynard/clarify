@@ -10,7 +10,7 @@ export function shortcutKeys(display?: string) {
   return (display || "").split("+").filter(Boolean).map(shortcutKeyName);
 }
 
-/** The sidebar: a dictation shortcut card, task groups, and Settings at the bottom. */
+/** The task groups scroll. Settings and the dictation shortcut stay at the bottom. */
 export function SettingsNavigation({ activePage, onNavigate, onOpenSettings, onOpenShortcut, dictationShortcut, settingsButtonRef }: {
   activePage: MainPageId;
   onNavigate: (id: PageId) => Promise<unknown>;
@@ -26,13 +26,6 @@ export function SettingsNavigation({ activePage, onNavigate, onOpenSettings, onO
   const keys = shortcutKeys(dictationShortcut);
 
   return <>
-    <button type="button" className="sidebar-dictate" title={t("Alterar atalho")}
-      aria-label={`${t("Atalho de ditado")} · ${keys.join("+") || t("Definir atalho")}`}
-      onClick={event => onOpenShortcut(event.currentTarget)}>
-      <span className="sidebar-dictate-icon" aria-hidden="true"><Keyboard size={16} /></span>
-      <span className="sidebar-dictate-label">{t("Atalho de ditado")} <Pencil size={12} aria-hidden /></span>
-      {keys.length > 0 && <span className="sidebar-dictate-keys" aria-hidden="true">{keys.map((key, index) => <kbd key={index}>{key}</kbd>)}</span>}
-    </button>
     <nav onKeyDown={event => moveButtonFocus(event)} aria-label={t("Configurações")}>
       <ScrollArea hideScrollbars scrollFade scrollFadePadding={false} viewportTabIndex={-1}
         className="h-auto min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]">
@@ -54,5 +47,12 @@ export function SettingsNavigation({ activePage, onNavigate, onOpenSettings, onO
         </button>
       </div>
     </nav>
+    <button type="button" className="sidebar-dictate" title={t("Alterar atalho")}
+      aria-label={`${t("Atalho de ditado")} · ${keys.join("+") || t("Definir atalho")}`}
+      onClick={event => onOpenShortcut(event.currentTarget)}>
+      <span className="sidebar-dictate-icon" aria-hidden="true"><Keyboard size={16} /></span>
+      <span className="sidebar-dictate-label">{t("Atalho de ditado")} <Pencil size={12} aria-hidden /></span>
+      {keys.length ? <span className="sidebar-dictate-keys" aria-hidden="true">{keys.map((key, index) => <kbd key={index}>{key}</kbd>)}</span> : <span className="sidebar-dictate-keys">{t("Definir atalho")}</span>}
+    </button>
   </>;
 }

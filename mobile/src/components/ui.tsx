@@ -30,10 +30,16 @@ export function useLargeText() {
 }
 
 export function useReducedMotion() {
-  const [reduced, setReduced] = useState(true);
+  return useMotionPreference() ?? true;
+}
+
+// A one-time illustration needs to distinguish an unknown preference from a
+// request for the final frame. Other controls default to reduced motion.
+export function useMotionPreference() {
+  const [reduced, setReduced] = useState<boolean | null>(null);
   useEffect(() => {
     let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduced(value); }).catch(() => {});
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduced(value); }).catch(() => { if (active) setReduced(true); });
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
     return () => { active = false; subscription.remove(); };
   }, []);
@@ -53,7 +59,7 @@ export function PressableScale({ style, children, disabled, onPressIn, onPressOu
     <Animated.View style={[style, {
       opacity: disabled ? 0.4 : active && reduced ? motion.reducedPressOpacity : 1,
       transform: [{ scale: active && !reduced ? motion.pressScale : 1 }],
-      transitionProperty: ['transform', 'opacity'], transitionDuration: motion.press, transitionTimingFunction: cssEase.out,
+      transitionProperty: ['transform', 'opacity'], transitionDuration: active ? motion.press : motion.release, transitionTimingFunction: cssEase.out,
     }]}>{children}</Animated.View>
   </Pressable>;
 }
@@ -123,7 +129,7 @@ export function Button({ children, onPress, disabled = false, destructive = fals
   const background = onImage ? colors.light.surface : primary ? c.text : c.accentSoft;
   const color = onImage ? colors.light.foreground : primary ? c.background : destructive ? c.danger : c.text;
   return <PressableScale testID={testID} accessibilityRole="button" accessibilityState={{ disabled: disabled || loading, busy: loading }}
-    disabled={disabled || loading} onPress={onPress} style={[ui.button, { backgroundColor: background }]}>
+    disabled={disabled || loading} onPress={onPress} style={[ui.button, { backgroundColor: background, paddingHorizontal: loading ? size.touch : space.lg }]}>
     <Text style={[ui.buttonText, { color, opacity: loading ? 0.6 : 1 }]}>{children}</Text>
     {loading && <ActivityIndicator size="small" color={color} style={{ position: 'absolute', right: space.md }} />}
   </PressableScale>;
@@ -166,18 +172,18 @@ export const ui = StyleSheet.create({
   heading: { gap: space.xs }, title: type.largeTitle,
   section: type.headline,
   body: type.body, small: type.footnote,
-  card: { borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
+  card: { borderCurve: 'continuous', borderRadius: radius.card, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  button: { minHeight: size.control, paddingHorizontal: space.md + space.xxs, paddingVertical: space.sm, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  button: { borderCurve: 'continuous', minHeight: size.control, paddingVertical: space.sm, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { textAlign: 'center', fontSize: 16, lineHeight: 21, fontWeight: '600' },
   input: { minHeight: size.control, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.control, paddingHorizontal: 14, paddingVertical: 13, fontSize: 16, lineHeight: 21 },
 });
 
 export function ScreenHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
-  // The action sits above the title so that a long title or large text can use the full width.
-  return <View style={{ gap: space.xxs }}>
-    {action && <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginRight: -space.xs }}>{action}</View>}
-    <Title subtitle={subtitle}>{title}</Title>
+  const large = useLargeText();
+  return <View style={[ui.row, large && { flexDirection: 'column-reverse', alignItems: 'stretch', gap: space.xxs }]}>
+    <View style={!large && { flex: 1 }}><Title subtitle={subtitle}>{title}</Title></View>
+    {action && <View style={{ alignSelf: large ? 'flex-end' : 'center' }}>{action}</View>}
   </View>;
 }
 
@@ -193,13 +199,14 @@ function rowInset(element: ReactNode) {
 // An inset grouped list: rows sit edge to edge with hairline separators. Other content gets padding.
 export function Group({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const c = usePalette();
+  const large = useLargeText();
   const items = Children.toArray(children);
   return <View style={[ui.card, { backgroundColor: c.card, borderColor: c.line, paddingVertical: space.xxs, gap: 0, overflow: 'hidden' }, style]}>
     {items.map((item, index) => {
       const inset = rowInset(item);
       const before = index > 0 ? rowInset(items[index - 1]) : null;
       return <View key={isValidElement(item) && item.key != null ? item.key : index}>
-        {inset !== null && before !== null && <View style={{ marginRight: -space.md }}><Divider inset={Math.max(inset, before) - space.md} /></View>}
+        {inset !== null && before !== null && <View style={{ marginRight: -space.md }}><Divider inset={large ? 0 : Math.max(inset, before) - space.md} /></View>}
         {inset !== null ? item : <View style={{ paddingVertical: space.sm - space.xxs }}>{item}</View>}
       </View>;
     })}
@@ -210,7 +217,7 @@ export function Section({ title, detail, children }: { title: string; detail?: s
   const c = usePalette();
   // Padding sits on a View, not on the Text: padded Text can clip its last line at large sizes.
   return <View style={{ gap: space.xs }}>
-    <View style={{ paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{title}</Text></View>
+    <View style={{ paddingHorizontal: space.xxs }}><Text accessibilityRole="header" style={[type.label, { color: c.text }]}>{title}</Text></View>
     <Group>{children}</Group>
     {detail && <View style={{ paddingHorizontal: space.xxs }}><Text style={[ui.small, { color: c.muted }]}>{detail}</Text></View>}
   </View>;
@@ -220,13 +227,14 @@ const rowFrame: ViewStyle = { marginHorizontal: -space.md, paddingHorizontal: sp
 
 export function NavigationRow({ title, detail, icon, onPress, testID, disabled = false }: { title: string; detail?: string; icon: Symbol; onPress: () => void; testID?: string; disabled?: boolean }) {
   const c = usePalette();
+  const large = useLargeText();
   return <RowPressable testID={testID} accessibilityRole="button" accessibilityLabel={[title, detail].filter(Boolean).join(', ')}
     accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-    style={[rowFrame, { minHeight: size.row, paddingVertical: space.sm - space.xxs, opacity: disabled ? 0.4 : 1 }]}>
-    <IconTile icon={icon} />
+    style={[rowFrame, large && { gap: space.xxs, paddingHorizontal: space.sm }, { minHeight: size.row, paddingVertical: space.sm - space.xxs, opacity: disabled ? 0.4 : 1 }]}>
+    {!large && <IconTile icon={icon} />}
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <Text style={[type.row, { color: c.text }]}>{title}</Text>
-      {detail && <Text numberOfLines={2} style={[ui.small, { color: c.muted }]}>{detail}</Text>}
+      {detail && <Text style={[type.callout, { color: c.muted }]}>{detail}</Text>}
     </View>
     <SymbolView name="chevron.right" size={13} weight="semibold" tintColor={c.muted} accessible={false} />
   </RowPressable>;
@@ -242,9 +250,9 @@ export function ChoiceRow({ title, detail, selected, disabled = false, onPress, 
   const c = usePalette();
   return <RowPressable testID={testID} accessibilityRole="radio" accessibilityLabel={[title, detail].filter(Boolean).join(', ')} accessibilityHint={hint}
     accessibilityState={{ selected, checked: selected, disabled }} disabled={disabled} onPress={onPress}
-    style={[rowFrame, { minHeight: 48, paddingVertical: space.sm - space.xxs, opacity: disabled ? 0.45 : 1 }]}>
+    style={[rowFrame, { minHeight: size.row, paddingVertical: space.sm, opacity: disabled ? 0.45 : 1 }]}>
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-      <Text style={[type.row, { color: c.text }]}>{title}</Text>
+      <Text style={[selected ? type.headline : type.row, { color: c.text }]}>{title}</Text>
       {detail && <Text style={[ui.small, { color: c.muted }]}>{detail}</Text>}
     </View>
     <View style={{ width: 22, alignItems: 'center' }}>
@@ -293,10 +301,12 @@ export function ActionRow({ title, onPress, destructive = false, disabled = fals
 // A read-only fact in a group: a title with its value on the trailing side.
 export function ValueRow({ title, value, muted = false, testID }: { title: string; value: string; muted?: boolean; testID?: string }) {
   const c = usePalette();
+  const large = useLargeText();
   return <View testID={testID} accessible accessibilityLabel={`${title}, ${value}`}
-    style={[rowFrame, { minHeight: size.row, justifyContent: 'space-between', paddingVertical: space.sm - space.xxs }]}>
-    <Text numberOfLines={2} style={[type.row, { color: muted ? c.muted : c.text, flexShrink: 1 }]}>{title}</Text>
-    <Text style={[ui.small, { color: c.muted }]}>{value}</Text>
+    style={[rowFrame, { minHeight: size.row, justifyContent: 'space-between', paddingVertical: space.sm },
+      large && { flexDirection: 'column', alignItems: 'stretch', gap: space.xxs }]}>
+    <Text style={[type.row, { color: muted ? c.muted : c.text, flexShrink: 1 }]}>{title}</Text>
+    <Text style={[type.callout, { color: c.muted }, !large && { maxWidth: '50%', textAlign: 'right' }]}>{value}</Text>
   </View>;
 }
 (ValueRow as RowComponent).groupRow = true;
@@ -304,11 +314,11 @@ export function ValueRow({ title, value, muted = false, testID }: { title: strin
 export function EmptyState({ title, detail, icon, children }: { title: string; detail: string; icon?: Symbol; children?: ReactNode }) {
   const c = usePalette();
   return <View style={{ alignItems: 'center', gap: space.sm, paddingVertical: space.xxl, paddingHorizontal: space.md }}>
-    {icon && <View style={{ width: 56, height: 56, borderRadius: radius.round, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.xxs }}>
-      <SymbolView name={icon} size={24} tintColor={c.muted} accessible={false} />
+    {icon && <View style={{ width: 52, height: 52, borderRadius: radius.card, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.xxs }}>
+      <SymbolView name={icon} size={24} tintColor={c.brand} accessible={false} />
     </View>}
     <Text accessibilityRole="header" style={[type.headline, { color: c.text, textAlign: 'center' }]}>{title}</Text>
-    <Text style={[ui.body, { color: c.muted, textAlign: 'center', maxWidth: 320 }]}>{detail}</Text>
+    <Text style={[type.callout, { color: c.muted, textAlign: 'center', maxWidth: 320 }]}>{detail}</Text>
     {children}
   </View>;
 }
@@ -391,17 +401,23 @@ export function ModalHeader({ title, cancelLabel, saveLabel, onCancel, onSave, d
   title: string; cancelLabel: string; saveLabel: string; onCancel: () => void; onSave: () => void; disabled: boolean; loading: boolean; busy?: boolean;
 }) {
   const c = usePalette();
+  const compact = useWindowDimensions().width < 400;
+  const stacked = useLargeText() || compact;
   const action = (label: string, onPress: () => void, blocked: boolean, saving = false, strong = false) =>
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: blocked, busy: saving }} hitSlop={6}
-      disabled={blocked} onPress={onPress} style={({ pressed }) => ({ minWidth: 84, minHeight: size.touch, paddingHorizontal: space.xs, alignItems: 'center', justifyContent: 'center', opacity: blocked && !saving ? 0.35 : pressed ? motion.reducedPressOpacity : 1 })}>
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[type.row, { color: c.accent, fontWeight: strong ? '600' : '400', opacity: saving ? 0 : 1 }]}>{label}</Text>
+      disabled={blocked} onPress={onPress} style={({ pressed }) => ({ minWidth: 84, maxWidth: stacked ? '50%' : '30%', minHeight: size.touch, paddingHorizontal: space.xs, alignItems: 'center', justifyContent: 'center', opacity: blocked && !saving ? 0.35 : pressed ? motion.reducedPressOpacity : 1 })}>
+      <Text maxFontSizeMultiplier={titleMaxScale} style={[type.row, { color: strong ? c.brand : c.accent, fontWeight: strong ? '600' : '400', opacity: saving ? 0 : 1 }]}>{label}</Text>
       {saving && <ActivityIndicator color={c.accent} style={{ position: 'absolute' }} />}
     </Pressable>;
-  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xs, minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line }}>
-    {action(cancelLabel, onCancel, busy)}
-    <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
-      style={[type.headline, { flex: 1, textAlign: 'center', color: c.text }]}>{title}</Text>
-    {action(saveLabel, onSave, disabled || loading, loading, true)}
+  const heading = <Text accessibilityRole="header" maxFontSizeMultiplier={titleMaxScale}
+    style={[stacked ? type.title : type.headline, { color: c.text }, !stacked && { flex: 1, textAlign: 'center' }]}>{title}</Text>;
+  return <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xs, minHeight: size.row }}>
+      {action(cancelLabel, onCancel, busy)}
+      {!stacked && heading}
+      {action(saveLabel, onSave, disabled || loading, loading, true)}
+    </View>
+    {stacked && <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>{heading}</View>}
   </View>;
 }
 

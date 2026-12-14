@@ -1,6 +1,6 @@
 import { Alert, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { ActionRow, Button, Card, Group, IconTile, PressableScale, Section, StatusPill, Steps, radius, space, type, ui, usePalette } from './ui';
+import { ActionRow, Button, Card, Group, IconTile, PressableScale, Section, StatusPill, Steps, radius, space, titleMaxScale, type, ui, useLargeText, usePalette } from './ui';
 import { t } from '../i18n';
 import { report, useClarify } from '../state/clarify';
 import { computerStatus } from '../processing';
@@ -139,14 +139,15 @@ function AnywhereAccess({ reach, account, busy, reachable, accountCommand, refre
 export function ComputerChip() {
   const { account } = useClarify();
   const c = usePalette();
+  const large = useLargeText();
   const computer = account?.computer;
   if (account?.mode !== 'computer') return null;
   const ready = computer?.paired && computer.status === 'ready';
   const name = computer?.paired ? computer.computerName || t('Meu computador') : t('Conecte seu computador');
   return <PressableScale testID="home.computer" accessibilityRole="button" accessibilityLabel={`${name}. ${t(computerStatus(computer?.paired ? computer.status : undefined))}`}
-    onPress={() => router.push('/processing')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 220,
-      paddingHorizontal: space.sm, minHeight: 32, borderRadius: radius.round, backgroundColor: c.accentSoft }}>
+    onPress={() => router.push('/processing')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6,
+      paddingHorizontal: space.sm, paddingVertical: space.xxs, minHeight: 32, borderRadius: large ? radius.card : radius.round, backgroundColor: c.accentSoft }}>
     <View style={{ width: 7, height: 7, borderRadius: radius.round, backgroundColor: ready ? c.success : computer?.paired ? c.muted : c.warning }} />
-    <Text numberOfLines={1} style={[type.label, { color: c.text, flexShrink: 1 }]}>{name}</Text>
+    <Text maxFontSizeMultiplier={titleMaxScale} style={[type.label, { color: c.text, flexShrink: 1 }]}>{name}</Text>
   </PressableScale>;
 }

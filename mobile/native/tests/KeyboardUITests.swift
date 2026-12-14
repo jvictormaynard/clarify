@@ -1469,6 +1469,8 @@ final class KeyboardUITests: XCTestCase {
       var live = store.snapshot(); live.heartbeat = Date().timeIntervalSince1970
       try store.write(live, to: "state.json"); keyboard.refreshFromStore()
       let mic = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? RecordControl }.first)
+      keyboard.view.layoutIfNeeded()
+      let startTarget = mic.convert(mic.bounds, to: keyboard.view)
       mic.sendActions(for: .touchDown)
       XCTAssertTrue(store.commands().isEmpty, "Touch down does not start a held gesture")
       mic.sendActions(for: .touchUpInside)
@@ -1488,6 +1490,9 @@ final class KeyboardUITests: XCTestCase {
       try store.publishAudioMeter(AudioMeterReading(operationID: command.operationID, measuredAt: Date().timeIntervalSince1970, level: 0))
       keyboard.refreshFromStore(); keyboard.view.layoutIfNeeded()
       XCTAssertTrue(finish.isEnabled); XCTAssertEqual(label.text, L("Ouvindo…"))
+      XCTAssertFalse(finish.isHidden)
+      XCTAssertEqual(finish.convert(finish.bounds, to: keyboard.view), startTarget,
+        "Start and Finish must share the same tap area")
       XCTAssertEqual(keyboard.view.bounds.height, keyboard.keySizing.contentHeight)
       XCTAssertTrue(try XCTUnwrap(views.compactMap { $0 as? KeyGridView }.first).isHidden)
       for appearance in [UIUserInterfaceStyle.light, .dark] {
@@ -1522,6 +1527,7 @@ final class KeyboardUITests: XCTestCase {
       state.phase = .transcribing; state.heartbeat = Date().timeIntervalSince1970
       try store.write(state, to: "state.json"); keyboard.refreshFromStore()
       XCTAssertFalse(panel.isHidden); XCTAssertEqual(label.text, L("Transcrevendo…"))
+      XCTAssertTrue(waveform.isHidden, "Processing must not look like live audio")
       let cancel = try XCTUnwrap(views.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "clarify.keyboard.cancel" })
       cancel.sendActions(for: .touchUpInside)
       XCTAssertEqual(store.commands().last?.1.action, "cancel")
@@ -2185,12 +2191,19 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(capsule.configuration?.title, "🌐 " + OutputStyle.default.title)
       XCTAssertFalse(self.menuElements(capsule.menu).contains { ($0 as? UIMenu)?.title == L("Texto selecionado") })
       let output = try XCTUnwrap(capsule.menu?.children.first as? UIMenu)
-      XCTAssertEqual(output.children.map(\.title), [L("Idioma de saída"), L("Tom"), L("Aplicar ação de texto")])
+      XCTAssertEqual(output.children.map(\.title), [L("Idioma de saída")], "An unsupported action must not open an empty picker")
+      let tones = try XCTUnwrap(capsule.menu?.children.compactMap { $0 as? UIMenu }.first { $0.title == L("Tom") })
+      XCTAssertTrue(tones.options.contains(.displayInline), "Changing tone must not require another menu")
+      XCTAssertEqual(tones.children.prefix(3).map(\.title), [OutputStyle.natural, .formal, .casual].map(\.title))
       XCTAssertFalse(self.menuElements(capsule.menu).contains { $0.title == L("Edição do texto") || $0.title == L("Mais opções") || $0.title == L("Manter minhas palavras") || $0.title == L("Revisar clareza") })
       let outputLanguage = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIMenu }.first { $0.title == L("Idioma de saída") })
       XCTAssertEqual(outputLanguage.children.compactMap { ($0 as? UIAction)?.title }, OutputLanguage.allCases.map(\.menuTitle))
       let german = try XCTUnwrap(outputLanguage.children.compactMap { $0 as? UIAction }.first { $0.title == "🇩🇪 Deutsch" })
       self.invoke(german); XCTAssertEqual(store.outputPreferences().language, .de)
+      let updated = try XCTUnwrap(self.menuElements(capsule.menu).first { $0.title == L("Idioma de saída") })
+      XCTAssertEqual(updated.subtitle, "Deutsch")
+      self.invoke(try XCTUnwrap(tones.children.first as? UIAction))
+      XCTAssertEqual(store.outputPreferences().style, .default, "An old menu cannot overwrite a newer choice")
       keyboard.field.selectedText = "Original"; keyboard.selectionDidChange(nil)
       let translation = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIMenu }.first { $0.title == L("Traduzir") })
       XCTAssertEqual(translation.children.compactMap { ($0 as? UIAction)?.title }, OutputLanguage.allCases.filter { $0 != .auto }.map(\.menuTitle))
@@ -2210,7 +2223,7 @@ final class KeyboardUITests: XCTestCase {
       try store.write(state, to: "state.json"); keyboard.refreshFromStore()
       let selectedText = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIMenu }.first { $0.title == L("Texto selecionado") })
       XCTAssertEqual(selectedText.children.map(\.title), [L("Traduzir"), L("Alterar tom"), L("Executar ação"), L("Adicionar ao dicionário")])
-      XCTAssertFalse(self.menuElements(capsule.menu).contains { $0.title == L("Saída do ditado") || $0.title == L("Aplicar ação de texto") })
+      XCTAssertFalse(self.menuElements(capsule.menu).contains { $0.title == L("Saída do ditado") || $0.title == L("Ação automática") })
       let action = try XCTUnwrap(self.menuElements(selectedText).compactMap { $0 as? UIAction }.first { $0.title == "Summary" })
       let menu = capsule.menu; keyboard.refreshFromStore(); XCTAssertTrue(capsule.menu === menu)
       self.invoke(action)
@@ -2228,8 +2241,11 @@ final class KeyboardUITests: XCTestCase {
       let automaticTranslation = TextActionDescriptor(id: "translation", revision: "4", name: "Translate dictation", kind: "translation", enabled: true, ready: true)
       state.textActions = TextActionCatalog(status: .ready, actions: [custom, automaticTranslation])
       try store.write(state, to: "state.json"); keyboard.refreshFromStore()
-      let automatic = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIMenu }.first { $0.title == L("Aplicar ação de texto") })
+      let automatic = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIMenu }.first { $0.title == L("Ação automática") })
       XCTAssertFalse(automatic.children.contains { $0.title == automaticTranslation.name })
+      XCTAssertEqual(automatic.subtitle, L("Desativada"))
+      self.invoke(try XCTUnwrap(automatic.children.first as? UIAction))
+      XCTAssertEqual(store.commands().count, commandCount, "Off must not change another editing mode")
       state.dictationMode = "action"; state.dictationActionID = automaticTranslation.id
       try store.write(state, to: "state.json"); keyboard.refreshFromStore()
       let retired = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIAction }.first { $0.title == automaticTranslation.name })
@@ -2244,11 +2260,12 @@ final class KeyboardUITests: XCTestCase {
       }
       state.dictationMode = "preserve"; state.toneAllowed = false
       try store.write(state, to: "state.json"); keyboard.refreshFromStore()
-      let tone = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIMenu }.first { $0.title == L("Tom") })
-      let formal = try XCTUnwrap(tone.children.compactMap { $0 as? UIAction }.first { $0.title == OutputStyle.formal.title })
-      XCTAssertTrue(formal.attributes.contains(.disabled))
+      let tone = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIAction }.first { $0.title == L("Tom") })
+      XCTAssertTrue(tone.attributes.contains(.disabled))
+      XCTAssertEqual(tone.subtitle, L("Manter minhas palavras"))
+      XCTAssertFalse(self.menuElements(capsule.menu).contains { $0.title == OutputStyle.formal.title })
       let previousStyle = store.outputPreferences().style
-      self.invoke(formal)
+      self.invoke(tone)
       XCTAssertEqual(store.outputPreferences().style, previousStyle)
       XCTAssertEqual(store.snapshot().dictationMode, "preserve")
       state.toneAllowed = true
@@ -2261,7 +2278,8 @@ final class KeyboardUITests: XCTestCase {
       }
       state.dictationMode = "action"; state.dictationActionID = custom.id
       try store.write(state, to: "state.json"); keyboard.refreshFromStore()
-      let turnOff = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIAction }.first { $0.title == L("Não aplicar ação automaticamente") })
+      XCTAssertEqual(self.menuElements(capsule.menu).first { $0.title == L("Ação automática") }?.subtitle, custom.name)
+      let turnOff = try XCTUnwrap(self.menuElements(capsule.menu).compactMap { $0 as? UIAction }.first { $0.title == L("Desativada") })
       XCTAssertFalse(turnOff.attributes.contains(.disabled)); self.invoke(turnOff)
       let policyCommand = try XCTUnwrap(store.commands().last?.1)
       XCTAssertEqual(policyCommand.action, "dictation_policy"); XCTAssertEqual(policyCommand.text, "clarity")
@@ -2417,7 +2435,8 @@ final class KeyboardUITests: XCTestCase {
       self.invoke(german)
       let status = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UILabel }
         .first { $0.accessibilityIdentifier == "clarify.keyboard.recording-status" })
-      let panel = try XCTUnwrap(status.superview)
+      let panel = try XCTUnwrap(self.descendants(keyboard.view).first { $0.accessibilityIdentifier == "clarify.keyboard.recording-panel" })
+      XCTAssertTrue(status.isDescendant(of: panel))
       XCTAssertFalse(panel.isHidden)
       XCTAssertEqual(status.text, L("Não foi possível salvar a preferência de saída. Tente novamente."))
       XCTAssertEqual(store.outputPreferences().language, .auto)

@@ -5,9 +5,8 @@ import { SetupStatus } from "../components/setup-status";
 
 export function HomePage({ controller }: SettingsPageProps) {
   return <>
-    <SetupStatus controller={controller} />
     <section className="home-history" aria-label={t("Histórico")}>
-      <HistoryPage controller={controller} />
+      <HistoryPage controller={controller}><SetupStatus controller={controller} /></HistoryPage>
     </section>
   </>;
 }

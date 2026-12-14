@@ -1,6 +1,32 @@
-.page-search { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 36px; color: var(--muted-foreground); transition: flex-basis 150ms var(--interaction-spring-ease); }
-.page-search[data-open] { flex-basis: 320px; }
-.page-search .page-search-trigger.button { flex-shrink: 0; padding: 8px; width: 36px; height: 36px; min-height: 36px; }
-.page-search [data-slot="input-control"] { flex: 1; min-width: 0; height: 36px; }
-.page-search [data-slot="input-control"] input { height: 34px; padding-inline: 0; line-height: 24px; font-size: 16px; }
-.page-search input::placeholder { font-size: 14px; line-height: 20px; }
+.page-search {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  color: var(--muted-foreground);
+}
+.page-search[data-open] { background: var(--card); }
+.page-search:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px var(--brand-soft); }
+.page-search .page-search-trigger.button {
+  padding: 0 10px;
+  min-height: 34px;
+  height: 34px;
+  justify-content: flex-start;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: inherit;
+  --press-scale: 1;
+}
+.page-search:not([data-open]) .page-search-trigger.button { width: 100%; }
+.page-search-trigger > span { overflow: hidden; text-overflow: ellipsis; }
+.page-search [data-slot="input-control"] { flex: 1; min-width: 0; height: 34px; background: transparent; }
+.page-search [data-slot="input-control"] input { height: 34px; padding-inline: 0 10px; line-height: 20px; font-size: 14px; }
+.page-search input::placeholder { font-size: 13px; }
+.meeting-transcript-tools .page-search { flex: 0 1 36px; }
+.meeting-transcript-tools .page-search[data-open] { flex-basis: 320px; }
+.meeting-transcript-tools .page-search-trigger > span { display: none; }

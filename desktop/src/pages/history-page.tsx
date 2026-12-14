@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { History, LoaderCircle, Monitor, SearchX, Smartphone } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { History, ShieldCheck, LoaderCircle, SearchX } from "lucide-react";
 import { t, uiLanguage } from "../i18n";
 import { calendarDay, historyDayTitle } from "../../../shared/history";
 import { Collapsible, CollapsibleTrigger } from "../components/primitives/collapsible";
 import { Button, Confirm, EmptyState } from "../components/ui";
+import { setupIssues } from "../components/setup-status";
 import { HistoryAudioActions } from "../components/history-audio-actions";
 import { HistoryComparison, HistoryDetailsPanel, HistoryEntryActions, type HistoryEntryExtension } from "../components/history-entry";
+import { WorkspaceHeader } from "../components/workspace-header";
 import { PageSearch } from "../components/page-search";
 import { HistoryCorrectionAction } from "../components/history-correction-dialog";
 import { recordingRecovery, type RecoveryRecording, getHistoryPage, type HistoryEntry } from "../settings/bridge";
 import type { SettingsPageProps } from "../settings/use-settings";
 
-export function HistoryPage({ controller, renderEntryAction }: SettingsPageProps & { renderEntryAction?: HistoryEntryExtension }) {
+export function HistoryPage({ controller, children, renderEntryAction }: SettingsPageProps & { children?: ReactNode; renderEntryAction?: HistoryEntryExtension }) {
   const { state, run } = controller;
   const [recordings, setRecordings] = useState<RecoveryRecording[]>([]);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -36,7 +38,6 @@ export function HistoryPage({ controller, renderEntryAction }: SettingsPageProps
     }
   };
   useEffect(() => { void recover("list"); }, [state.recordingRevision, state.historyState?.context, state.historyState?.revision]);
-  const headingId = useId();
   const searchScope = useRef<HTMLDivElement>(null);
   const context = state.historyState?.context || "";
   const revision = state.historyState?.revision || "";
@@ -52,7 +53,7 @@ export function HistoryPage({ controller, renderEntryAction }: SettingsPageProps
   }, [today]);
   const [loaded, setLoaded] = useState({ context: "", revision: "", query: "" });
   const [cursor, setCursor] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -121,64 +122,71 @@ export function HistoryPage({ controller, renderEntryAction }: SettingsPageProps
   }
   const historyOff = !state.historyEnabled && !state.accountState?.signedIn && !state.accountState?.managed;
   const shortcut = state.hotkeyActions?.find(item => item.id === "recording_hotkey")?.display;
-  const firstDay = days.values().next().value;
-  return <div className="history-page" ref={searchScope}>
-    <div className="history-heading">
-      <h3 className="history-date" id={headingId}>{firstDay?.label}</h3>
-      <PageSearch label={t("Buscar no histórico")} query={draft} onQueryChange={changeSearch} maxLength={200} interactionBoundary={searchScope} />
-    </div>
-    {historyOff && <p className="hint">{t("Transcript history is off.")} <Button variant="text" onClick={() => void controller.navigate("privacy")}>{t("Dados e privacidade")}</Button></p>}
+  const emptyOff = historyOff && !items.length && !query && !draft && !loading && !error && !cursor;
+  const privacy = <Button variant={emptyOff && !setupIssues(state).length ? "primary" : "text"} onClick={() => void controller.navigate("privacy")}>{t("Dados e privacidade")}</Button>;
+  return <div className="history-page">
+    <WorkspaceHeader page="history" title={t("Histórico")} onNavigate={controller.navigate}
+      actions={<PageSearch label={t("Buscar no histórico")} query={draft} onQueryChange={changeSearch} maxLength={200} interactionBoundary={searchScope} />} />
+    {children}
+    {historyOff && !emptyOff && (!loading || !!items.length) && <div className="history-privacy"><ShieldCheck size={16} aria-hidden />
+      <span>{t("Transcript history is off.")}</span>{privacy}
+    </div>}
+    {emptyOff && <EmptyState bordered scene="history" icon={ShieldCheck} title={t("Transcript history is off.")} action={privacy}>
+      {t("Turn on history to save future dictations on this computer.")}
+    </EmptyState>}
     {recoveryError && <p role="alert" className="error">{recoveryError}</p>}
     {recoveryMessage && <p role="status" className="hint">{recoveryMessage}</p>}
     {error && <p role="alert" className="error">{t(error)}</p>}
-    {items.length ? <>
-      <div className="history-days" role="group" aria-label={t("Histórico")}>
-        {[...days].map(([day, group], index) => <section className="history-day" key={day} aria-labelledby={index === 0 ? headingId : undefined}>
-          {index > 0 && <h3 className="history-date">{group.label}</h3>}
-          <div className="history-list" role="list" aria-label={group.label}>
-            {group.items.map(item => {
-              if (item.kind === "audio") {
-                const recording = item.recording;
-                return <div role="listitem" key={`audio:${recording.id}`}>
-                  <article className="history-row history-with-audio">
+    <div ref={searchScope}>
+      {items.length ? <>
+        <div className="history-days" role="group" aria-label={t("Histórico")}>
+          {[...days].map(([day, group]) => <section className="history-day" key={day}>
+            <h3 className="history-date">{group.label}</h3>
+            <div className="history-list" role="list" aria-label={group.label}>
+              {group.items.map(item => {
+                if (item.kind === "audio") {
+                  const recording = item.recording;
+                  return <div role="listitem" key={`audio:${recording.id}`}>
+                    <article className="history-row history-with-audio">
+                      <div className="history-entry-content">
+                        <div className="history-meta"><time dateTime={new Date(recording.timestamp * 1000).toISOString()}>{new Intl.DateTimeFormat(uiLanguage, { timeStyle: "short" }).format(recording.timestamp * 1000)}</time><span className="history-device">Desktop</span></div>
+                        <div className="history-summary"><span className="history-text history-audio-summary">{t(recording.status === "processing" ? "Processando áudio…" : recording.status === "complete" ? "Áudio salvo" : "Áudio não processado")}</span></div>
+                        <div className="history-row-tools"><HistoryAudioActions recording={recording} busy={recoveryBusy} onRetry={() => void recover("reprocess", recording.id)} onUndo={() => {}} onDelete={() => setDeletingRecording(recording.id)} /></div>
+                      </div>
+                    </article>
+                  </div>;
+                }
+                const entry = item.entry;
+
+                const request = generation.current, scope = Object.freeze({ context, revision }), expected = current.current;
+                const isCurrent = () => active(request, expected);
+                return <div role="listitem" key={`${context}:${revision}:${query}:${entry.id}`}>
+                  <Collapsible className={entry.recording ? "history-row history-with-audio" : "history-row"} render={<article />} open={expanded === entry.id} onOpenChange={open => setExpanded(open ? entry.id : null)}>
                     <div className="history-entry-content">
-                      <div className="history-meta"><time dateTime={new Date(recording.timestamp * 1000).toISOString()}>{new Intl.DateTimeFormat(uiLanguage, { timeStyle: "short" }).format(recording.timestamp * 1000)}</time><span className="history-device"><Monitor size={12} aria-hidden="true" /> Desktop</span></div>
-                      <div className="history-summary"><span className="history-text history-audio-summary">{t(recording.status === "processing" ? "Processando áudio…" : recording.status === "complete" ? "Áudio salvo" : "Áudio não processado")}</span></div>
-                      <div className="history-row-tools"><HistoryAudioActions recording={recording} busy={recoveryBusy} onRetry={() => void recover("reprocess", recording.id)} onUndo={() => {}} onDelete={() => setDeletingRecording(recording.id)} /></div>
+                      <div className="history-meta">
+                        <time dateTime={new Date(entry.timestamp * 1000).toISOString()}>
+                          {new Intl.DateTimeFormat(uiLanguage, { timeStyle: "short" }).format(entry.timestamp * 1000)}
+                        </time>
+                        <span className="history-device">{entry.sourceDevice === "mobile" ? "Mobile" : "Desktop"}</span>
+                      </div>
+                      <CollapsibleTrigger className="history-summary" aria-describedby={`history-preview-${entry.id}`} aria-label={t(expanded === entry.id ? "Fechar textos" : "Abrir textos")}><span id={`history-preview-${entry.id}`} className="history-text">{entry.text || t("Sem texto")}</span></CollapsibleTrigger>
+                      <HistoryEntryActions entry={entry} scope={scope} isCurrent={isCurrent} onDelete={() => setDeletion({ id: entry.id, context })} busy={recoveryBusy} onRetry={() => { if (entry.recording) void recover("reprocess", entry.recording.id); }} onUndo={() => { if (entry.recording) void recover("undo", entry.recording.id); }} />
+                      <HistoryDetailsPanel>
+                        <HistoryComparison entry={entry} scope={scope} isCurrent={isCurrent} />
+                        <div className="history-detail-footer">{renderEntryAction ? renderEntryAction(entry, scope) : <HistoryCorrectionAction entry={entry} scope={scope} controller={controller} />}</div>
+                      </HistoryDetailsPanel>
                     </div>
-                  </article>
-                </div>;
-              }
-              const entry = item.entry;
-              const Device = entry.sourceDevice === "mobile" ? Smartphone : Monitor;
-              const request = generation.current, scope = Object.freeze({ context, revision }), expected = current.current;
-              const isCurrent = () => active(request, expected);
-              return <div role="listitem" key={`${context}:${revision}:${query}:${entry.id}`}>
-                <Collapsible className={entry.recording ? "history-row history-with-audio" : "history-row"} render={<article />} open={expanded === entry.id} onOpenChange={open => setExpanded(open ? entry.id : null)}>
-                  <div className="history-entry-content">
-                    <div className="history-meta">
-                      <time dateTime={new Date(entry.timestamp * 1000).toISOString()}>
-                        {new Intl.DateTimeFormat(uiLanguage, { timeStyle: "short" }).format(entry.timestamp * 1000)}
-                      </time>
-                      <span className="history-device"><Device size={12} aria-hidden="true" /> {entry.sourceDevice === "mobile" ? "Mobile" : "Desktop"}</span>
-                    </div>
-                    <CollapsibleTrigger className="history-summary" aria-describedby={`history-preview-${entry.id}`} aria-label={t(expanded === entry.id ? "Fechar textos" : "Abrir textos")}><span id={`history-preview-${entry.id}`} className="history-text">{entry.text || t("Sem texto")}</span></CollapsibleTrigger>
-                    <HistoryEntryActions entry={entry} scope={scope} isCurrent={isCurrent} onDelete={() => setDeletion({ id: entry.id, context })} busy={recoveryBusy} onRetry={() => { if (entry.recording) void recover("reprocess", entry.recording.id); }} onUndo={() => { if (entry.recording) void recover("undo", entry.recording.id); }} />
-                    <HistoryDetailsPanel>
-                      <HistoryComparison entry={entry} scope={scope} isCurrent={isCurrent} />
-                      <div className="history-detail-footer">{renderEntryAction ? renderEntryAction(entry, scope) : <HistoryCorrectionAction entry={entry} scope={scope} controller={controller} />}</div>
-                    </HistoryDetailsPanel>
-                  </div>
-              </Collapsible></div>;
-            })}
-          </div>
-        </section>)}
-      </div>
-    </> : !loading && !cursor && !error && (!!query || !historyOff) && <EmptyState bordered icon={query ? SearchX : History}>{query ? t("Nenhum resultado encontrado.") : <span>{t("Nenhuma transcrição ainda.")} {shortcut && !state.recordingSetup?.message && t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut })}</span>}</EmptyState>}
-    {cursor && <div className="history-pagination"><Button loading={loading} onClick={() => void load(cursor)}>{t(query ? "Continuar busca" : "Carregar mais")}</Button></div>}
-    {query && cursor && <p role="status" className="hint">{t("Ainda há registros para pesquisar.")}</p>}
-    {error && <Button onClick={() => void load(cursor)}>{t("Tentar novamente")}</Button>}
-    {loading && !entries.length && <div className="empty-state" data-bordered="" role="status" aria-label={t("Carregando…")}><LoaderCircle size={22} className="spin" aria-hidden="true" /></div>}
+                </Collapsible></div>;
+              })}
+            </div>
+          </section>)}
+        </div>
+      </> : !loading && !cursor && !error && (!!query || !historyOff) && <EmptyState bordered scene={query ? undefined : "history"} icon={query ? SearchX : History}>{query ? t("Nenhum resultado encontrado.") : <span>{t("Nenhuma transcrição ainda.")} {shortcut && !state.recordingSetup?.message && t("Use {shortcut} para ditar em qualquer app. O texto aparece onde está o cursor.", { shortcut })}</span>}</EmptyState>}
+      {cursor && <div className="history-pagination"><Button loading={loading} onClick={() => void load(cursor)}>{t(query ? "Continuar busca" : "Carregar mais")}</Button></div>}
+      {query && cursor && <p role="status" className="hint">{t("Ainda há registros para pesquisar.")}</p>}
+      {error && <Button onClick={() => void load(cursor)}>{t("Tentar novamente")}</Button>}
+      {loading && !entries.length && <div className="empty-state" data-bordered="" role="status" aria-label={t("Carregando…")}><LoaderCircle size={22} className="spin" aria-hidden="true" /></div>}
+    </div>
     <Confirm open={deletion !== null && deletion.context === context} onOpenChange={open => { if (!open && !deletionPending.current) setDeletion(null); }}
       title={t("Excluir transcrição")}
       description={t(state.accountState?.signedIn

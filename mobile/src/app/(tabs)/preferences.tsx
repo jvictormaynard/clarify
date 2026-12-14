@@ -1,47 +1,42 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { ScrollView } from 'react-native';
-import Core from '../../../modules/clarify-core';
-import { Section, NavigationRow, ScreenHeader, TextButton, ToggleRow, ui, usePalette } from '../../components/ui';
-import { report, useClarify } from '../../state/clarify';
+import { router } from 'expo-router';
+import { ScrollView, Text, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
+import { Group, IconButton, NavigationRow, PressableScale, ScreenHeader, radius, space, type, ui, useLargeText, usePalette } from '../../components/ui';
+import { useClarify } from '../../state/clarify';
 import { destinationLabel } from '../../processing';
 import { t } from '../../i18n';
 
 export default function Preferences() {
   const c = usePalette();
-  const { account } = useClarify();
-  const [autocorrect, setAutocorrect] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    Core.getKeyboardAutocorrectEnabled().then(value => {
-      if (active) { setAutocorrect(value); setLoaded(true); }
-    }).catch(report);
-    return () => { active = false; };
-  }, []));
-  async function changeAutocorrect(value: boolean) {
-    if (saving) return;
-    setSaving(true);
-    try { await Core.setKeyboardAutocorrectEnabled(value); setAutocorrect(value); }
-    catch (error) { report(error); }
-    finally { setSaving(false); }
-  }
+  const large = useLargeText();
+  // At accessibility sizes, the row's own padding supplies the page inset.
+  const groupStyle = large ? { marginHorizontal: -space.sm } : undefined;
+  const { account, state } = useClarify();
+  const email = account?.signedIn ? account.email : '';
+  const identity = email || t('Entrar ou criar conta');
   return <ScrollView testID="app.preferences" style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={ui.content} contentInsetAdjustmentBehavior="automatic">
-    <ScreenHeader title={t('Ajustes')} action={<TextButton onPress={() => router.back()}>{t('Fechar')}</TextButton>} />
-    <Section title={t('Conta e processamento')}>
-      <NavigationRow testID="settings.account" title={t('Conta')} detail={account?.signedIn ? account.email : t('Entrar ou criar conta')} icon="person.crop.circle" onPress={() => router.push('/account')} />
-      <NavigationRow testID="settings.processing" title={t(account?.mode === 'computer' ? 'Meu computador' : 'Processamento')} detail={t(destinationLabel(account))} icon="desktopcomputer" onPress={() => router.push('/processing')} />
-    </Section>
-    <Section title={t('Ditado e teclado')}>
-      <NavigationRow testID="settings.output" title={t('Estilo do ditado')} detail={t('Edição, tom e idioma de saída')} icon="textformat" onPress={() => router.push('/output')} />
-      <NavigationRow testID="settings.microphone" title={t('Microfone e teclado')} icon="keyboard" onPress={() => router.push('/microphone')} />
-      <ToggleRow testID="settings.autocorrect" icon="textformat.abc" title={t('Correção automática')} detail={t('Mostra sugestões e corrige palavras ao digitar no teclado Clarify.')}
-        value={autocorrect} disabled={!loaded || saving} onValueChange={value => void changeAutocorrect(value)} />
-    </Section>
-    <Section title={t('Privacidade e ajuda')}>
+    <ScreenHeader title={t('Ajustes')} action={<IconButton icon="xmark" filled label={t('Fechar')} onPress={() => router.back()} />} />
+    <PressableScale testID="settings.account" accessibilityRole="button" accessibilityLabel={`${t('Conta')}, ${identity}`}
+      onPress={() => router.push('/account')} style={[ui.row, { paddingVertical: space.xs }]}>
+      {!large && <View style={{ width: 56, height: 56, borderRadius: radius.round, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+        {email ? <Text style={[type.title, { color: c.text }]} allowFontScaling={false}>{Array.from(email)[0]?.toUpperCase()}</Text>
+          : <SymbolView name="person.fill" size={24} tintColor={c.muted} accessible={false} />}
+      </View>}
+      <View style={{ flex: 1, gap: space.xxs }}>
+        <Text style={[type.headline, { color: c.text }]}>{t('Conta')}</Text>
+        <Text style={[type.callout, { color: c.muted }]}>{identity}</Text>
+      </View>
+      <SymbolView name="chevron.right" size={13} weight="semibold" tintColor={c.muted} accessible={false} />
+    </PressableScale>
+    <Group style={groupStyle}>
+      <NavigationRow testID="settings.processing" title={t(account?.mode === 'computer' ? 'Meu computador' : 'Processamento')}
+        detail={t(destinationLabel(account))} icon="desktopcomputer" onPress={() => router.push('/processing')} />
+      <NavigationRow testID="settings.microphone" title={t('Microfone e teclado')} detail={t(state.sessionActive ? 'Microfone ativo' : 'Microfone desativado')}
+        icon="keyboard" onPress={() => router.push('/microphone')} />
+    </Group>
+    <Group style={groupStyle}>
       <NavigationRow testID="settings.privacy" title={t('Histórico e privacidade')} icon="lock.shield" onPress={() => router.push('/privacy')} />
       <NavigationRow testID="settings.guide" title={t('Como usar')} icon="questionmark.circle" onPress={() => router.push('/guide')} />
-    </Section>
+    </Group>
   </ScrollView>;
 }

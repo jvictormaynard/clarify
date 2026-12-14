@@ -7,7 +7,7 @@ import { SymbolView } from 'expo-symbols';
 import Core from '../../modules/clarify-core';
 import { PressToTalk, type RecordingAction } from '../press-to-talk';
 import { report, useClarify } from '../state/clarify';
-import { motion, type, usePalette, useReducedMotion } from './ui';
+import { motion, size, space, type, usePalette, useReducedMotion } from './ui';
 
 export function RecordButton() {
   const { state } = useClarify();
@@ -65,7 +65,7 @@ export function RecordButton() {
   const reduced = useReducedMotion();
   const animation = useSharedValue(0);
   useEffect(() => {
-    animation.set(withTiming(hint ? 1 : 0, { duration: motion.state, easing: motion.easeOut }));
+    animation.set(withTiming(hint ? 1 : 0, { duration: hint ? motion.press : motion.release, easing: motion.easeOut }));
   }, [hint, animation]);
   // Reduce Motion keeps the chevron fade and removes the microphone movement.
   const travel = reduced ? 0 : 1;
@@ -73,31 +73,35 @@ export function RecordButton() {
   const mic = useAnimatedStyle(() => ({ transform: [{ translateY: animation.get() * 9 * travel }, { scale: 1 - animation.get() * 0.22 * travel }] }));
   const locked = state.phase === 'locked' || localLocked;
   const busy = ['transcribing', 'rewriting'].includes(state.phase);
+  const capturing = ['recording', 'locked'].includes(state.phase);
   return <View style={styles.wrap}>
-    <View {...gesture?.panHandlers} accessible accessibilityRole="button" accessibilityLabel={locked ? t("Finalizar gravação") : t("Gravar")}
-      accessibilityState={{ disabled: !state.sessionActive || busy }} accessibilityHint={t("Segure para falar. Deslize para cima para travar.")}
-      accessibilityActions={[{ name: 'activate', label: t("Gravar ou finalizar") }]} onAccessibilityAction={accessibleRecord}
-      style={[styles.button, { backgroundColor: c.text, opacity: state.sessionActive && !busy ? 1 : 0.35 }]}>
-      <Animated.View pointerEvents="none" style={[styles.tips, tips]}>
-        {[0, 1].map((i) => <View key={i} style={[styles.chevron, { borderColor: c.background }]} />)}
-      </Animated.View>
-      {locked ? <SymbolView name="paperplane.fill" size={30} tintColor={c.background} pointerEvents="none" /> :
-        <Animated.View pointerEvents="none" style={[styles.micDrawing, mic]}>
-          <View style={[styles.capsule, { backgroundColor: c.background }]} /><View style={[styles.arc, { borderColor: c.background }]} /><View style={[styles.stem, { backgroundColor: c.background }]} />
-        </Animated.View>}
+    <View style={[styles.ring, { borderColor: capturing ? c.brand : c.line }]}>
+      <View {...gesture?.panHandlers} accessible accessibilityRole="button" accessibilityLabel={locked ? t("Finalizar gravação") : t("Gravar")}
+        accessibilityState={{ disabled: !state.sessionActive || busy }} accessibilityHint={t("Segure para falar. Deslize para cima para travar.")}
+        accessibilityActions={[{ name: 'activate', label: t("Gravar ou finalizar") }]} onAccessibilityAction={accessibleRecord}
+        style={[styles.button, { backgroundColor: c.text, opacity: state.sessionActive && !busy ? 1 : 0.35 }]}>
+        <Animated.View pointerEvents="none" style={[styles.tips, tips]}>
+          {[0, 1].map((i) => <View key={i} style={[styles.chevron, { borderColor: c.background }]} />)}
+        </Animated.View>
+        {locked ? <SymbolView name="paperplane.fill" size={30} tintColor={c.background} pointerEvents="none" /> :
+          <Animated.View pointerEvents="none" style={[styles.micDrawing, mic]}>
+            <View style={[styles.capsule, { backgroundColor: c.background }]} /><View style={[styles.arc, { borderColor: c.background }]} /><View style={[styles.stem, { backgroundColor: c.background }]} />
+          </Animated.View>}
+      </View>
     </View>
-    {['recording', 'locked'].includes(state.phase) && !!state.livePartial && <Text
+    {capturing && !!state.livePartial && <View style={{ paddingHorizontal: space.md }}><Text
       accessibilityLabel={`${t("Transcrição ao vivo")}: ${state.livePartial}`}
-      numberOfLines={3} style={[type.callout, { color: c.text, maxWidth: 320, paddingHorizontal: 16 }]}>
+      numberOfLines={3} style={[type.callout, { color: c.text, maxWidth: 320 }]}>
       {state.livePartial}
-    </Text>}
+    </Text></View>}
     {['recording', 'locked', 'transcribing', 'rewriting'].includes(state.phase) && <Pressable accessibilityRole="button" hitSlop={10} onPress={() => {
       operation.current = latest.current.operationID ?? operation.current;
       control.current?.reset(); send('cancel');
-    }}><Text style={[type.callout, { color: c.muted, fontWeight: '600', padding: 8 }]}>{t("Cancelar")}</Text></Pressable>}
+    }} style={{ minHeight: size.touch, justifyContent: 'center', paddingHorizontal: space.sm }}><Text style={[type.callout, { color: c.muted, fontWeight: '600' }]}>{t("Cancelar")}</Text></Pressable>}
   </View>;
 }
 const styles = StyleSheet.create({
+  ring: { borderWidth: 2, borderRadius: 56, padding: space.xxs },
   wrap: { alignItems: 'center', gap: 4 }, button: { width: 88, height: 88, borderRadius: 44, alignItems: 'center', justifyContent: 'center' },
   tips: { position: 'absolute', top: 13, gap: 1, alignItems: 'center' }, chevron: { width: 9, height: 9, borderTopWidth: 1.5, borderLeftWidth: 1.5, transform: [{ rotate: '45deg' }] },
   micDrawing: { width: 32, height: 42, alignItems: 'center' }, capsule: { width: 14, height: 27, borderRadius: 8 },
