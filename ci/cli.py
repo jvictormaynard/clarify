@@ -11,7 +11,7 @@ import sys
 import time
 
 from ci import evidence, impact
-from ci.tasks import JOBS, ROOT, commands
+from ci.tasks import CHECKS, JOBS, ROOT, commands
 from scripts.run_tests import isolated_environment
 
 TEMP_PATH = "{validation-temp}"
@@ -88,10 +88,8 @@ def build_plan(repo, base="origin/main", full=False, quick=False):
 
         checks.extend(quick_checks(repo, paths, jobs))
     else:
-        checks.extend(commands("policy", repo))
-        checks.extend(
-            check for job in JOBS if job in jobs for check in commands(job, repo)
-        )
+        selected = (*CHECKS, *(job for job in JOBS if job in jobs))
+        checks.extend(check for job in selected for check in commands(job, repo))
     for platform in ("Windows" if os.name != "nt" else "Linux",):
         if not quick and jobs & {"python", "qt"}:
             checks.append(
@@ -111,7 +109,7 @@ def build_plan(repo, base="origin/main", full=False, quick=False):
         "paths": sorted(paths),
         "full": full,
         "mode": "quick" if quick else ("full" if full else "affected"),
-        "ci_required": ["policy", *sorted(jobs)],
+        "ci_required": [*CHECKS, *sorted(jobs)],
         "reasons": impact.explain(paths, jobs, repo),
         "components": {job: job in jobs for job in JOBS},
         "checks": checks,
@@ -334,7 +332,7 @@ def main(arguments=None):
     mode.add_argument("--github-plan", action="store_true")
     mode.add_argument("--check-results", action="store_true")
     mode.add_argument("--emit-proof", metavar="PATH")
-    mode.add_argument("--task", choices=("policy", *JOBS))
+    mode.add_argument("--task", choices=(*CHECKS, *JOBS))
     mode.add_argument("--list-tasks", action="store_true")
     mode.add_argument(
         "--quick",

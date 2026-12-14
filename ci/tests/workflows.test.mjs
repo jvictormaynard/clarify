@@ -57,7 +57,8 @@ test('component locks match their declarations and keep runtime inputs inside th
 });
 
 test('every selected task has a job and a mandatory terminal result', () => {
-  const jobs = tasks.filter(task => task !== 'policy');
+  const small = ['policy', 'static', 'settings_unit'];
+  const jobs = tasks.filter(task => !small.includes(task));
   assert.deepEqual(Object.keys(ci.jobs), ['plan', 'policy', ...jobs, 'required'].sort((a,b) => Object.keys(ci.jobs).indexOf(a)-Object.keys(ci.jobs).indexOf(b)));
   assert.deepEqual(new Set(ci.jobs.required.needs), new Set(['plan', 'policy', ...jobs]));
   assert.equal(ci.jobs.required.name, 'CI required');
@@ -99,9 +100,18 @@ test('every sharded job runs all of its shards', () => {
   }
 });
 
-test('Settings unit tests need neither Qt nor a browser', () => {
-  assert.ok(ci.jobs.settings_unit.steps.some(step => step.run === 'python scripts/ci.py --task settings_unit'));
-  assert.ok(!ci.jobs.settings_unit.steps.some(step => /playwright|python-env|settings-build/.test(step.uses || step.run || '')));
+test('one job runs every small check and lists all failures', () => {
+  const checks = ci.jobs.policy.steps.filter(step => step.run?.startsWith('python scripts/ci.py --task'));
+  assert.deepEqual(checks.map(step => step.run.split(' ').at(-1)), ['policy', 'static', 'settings_unit']);
+  const audits = workflows.get('dependency-audit.yml').jobs.javascript.steps.filter(step => step.run?.includes('javascript_dependency_audit.py'));
+  assert.deepEqual(audits.map(step => step.run.split(' ').at(-1)), ['ci', 'desktop', 'mobile']);
+  for (const [first, ...rest] of [checks, audits]) {
+    assert.equal(first.if, undefined);
+    for (const step of rest) assert.equal(step.if, '$' + '{{ !cancelled() }}');
+  }
+});
+
+test('Browser lanes do not build the native package', () => {
   const step = ci.jobs.settings_browser.steps.find(step => step.uses === './.github/actions/settings-build');
   assert.equal(step.with.native, 'false');
   const browser = ci.jobs.settings_browser;

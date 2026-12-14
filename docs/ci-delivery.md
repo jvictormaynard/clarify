@@ -98,11 +98,11 @@ Component runners own collection and assertions.
 
 | Task | Checks |
 | --- | --- |
-| `policy` | Always required: skills, parsed workflow contracts and Python policies |
+| `policy` | Skills, parsed workflow contracts and Python policies |
 | `static` | Ruff lint and format for maintained Python, targeted mypy, compilation |
+| `settings_unit` | UI design policy, shared-color synchronization, types and headless units; no controller or browser |
 | `python` | Unit, contract and integration suites; two shards on Linux and Windows |
 | `qt` | Qt/QML, DPI and retained GUI compatibility on both platforms; Windows contracts on Windows |
-| `settings_unit` | UI design policy, shared-color synchronization, types and headless units; no controller or browser |
 | `settings_browser` | Production build and boot, browser behavior, isolated Python bridge; three shards |
 | `desktop_shell` | Windows Electron host tests, actual package build and native smoke with isolated Python fixture |
 | `package` | Electron shell, inventory, Windows EXE, embedded payload, startup, update recovery |
@@ -111,6 +111,10 @@ Component runners own collection and assertions.
 | `mobile` | Types, lint, contracts, locale synchronization, iOS JavaScript bundle |
 | `ios` | Swift library, keyboard simulator, installed keyboard typing/activation, containing-app UI, unsigned app/extension build |
 | `audit` | Locked Python and JavaScript dependency audits |
+
+The job `Repository and delivery policy` runs `policy`, `static` and `settings_unit`
+for every change. Each group runs after a failure in another one, so one run lists
+every failure.
 
 The full standard set includes every task except `installer`. An affected
 installer change requires that task on its PR. Required native Windows and iOS

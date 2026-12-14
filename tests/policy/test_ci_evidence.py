@@ -516,10 +516,10 @@ class EvidenceTests(unittest.TestCase):
             "GITHUB_RUN_ID": "20",
             "GITHUB_RUN_ATTEMPT": "1",
         }
-        selected = {"python", "static"}
+        selected = {"python", "qt"}
         needs = copy.deepcopy(self.needs)
         needs["plan"]["outputs"].update(
-            {j: str(j == "static").lower() for j in JOBS},
+            {j: str(j == "qt").lower() for j in JOBS},
             reuse=json.dumps(
                 {
                     "run_id": 10,
@@ -530,7 +530,7 @@ class EvidenceTests(unittest.TestCase):
             ),
         )
         needs.update(
-            {j: {"result": "success" if j == "static" else "skipped"} for j in JOBS}
+            {j: {"result": "success" if j == "qt" else "skipped"} for j in JOBS}
         )
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -543,6 +543,6 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(receipt["schema"], 2)
             self.assertEqual(set(receipt["coverage"]), selected)
             self.assertEqual(receipt["reused"], ["python"])
-            needs["static"]["result"] = "failure"
+            needs["qt"]["result"] = "failure"
             with self.assertRaises(ValueError):
                 evidence.emit(Path("."), env, {"before": self.base}, needs, destination)

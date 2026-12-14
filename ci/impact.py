@@ -185,16 +185,16 @@ def path_components(path: str) -> set[str]:
         return set()
     if path.startswith(".agents/"):
         # Agent guidance ships in no product. The policy job always checks skills,
-        # links and the release preflight; scripts still need lint and types.
-        return {"static"} if path.endswith(".py") else set()
+        # links, scripts and the release preflight.
+        return set()
     if path in POLICY_TOOLS:
-        return {"static"}
+        return set()
     if path.startswith(("desktop/unit-tests/", "desktop/test-support/")) or path in {
         "desktop/bunfig.toml",
         "desktop/tsconfig.unit.json",
         "desktop/scripts/test-unit.mjs",
     }:
-        return {"settings_unit"}
+        return set()
     if path.startswith(
         (".github/actions/ios-env/", ".github/actions/ios-fixture-toolchain/")
     ):
@@ -357,10 +357,8 @@ def select_jobs(paths, repo=None):
             return set(JOBS)
         old = path_components(path)
         mapping = {
-            "desktop": {"static", "python", "qt"},
-            "settings": {"settings_unit", "settings_browser"},
-            "static": {"static"},
-            "settings_unit": {"settings_unit"},
+            "desktop": {"python", "qt"},
+            "settings": {"settings_browser"},
             **{
                 name: {name}
                 for name in (
@@ -376,8 +374,6 @@ def select_jobs(paths, repo=None):
         }
         for component in old:
             selected.update(mapping[component])
-        if path.startswith("tests/policy/"):
-            selected.add("static")
         if dependency_input(path):
             selected.add("audit")
     if "installer" in selected:

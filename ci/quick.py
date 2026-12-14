@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 
+from ci.impact import documentation
 from ci.tasks import commands
 
 
@@ -130,7 +131,7 @@ def checks(repo, paths, jobs):
         packages("ci")
         run("workflow-contracts", ["node", "--test", "ci/tests/workflows.test.mjs"])
 
-    if "settings_unit" in jobs and any(p.startswith("desktop/") for p in paths):
+    if any(p.startswith("desktop/") and not documentation(p) for p in paths):
         packages("desktop")
         result.extend(commands("settings_unit", repo))
     if "desktop_shell" in jobs and any(

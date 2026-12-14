@@ -9,11 +9,11 @@ from pathlib import Path
 import shutil
 import sys
 
+# One job runs these small checks for every change and lists all failures.
+CHECKS = ("policy", "static", "settings_unit")
 JOBS = (
-    "static",
     "python",
     "qt",
-    "settings_unit",
     "settings_browser",
     "desktop_shell",
     "package",
@@ -31,13 +31,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def release_jobs(component: str) -> set[str]:
-    """Return full release coverage; policy is a separate mandatory gate."""
+    """Return full release coverage; the small checks are a separate mandatory gate."""
     if component == "desktop":
         return {
-            "static",
             "python",
             "qt",
-            "settings_unit",
             "settings_browser",
             "desktop_shell",
             "package",

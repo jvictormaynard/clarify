@@ -15,8 +15,8 @@ from ci.tasks import JOBS, commands
 class DeliveryPolicyTests(unittest.TestCase):
     def test_dependency_closure(self):
         cases = {
-            "desktop/src/pages/history-page.tsx": {"settings_unit", "settings_browser"},
-            "desktop/src/styles/pages.css": {"settings_unit", "settings_browser"},
+            "desktop/src/pages/history-page.tsx": {"settings_browser"},
+            "desktop/src/styles/pages.css": {"settings_browser"},
             "requirements-lock-linux.txt": {
                 "python",
                 "qt",
@@ -24,11 +24,10 @@ class DeliveryPolicyTests(unittest.TestCase):
                 "audit",
                 "server",
             },
-            "desktop/src/app.tsx": {"settings_unit", "settings_browser"},
+            "desktop/src/app.tsx": {"settings_browser"},
             "clarify_account.py": {
                 "python",
                 "qt",
-                "settings_unit",
                 "settings_browser",
                 "server",
             },
@@ -59,7 +58,6 @@ class DeliveryPolicyTests(unittest.TestCase):
             "workflow_provider.py": {
                 "python",
                 "qt",
-                "settings_unit",
                 "settings_browser",
                 "desktop_shell",
                 "package",
@@ -76,10 +74,10 @@ class DeliveryPolicyTests(unittest.TestCase):
         )
 
     def test_electron_selection_keeps_independent_lanes_out(self):
-        renderer = {"settings_unit", "settings_browser", "desktop_shell"}
+        renderer = {"settings_browser", "desktop_shell"}
         cases = {
-            "desktop/src/pages/history-page.tsx": {"settings_unit", "settings_browser"},
-            "desktop/src/styles/pages.css": {"settings_unit", "settings_browser"},
+            "desktop/src/pages/history-page.tsx": {"settings_browser"},
+            "desktop/src/styles/pages.css": {"settings_browser"},
             "desktop/src/WorkflowPill.tsx": renderer,
             "desktop/public/icon.svg": renderer,
             "desktop/electron/main.cjs": {"desktop_shell"},
@@ -88,7 +86,6 @@ class DeliveryPolicyTests(unittest.TestCase):
             "desktop/scripts/test-electron.mjs": {"desktop_shell"},
             "desktop/scripts/run-electron-smoke.mjs": {"desktop_shell"},
             "clarify/desktop/qml_electron.py": {
-                "static",
                 "python",
                 "qt",
                 "desktop_shell",
@@ -142,9 +139,7 @@ class DeliveryPolicyTests(unittest.TestCase):
     def test_documentation_has_only_mandatory_policy(self):
         for path in ("README.md", "mobile/README.md", "docs/release.md", "AGENTS.md"):
             self.assertEqual(impact.select_jobs([path]), set())
-        self.assertEqual(
-            impact.select_jobs(["tests/policy/test_repository.py"]), {"static"}
-        )
+        self.assertEqual(impact.select_jobs(["tests/policy/test_repository.py"]), set())
 
     def test_agent_guidance_selects_no_product_jobs(self):
         for path in (
@@ -157,7 +152,7 @@ class DeliveryPolicyTests(unittest.TestCase):
                 self.assertEqual(impact.select_jobs([path]), set())
         self.assertEqual(
             impact.select_jobs([".agents/skills/example/scripts/check.py"]),
-            {"static"},
+            set(),
         )
 
     def test_unknown_control_invalid_and_linked_inputs_select_every_job(self):
@@ -241,10 +236,10 @@ class DeliveryPolicyTests(unittest.TestCase):
             "scripts/app_store_handoff.py",
         ):
             with self.subTest(path=path):
-                self.assertEqual(impact.select_jobs([path]), {"static"})
+                self.assertEqual(impact.select_jobs([path]), set())
         self.assertEqual(
             impact.select_jobs(["desktop/unit-tests/settings-state.test.ts"]),
-            {"settings_unit"},
+            set(),
         )
         self.assertEqual(impact.select_jobs(["new-unclassified-tool.sh"]), set(JOBS))
         self.assertEqual(
@@ -468,10 +463,8 @@ class NativeCatalogSelectionTests(unittest.TestCase):
         self.assertEqual(
             self.select(head),
             {
-                "static",
                 "python",
                 "qt",
-                "settings_unit",
                 "settings_browser",
                 "desktop_shell",
                 "package",

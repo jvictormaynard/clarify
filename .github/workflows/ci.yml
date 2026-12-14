@@ -30,10 +30,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       reuse: ${{ steps.plan.outputs.reuse }}
-      static: ${{ steps.plan.outputs.static }}
       python: ${{ steps.plan.outputs.python }}
       qt: ${{ steps.plan.outputs.qt }}
-      settings_unit: ${{ steps.plan.outputs.settings_unit }}
       settings_browser: ${{ steps.plan.outputs.settings_browser }}
       desktop_shell: ${{ steps.plan.outputs.desktop_shell }}
       package: ${{ steps.plan.outputs.package }}
@@ -74,24 +72,19 @@ jobs:
         with:
           node-version: 22.21.1
           cache: npm
-          cache-dependency-path: ci/package-lock.json
+          cache-dependency-path: |
+            ci/package-lock.json
+            desktop/package-lock.json
       - run: npm ci --ignore-scripts --no-fund
         working-directory: ci
+      - run: npm ci --no-fund
+        working-directory: desktop
+      # Each group runs after a failure, so one run lists every failure.
       - run: python scripts/ci.py --task policy
-  static:
-    name: Python lint, format and types
-    needs: plan
-    if: needs.plan.outputs.static == 'true'
-    runs-on: ${{ needs.plan.outputs.linux }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/python-env
-        with:
-          platform: linux
-      - run: python scripts/ci.py --task static
+      - if: ${{ !cancelled() }}
+        run: python scripts/ci.py --task static
+      - if: ${{ !cancelled() }}
+        run: python scripts/ci.py --task settings_unit
   python:
     name: python (${{ matrix.platform }} ${{ matrix.shard }})
     needs: plan
@@ -165,24 +158,6 @@ jobs:
             ${{ runner.temp }}/qt-artifacts/
           if-no-files-found: error
           retention-days: 14
-  settings_unit:
-    name: Settings unit tests
-    needs: plan
-    if: needs.plan.outputs.settings_unit == 'true'
-    runs-on: ${{ needs.plan.outputs.linux }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 22.21.1
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      - run: npm ci --no-fund
-        working-directory: desktop
-      - run: python scripts/ci.py --task settings_unit
   settings_browser:
     name: Settings browser, bridge and production boot (${{ matrix.platform }} ${{ matrix.shard }})
     needs: plan
@@ -439,7 +414,7 @@ jobs:
       actions: read
       pull-requests: read
     if: always()
-    needs: [plan, policy, static, python, qt, settings_unit, settings_browser, desktop_shell, package, installer, server, mobile, ios, audit]
+    needs: [plan, policy, python, qt, settings_browser, desktop_shell, package, installer, server, mobile, ios, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
