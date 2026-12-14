@@ -157,6 +157,80 @@ class ChatGPTSettingsTests(unittest.TestCase):
             self.app.processEvents()
             time.sleep(0.01)
 
+    def test_session_refresh_keeps_meeting_assistant_model_and_speed(self):
+        repository = self.install_fake_provider()
+        scope = "meeting_assistant"
+        self.settings.selectWorkflow(scope)
+        self.assertTrue(self.settings.savePreference("setRouteProviderId", ["chatgpt"]))
+        self.command("sign_in")
+        self.wait_idle()
+        self.wait_models()
+        self.assertTrue(self.settings.savePreference("setRouteModelId", ["personal-a"]))
+        speed_args = [
+            scope,
+            "personal-a",
+            "ultrafast",
+            "personal",
+            self.settings.chatgptTextCatalog["generation"],
+        ]
+        self.assertTrue(self.settings.savePreference("setRouteServiceTier", speed_args))
+        saved = repository.load().workflow(scope)
+        self.assertEqual(
+            (saved.model_id, saved.service_tier, saved.account_id),
+            ("personal-a", "ultrafast", "personal"),
+        )
+
+        # A token refresh in another session can advance the generation.
+        self.session.state["generation"] += 1
+        self.assertEqual(self.settings.chatgptTextCatalog, {})
+        self.assertEqual(repository.load().workflow(scope), saved)
+        self.assertTrue(self.settings.loadRouteModels())
+        self.wait_models()
+        self.assertEqual(self.settings.routeModelId, "personal-a")
+        self.assertEqual(self.settings.routeServiceTier, "ultrafast")
+        self.assertFalse(
+            self.settings.savePreference("setRouteServiceTier", speed_args)
+        )
+
+        self.session.state["planEnabled"] = False
+        self.assertEqual(self.settings.chatgptTextCatalog, {})
+        self.assertEqual(self.settings.routeModelStatus, "not_configured")
+        revoked = repository.load().workflow(scope)
+        self.assertEqual(
+            (revoked.model_id, revoked.service_tier, revoked.account_id), ("", "", "")
+        )
+
+    def test_failed_session_read_keeps_models_until_access_changes(self):
+        repository = self.install_fake_provider()
+        self.settings.selectWorkflow("rewrite")
+        self.settings.savePreference("setRouteProviderId", ["chatgpt"])
+        self.command("sign_in")
+        self.wait_idle()
+        self.wait_models()
+        self.assertTrue(self.settings.savePreference("setRouteModelId", ["personal-a"]))
+        saved = repository.load().workflow("rewrite")
+
+        def fail_read():
+            with patch.object(
+                self.session, "snapshot", side_effect=OSError("unavailable")
+            ):
+                self.assertFalse(self.settings.chatgptState["connected"])
+                self.assertEqual(self.settings.routeModelStatus, "not_configured")
+            self.assertEqual(repository.load().workflow("rewrite"), saved)
+
+        fail_read()
+        self.assertTrue(self.settings.loadRouteModels())
+        self.wait_models()
+        self.assertEqual(self.settings.routeModelId, "personal-a")
+        self.assertEqual(repository.load().workflow("rewrite"), saved)
+
+        # A failed read must not hide an account switch that follows it.
+        fail_read()
+        self.session.select_account("second")
+        self.assertTrue(self.settings.chatgptState["connected"])
+        switched = repository.load().workflow("rewrite")
+        self.assertEqual((switched.model_id, switched.account_id), ("", ""))
+
     def test_account_catalog_keeps_labels_order_and_rejects_stale_model_choices(self):
         repository = self.install_fake_provider()
         self.settings.selectWorkflow("rewrite")

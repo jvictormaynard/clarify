@@ -641,6 +641,7 @@ class QmlSettingsController(QObject):
         self._chatgpt_error = ""
         self._chatgpt_generation = 0
         self._chatgpt_initialized = False
+        self._chatgpt_access = None
         self._chatgpt_account_reserved = False
         self._chatgpt_cancel = threading.Event()
         self._personal_setup = {
@@ -1662,7 +1663,12 @@ class QmlSettingsController(QObject):
                 "generation": int(raw.get("generation", 0)),
                 "planNoticeSeen": raw.get("planNoticeSeen") is True,
             }
+            access = tuple(
+                snapshot[key] for key in ("accountId", "connected", "planEnabled")
+            )
         except Exception:
+            # A failed read blocks use but does not prove that access changed.
+            access = self._chatgpt_access
             self._chatgpt_error = "Não foi possível ler a conexão com o ChatGPT."
             snapshot = {
                 **self._chatgpt_snapshot,
@@ -1674,11 +1680,14 @@ class QmlSettingsController(QObject):
             }
         previous = self._chatgpt_snapshot
         self._chatgpt_snapshot = snapshot
+        access_changed = self._chatgpt_access not in (None, access)
+        self._chatgpt_access = access
         identity = ("accountId", "generation", "connected", "planEnabled")
-        if self._chatgpt_initialized and any(
-            previous[key] != snapshot[key] for key in identity
+        if self._chatgpt_initialized and (
+            access_changed or any(previous[key] != snapshot[key] for key in identity)
         ):
-            self._invalidate_chatgpt_models()
+            # A token refresh can change the generation for the same account.
+            self._invalidate_chatgpt_models(clear_preferences=access_changed)
         self._chatgpt_initialized = True
         if previous != snapshot:
             self.chatgptStateChanged.emit()
@@ -1893,7 +1902,7 @@ class QmlSettingsController(QObject):
             elif self.routeProviderId == "chatgpt":
                 self.loadRouteModels()
 
-    def _invalidate_chatgpt_models(self):
+    def _invalidate_chatgpt_models(self, *, clear_preferences=False):
         if self._model_loading_key and self._model_loading_key[0] == "chatgpt":
             self._model_generation += 1
             if self._model_token:
@@ -1911,7 +1920,12 @@ class QmlSettingsController(QObject):
             self._provider_generations.get("chatgpt", 0) + 1
         )
         self._provider_activity.pop("chatgpt", None)
+        if clear_preferences:
+            self._clear_chatgpt_model_preferences()
+        self.routeChanged.emit()
+        self.modelCatalogChanged.emit()
 
+    def _clear_chatgpt_model_preferences(self):
         def clear_models(config):
             # Legacy route controls may reset, but saved text profiles retain
             # their original account binding until their provider is changed.
@@ -1966,8 +1980,6 @@ class QmlSettingsController(QObject):
             self._chatgpt_error = (
                 "Não foi possível limpar os modelos da conta anterior."
             )
-        self.routeChanged.emit()
-        self.modelCatalogChanged.emit()
 
     @Property("QStringList", constant=True)
     def modes(self) -> list[str]:
