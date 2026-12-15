@@ -64,7 +64,7 @@ html.pill-surface, .pill-surface body, .pill-surface #root { background: transpa
 .pill-update-dot { position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--pill-update); }
 .pill-stage .language-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 17px; flex-shrink: 0; }
 .pill-stage .language-mark-original svg { width: 16px; height: 16px; }
-.pill-language-code { font-size: 10px; }
+.pill-tools .pill-language svg.language-mark { width: 18px; height: 14px; }
 .pill-tooltip {
   position: absolute; display: inline-flex; align-items: center; gap: 8px;
   bottom: calc(100% + 10px); left: 50%; translate: -50% 4px;

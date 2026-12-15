@@ -851,8 +851,9 @@ The Quiet dock has a 48 × 12 px handle. The four-button dock and the
 button-initiated recorder both measure 140 × 36 px. The dock uses a flat
 dark surface, 16 px icons and 28 px buttons. A short divider separates the
 recording controls from language and options. The microphone tooltip shows
-the configured shortcut. The globe means original language. A two-letter
-code identifies a specific output language.
+the configured shortcut. The language button shows a globe for the original
+language. When you select an output language, the button shows the same
+flag as the menu at 18 × 14 px.
 
 The frame expands from the bottom center in 180 ms. Wide panels and feedback
 take 220 ms. The handle returns in 120 ms. Only the frame changes size.

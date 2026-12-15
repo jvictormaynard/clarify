@@ -145,6 +145,12 @@ try {
     await expect(frame).toHaveCSS('width','140px');
   };
   await state('idle', {});
+  const languageButton = pill.getByRole('button', {name:'Output language', exact:true});
+  for (const language of ['en', 'pt', 'es', 'de', 'ru', 'auto']) {
+    send({event:'workflow', state:{...initial, language}});
+    const mark = language === 'auto' ? '.language-mark-original' : `svg.language-mark[data-language="${language}"]`;
+    await expect(languageButton.locator(mark)).toBeVisible();
+  }
   send({window:'pill-hide'});
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-collapsed','true');
   await expect(pill.getByRole('button', {name:'Start recording',exact:true})).toHaveCount(0);

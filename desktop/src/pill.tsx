@@ -499,9 +499,15 @@ export function Pill() {
             <UsersRound aria-hidden="true" /><span className="pill-tooltip">{meetingText('create')}</span>
           </button>}
           <span className="pill-separator" aria-hidden="true" />
-          <button ref={outputTrigger} className="pill-language" aria-label={t('Idioma de saída')} aria-expanded={languageMenu} onClick={event => {keyboardOpen.current = event.detail === 0; clearSubmenuTimer(); setSubmenu(null); setLanguageMenu(!languageMenu); setMenu(false);}}>{state.language && state.language !== 'auto'
-              ? <span className="pill-language-code" key={state.language}>{state.language.toUpperCase()}</span>
-              : <LanguageMark />}<span className="pill-tooltip">{t("Idioma de saída")}</span></button>
+          <button ref={outputTrigger} className="pill-language" aria-label={t('Idioma de saída')} aria-expanded={languageMenu}
+            aria-description={state.language && state.language !== 'auto' ? languageName(state.language, state.uiLanguage || 'en') : t('Keep original language')}
+            onClick={event => {
+              keyboardOpen.current = event.detail === 0;
+              clearSubmenuTimer(); setSubmenu(null); setLanguageMenu(!languageMenu); setMenu(false);
+            }}>
+            <LanguageMark code={state.language} />
+            <span className="pill-tooltip">{t("Idioma de saída")}</span>
+          </button>
           <button ref={moreOptions} aria-label={t('Mais opções')} aria-expanded={menu} onClick={event => {
             keyboardOpen.current = event.detail === 0;
             setMenu(!menu); setLanguageMenu(false); setSubmenu(null);
