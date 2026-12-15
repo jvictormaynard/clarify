@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export const settingsDialog = (page: Page) => page.getByRole("dialog", { name: /^(Configurações|Settings|Ajustes)$/ });
 
@@ -9,6 +9,19 @@ export async function openDisclosure(page: Page, name: string) {
   const panel = page.locator(`[id="${await trigger.getAttribute("aria-controls")}"]`);
   await expect(panel).not.toHaveAttribute("data-starting-style");
   await expect.poll(() => panel.evaluate(element => element.getAnimations().filter(animation => animation.playState === "running").length)).toBe(0);
+}
+
+// The panel slides when it opens and again when its text arrives. A click in that
+// time can press one element and release on another, and the browser then sends
+// no click. The entry is ready when the panel is as tall as its loaded content.
+export async function openHistoryEntry(page: Page, row: Locator) {
+  await row.getByRole("button", { name: "Abrir textos", exact: true }).click();
+  const trigger = row.getByRole("button", { name: "Fechar textos", exact: true });
+  const panel = page.locator(`[id="${await trigger.getAttribute("aria-controls")}"]`);
+  await expect.poll(() => panel.evaluate(element => {
+    const [outer, inner] = [element, element.firstElementChild!].map(item => Math.round(item.getBoundingClientRect().height));
+    return !element.querySelector(".history-text-reader [role=status]") && outer > 0 && outer === inner;
+  })).toBe(true);
 }
 
 export function settingsSectionLabel(section: string) {

@@ -1,5 +1,5 @@
 import { test, expect, settingsScenario } from "./settings-fixture";
-import { navigate, openSettings } from "./settings-navigation";
+import { navigate, openSettings, openHistoryEntry } from "./settings-navigation";
 
 settingsScenario({ history: true }, () => {
   test("history: correction requires review and supports owned undo", async ({ page }, testInfo) => {
@@ -10,7 +10,7 @@ settingsScenario({ history: true }, () => {
     await expect(page.getByRole("listitem")).toHaveCount(1);
     const row = page.locator(".history-row").filter({ hasText: "Isolated revised desktop history." });
     await expect(row).toBeVisible();
-    if (await row.getByRole("button", { name: "Abrir textos", exact: true }).count()) await row.getByRole("button", { name: "Abrir textos", exact: true }).click();
+    if (await row.getByRole("button", { name: "Abrir textos", exact: true }).count()) await openHistoryEntry(page, row);
     await row.getByRole("button", { name: "Corrigir termo", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Corrigir termo", exact: true });
     await dialog.getByRole("textbox", { name: "Termo ouvido", exact: true }).fill("desktop");
@@ -44,7 +44,7 @@ settingsScenario({ history: true }, () => {
     const dialog = page.getByRole("dialog", { name: "Corrigir termo", exact: true });
     const review = async () => {
       await expect(row).toBeVisible();
-      if (await row.getByRole("button", { name: "Abrir textos", exact: true }).count()) await row.getByRole("button", { name: "Abrir textos", exact: true }).click();
+      if (await row.getByRole("button", { name: "Abrir textos", exact: true }).count()) await openHistoryEntry(page, row);
       await row.getByRole("button", { name: "Corrigir termo", exact: true }).click();
       await dialog.getByRole("textbox", { name: "Termo ouvido", exact: true }).fill("desktop");
       await dialog.getByRole("textbox", { name: "Termo correto", exact: true }).fill("Desktop Term");
@@ -81,7 +81,7 @@ for (const [localTerm, correctedTerm] of [["Desktop Term", "Desktop Term"], ["St
     await expect(page.getByRole("button", { name: "Salvar alterações", exact: true })).toBeHidden();
     await navigate(page, "Histórico");
     const row = page.locator(".history-row").filter({ hasText: "Isolated revised desktop history." });
-    await row.getByRole("button", { name: "Abrir textos", exact: true }).click();
+    await openHistoryEntry(page, row);
     await row.getByRole("button", { name: "Corrigir termo", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Corrigir termo", exact: true });
     await dialog.getByRole("textbox", { name: "Termo ouvido", exact: true }).fill("desktop");
@@ -112,9 +112,9 @@ settingsScenario({ history: true }, () => {
     await expect(page.getByText("Isolated revised desktop history.", { exact: true })).toBeVisible();
     const items = page.getByRole("listitem");
     await expect(items).toHaveCount(2);
-    await items.first().getByRole("button", { name: "Abrir textos", exact: true }).click();
+    await openHistoryEntry(page, items.first());
     await expect(items.first()).toContainText("Mobile");
-    await items.last().getByRole("button", { name: "Abrir textos", exact: true }).click();
+    await openHistoryEntry(page, items.last());
     await expect(items.last()).toContainText("Desktop");
     await items.last().getByRole("button", { name: "Fechar textos", exact: true }).click();
     await items.first().getByRole("button", { name: "Excluir transcrição", exact: true }).click();
@@ -153,7 +153,7 @@ settingsScenario({ historyLarge: true, history: true }, () => {
     await expect(page.getByRole("listitem")).toHaveCount(20);
     await expect(page.locator(".history-day")).toHaveCount(1);
     await expect(page.locator(".history-date")).toHaveText("Hoje");
-    await page.getByRole("listitem").first().getByRole("button", { name: "Abrir textos", exact: true }).click();
+    await openHistoryEntry(page, page.getByRole("listitem").first());
     const reader = page.getByRole("region", { name: "Resultado", exact: true });
     await expect(reader.locator(".history-text")).toHaveText(("Giant legacy " + "x".repeat(1100000)).slice(0, 600) + "…");
     await reader.getByRole("button", { name: "Ler mais", exact: true }).click();
@@ -199,7 +199,7 @@ settingsScenario({ historyReview: true, history: true }, () => {
   test("history: review tools compare preserved texts and recover from clipboard failure", async ({ page }, testInfo) => {
     await navigate(page, "Histórico");
     const revised = page.getByRole("listitem").filter({ hasText: "Isolated revised desktop history." });
-    await revised.getByRole("button", { name: "Abrir textos", exact: true }).click();
+    await openHistoryEntry(page, revised);
     await expect(revised.getByRole("region", { name: "Original", exact: true })).toContainText("Isolated desktop history.");
     await expect(revised.getByRole("region", { name: "Resultado", exact: true })).toContainText("Isolated revised desktop history.");
     await page.screenshot({ path: testInfo.outputPath("history-comparison.png"), fullPage: true });
@@ -221,10 +221,10 @@ settingsScenario({ historyReview: true, history: true }, () => {
     await expect(revised.getByRole("button", { name: "Copiar original", exact: true })).toHaveCount(0);
     await expect.poll(() => page.evaluate(async () => (await (await fetch("/__test_rpc", { method: "POST", body: JSON.stringify({ method: "testHistoryClipboard", args: [] }) })).json()).result)).toEqual(["Isolated revised desktop history."]);
     const same = page.getByRole("listitem").filter({ hasText: "Isolated mobile history." });
-    await same.getByRole("button", { name: "Abrir textos", exact: true }).click();
+    await openHistoryEntry(page, same);
     await expect(same).toContainText("O original e o resultado são iguais.");
     const absent = page.getByRole("listitem").filter({ hasText: "Result without original." });
-    await absent.getByRole("button", { name: "Abrir textos", exact: true }).click();
+    await openHistoryEntry(page, absent);
     await expect(absent).toContainText("O original não está disponível para este registro.");
     await expect(absent.getByRole("button", { name: "Copiar original", exact: true })).toHaveCount(0);
   });
