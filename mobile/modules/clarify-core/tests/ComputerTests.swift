@@ -10,6 +10,9 @@ final class ComputerTests: XCTestCase {
     var canStartOperation = true
     var closed = false
     var statusOffline = false
+    /// A dead channel without a close event: status waits until `close()`.
+    var silent = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
     var live = false
     var recognitionCalls: [(String, UUID, String, [String: Any])] = []
     var requests: [URLRequest] = []
@@ -17,6 +20,7 @@ final class ComputerTests: XCTestCase {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
       guard !closed else { throw ComputerFailure.offline }
       requests.append(request)
+      if silent { await withCheckedContinuation { waiting.append($0) }; throw ComputerFailure.offline }
       if statusOffline && request.url?.path == "/v1/computer/status" { throw ComputerFailure.offline }
       var object: [String: Any] = request.url?.path.hasSuffix("/status") == true
         ? ["schema_version": 1, "computer_id": computerID.uuidString, "computer_name": "Fixture PC", "ready": true, "live_recognition": live] : [:]
@@ -24,6 +28,10 @@ final class ComputerTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         object = ["schema_version": 1, "computer_id": computerID.uuidString, "computer_name": "Fixture PC",
           "device_id": ComputerTests.device.uuidString, "session_token": ComputerTests.token]
+      }
+      if request.url?.path == "/v1/computer/dictations" {
+        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+        object = ["operation_id": body["operation_id"]!, "transcript": "Original", "text": "Revised", "rewritten": true, "successful": true]
       }
       return (try JSONSerialization.data(withJSONObject: object),
         HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -43,7 +51,7 @@ final class ComputerTests: XCTestCase {
       }
       return (try JSONSerialization.data(withJSONObject: reply), 200)
     }
-    func close() { guard !closed else { return }; closed = true; onClose?() }
+    func close() { guard !closed else { return }; closed = true; waiting.forEach { $0.resume() }; waiting = []; onClose?() }
   }
   @MainActor func testDisconnectRevokesThroughRetainedPeerBeforeClosingIt() async throws {
     let f = Fixture(paired: true), peer = RTCPeer()
@@ -391,6 +399,9 @@ final class ComputerTests: XCTestCase {
     var pauseStatus = false
     var onStatus: (() -> Void)?
     var offlineHosts = Set<String>()
+    /// Saved addresses that never answer, until the caller cancels the probe.
+    var silentHosts = Set<String>()
+    var cancelledProbes = 0
     var failureAfterStatusPause: Error?
     var remoteRegistration: Any?
     var statusRemoteRegistration: Any?
@@ -413,6 +424,11 @@ final class ComputerTests: XCTestCase {
       XCTAssertEqual(request.url?.host, URL(string: route.url)?.host)
       self.requests.append(request)
       if self.offlineHosts.contains(request.url!.host!) { throw ComputerFailure.offline }
+      if self.silentHosts.contains(request.url!.host!) {
+        do { try await Task.sleep(nanoseconds: UInt64(request.timeoutInterval * 1_000_000_000)) }
+        catch { self.cancelledProbes += 1; throw error }
+        throw ComputerFailure.offline
+      }
       if let failure = self.failure { throw failure }
       let path = request.url!.path
       var json: [String: Any] = [:]
@@ -472,12 +488,12 @@ final class ComputerTests: XCTestCase {
       return ComputerConnectGrant(grant: ComputerJSON.base64URL(Data(repeating: 4, count: 32)),
         expiresAt: Int(ComputerTests.now.timeIntervalSince1970) + 200,
         controlURL: registration.controlURL, hostname: ComputerTests.sealedHostname, accountIsCurrent: { self.grantCurrent })
-    }, openPeer: { computerID, binding, forceRelay, _ in
+    }, openPeer: { computerID, binding, forceRelay, onClose in
       XCTAssertEqual(computerID, ComputerTests.computer)
       self.peerBindings.append(binding)
       self.forcedRelay.append(forceRelay)
       if let failure = self.peerFailure { throw failure }
-      let peer = RTCPeer(); self.openedPeers.append(peer); return peer
+      let peer = RTCPeer(); peer.onClose = onClose; self.openedPeers.append(peer); return peer
     }, accountConfigured: { self.accountSignedIn }, isCellular: { self.cellular }, clock: { ComputerTests.now })
     var peerBindings: [ComputerWebRTCBinding] = []
     var forcedRelay: [Bool] = []
@@ -677,6 +693,134 @@ final class ComputerTests: XCTestCase {
     XCTAssertTrue(f.connection.ready)
   }
 
+  @MainActor private func cellularFixture() async throws -> Fixture {
+    let f = Fixture(paired: false)
+    try await f.connection.pair(Self.qr(Self.webRTCInvitation), deviceName: "Fixture", now: Self.now)
+    f.cellular = true
+    f.offlineHosts = [URL(string: Self.route.url)!.host!]
+    try await f.connection.refresh()
+    f.requests.removeAll()
+    return f
+  }
+  @MainActor func testDetachedPeerPageIsNotSuspendedWhenIdle() throws {
+    guard #available(macOS 14.0, iOS 17.0, *) else { throw XCTSkip("The scheduling policy needs a newer system") }
+    XCTAssertEqual(ComputerWebRTCEngine.webConfiguration().preferences.inactiveSchedulingPolicy, .none)
+  }
+  @MainActor func testCellularCheckReplacesADeadPeerAndAllowsForRelayLatency() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    let f = try await cellularFixture()
+    let dead = try XCTUnwrap(f.openedPeers.first)
+    XCTAssertEqual(dead.requests.map(\.timeoutInterval), [5], "The 1.5-second LAN deadline closes a slow relay connection")
+    dead.statusOffline = true
+
+    try await f.connection.refresh()
+
+    XCTAssertTrue(dead.closed); XCTAssertEqual(f.openedPeers.count, 2)
+    XCTAssertTrue(f.requests.isEmpty); XCTAssertTrue(f.connection.ready)
+    XCTAssertEqual(f.connection.status, "ready")
+  }
+  @MainActor func testASilentPathDoesNotDelayTheNextOne() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    let host = URL(string: Self.route.url)!.host!
+    // The saved LAN address is stale, so the internet path answers first.
+    let away = try await cellularFixture()
+    away.cellular = false; away.offlineHosts = []; away.silentHosts = [host]
+    let first = try XCTUnwrap(away.openedPeers.first)
+    first.silent = true
+    var start = Date()
+    try await away.connection.refresh()
+    XCTAssertLessThan(Date().timeIntervalSince(start), 2, "The check waited for a silent path")
+    XCTAssertTrue(away.connection.ready)
+    XCTAssertTrue(first.closed); XCTAssertEqual(away.openedPeers.count, 2)
+    XCTAssertEqual(away.openedPeers.last?.closed, false)
+    XCTAssertEqual(away.cancelledProbes, 1, "A losing probe must end with the check")
+    XCTAssertEqual(away.connection.snapshot(accountConfigured: true)["remoteStatus"] as? String, "connected")
+    // Back on the computer's network, LAN replaces the silent peer.
+    away.silentHosts = []; away.requests.removeAll()
+    let second = try XCTUnwrap(away.openedPeers.last)
+    second.silent = true
+    start = Date()
+    try await away.connection.refresh()
+    XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    XCTAssertTrue(away.connection.ready); XCTAssertTrue(second.closed)
+    XCTAssertEqual(away.openedPeers.count, 2, "LAN answered inside its head start")
+    XCTAssertEqual((away.requests + away.openedPeers.flatMap(\.requests)).compactMap(\.httpMethod).filter { $0 != "GET" }, [])
+  }
+  @MainActor func testDictationReopensALostConnectionBeforeItsOnlyUpload() async throws {
+    ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
+    defer { ComputerWebRTCBinding.configuredURLOverride = nil }
+    let defaults = temporaryDefaults(), root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let audio = root.appendingPathComponent("generated.wav")
+    try ComputerWAV.wrapPCM16(Data(repeating: 0, count: 32_000)).write(to: audio)
+    let library = try LocalLibrary(root: root.appendingPathComponent("library"))
+    // The channel closes with an event, or stays open without a working peer.
+    for silent in [false, true] {
+      let f = try await cellularFixture()
+      let account = CloudAccount(defaults: defaults, transport: { _ in throw ComputerFailure.offline }, readCredential: { nil }, saveCredential: { _ in })
+      let destination = ProcessingDestination(defaults: defaults, computer: f.connection, account: account)
+      let lost = try XCTUnwrap(f.openedPeers.first)
+      if silent { lost.statusOffline = true } else { lost.close() }
+      XCTAssertTrue(f.connection.isReady(for: "dictate"), "A lost idle peer must not block a recording")
+
+      let result = try await destination.dictate(audio, operationID: UUID().uuidString, library: library)
+
+      XCTAssertEqual(result.text, "Revised")
+      XCTAssertEqual(f.openedPeers.count, 2)
+      XCTAssertEqual(f.openedPeers.flatMap(\.requests).filter { $0.httpMethod == "POST" }.count, 1)
+      XCTAssertEqual(f.openedPeers.last?.requests.last?.url?.path, "/v1/computer/dictations")
+    }
+  }
+  @MainActor func testBackgroundCheckKeepsReadinessAndOfflineRecoveryBacksOff() async throws {
+    let defaults = temporaryDefaults(), f = Fixture()
+    let account = CloudAccount(defaults: defaults, transport: { _ in throw ComputerFailure.offline }, readCredential: { nil }, saveCredential: { _ in })
+    let destination = ProcessingDestination(defaults: defaults, computer: f.connection, account: account)
+    try await f.connection.refresh()
+    f.pauseStatus = true
+    let held = expectation(description: "status held"); f.onStatus = { held.fulfill() }
+    let check = Task { await destination.checkConnection() }
+    await fulfillment(of: [held], timeout: 2)
+    XCTAssertTrue(f.connection.busy); XCTAssertFalse(destination.dictationStartBlocked)
+    XCTAssertTrue(f.connection.isReady(for: "dictate")); XCTAssertEqual(f.connection.status, "ready")
+    f.pauseStatus = false; f.failure = ComputerFailure.offline; f.failureAfterStatusPause = ComputerFailure.offline
+    f.resume(); await check.value
+    XCTAssertFalse(f.connection.ready); XCTAssertEqual(f.connection.status, "offline")
+    f.requests.removeAll()
+    for (now, total) in [(100.0, 1), (104, 1), (105, 2), (114, 2), (115, 3)] {
+      await destination.recoverConnection(now: now)
+      XCTAssertEqual(f.requests.count, total, "at \(now)")
+    }
+    f.failure = nil; f.failureAfterStatusPause = nil
+    await destination.recoverConnection(now: 200)
+    XCTAssertTrue(f.connection.ready)
+    await destination.recoverConnection(now: 400)
+    XCTAssertEqual(f.requests.count, 4, "A ready computer needs no recovery")
+  }
+  @MainActor func testATapDuringAnAutomaticCheckUsesItsResult() async throws {
+    let defaults = temporaryDefaults()
+    let account = CloudAccount(defaults: defaults, transport: { _ in throw ComputerFailure.offline }, readCredential: { nil }, saveCredential: { _ in })
+    for offline in [false, true] {
+      let f = Fixture()
+      let destination = ProcessingDestination(defaults: defaults, computer: f.connection, account: account)
+      f.pauseStatus = true
+      let held = expectation(description: "status held"); f.onStatus = { held.fulfill() }
+      let automatic = Task { await destination.checkConnection() }
+      await fulfillment(of: [held], timeout: 2)
+      XCTAssertFalse(destination.connectionCommandBlocked)
+      let tap = Task { try await destination.refreshConnection() }
+      await Task.yield()
+      f.pauseStatus = false
+      if offline { f.failure = ComputerFailure.offline; f.failureAfterStatusPause = ComputerFailure.offline }
+      f.resume(); await automatic.value
+      do { try await tap.value; XCTAssertFalse(offline) }
+      catch { XCTAssertTrue(offline); XCTAssertEqual(error as? ComputerFailure, .offline) }
+      XCTAssertEqual(f.requests.count, 1, "The tap must not start a second check")
+      XCTAssertEqual(f.connection.status, offline ? "offline" : "ready")
+    }
+  }
   @MainActor func testCellularRefreshFallsBackToLANWhenThePeerFails() async throws {
     ComputerWebRTCBinding.configuredURLOverride = Self.signalURL
     defer { ComputerWebRTCBinding.configuredURLOverride = nil }
@@ -745,7 +889,7 @@ final class ComputerTests: XCTestCase {
     do { try await other.connection.refresh(); XCTFail("Wrong identity accepted") } catch {}
     XCTAssertFalse(other.connection.ready)
   }
-  @MainActor func testSerialStatusDiscoveryBoundsThreeLANProbesAndSelectsOnlyTrustedDNS() async throws {
+  @MainActor func testStatusDiscoveryBoundsThreeLANProbesAndSelectsOnlyTrustedDNS() async throws {
     let routes = [Self.route,
       ComputerRoute(url: "https://10.0.0.255:47653", certificateSHA256: Self.route.certificateSHA256),
       ComputerRoute(url: "https://172.16.1.0:47653", certificateSHA256: Self.route.certificateSHA256), Self.dnsRoute]
@@ -753,7 +897,9 @@ final class ComputerTests: XCTestCase {
     f.offlineHosts = Set(routes.dropLast().map { URL(string: $0.url)!.host! })
     f.dictationReady = false; f.actionReadiness = ["dictate": false, "rewrite": true, "translate": false]
     try await f.connection.refresh()
-    XCTAssertEqual(f.requests.map { $0.url!.absoluteString }, routes.map { $0.url + "/v1/computer/status" })
+    // The LAN probes run together. DNS is the last path.
+    XCTAssertEqual(Set(f.requests.map { $0.url!.absoluteString }), Set(routes.map { $0.url + "/v1/computer/status" }))
+    XCTAssertEqual(f.requests.last?.url?.absoluteString, Self.dnsRoute.url + "/v1/computer/status")
     XCTAssertEqual(f.requests.map(\.timeoutInterval), [1.5, 1.5, 1.5, 5])
     XCTAssertTrue(f.requests.allSatisfy { $0.httpMethod == "GET" && $0.httpBody == nil })
     XCTAssertEqual(f.connection.scope, Self.credential.scope); XCTAssertFalse(f.connection.ready)

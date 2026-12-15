@@ -15,6 +15,9 @@ import time
 SETUP_TTL = 120
 SESSION_IDLE_TTL = 90
 TURN_TTL = 900
+# A caller that sends `wait` can hold one request this long for a new offer or
+# answer. Keep it below the deadlines of the proxy and both apps.
+LONG_POLL = 2
 
 
 class Rejected(ValueError):
@@ -50,6 +53,7 @@ class Control:
         self.turn_issuer = turn_issuer
         self.hosts, self.sessions = {}, {}
         self.lock = threading.RLock()
+        self.changed = threading.Condition(self.lock)
         self.database = database
         if database is not None:
             import sqlite3
@@ -88,6 +92,17 @@ class Control:
         owner = self.account(bearer)
         if not owner:
             raise Rejected("unauthorized")
+        result = self._call(owner, value)
+        if value.get("action") == "create" and value.get("turn") is True:
+            # Save the phone one round trip. It asks again if this fails.
+            request = dict(action="turn", host=value["host"], ticket=result["ticket"])
+            try:
+                result["iceServers"] = self._call(owner, request)["iceServers"]
+            except Rejected:
+                pass
+        return result
+
+    def _call(self, owner, value):
         with self.lock:
             now = self.clock()
             self.sessions = {
@@ -140,19 +155,28 @@ class Control:
                     for k, s in self.sessions.items()
                     if (s["owner"], s["host"]) != key
                 }
+                self.changed.notify_all()
                 return {"revoked": True}
             if key not in self.hosts:
                 raise Rejected("host_revoked")
             if action == "pending":
-                return {
-                    "tickets": [
+
+                def tickets():
+                    return [
                         t
                         for t, s in self.sessions.items()
                         if (s["owner"], s["host"]) == key
                         and s["offer"] is not None
                         and s["answer"] is None
                     ]
-                }
+
+                if value.get("wait") is True:
+                    self.changed.wait_for(
+                        lambda: tickets() or key not in self.hosts, LONG_POLL
+                    )
+                    if key not in self.hosts:
+                        raise Rejected("host_revoked")
+                return {"tickets": tickets()}
             if action == "create":
                 if (
                     len(self.sessions) >= 1024
@@ -179,8 +203,20 @@ class Control:
                 raise Rejected("invalid_ticket")
             if action == "close":
                 del self.sessions[ticket]
+                self.changed.notify_all()
                 return {"closed": True}
             if action == "poll":
+                if value.get("wait") is True:
+                    self.changed.wait_for(
+                        lambda: (
+                            session["answer"] is not None
+                            or self.sessions.get(ticket) is not session
+                        ),
+                        LONG_POLL,
+                    )
+                    if self.sessions.get(ticket) is not session:
+                        raise Rejected("invalid_ticket")
+                    now = self.clock()
                 if session["answer"] is not None:
                     # Only an authenticated call can renew an established peer.
                     session["expires"] = now + SESSION_IDLE_TTL
@@ -194,6 +230,7 @@ class Control:
                 ):
                     raise Rejected("invalid_or_repeated_signal")
                 session[action] = payload
+                self.changed.notify_all()
                 if action == "answer":
                     session["expires"] = now + SESSION_IDLE_TTL
                 return {"accepted": True}

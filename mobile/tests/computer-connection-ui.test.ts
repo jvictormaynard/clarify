@@ -9,31 +9,33 @@ const code = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
 } }).outputText;
 
-function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, refreshing = false } = {}) {
+function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, computerBusy = busy, connecting = false, failure } = {}) {
   const commands = [];
+  const announced = [], reported = [];
   const alerts = [];
   const account = { signedIn, busy: false, mode: 'computer', computer: {
-    paired, computerName: 'Fixture PC', status, remoteStatus, ready: status === 'ready', busy,
+    paired, computerName: 'Fixture PC', status, remoteStatus, ready: status === 'ready', busy: computerBusy,
   } };
   const signIn = function AccountSignIn() {};
   const jsx = (type, props) => ({ type, props: props ?? {} });
   const exports = {};
-  const state = [refreshing];
   const sandbox = { exports, module: { exports }, require(name) {
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
-    if (name === 'react') return { useState: initial => [state.shift() ?? initial, () => {}] };
     if (name === 'react-native') return { Text: 'Text', View: 'View', ActivityIndicator: 'ActivityIndicator',
+      AccessibilityInfo: { announceForAccessibility: text => announced.push(text) },
       Alert: { alert: (...args) => alerts.push(args) } };
     if (name === './ui') return { Button: 'Button', TextButton: 'TextButton', Card: 'Card', ActionRow: 'ActionRow', Group: 'Group',
       IconTile: 'IconTile', PressableScale: 'PressableScale', Section: 'Section', StatusPill: 'StatusPill', Steps: 'Steps',
       radius: { round: 999 }, space: { xxs: 4, xs: 8, sm: 12, md: 16, lg: 20, xl: 24 }, type: { title: {}, label: {} },
-      ui: { section: {}, body: {}, small: {} }, usePalette: () => ({ text: '#fff', muted: '#aaa' }) };
+      ui: { section: {}, body: { fontSize: 16 }, small: { fontSize: 13 } }, usePalette: () => ({ text: '#fff', muted: '#aaa' }) };
     if (name === 'expo-router') return { router: { push(path) { commands.push(['push', path]); } } };
+    if (name === './connection-line') return { ConnectionLine: 'ConnectionLine' };
     if (name === '../i18n') return { t: text => text };
-    if (name === '../state/clarify') return { useClarify: () => ({ account, accountBusy: busy,
+    if (name === '../state/clarify') return { useClarify: () => ({ account, accountBusy: busy, connecting,
       accountCommand: async (...args) => { commands.push(['account', ...args]); },
-      computerCommand: async (...args) => { commands.push(['computer', ...args]); },
-    }), report() {} };
+      computerCommand: async (...args) => { commands.push(['computer', ...args]); if (failure) throw failure; return account; },
+    }), report(error) { reported.push(error); } };
+    if (name === '../errors') return { errorMessage: error => error.message };
     if (name === '../processing') return { computerStatus: value => value };
     throw new Error(`Unexpected import: ${name}`);
   } };
@@ -47,7 +49,7 @@ function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready
     }
   }
   walk(exports.ComputerConnectionCard());
-  return { nodes, commands, alerts, signIn, find: id => nodes.find(n => n.props?.testID === id) };
+  return { nodes, commands, alerts, announced, reported, signIn, find: id => nodes.find(n => n.props?.testID === id) };
 }
 
 test('first connection has one QR action and does not ask for an internet account yet', () => {
@@ -127,4 +129,32 @@ test('a paired offline computer keeps read-only recovery and explicit connection
   assert.equal(f.find('computer.authorize-remote'), undefined);
   await f.find('computer.refresh').props.onPress();
   assert.deepEqual(f.commands, [['computer', 'refresh']]);
+});
+
+test('a check shows its result in the card and never opens an alert', async () => {
+  for (const [status, failure] of [['offline', new Error('unreachable')], ['ready', undefined]]) {
+    const f = fixture('registered', { status, failure });
+    await f.find('computer.refresh').props.onPress();
+    assert.deepEqual(f.commands, [['computer', 'refresh']]);
+    assert.deepEqual([f.alerts, f.reported], [[], []]);
+    assert.deepEqual(f.announced, [failure ? 'unreachable' : status], 'VoiceOver reads the result that the card shows');
+  }
+});
+
+test('the card shows that it is connecting, and its text has one size', () => {
+  const f = fixture('registered', { status: 'offline', connecting: true });
+  const line = f.nodes.find(n => n.type === 'ConnectionLine').props;
+  assert.deepEqual([line.connecting, line.connected], [true, false]);
+  assert.equal(f.nodes.find(n => n.type === 'StatusPill').props.label, 'Conectando…');
+  assert.equal(f.find('computer.refresh').props.loading, true);
+  const size = id => Object.assign({}, ...f.find(id).props.style).fontSize;
+  assert.equal(size('computer.reach'), size('computer.status'));
+  const idle = fixture('registered').nodes.find(n => n.type === 'ConnectionLine').props;
+  assert.deepEqual([idle.connecting, idle.connected], [false, true]);
+});
+
+test("the app's own check does not lock the other connection actions", () => {
+  const automatic = fixture('webrtc_pairing_required', { status: 'offline', signedIn: false, connecting: true, computerBusy: true });
+  for (const id of ['computer.replace', 'computer.disconnect', 'computer.sign-in']) assert.equal(automatic.find(id).props.disabled, false, id);
+  assert.equal(fixture('registered', { computerBusy: true }).find('computer.replace').props.disabled, true);
 });

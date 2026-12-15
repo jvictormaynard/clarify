@@ -48,6 +48,9 @@ class ComputerWebRTC:
         self.events = SimpleQueue()
         self.workers = ThreadPoolExecutor(8, thread_name_prefix="ComputerRTC")
         self.controls = ThreadPoolExecutor(2, thread_name_prefix="ComputerRTCCancel")
+        # One lookup waits here for a phone. It must not use a worker that an
+        # active request needs, and quitting must not wait for it.
+        self.lookups = ThreadPoolExecutor(1, thread_name_prefix="ComputerRTCLookup")
         self.slots = threading.BoundedSemaphore(32)
         self.control_slots = threading.BoundedSemaphore(8)
         self.retired = set()
@@ -159,7 +162,7 @@ class ComputerWebRTC:
             if (
                 not self.config
                 or not self.connected
-                or time.monotonic() - self.last_signal > 3
+                or time.monotonic() - self.last_signal > 5
                 or not self.account.signed_in
                 or self.account.context_stamp() != self.stamp
             ):
@@ -254,7 +257,10 @@ class ComputerWebRTC:
                     {"event": "computer-webrtc-reply", "requestID": request_id, **reply}
                 )
 
-        (self.controls if cancel else self.workers).submit(run)
+        lookup = kind == "signal" and value.get("action") == "pending"
+        (self.controls if cancel else self.lookups if lookup else self.workers).submit(
+            run
+        )
 
     def stop(self):
         with self.lock:
@@ -269,6 +275,7 @@ class ComputerWebRTC:
 
     def shutdown(self):
         self.stop()
+        self.lookups.shutdown(wait=False, cancel_futures=True)
         self.workers.shutdown(wait=True)
         self.controls.shutdown(wait=True)
 

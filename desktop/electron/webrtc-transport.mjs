@@ -7,20 +7,32 @@ const fail = message => new Error(message);
 const controlRequest = body => body?.method === 'DELETE' || body?.recognition === 'cancel';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function gather(pc, timeout = 10000) {
+// A relay candidate reaches the other side from any network. Gathering can stay
+// open for many seconds after it, while slower TURN routes time out, so stop
+// shortly after the first one. The delay lets the other fast candidates arrive.
+const RELAY_SETTLE = 250;
+export async function gather(pc, timeout = 10000, settle = RELAY_SETTLE) {
   if (pc.iceGatheringState === 'complete') return;
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    let settling;
+    const relayed = () => /^a=candidate:.* typ relay\b/m.test(pc.localDescription?.sdp ?? '');
+    const finish = () => {
       cleanup();
-      // WebKit can still be gathering after it has an advertised TURN route.
-      // Continue with the bounded SDP only when that relay is already usable.
-      const sdp = pc.localDescription?.sdp ?? '';
-      if (pc.signalingState !== 'closed' && /^a=candidate:.* typ relay\b/m.test(sdp)) resolve();
+      if (pc.signalingState !== 'closed' && relayed()) resolve();
       else reject(fail('ice_timeout'));
-    }, timeout);
-    const check = () => { if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); } };
-    const cleanup = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', check); };
-    pc.addEventListener('icegatheringstatechange', check); check();
+    };
+    const timer = setTimeout(finish, timeout);
+    const check = () => {
+      if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); }
+      else if (!settling && relayed()) settling = setTimeout(finish, settle);
+    };
+    const events = ['icegatheringstatechange', 'icecandidate'];
+    const cleanup = () => {
+      clearTimeout(timer); clearTimeout(settling);
+      for (const name of events) pc.removeEventListener(name, check);
+    };
+    for (const name of events) pc.addEventListener(name, check);
+    check();
   });
 }
 

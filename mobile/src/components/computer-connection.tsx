@@ -1,8 +1,10 @@
-import { Alert, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { ActionRow, Button, Card, Group, IconTile, PressableScale, Section, StatusPill, Steps, radius, space, titleMaxScale, type, ui, useLargeText, usePalette } from './ui';
+import { ConnectionLine } from './connection-line';
 import { t } from '../i18n';
 import { report, useClarify } from '../state/clarify';
+import { errorMessage } from '../errors';
 import { computerStatus } from '../processing';
 import type { AccountSnapshot } from '../../modules/clarify-core';
 
@@ -15,12 +17,11 @@ export function ProcessingChoice() {
 }
 
 // iPhone and computer, linked: the picture that explains pairing before any text.
-function PairingPicture({ paired }: { paired: boolean }) {
+function PairingPicture({ connected = false, connecting = false }: { connected?: boolean; connecting?: boolean }) {
   const c = usePalette();
   return <View accessible={false} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.lg }}>
     <IconTile icon="iphone" size={64} tint={c.text} />
-    <View style={{ flexDirection: 'row', gap: 5 }}>{[0, 1, 2, 3, 4].map(dot => <View key={dot}
-      style={{ width: 5, height: 5, borderRadius: radius.round, backgroundColor: paired ? c.success : c.line }} />)}</View>
+    <ConnectionLine connected={connected} connecting={connecting} />
     <IconTile icon="desktopcomputer" size={64} tint={c.text} />
   </View>;
 }
@@ -31,7 +32,7 @@ export function ComputerPairing() {
   const c = usePalette();
   const busy = accountBusy || !!account?.computer?.busy;
   return <View style={{ gap: space.lg }}>
-    <PairingPicture paired={false} />
+    <PairingPicture />
     <Steps items={[t('Abra o Clarify no computador.'), t('No PC, abra Conectar celular e gere um QR.'), t('Leia o QR com este iPhone.')]} />
     <Button primary testID="computer.scan" disabled={busy} onPress={() => void computerCommand('scan').catch(report)}>{t('Ler QR do computador')}</Button>
     <View style={{ gap: space.xs, paddingHorizontal: space.xxs }}>
@@ -63,12 +64,16 @@ export function computerReach(remote: string | undefined, signedIn: boolean) {
 }
 
 export function ComputerConnectionCard() {
-  const { account, accountBusy, computerCommand, accountCommand } = useClarify();
+  const { account, accountBusy, connecting, computerCommand, accountCommand } = useClarify();
   const c = usePalette();
   const computer = account?.computer;
-  const busy = accountBusy || !!computer?.busy;
+  // The app's own check must not lock the page. Native commands wait for it.
+  const busy = accountBusy || (!!computer?.busy && !connecting);
   const paired = computer?.paired === true;
-  const refresh = () => computerCommand('refresh').catch(report);
+  // This card shows every result, so a check never opens an alert. VoiceOver
+  // does not see the card change; read the result to it.
+  const refresh = () => computerCommand('refresh').then(next => computerStatus(next.computer?.status), errorMessage)
+    .then(result => AccessibilityInfo.announceForAccessibility(t(result)));
   const scan = () => void computerCommand('scan').catch(report);
   const disconnect = () => Alert.alert(t('Desconectar computador?'),
     t('Para conectar novamente, será preciso ler outro QR.'), [
@@ -76,26 +81,28 @@ export function ComputerConnectionCard() {
       { text: t('Desconectar'), style: 'destructive', onPress: () => void computerCommand('disconnect').catch(report) },
     ]);
   if (!paired || !account) return <ComputerPairing />;
-  const tone = computer.status === 'ready' ? 'ok' : computer.status === 'offline' ? 'idle' : computer.status === 'revoked' ? 'danger' : 'warning';
-  const pill = computer.status === 'ready' ? 'Disponível' : computer.status === 'offline' ? 'Indisponível' : 'Pendente';
+  const tone = connecting ? 'idle' : computer.status === 'ready' ? 'ok' : computer.status === 'offline' ? 'idle' : computer.status === 'revoked' ? 'danger' : 'warning';
+  const pill = connecting ? 'Conectando…' : computer.status === 'ready' ? 'Disponível' : computer.status === 'offline' ? 'Indisponível' : 'Pendente';
   const reach = computerReach(computer.remoteStatus, account.signedIn);
   const reachLabel = reach === 'anywhere' ? 'Funciona em qualquer rede.' : reach === 'pending' ? 'Ativando o acesso em qualquer rede…' : 'Funciona só na mesma rede Wi-Fi.';
   return <View style={{ gap: space.xl }}>
     <Card style={{ alignItems: 'center', gap: space.xs, paddingTop: space.xs, paddingBottom: space.xl }}>
-      <PairingPicture paired={computer.status === 'ready'} />
+      <PairingPicture connected={computer.status === 'ready'} connecting={connecting} />
       <Text accessibilityRole="header" style={[type.title, { color: c.text, textAlign: 'center' }]}>{computer.computerName || t('Meu computador')}</Text>
       <StatusPill tone={tone} label={t(pill)} align="center" testID={computer.status === 'ready' ? 'computer.status' : undefined} />
-      {computer.status !== 'ready' && <Text testID="computer.status" accessibilityLiveRegion="polite" style={[ui.body, { color: c.muted, textAlign: 'center', marginTop: space.xs }]}>
-        {t(computer.status === 'offline' ? 'Abra o Clarify no computador e mantenha-o ligado.' : computerStatus(computer.status))}</Text>}
-      <Text testID="computer.reach" accessibilityLiveRegion="polite" style={[ui.small, { color: c.muted, textAlign: 'center' }]}>{t(reachLabel)}</Text>
+      <View style={{ gap: space.xxs, marginTop: space.xs }}>
+        {computer.status !== 'ready' && <Text testID="computer.status" accessibilityLiveRegion="polite" style={[ui.body, { color: c.muted, textAlign: 'center' }]}>
+          {t(computer.status === 'offline' ? 'Abra o Clarify no computador e mantenha-o ligado.' : computerStatus(computer.status))}</Text>}
+        <Text testID="computer.reach" accessibilityLiveRegion="polite" style={[ui.body, { color: c.muted, textAlign: 'center' }]}>{t(reachLabel)}</Text>
+      </View>
       {computer.status === 'offline' && <View style={{ alignSelf: 'stretch', marginTop: space.sm }}>
-        <Button primary testID="computer.refresh" loading={!!computer.busy && reach !== 'pending'} disabled={busy} onPress={refresh}>{t('Verificar conexão')}</Button>
+        <Button primary testID="computer.refresh" loading={connecting} disabled={busy} onPress={refresh}>{t('Verificar conexão')}</Button>
       </View>}
     </Card>
     <AnywhereAccess reach={reach} account={account} busy={busy} reachable={['ready', 'not_ready'].includes(computer.status)}
       accountCommand={accountCommand} refresh={refresh} />
     <Group>
-      {computer.status !== 'offline' && <ActionRow testID="computer.refresh" title={t('Verificar conexão')} loading={!!computer.busy && reach !== 'pending'} disabled={busy} onPress={refresh} />}
+      {computer.status !== 'offline' && <ActionRow testID="computer.refresh" title={t('Verificar conexão')} loading={connecting} disabled={busy || connecting} onPress={refresh} />}
       <ActionRow testID="computer.replace" title={t('Conectar outro computador')} disabled={busy} onPress={scan} />
     </Group>
     <Group>

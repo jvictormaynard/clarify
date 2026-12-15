@@ -7,20 +7,32 @@ const fail = message => new Error(message);
 const controlRequest = body => body?.method === 'DELETE' || body?.recognition === 'cancel';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function gather(pc, timeout = 10000) {
+// A relay candidate reaches the other side from any network. Gathering can stay
+// open for many seconds after it, while slower TURN routes time out, so stop
+// shortly after the first one. The delay lets the other fast candidates arrive.
+const RELAY_SETTLE = 250;
+async function gather(pc, timeout = 10000, settle = RELAY_SETTLE) {
   if (pc.iceGatheringState === 'complete') return;
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    let settling;
+    const relayed = () => /^a=candidate:.* typ relay\b/m.test(pc.localDescription?.sdp ?? '');
+    const finish = () => {
       cleanup();
-      // WebKit can still be gathering after it has an advertised TURN route.
-      // Continue with the bounded SDP only when that relay is already usable.
-      const sdp = pc.localDescription?.sdp ?? '';
-      if (pc.signalingState !== 'closed' && /^a=candidate:.* typ relay\b/m.test(sdp)) resolve();
+      if (pc.signalingState !== 'closed' && relayed()) resolve();
       else reject(fail('ice_timeout'));
-    }, timeout);
-    const check = () => { if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); } };
-    const cleanup = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', check); };
-    pc.addEventListener('icegatheringstatechange', check); check();
+    };
+    const timer = setTimeout(finish, timeout);
+    const check = () => {
+      if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); }
+      else if (!settling && relayed()) settling = setTimeout(finish, settle);
+    };
+    const events = ['icegatheringstatechange', 'icecandidate'];
+    const cleanup = () => {
+      clearTimeout(timer); clearTimeout(settling);
+      for (const name of events) pc.removeEventListener(name, check);
+    };
+    for (const name of events) pc.addEventListener(name, check);
+    check();
   });
 }
 
@@ -174,16 +186,21 @@ function signaling(url, authorization, host) {
   };
 }
 
-async function connectComputer({signal, host, pinnedPublicKey, relay = false, abort, onClose}) {
-  const {ticket} = await signal('create', {relay});
-  const {iceServers} = await signal('turn', {ticket});
+async function openTicket(signal, relay) {
+  const opened = await signal('create', {relay, turn: true});
+  return opened.iceServers ? opened : {...opened, ...await signal('turn', {ticket: opened.ticket})};
+}
+
+// The app can open the ticket while its page loads and pass it as `setup`.
+async function connectComputer({signal, host, pinnedPublicKey, relay = false, abort, onClose, setup}) {
+  const {ticket, iceServers} = setup ?? await openTicket(signal, relay);
   const client = await clientOffer({iceServers, relay, onClose});
   try {
     await signal('offer', {ticket, payload: client.offer});
     const deadline = Date.now() + 20000;
     while (Date.now() < deadline) {
       abort?.throwIfAborted();
-      const {answer} = await signal('poll', {ticket});
+      const {answer} = await signal('poll', {ticket, wait: true});
       if (answer) { await client.accept({ticket, host, answer, pinnedPublicKey}); return client; }
       await new Promise(resolve => setTimeout(resolve, 150));
     }
@@ -192,9 +209,8 @@ async function connectComputer({signal, host, pinnedPublicKey, relay = false, ab
 }
 
 async function answerComputer({signal, ticket, host, privateKey, dispatch, relay = false, onClose}) {
-  const {offer, relay: forcedRelay} = await signal('poll', {ticket});
+  const [{offer, relay: forcedRelay}, {iceServers}] = await Promise.all([signal('poll', {ticket}), signal('turn', {ticket})]);
   if (!offer) throw Error('offer_missing');
-  const {iceServers} = await signal('turn', {ticket});
   const result = await hostAnswer({ticket, host, offer, privateKey, iceServers, relay: relay || forcedRelay, dispatch, onClose});
   try { await signal('answer', {ticket, payload: result.answer}); return result; }
   catch (error) { result.pc.close(); throw error; }
@@ -202,7 +218,7 @@ async function answerComputer({signal, ticket, host, privateKey, dispatch, relay
 
 let nativePeer;
 window.clarifyRTC = Object.freeze({
- async connect(host, key, relay) {
+ async connect(host, key, relay, setup) {
    if (nativePeer) throw Error('already_connected');
    let retired = false;
    const signal = (action, fields = {}) => window.webkit.messageHandlers.signal.postMessage({action, ...fields});
@@ -211,7 +227,7 @@ window.clarifyRTC = Object.freeze({
      retired = true; nativePeer = null;
      void window.webkit.messageHandlers.signal.postMessage({event:'closed'}).catch(() => {});
    };
-   const peer = await connectComputer({signal, host, pinnedPublicKey:key, relay:relay === true, onClose});
+   const peer = await connectComputer({signal, host, pinnedPublicKey:key, relay:relay === true, onClose, setup});
    if (retired) { peer.pc.close(); throw Error('response_uncertain'); }
    nativePeer = peer;
  },
