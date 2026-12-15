@@ -91,7 +91,8 @@ test('the complete Expo 57 prebuild config keeps production ATS scoped and the p
     if (value) Object.assign(expected.NSExceptionDomains, { [value]: exception });
     assert.deepEqual(plist.NSAppTransportSecurity, expected);
     assert.equal(plist.ClarifyConnectRelayHost, value);
-    assert.equal(plist.UIApplicationSceneManifest, undefined);
+    assert.deepEqual(plist.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication
+      .map((scene: { UISceneDelegateClassName: string }) => scene.UISceneDelegateClassName), ['$(PRODUCT_MODULE_NAME).SceneDelegate']);
     assert.equal(plist.CFBundleShortVersionString, app.version);
     assert.equal(plist.CFBundleVersion, app.ios.buildNumber);
   }
