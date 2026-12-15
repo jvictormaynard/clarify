@@ -11,20 +11,20 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // open for many seconds after it, while slower TURN routes time out, so stop
 // shortly after the first one. The delay lets the other fast candidates arrive.
 const RELAY_SETTLE = 250;
+const relayed = pc => /^a=candidate:.* typ relay\b/m.test(pc.localDescription?.sdp ?? '');
 export async function gather(pc, timeout = 10000, settle = RELAY_SETTLE) {
   if (pc.iceGatheringState === 'complete') return;
   await new Promise((resolve, reject) => {
     let settling;
-    const relayed = () => /^a=candidate:.* typ relay\b/m.test(pc.localDescription?.sdp ?? '');
     const finish = () => {
       cleanup();
-      if (pc.signalingState !== 'closed' && relayed()) resolve();
+      if (pc.signalingState !== 'closed' && relayed(pc)) resolve();
       else reject(fail('ice_timeout'));
     };
     const timer = setTimeout(finish, timeout);
     const check = () => {
       if (pc.iceGatheringState === 'complete') { cleanup(); resolve(); }
-      else if (!settling && relayed()) settling = setTimeout(finish, settle);
+      else if (!settling && relayed(pc)) settling = setTimeout(finish, settle);
     };
     const events = ['icegatheringstatechange', 'icecandidate'];
     const cleanup = () => {
