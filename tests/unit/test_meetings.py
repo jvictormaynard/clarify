@@ -447,6 +447,29 @@ class MeetingsTests(unittest.TestCase):
         self.assertEqual(session.samples, 31 * meetings.MAX_PACKET // 2)
         self.assertEqual(saved["segments"][0]["text"], "A decision.")
 
+    def test_live_duration_counts_received_audio_across_pauses(self):
+        meeting = self.controller.create()["id"]
+        admission = self.controller.start(meeting, "mic")
+        self.begin_audio(meeting)
+        # One 80 ms packet and three 320 ms silent packets cross a second
+        # before the first two-second storage checkpoint.
+        silence = base64.b64encode(bytes(meetings.MAX_PACKET)).decode()
+        for _ in range(3):
+            self.controller.feed(meeting, silence)
+        self.assertEqual(int(self.controller.state()["active"]["duration"]), 1)
+        self.controller.release_media(admission["captureId"])
+        self.controller.pause(meeting)
+        self.wait_for(lambda: self.controller.state()["active"]["status"] == "paused")
+        self.assertAlmostEqual(self.controller.state()["active"]["duration"], 1.04)
+        resumed = self.controller.resume(meeting)
+        self.begin_audio(meeting)
+        for _ in range(3):
+            self.controller.feed(meeting, silence)
+        self.assertEqual(int(self.controller.state()["active"]["duration"]), 2)
+        self.controller.stop(meeting)
+        self.controller.release_media(resumed["captureId"])
+        self.wait_for(lambda: self.controller.state()["active"] is None)
+
     def test_system_tap_feeds_separate_decoders_and_releases_between_intervals(self):
         microphone = b"\x11\x22" * (MAX_CHUNK // 2)
         mixed = b"\x33\x44" * (MAX_CHUNK // 2)

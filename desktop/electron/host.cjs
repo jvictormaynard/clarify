@@ -3,6 +3,7 @@ const {existsSync} = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL, fileURLToPath} = require('node:url');
 const {Bridge, validateRequest} = require('./bridge.cjs');
+const traceFocus = require('node:util').debuglog('clarify-focus');
 
 const meetingSize = {width: 540, height: 820};
 const meetingMinimum = {width: 440, height: 480};
@@ -52,6 +53,7 @@ async function startHost(
   const meetingStatus = () => meetingState?.active?.status || (meetingState?.interruptedId ? 'interrupted' : undefined);
   const meetingIndicator = () => ({
     status: meetingStatus(), id: meetingState?.active?.id, level: meetingState?.level ?? 0,
+    duration: Math.floor(meetingState?.active?.duration ?? 0),
     ...(meetingState?.active && meetingState.assistant ? {assistant: meetingState.assistant} : {}),
   });
   let placementTimer;
@@ -174,19 +176,28 @@ async function startHost(
     clearInterval(hitTimer);
     hitTimer = setInterval(hitTest, 25); hitTimer.unref();
   };
+  const setPassive = passive => {
+    if (!passiveWindow) return;
+    const status = passiveWindow.setPassive(windows.pill.getNativeWindowHandle(), passive);
+    traceFocus('%s: %s', passive ? 'close' : 'open', status);
+  };
   const syncPillFocus = () => {
     const panel = (!meetingState?.active && (
       ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState?.surface)
       || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
     )) || (assistantFocus && !!meetingState?.active);
+    const release = pillFocusable && !panel;
     if (panel !== pillFocusable) {
-      // Hide the active panel before removing its ability to take focus.
-      if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
-      if (panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), false);
-      pillFocusable = panel; windows.pill.setFocusable(panel);
-      if (!panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), true);
+      // Disabling a visible Chromium window can activate its Z-order neighbor.
+      if (release) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
+      if (panel) setPassive(false);
+      pillFocusable = panel;
+      windows.pill.setFocusable(panel);
     }
     syncPill();
+    // Complete the native handoff last. Re-showing the pill can otherwise
+    // undo the foreground change even though it is already non-focusable.
+    if (release) setPassive(true);
   };
   const clampPill = (display) => {
     const win = windows.pill, bounds = win.getBounds();
@@ -318,7 +329,7 @@ async function startHost(
       }
       const indicator = meetingIndicator();
       if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level
-          || JSON.stringify(previous.assistant) !== JSON.stringify(indicator.assistant)) {
+          || previous.duration !== indicator.duration || JSON.stringify(previous.assistant) !== JSON.stringify(indicator.assistant)) {
         emit(windows.pill, 'clarify:state', {event: 'meeting-status', state: indicator});
       }
       if (!meetingState.active && (assistantFocus || assistantHeight)) {

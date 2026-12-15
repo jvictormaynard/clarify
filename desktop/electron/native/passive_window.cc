@@ -6,9 +6,30 @@
 #include <node_api.h>
 #include <cstring>
 
+struct FocusTarget {
+  HWND pill, window;
+  DWORD process, thread;
+};
+
+static FocusTarget ForegroundTarget(HWND pill) {
+  FocusTarget target{pill, GetForegroundWindow(), 0, 0};
+  if (target.window && target.window != pill)
+    target.thread = GetWindowThreadProcessId(target.window, &target.process);
+  return target;
+}
+
+// Chromium can activate its text input before the renderer's focus request
+// reaches the host. Keep the owner from the start of that click.
+static thread_local FocusTarget clickTarget{};
+static thread_local ULONGLONG clickTime = 0;
+
 static LRESULT CALLBACK PassiveProc(HWND hwnd, UINT message, WPARAM wparam,
                                     LPARAM lparam, UINT_PTR id, DWORD_PTR) {
-  if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+  if (message == WM_MOUSEACTIVATE) {
+    clickTarget = ForegroundTarget(hwnd);
+    clickTime = GetTickCount64();
+    return MA_NOACTIVATE;
+  }
   if (message == WM_NCDESTROY) RemoveWindowSubclass(hwnd, PassiveProc, id);
   return DefSubclassProc(hwnd, message, wparam, lparam);
 }
@@ -43,8 +64,40 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
     return Fail(env, "SetWindowSubclass failed");
   if (!passive && installed && !RemoveWindowSubclass(hwnd, PassiveProc, id))
     return Fail(env, "RemoveWindowSubclass failed");
+  // One pill per UI thread. Remember the window that owned the keyboard
+  // before the pill became focusable. Never override a subsequent app switch.
+  static thread_local FocusTarget previous{};
+  const char* status = "unchanged";
+  if (!passive && installed) {
+    previous = ForegroundTarget(hwnd);
+    if (previous.window == hwnd && clickTarget.pill == hwnd &&
+        GetTickCount64() - clickTime <= GetDoubleClickTime())
+      previous = clickTarget;
+    clickTarget = {};
+    status = previous.thread ? "saved" : "no target";
+  } else if (passive && previous.pill == hwnd) {
+    const FocusTarget target = previous;
+    previous = {};
+    DWORD owner = 0;
+    if (!target.thread ||
+        GetWindowThreadProcessId(target.window, &owner) != target.thread ||
+        owner != target.process) {
+      status = "target gone";
+    } else if (!IsWindowVisible(target.window)) {
+      status = "target hidden";
+    } else if (!IsWindowEnabled(target.window)) {
+      status = "target disabled";
+    } else if (IsIconic(target.window)) {
+      status = "target minimized";
+    } else {
+      const HWND foreground = GetForegroundWindow();
+      if (foreground == target.window) status = "already restored";
+      else if (foreground != hwnd) status = foreground ? "focus moved" : "no foreground";
+      else status = SetForegroundWindow(target.window) ? "restore requested" : "restore denied";
+    }
+  }
   napi_value result;
-  napi_get_boolean(env, true, &result);
+  napi_create_string_utf8(env, status, NAPI_AUTO_LENGTH, &result);
   return result;
 }
 
