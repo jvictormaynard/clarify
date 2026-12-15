@@ -268,6 +268,7 @@ class Capture:
     error: str = ""
     last_input: float = field(default_factory=time.monotonic)
     level: float = 0.0
+    received_frames: int = 0
     worker: threading.Thread | None = None
     speaker_abort: threading.Event = field(default_factory=threading.Event)
     speaker_context: tuple | SourceContext = ()
@@ -438,6 +439,13 @@ class Meetings:
             self._check_installed_models()
             can_check = self.supported and self.install_job is None
             missing = tuple(self.missing_models()) if can_check else ()
+            # Show whole seconds between storage checkpoints. Count each
+            # admitted packet once, even when it contains two audio sources.
+            active = self.active
+            if active and self.capture and active["status"] == "recording":
+                seconds = int(self.capture.start + self.capture.received_frames / RATE)
+                if seconds > active["duration"]:
+                    active = {**active, "duration": seconds}
             return {
                 "supported": self.supported,
                 "overlapInstalled": self.overlap_ready(),
@@ -446,7 +454,7 @@ class Meetings:
                 "installProgress": self.install_progress,
                 "downloadBytes": self._download_size(missing),
                 "installError": self.install_error,
-                "active": self.active,
+                "active": active,
                 "partial": self.partial,
                 "partialTurns": self.partial_turns,
                 "overlapRevision": self.capture.overlap.revision
@@ -1001,6 +1009,7 @@ class Meetings:
                 capture.packets.put_nowait(
                     (pcm, microphone, valid_system_frames, received)
                 )
+                capture.received_frames += len(pcm) // 2
                 capture.last_input = received
                 peak = max(
                     abs(sample)

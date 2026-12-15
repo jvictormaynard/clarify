@@ -14,7 +14,10 @@ test("the existing dock becomes a compact meeting recorder and returns to idle",
       clarifyDesktop: {
         subscribe(listener: typeof publish) { publish = listener; return () => {}; },
         ready: async () => publish({ event: "workflow", state }),
-        onWindow: () => () => {},
+        onWindow(listener: (event: string) => void) {
+          window.addEventListener("dock", event => listener((event as CustomEvent).detail));
+          return () => {};
+        },
         call: async (channel: string, method: string) => { calls.push(`${channel}:${method}`); },
         window: async (method: string, value: string) => {
           if (method === "stopMeeting") stopRequests.push(value);
@@ -22,7 +25,7 @@ test("the existing dock becomes a compact meeting recorder and returns to idle",
       },
     });
   });
-  const meeting = (state: { status?: string; id?: string; level?: number }) => page.evaluate(value => {
+  const meeting = (state: { status?: string; id?: string; level?: number; duration?: number }) => page.evaluate(value => {
     (window as unknown as { publishMeeting: (state: object) => void }).publishMeeting(value);
   }, state);
 
@@ -36,7 +39,10 @@ test("the existing dock becomes a compact meeting recorder and returns to idle",
   await expect(dock.getByRole("button", { name: "Iniciando reunião" })).toBeVisible();
   await expect(page.locator("[data-pill-interactive]")).toHaveCount(1);
 
-  await meeting({ status: "recording", id: "meeting-1", level: .4 });
+  await meeting({ status: "recording", id: "meeting-1", level: .4, duration: 65 });
+  const stop = dock.getByRole("button", { name: "Parar gravação da reunião" });
+  await expect(dock.getByRole("button")).toHaveCount(1);
+  await expect(dock.getByRole("button", { name: "Reuniões" })).toHaveText("01:05");
   await expect(dock.getByText("Gravando reunião")).toHaveCount(0);
   await expect(dock.locator(".pill-meter")).toBeVisible();
   await expect.poll(() => dock.locator(".pill-meter i").nth(5).evaluate(bar => bar.getBoundingClientRect().height)).toBeGreaterThan(5);
@@ -44,15 +50,15 @@ test("the existing dock becomes a compact meeting recorder and returns to idle",
   await dock.getByRole("button", { name: "Reuniões" }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(["meetings:open"]);
 
-  await meeting({ status: "paused", id: "meeting-1" });
-  await expect(dock.getByRole("button", { name: "Reunião pausada" })).toBeVisible();
+  await meeting({ status: "paused", id: "meeting-1", duration: 65 });
+  await expect(dock.getByRole("button", { name: "Reunião pausada" })).toHaveText("01:05");
   await expect(dock.locator(".pill-meter")).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await meeting({ status: "recording", id: "meeting-1", level: 0 });
-  const stop = dock.getByRole("button", { name: "Parar gravação da reunião" });
+  await meeting({ status: "recording", id: "meeting-1", level: 0, duration: 66 });
+  await expect(dock.getByText("01:06")).toBeVisible();
+  await dock.getByRole("button", { name: "Reuniões" }).press("Tab");
   await expect(stop).toBeInViewport();
-  await page.keyboard.press("Tab");
   await expect(stop).toBeFocused();
   await page.keyboard.press("Enter");
   expect(await page.evaluate(() => (window as unknown as { stopRequests: string[] }).stopRequests)).toEqual(["meeting-1"]);
@@ -72,9 +78,16 @@ test("the existing dock becomes a compact meeting recorder and returns to idle",
   await page.evaluate(() => (window as unknown as { publishWorkflow: (state: object) => void })
     .publishWorkflow({ surface: "voice_result", result: "Resultado anterior" }));
   await expect(previousResult).toBeVisible();
-  await meeting({ status: "recording", id: "meeting-2" });
+  await meeting({ status: "recording", id: "meeting-2", duration: 3601 });
   await expect(previousResult).toHaveCount(0);
+  await expect(dock.getByText("1:00:01")).toBeVisible();
+  await expect(stop).toHaveCount(0);
+  const position = await dock.locator(".pill-frame").boundingBox();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("dock", { detail: "pointer-enter" })));
   await expect(stop).toBeVisible();
+  expect((await dock.locator(".pill-frame").boundingBox())?.x).toBeCloseTo(position!.x);
+  await stop.click();
+  expect(await page.evaluate(() => (window as unknown as { stopRequests: string[] }).stopRequests)).toEqual(["meeting-1", "meeting-2"]);
   await page.keyboard.press("Escape");
   await meeting({});
   await expect(previousResult).toBeVisible();

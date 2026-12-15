@@ -22,6 +22,7 @@ def native_pill_input(request):
         ctypes.POINTER(wintypes.DWORD),
     ]
     user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     user.SendMessageW.argtypes = [
         wintypes.HWND,
         wintypes.UINT,
@@ -54,12 +55,16 @@ def native_pill_input(request):
             ]
             user.CreateWindowExW.restype = wintypes.HWND
             user.SetForegroundWindow.argtypes = [wintypes.HWND]
+            user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            user.IsWindowVisible.argtypes = [wintypes.HWND]
+            user.IsWindowEnabled.argtypes = [wintypes.HWND]
+            user.IsIconic.argtypes = [wintypes.HWND]
             if not _foreground_target:
                 _foreground_target = user.CreateWindowExW(
                     0x8,
                     "EDIT",
                     "Clarify isolated foreground target",
-                    0x10CF0000,
+                    0x00CF0000,  # WS_OVERLAPPEDWINDOW, initially hidden
                     20,
                     420,
                     300,
@@ -69,8 +74,21 @@ def native_pill_input(request):
                     None,
                     None,
                 )
-            if not _foreground_target:
-                raise RuntimeError("Cannot create isolated foreground target")
+                if not _foreground_target:
+                    raise RuntimeError("Cannot create isolated foreground target")
+                # The fixture runs with windowsHide. Windows can override the
+                # first ShowWindow with the launcher's hidden startup state.
+                user.ShowWindow(_foreground_target, 1)  # SW_SHOWNORMAL
+                if not user.IsWindowVisible(_foreground_target) or user.IsIconic(
+                    _foreground_target
+                ):
+                    user.ShowWindow(_foreground_target, 9)  # SW_RESTORE
+            if not user.IsWindowVisible(_foreground_target):
+                raise RuntimeError("Isolated focus target is hidden")
+            if user.IsIconic(_foreground_target):
+                raise RuntimeError("Isolated focus target is minimized")
+            if not user.IsWindowEnabled(_foreground_target):
+                raise RuntimeError("Isolated focus target is disabled")
             user.SetForegroundWindow(_foreground_target)
             if user.GetForegroundWindow() != _foreground_target:
                 # Click only this fixture's own target if Windows denies focus.
@@ -107,7 +125,9 @@ def native_pill_input(request):
             )
             if foreground_pid.value != request["pid"]:
                 raise RuntimeError("The test window does not have keyboard focus")
-            key = {"ArrowDown": 0x28, "ArrowUp": 0x26, "Enter": 0x0D}[request["key"]]
+            key = {"ArrowDown": 0x28, "ArrowUp": 0x26, "Enter": 0x0D, "Escape": 0x1B}[
+                request["key"]
+            ]
             user.keybd_event(key, 0, 0, 0)
             user.keybd_event(key, 0, 2, 0)
         elif action != "bounds":
@@ -150,6 +170,8 @@ def native_pill_input(request):
                             width=rect.right - rect.left,
                             height=rect.bottom - rect.top,
                             capture=bool(info.capture),
+                            # GWL_EXSTYLE, WS_EX_NOACTIVATE
+                            passive=bool(user.GetWindowLongW(hwnd, -20) & 0x08000000),
                             foreground=user.GetAncestor(user.GetForegroundWindow(), 2)
                             == hwnd,
                             foregroundHwnd=int(user.GetForegroundWindow() or 0),

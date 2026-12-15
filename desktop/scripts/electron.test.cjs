@@ -175,9 +175,11 @@ test('meeting capture permission is scoped to an admitted recording and the work
     input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.2}}\n');
     e.handlers['clarify:renderer-ready'](sender(pill));
     const lastDockStatus = () => pill.messages.findLast(message => message.value?.event === 'meeting-status').value.state;
-    assert.deepEqual(lastDockStatus(), {id: 'one', status: 'recording', level: 0.2});
+    assert.deepEqual(lastDockStatus(), {id: 'one', status: 'recording', level: 0.2, duration: 0});
     input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.4}}\n');
     assert.equal(lastDockStatus().level, 0.4);
+    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording","duration":65.8},"captureId":"first","level":0.4}}\n');
+    assert.equal(lastDockStatus().duration, 65);
     assert.equal(permit(settings), false);
     e.handlers['clarify:window'](sender(settings), 'meetingAudioReleased', 'first');
     const stale = e.handlers['clarify:call'](sender(settings), 'meetings', 'start', ['one', 'mic']);
@@ -318,6 +320,31 @@ async function windowsMeetingHost() {
   const reply = result => send({id: commands.at(-1).id, result});
   return {...e, windows, bridge, commands, ready, command, call, send, reply, sender};
 }
+
+test('Windows keeps clicks passive and returns focus only after the pill is back on screen', async t => {
+  const {windows: {pill}, bridge, ready, command, send, passiveWindow} = await windowsMeetingHost();
+  try {
+    ready(pill);
+    assert.equal(pill.focusable, false);
+    send({event: 'meetings', state: {active: {id: 'note', status: 'recording'}}});
+    command(pill, 'assistantFocus', true);
+    assert.equal(pill.focusable, true);
+    const order = [];
+    t.mock.method(pill, 'setFocusable', value => {
+      assert.equal(pill.isVisible(), false, 'deactivation of a visible window can focus a different app');
+      pill.focusable = value;
+      order.push('disable');
+    });
+    t.mock.method(pill, 'showInactive', () => { pill.visible = true; order.push('show'); });
+    t.mock.method(passiveWindow, 'setPassive', (_handle, passive) => {
+      assert.equal(passive, true);
+      order.push('return');
+    });
+    command(pill, 'assistantFocus', false);
+    assert.deepEqual(order, ['disable', 'show', 'return']);
+    assert.equal(pill.focusable, false);
+  } finally { bridge.end(); }
+});
 
 test('Windows puts a resizable meeting editor on the current monitor and restores its active note', async () => {
   const {app, screen, passiveWindow, windows, bridge, commands, ready, command, call, send} = await windowsMeetingHost();

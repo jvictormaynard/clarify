@@ -826,9 +826,16 @@ pointer can cross the gap. Presses retain the current presentation until release
 The dock cannot be dragged. Alt+R and the tray command expand or collapse its
 controls; recording, processing, feedback and result panels remain available.
 
-During a meeting recording, the same dock becomes a 24 px translucent pill
-with a quiet waveform and a stop button. Select the waveform to open the
-meeting. Stop ends the recording and saves the meeting.
+During recording, the meeting dock shows an eight-bar wave and elapsed time.
+The surface has 84% opacity at rest. Select the wave or time to open the
+meeting. A pause icon replaces the wave while the timer is stopped.
+
+Hover or use the keyboard to reveal the question field, if available,
+and Stop. The wave and timer stay in place. Hover keeps focus on the call.
+Click the field or tab to it and type. The field expands beside the wave
+and hides the timer. Enter sends the question. Escape closes the assistant,
+shows the current elapsed time and returns focus to the call. Stop ends
+the recording and saves the meeting.
 
 React owns this presentation state. Python owns workflow admission and results.
 Electron owns the fixed monitor position, painted hit regions and passive focus.
@@ -840,37 +847,38 @@ Electron host fails.
 Shortcut controls in Actions and General use one keycap button with a pencil
 icon. The full control opens the existing editor or capture flow.
 
-The compact dock is 36 px high with 28 px controls. Idle controls have 18 px
-icons and 14 px regular-weight white tooltip text. Menus use 12 px text and
-15 px icons. The dictation tooltip includes its current
-configured shortcut. Output-language names start with a capital letter.
-The pill changes size and displays recording, cancellation and completion
-immediately. Arrow keys move through quick actions and languages. Escape
-restores focus to the trigger. Processing uses a three-dot typing indicator. Successful workflow completion
-shows a check and “Done” for 1.2 seconds, once per operation, then returns to the
-handle. Errors, partial failures and cancellation retain their recovery controls.
-This confirmation describes processing completion; it does not guarantee paste
-acceptance by the target application.
+The Quiet dock has a 48 × 12 px handle. The four-button dock and the
+button-initiated recorder both measure 140 × 36 px. The dock uses a flat
+dark surface, 16 px icons and 28 px buttons. A short divider separates the
+recording controls from language and options. The microphone tooltip shows
+the configured shortcut. The language button shows a globe for the original
+language. When you select an output language, the button shows the same
+flag as the menu at 18 × 14 px.
 
-The quick menu omits tone selection; the Style page retains that preference.
-Cancellation Undo uses a 26 px button. Status text, Done and Undo use regular
-12 px text. Loading and feedback widths follow their content with compact insets.
+The frame expands from the bottom center in 180 ms. Wide panels and feedback
+take 220 ms. The handle returns in 120 ms. Only the frame changes size.
+The native pointer region follows the painted edge. Buttons keep their final
+size and position. Menus fade in over 160 ms and out over 100 ms. Closing a
+menu releases input immediately. Reduced motion skips these transitions.
 
-Microphone and Text Actions reveal adjacent menus on hover, click, or the right
-arrow key. Chevrons mark these controls. Quit remains in the tray menu.
+Arrow keys move through quick actions and languages. Escape restores focus
+to the trigger. Microphone and Text Actions open adjacent menus on hover,
+click or the right arrow key. Style controls tone. Quit stays in the tray.
 
-While the microphone loads, the capsule keeps its muted border and shows a
-loading indicator with its content at 45% opacity. Recording bars and the bright
-recording border appear only after captured PCM frames confirm readiness. The
-start sound uses the same readiness boundary.
+While the microphone starts, the spinner appears between the disabled
+controls. The first captured PCM frames enable the controls, start the wave
+and trigger the start sound. The live transcript shows up to three lines
+and keeps the most recent words in view.
 
-Recording bars are 2.5 px wide and occupy a centred 22 px track inside the 36 px
-dock. Audio levels use a 28 ms attack and 65 ms release smoothing time constant.
-Frame-rate height updates retain fully rounded ends at silence, without a
-competing CSS transition.
+The 17 dictation bars occupy a 66 × 20 px track. Each bar and gap starts
+at 2 px. The renderer aligns the bars to device pixels. Samples are 50 ms
+apart. Audio smoothing uses a 28 ms attack and a 65 ms release. Changes
+below 0.015 are ignored, and small changes use 80 ms smoothing. The meter
+stops requesting frames when the level settles. Silence leaves a row of
+dots. Reduced motion shows the
+current level without moving the audio history across the track.
 
-The 12 recording bars use a 48 px track with 1.5 px gaps.
-The target application icon is 22 px. Recording capsules shrink with the track.
-
-The wave holds level changes below 0.015 to suppress input noise. Small settled
-changes use 80 ms smoothing; larger changes retain the fast attack and release.
+Three dots indicate processing. A check and “Done” appear once per
+operation for 1.2 seconds. They confirm that processing finished. The
+target application may still reject a paste. Cancellation offers Undo.
+Failures keep their recovery actions available.

@@ -13,7 +13,9 @@ document.documentElement.lang = uiLanguage;
 export function setUiLanguage(value?: string) {
   if (!value) return;
   uiLanguage = interfaceLanguage(value);
-  document.documentElement.lang = uiLanguage;
+  // The pill receives the locale with every audio update. Rewriting lang
+  // invalidates styles across the document even when the value is unchanged.
+  if (document.documentElement.lang !== uiLanguage) document.documentElement.lang = uiLanguage;
 }
 
 export function t(source: string, values?: Record<string, string | number>) {
