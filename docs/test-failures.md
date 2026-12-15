@@ -1,0 +1,23 @@
+# Test failure log
+
+Record each test failure that you fix from 2026-12-15 to 2026-12-29. On
+2026-12-29, the review uses this log to remove tests that only detect change.
+
+Give each failure one kind:
+
+- **Caught regression**: the product was wrong, and the test found it.
+- **Change detector**: the product was correct. The test failed only because it
+  checks an implementation detail, such as copied text, a private name or a
+  file layout.
+- **Test defect**: the test itself was wrong, for example a race. Fix the test.
+
+Do not delete tests for authorization, privacy, migrations or concurrency, even
+if they only detected change. A failure that a retry would hide is a test defect
+or a product race; find the cause.
+
+| Date | Test | Kind | Cause and fix |
+| --- | --- | --- | --- |
+| 2026-12-14 | `text-actions.spec.ts`, `settings.spec.ts` signed-in tests | Test defect | The automatic account refresh ran during the test. The fixtures now start after it. |
+| 2026-12-14 | `settings.spec.ts` page-fit test | Test defect | One test visited 33 page states in 30 seconds. It is now one test per window width. |
+| 2026-12-15 | `history.spec.ts` large history | Test defect | The click came while the entry panel moved. The tests wait until the panel is ready. |
+| 2026-12-15 | Dictionary and snippet tests in Python, Qt and browser suites | Caught regression | Deliberate fault in `dictionary_snippets.py`, with the PR selection told to ignore that file. The selection chose no jobs, but the full suite failed in 11 jobs (run 49425409947). |

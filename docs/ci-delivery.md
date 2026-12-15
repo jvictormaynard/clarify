@@ -313,6 +313,8 @@ Each shard also reports the tests that it collected and the tests that it ran.
 `CI required` fails if a job exceeds its limit or has none. Find the cause before
 you increase a limit.
 
+Record each test failure that you fix in the [test failure log](test-failures.md).
+
 Caches hold packages and tools: `.deb` files, Chromium, CocoaPods and the
 installed `mobile/node_modules`. Each key is the exact lock and runner version, so
 a changed lock installs again. Passing tests are not cached. A pull request can
