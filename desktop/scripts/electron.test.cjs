@@ -95,9 +95,13 @@ function fakeElectron() {
     setIgnoreMouseEvents(value) { this.ignores = value; }
     setFocusable(value) { this.focusable = value; }
     setVisibleOnAllWorkspaces(visible, options) { this.workspaces = {visible, options}; }
-    getNativeWindowHandle() { return Buffer.alloc(8); }
+    getNativeWindowHandle() { return this.handle ??= Buffer.alloc(8); }
   }
-  return {passiveWindow: {changes: [], setPassive(_handle, value) {this.changes.push(value);}}, app, BrowserWindow: Window, ipcMain: {handle: (key, fn) => handlers[key] = fn, on: (key, fn) => handlers[key] = fn}, handlers, created,
+  const passiveWindow = {changes: [], setPassive(handle, value) {
+    this.changes.push(value);
+    created.find(win => win.handle === handle).focusable = !value;
+  }};
+  return {passiveWindow, app, BrowserWindow: Window, ipcMain: {handle: (key, fn) => handlers[key] = fn, on: (key, fn) => handlers[key] = fn}, handlers, created,
     screen: {events:{}, on(name, callback) {this.events[name]=callback;}, reads: 0, cursor: {x:100,y:100}, getCursorScreenPoint() { this.reads++; return this.cursor; }, getPrimaryDisplay: () => ({workArea: {x:0,y:0,width:1920,height:1080}}), getDisplayNearestPoint() {return this.getPrimaryDisplay();}, getDisplayMatching() {return this.getPrimaryDisplay();}},
     session: {defaultSession: {
       setPermissionRequestHandler(fn) { handlers.permission = fn; },
@@ -321,17 +325,19 @@ async function windowsMeetingHost() {
   return {...e, windows, bridge, commands, ready, command, call, send, reply, sender};
 }
 
-test('Windows releases the assistant without hiding and showing the pill during focus transfer', async t => {
+test('Windows uses one native focus transfer when the assistant closes', async t => {
   const {windows: {pill}, bridge, ready, command, send, passiveWindow} = await windowsMeetingHost();
   try {
     ready(pill);
     send({event: 'meetings', state: {active: {id: 'note', status: 'recording'}}});
     command(pill, 'assistantFocus', true);
     assert.equal(pill.focusable, true);
+    const refocus = t.mock.method(pill, 'setFocusable');
     const hide = t.mock.method(pill, 'hide');
     const show = t.mock.method(pill, 'showInactive');
     command(pill, 'assistantFocus', false);
     assert.deepEqual(passiveWindow.changes, [true, false, true]);
+    assert.equal(refocus.mock.callCount(), 0, 'Electron deactivation would select another window');
     assert.equal(pill.focusable, false);
     assert.equal(hide.mock.callCount(), 0);
     assert.equal(show.mock.callCount(), 0);

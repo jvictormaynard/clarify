@@ -64,6 +64,15 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
     return Fail(env, "SetWindowSubclass failed");
   if (!passive && installed && !RemoveWindowSubclass(hwnd, PassiveProc, id))
     return Fail(env, "RemoveWindowSubclass failed");
+  // Change only the activation style. Electron's focusable setter also
+  // changes taskbar membership and deactivates to an unrelated window.
+  const LONG style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+  const LONG next = passive ? style | WS_EX_NOACTIVATE : style & ~WS_EX_NOACTIVATE;
+  if (next != style) {
+    SetLastError(ERROR_SUCCESS);
+    if (!SetWindowLongW(hwnd, GWL_EXSTYLE, next) && GetLastError() != ERROR_SUCCESS)
+      return Fail(env, "Cannot change the pill activation style");
+  }
   // One pill per UI thread. Remember the window that owned the keyboard
   // before the pill became focusable. Never override a subsequent app switch.
   static thread_local FocusTarget previous{};

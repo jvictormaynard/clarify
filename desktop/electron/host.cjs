@@ -181,11 +181,15 @@ async function startHost(
       || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
     )) || (assistantFocus && !!meetingState?.active);
     if (panel !== pillFocusable) {
-      // Windows transfers focus natively. Hiding and showing the same HWND
-      // during that transfer can activate the pill again.
+      // On Windows the native handler owns both WS_EX_NOACTIVATE and focus
+      // restoration. Electron's setFocusable(false) would then activate the
+      // next visible window in Z order, overriding the restored window.
       passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), !panel);
-      if (!isWindows && pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
-      pillFocusable = panel; windows.pill.setFocusable(panel);
+      if (!isWindows) {
+        if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
+        windows.pill.setFocusable(panel);
+      }
+      pillFocusable = panel;
     }
     syncPill();
   };
@@ -423,7 +427,8 @@ async function startHost(
       minHeight: Math.min(bounds.height, meeting ? meetingMinimum.height : pill ? 50 : 480),
       show: false, frame: meeting || (isMac && !pill), transparent: pill, backgroundColor: pill ? '#00000000' : meeting ? (nativeTheme?.shouldUseDarkColors ? '#0c0c0d' : '#ffffff')
         : nativeTheme?.shouldUseDarkColors ? '#000000' : '#f4f4f5',
-      alwaysOnTop: pill, skipTaskbar: pill, focusable: !pill, resizable: !pill,
+      // The Windows pill gets its native passive style while still hidden.
+      alwaysOnTop: pill, skipTaskbar: pill, focusable: !pill || isWindows, resizable: !pill,
       thickFrame: !pill, hasShadow: !pill,
       icon,
       // A macOS panel can take key focus without activating the app. The
