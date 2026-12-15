@@ -64,7 +64,7 @@ export function App() {
         void settings.openModelsTab(target);
       } else if (target === "refinement" || target === "local_asr_refinement") {
         void settings.openModelsTab("review", target);
-      } else if (target === "account" || target === "style" || target === "dictation") {
+      } else if (target === "account" || target === "style" || target === "dictation" || target === "history") {
         void settings.navigate(target);
       }
     }
