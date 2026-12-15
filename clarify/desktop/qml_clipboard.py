@@ -255,6 +255,16 @@ class QmlClipboardGateway(ClipboardGateway):
         except Exception:
             return False
 
+    def selection_access_missing(self) -> bool:
+        """Report whether macOS denies the permission to read selected text."""
+
+        if self._macos is None:
+            return False
+        try:
+            return not self._macos.accessibility_trusted()
+        except Exception:
+            return False
+
     @staticmethod
     def _is_restorable(snapshot: Any) -> bool:
         return bool(snapshot is not None and getattr(snapshot, "restorable", False))

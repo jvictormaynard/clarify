@@ -253,6 +253,26 @@ class WorkflowServiceTests(WorkflowFixture, unittest.TestCase):
         self.assertEqual(self.clipboard.restores, [])
         self.assertEqual(self.statistics.rewrites, [])
 
+    def test_unreadable_selection_without_accessibility_asks_for_permission(self):
+        # macOS keeps a denied Accessibility grant for a rebuilt app. The app
+        # then cannot read the focused control, but text is still selected.
+        self.clipboard.is_target_current = lambda target: False
+        self.clipboard.selection_access_missing = lambda: True
+
+        for command, request in (
+            (StartRewrite(), "rewrite_request"),
+            (StartTranslation(), "translation_request"),
+        ):
+            with self.subTest(command=type(command).__name__):
+                self.service = self.make_service()
+                self.service.dispatch(command)
+
+                self.assertEqual(self.service.state.phase, WorkflowPhase.FAILED)
+                self.assertEqual(
+                    self.service.state.status_key, "accessibility_required"
+                )
+                self.assertFalse(hasattr(self.provider, request))
+
     def test_rewrite_focus_change_during_capture_restores_before_provider(self):
         capture_selection = self.clipboard.capture_selection
 

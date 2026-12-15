@@ -49,6 +49,15 @@ class LiveSafetyTests(unittest.TestCase):
         )
         self.assertEqual(LiveSession._tokens(library, None), ())
 
+    def test_dictation_engine_lets_cancellation_stop_native_compute(self):
+        import local_asr_catalog as catalog
+
+        pool = catalog.EnginePool(object())
+        with patch.object(catalog, "installer_for", return_value=None):
+            engine = pool.get("nemotron-3.5-streaming", "cpu")
+        self.assertIsInstance(engine, NativeEngine)
+        self.assertTrue(engine.native_abort)
+
     def test_meeting_reservation_excludes_unrelated_sessions_between_segments(self):
         engine = NativeEngine(None)
         with engine.reserve_live():

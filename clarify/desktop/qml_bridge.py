@@ -122,6 +122,7 @@ class QmlWorkflowBridge(QObject):
         "output_language_not_applied": "The output language was not applied. Original text was preserved.",
         "transcription_network": "Could not connect to the transcription service",
         "no_selection": "No text selected. Select text and try again.",
+        "accessibility_required": "Allow Accessibility to read the selected text. Then try again.",
         "rewrite_failed": "Could not rewrite the selected text. Try again.",
         "translation_failed": "Could not translate the selected text. Try again.",
         "provider_network": "Connection interrupted. Check your connection and try again.",
@@ -150,6 +151,7 @@ class QmlWorkflowBridge(QObject):
         "error": "Não foi possível concluir a operação. Tente novamente.",
         "no_audio": "Nenhum áudio foi capturado. Verifique o microfone.",
         "no_selection": "Nenhum texto selecionado. Selecione um texto e tente novamente.",
+        "accessibility_required": "Permita a Acessibilidade para ler o texto selecionado. Depois tente novamente.",
         "rewrite_failed": "Não foi possível reescrever o texto. Tente novamente.",
         "translation_failed": "Não foi possível traduzir o texto. Tente novamente.",
         "transcription_network": "Falha de conexão com o serviço de transcrição.",
@@ -172,6 +174,7 @@ class QmlWorkflowBridge(QObject):
     # A retry cannot fix these. The user must change a setting first.
     _FAILURE_SETUP_PAGES = {
         "account_authentication_required": "account",
+        "accessibility_required": "history",
         "provider_authentication": "services",
         "provider_invalid_model": "services",
         "provider_invalid_request": "services",
