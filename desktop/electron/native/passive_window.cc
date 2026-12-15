@@ -62,8 +62,14 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
         GetWindowThreadProcessId(target.window, &owner) == target.thread &&
         owner == target.process && IsWindowVisible(target.window) &&
         IsWindowEnabled(target.window) && !IsIconic(target.window) &&
-        GetForegroundWindow() == hwnd)
-      SetForegroundWindow(target.window);
+        GetForegroundWindow() == hwnd && SetForegroundWindow(target.window) &&
+        target.thread != thread) {
+      // Cross-thread activation is asynchronous. Let the target process the
+      // activation before Electron hides the pill and Windows picks a successor.
+      // Bound the wait in case the other app stops responding.
+      SendMessageTimeoutW(target.window, WM_NULL, 0, 0,
+                          SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 50, nullptr);
+    }
   }
   napi_value result;
   napi_get_boolean(env, true, &result);
