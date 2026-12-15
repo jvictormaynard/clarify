@@ -175,9 +175,11 @@ test('meeting capture permission is scoped to an admitted recording and the work
     input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.2}}\n');
     e.handlers['clarify:renderer-ready'](sender(pill));
     const lastDockStatus = () => pill.messages.findLast(message => message.value?.event === 'meeting-status').value.state;
-    assert.deepEqual(lastDockStatus(), {id: 'one', status: 'recording', level: 0.2});
+    assert.deepEqual(lastDockStatus(), {id: 'one', status: 'recording', level: 0.2, duration: 0});
     input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording"},"captureId":"first","level":0.4}}\n');
     assert.equal(lastDockStatus().level, 0.4);
+    input.write('{"event":"meetings","state":{"active":{"id":"one","status":"recording","duration":65.8},"captureId":"first","level":0.4}}\n');
+    assert.equal(lastDockStatus().duration, 65);
     assert.equal(permit(settings), false);
     e.handlers['clarify:window'](sender(settings), 'meetingAudioReleased', 'first');
     const stale = e.handlers['clarify:call'](sender(settings), 'meetings', 'start', ['one', 'mic']);

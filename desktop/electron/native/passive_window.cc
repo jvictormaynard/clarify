@@ -43,6 +43,28 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
     return Fail(env, "SetWindowSubclass failed");
   if (!passive && installed && !RemoveWindowSubclass(hwnd, PassiveProc, id))
     return Fail(env, "RemoveWindowSubclass failed");
+  // One pill per UI thread. Remember the window that owned the keyboard
+  // before the pill became focusable. Never override a subsequent app switch.
+  struct FocusTarget {
+    HWND pill, window;
+    DWORD process, thread;
+  };
+  static thread_local FocusTarget previous{};
+  if (!passive && installed) {
+    previous = {hwnd, GetForegroundWindow(), 0, 0};
+    if (previous.window)
+      previous.thread = GetWindowThreadProcessId(previous.window, &previous.process);
+  } else if (passive && previous.pill == hwnd) {
+    const FocusTarget target = previous;
+    previous = {};
+    DWORD owner = 0;
+    if (target.thread && target.window != hwnd &&
+        GetWindowThreadProcessId(target.window, &owner) == target.thread &&
+        owner == target.process && IsWindowVisible(target.window) &&
+        IsWindowEnabled(target.window) && !IsIconic(target.window) &&
+        GetForegroundWindow() == hwnd)
+      SetForegroundWindow(target.window);
+  }
   napi_value result;
   napi_get_boolean(env, true, &result);
   return result;

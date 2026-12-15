@@ -44,10 +44,26 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
   const [historyError, setHistoryError] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
+  const [submission, setSubmission] = useState<{ question: string; previous?: string } | null>(null);
+  const sending = submission !== null;
   const [asked, setConsent] = useState<Consent | null>(null);
   const [done, setDone] = useState<{ seq: number; action: Action } | null>(null);
   const ticket = useRef(0);
+  const currentMeeting = useRef(meetingId);
+  // The pill stays mounted when the user ends a call and starts another one.
+  useLayoutEffect(() => {
+    if (currentMeeting.current === meetingId) return;
+    currentMeeting.current = meetingId;
+    ticket.current++;
+    setHistory([]);
+    setLoaded(-1);
+    setHistoryError(false);
+    setDraft("");
+    setSubmission(null);
+    setConsent(null);
+    setDone(null);
+    setError("");
+  }, [meetingId]);
 
   const load = useCallback(async (target: number) => {
     const current = ++ticket.current;
@@ -82,45 +98,37 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
 
   const askedLatest = useRef(onAsked);
   askedLatest.current = onAsked;
-  const ask = async (question: string) => {
+  // The first job update can arrive before the send promise resolves.
+  // Show the question immediately, then let that update take over.
+  const submit = async ({ question, promptId }: Consent) => {
     setError("");
-    setSending(true);
+    setSubmission({ question, previous: job?.requestId });
+    if (!promptId) setDraft(current => current.trim() === question ? "" : current);
     try {
-      await assistantAsk(meetingId, question);
-      setDraft(current => current.trim() === question ? "" : current);
-      askedLatest.current?.();
+      if (promptId) await assistantPrompt(meetingId, promptId);
+      else await assistantAsk(meetingId, question);
+      if (currentMeeting.current === meetingId) askedLatest.current?.();
     } catch (failure) {
+      if (currentMeeting.current !== meetingId) return;
+      if (!promptId) setDraft(current => current || question);
       const code = errorCode(failure);
-      if (code === "assistant_consent") setConsent({ question });
+      if (code === "assistant_consent") setConsent({ question, promptId });
       else setError(code);
     } finally {
-      setSending(false);
+      if (currentMeeting.current === meetingId) setSubmission(null);
     }
   };
   const send = () => {
     const question = draft.trim();
     if (!question || sending || streaming || !route || readOnly) return;
     if (!route.local && !route.consented) setConsent({ question });
-    else void ask(question);
+    else void submit({ question });
   };
-  // Right after Accept the route state still says "not consented" until the
-  // next update, so the accepted ask skips that check.
-  const askPrompt = async (promptId: string, accepted = false) => {
-    const label = prompts.find(prompt => prompt.id === promptId)?.label ?? "";
+  const askPrompt = async (promptId: string) => {
+    const question = prompts.find(prompt => prompt.id === promptId)?.label ?? "";
     if (sending || streaming || !route || readOnly) return;
-    if (!accepted && !route.local && !route.consented) { setConsent({ question: label, promptId }); return; }
-    setError("");
-    setSending(true);
-    try {
-      await assistantPrompt(meetingId, promptId);
-      askedLatest.current?.();
-    } catch (failure) {
-      const code = errorCode(failure);
-      if (code === "assistant_consent") setConsent({ question: label, promptId });
-      else setError(code);
-    } finally {
-      setSending(false);
-    }
+    if (!route.local && !route.consented) { setConsent({ question, promptId }); return; }
+    await submit({ question, promptId });
   };
   const cancelConsent = () => {
     setConsent(null);
@@ -137,13 +145,14 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
       }
       await assistantConsent(route.key);
     } catch (failure) {
+      if (currentMeeting.current !== meetingId) return;
       cancelConsent();
       setError(errorCode(failure));
       return;
     }
+    if (currentMeeting.current !== meetingId) return;
     setConsent(null);
-    if (waiting.promptId) await askPrompt(waiting.promptId, true);
-    else await ask(waiting.question);
+    await submit(waiting);
   };
   const clear = async () => {
     await assistantClear(meetingId);
@@ -170,6 +179,7 @@ export function useAssistantChat({ meetingId, assistant, readOnly, onAsked, onAd
 
   return {
     route, job, streaming, supported, history, historyError, pending, pendingQuestion,
+    submitting: submission?.previous === job?.requestId ? submission?.question : undefined,
     consentTitle, consentHint, consentAction,
     draft, setDraft, sending, consent, cancelConsent, done, error, setError, errorText, prompts, notice,
     send, askPrompt, stop, accept, clear, act, canAddToNotes: !!onAddToNotes && !readOnly,
@@ -187,12 +197,12 @@ export function AssistantLog({ chat, labelledBy, follow, log, onCite }: {
   /** With a transcript to show, citations become buttons. Keep it stable. */
   onCite?: CiteHandler;
 }) {
-  const { history, pending, pendingQuestion, streaming, done, act, canAddToNotes } = chat;
+  const { history, pending, pendingQuestion, streaming, submitting, done, act, canAddToNotes } = chat;
   useLayoutEffect(() => {
     const box = log.current;
     if (box && follow.current) box.scrollTop = box.scrollHeight;
-  }, [history, pending?.text, follow, log]);
-  return <div className="meeting-assistant-log" ref={log} role="log" aria-labelledby={labelledBy} aria-busy={streaming} tabIndex={0}
+  }, [history, submitting, pending?.text, follow, log]);
+  return <div className="meeting-assistant-log" ref={log} role="log" aria-labelledby={labelledBy} aria-busy={streaming || !!submitting} tabIndex={0}
     onScroll={event => {
       const box = event.currentTarget;
       follow.current = box.scrollHeight - box.scrollTop - box.clientHeight <= 32;
@@ -202,7 +212,11 @@ export function AssistantLog({ chat, labelledBy, follow, log, onCite }: {
       ? <p key={message.seq} className="meeting-assistant-question">{message.text}</p>
       : <Answer key={message.seq} message={message} onCite={onCite}
         done={done?.seq === message.seq ? done.action : null} canAddToNotes={canAddToNotes} onAction={act} />)}
-    {pending && <>
+    {submitting && <>
+      <p className="meeting-assistant-question">{submitting}</p>
+      <p className="meeting-assistant-status" role="status">{m("askThinking")}</p>
+    </>}
+    {pending && !submitting && <>
       {pendingQuestion && <p className="meeting-assistant-question">{pending.question}</p>}
       <div className="meeting-assistant-answer">
         {pending.text ? <MarkdownText source={pending.text} streaming={pending.status === "streaming"} onCite={onCite} />

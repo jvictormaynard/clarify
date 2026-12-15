@@ -1,14 +1,16 @@
 import { moveButtonFocus } from "./components/button-navigation";
+import { PillOverlay } from './pill-overlay';
 import { useDockPresentation } from './use-dock-presentation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { TriangleAlert, AudioLines, Check, Copy, FileAudio, LoaderCircle, Mic, RotateCcw, Settings, Square, X, ClipboardPaste, Sparkles, ChevronRight } from 'lucide-react';
+import { TriangleAlert, UsersRound, Ellipsis, Eye, Check, Copy, FileAudio, LoaderCircle, Mic, Pause, RotateCcw, Settings, Square, X, ClipboardPaste, Sparkles, ChevronRight } from 'lucide-react';
 import { LanguageMark } from './components/language-mark';
 import { electron } from './platform';
 import { setUiLanguage } from './i18n';
 import { pillText as t } from './pill-labels';
+import { elapsed } from "./meetings/elapsed";
 import { meetingsLabel, type MeetingActivity } from './meetings/labels';
 import { meetingText } from './pages/meetings-copy';
-import { PillAskButton, PillCard, PillComposer, PillPrompts, usePillAssistant } from './meetings/pill-assistant';
+import { PillCard, PillComposer, PillPrompts, usePillAssistant } from './meetings/pill-assistant';
 import type { AssistantState } from './meetings/bridge';
 import './styles/pill.css';
 import type { WritingStyle } from './settings/bridge';
@@ -29,76 +31,124 @@ function useSnappedMeter(meter: React.RefObject<HTMLDivElement | null>) {
       bars.forEach(bar => bar.style.removeProperty('--bar-x'));
       const ratio = devicePixelRatio || 1;
       const style = getComputedStyle(element);
-      const device = (value: string) => `${Math.max(1, Math.round((parseFloat(value) || 0) * ratio)) / ratio}px`;
-      element.style.setProperty('--meter-bar', device(style.getPropertyValue('--meter-bar')));
-      element.style.setProperty('--meter-gap', device(style.getPropertyValue('--meter-gap')));
+      const width = parseFloat(style.getPropertyValue('--meter-bar'));
+      const pitch = width + parseFloat(style.getPropertyValue('--meter-gap'));
+      const pixels = Math.max(1, Math.round(width * ratio));
+      element.style.setProperty('--meter-bar', `${pixels / ratio}px`);
+      element.style.setProperty('--meter-gap', `${Math.max(1, Math.round(pitch * ratio) - pixels) / ratio}px`);
       // Layout keeps sizes in 1/64 px, so gaps can drift at scales such as 125%.
       // Shift each bar on its own; the error cannot add up from bar to bar.
-      bars.forEach(bar => {
-        const offset = bar.getBoundingClientRect().x * ratio;
+      const offsets = bars.map(bar => bar.getBoundingClientRect().x * ratio);
+      bars.forEach((bar, index) => {
+        const offset = offsets[index];
         const shift = (Math.round(offset) - offset) / ratio;
         if (Math.abs(shift) > .001) bar.style.setProperty('--bar-x', `${shift}px`);
       });
     };
     snap();
-    // The pill changes width and moves its layers; snap again when it settles.
+    // Recalculate after a change to the final control layout.
     const pill = element.closest<HTMLElement>('.workflow-pill');
     const observer = new ResizeObserver(snap);
     if (pill) observer.observe(pill);
-    pill?.addEventListener('transitionend', snap);
     const scale = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
     scale.addEventListener('change', snap);
     window.addEventListener('resize', snap);
     return () => {
       observer.disconnect();
-      pill?.removeEventListener('transitionend', snap);
       scale.removeEventListener('change', snap);
       window.removeEventListener('resize', snap);
     };
   }, [meter]);
 }
 
-/** One frame-rate envelope owns motion; unscaled radii keep quiet bars rounded. */
-function CaptureWave({level, active, bars: count = 12}: {level: number; active: boolean; bars?: number}) {
+/** Keep the track still and animate only the bars that change by a device pixel. */
+function CaptureWave({level, active, bars: count = 17}: {level: number; active: boolean; bars?: number}) {
   const bars = useRef<HTMLDivElement>(null);
-  const latest = useRef(level);
-  latest.current = level;
-  useEffect(() => {
-    if (!active) return;
+  const update = useRef<((level: number) => void) | null>(null);
+  useLayoutEffect(() => {
+    if (!active || !bars.current) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    let frame = 0;
-    const start = performance.now();
-    let previous = start;
+    let frame: number | null = null;
+    let previous = 0;
+    // Sample by time so the same speech occupies the same width at 60 and 120 Hz.
+    const spacing = 50;
+    const elements = Array.from(bars.current.children) as HTMLElement[];
+    const heights = new Array<number>(count);
+    const range = count === 8 ? 12 : 17;
+    let lastRatio = 0;
+    const history: {time: number; value: number}[] = [];
+    let lastChange = -Infinity;
     let smoothed = 0;
-    let heldLevel = 0;
+    let target = 0;
     const draw = (now: number) => {
       const elapsed = Math.min(64, Math.max(0, now - previous));
       previous = now;
-      const level = Number.isFinite(latest.current) ? Math.max(0, Math.min(1, latest.current)) : 0;
-      if (level === 0 || Math.abs(level - heldLevel) >= .015) heldLevel = level;
-      const target = heldLevel;
-      const response = Math.abs(target - smoothed) < .06 ? 80 : target > smoothed ? 28 : 65;
-      smoothed += (target - smoothed) * (1 - Math.exp(-elapsed / response));
-      const phase = motion.matches ? 0 : (now - start) * .0032;
+      if (smoothed !== target) {
+        const response = Math.abs(target - smoothed) < .06 ? 80 : target > smoothed ? 28 : 65;
+        smoothed += (target - smoothed) * (1 - Math.exp(-elapsed / response));
+        if (Math.abs(target - smoothed) < .0001) smoothed = target;
+        lastChange = now;
+      }
+      history.push({time: now, value: smoothed});
+      const oldest = now - (count - 1) * spacing;
+      while (history.length > 2 && history[1].time < oldest) history.shift();
+      let cursor = 0;
       const ratio = devicePixelRatio || 1;
-      Array.from(bars.current?.children ?? []).forEach((bar, index) => {
-        const envelope = .58 + .42 * Math.sin(index / (count - 1) * Math.PI);
-        const amplitude = smoothed * 1.6 * envelope * (1 + .04 * Math.sin(phase + index * .82));
-        // Whole device pixels keep both ends sharp. An odd margin in the 22 px row
-        // centers the bar on half a pixel, so move it up by that half pixel.
-        // Rounding to even heights instead would stop small motion at a steady level.
-        const height = Math.round(Math.max(4, Math.min(22, 4 + 18 * amplitude)) * ratio);
-        const odd = (Math.round(22 * ratio) - height) % 2 !== 0;
-        (bar as HTMLElement).style.height = `${height / ratio}px`;
-        (bar as HTMLElement).style.setProperty('--bar-y', odd ? `${-.5 / ratio}px` : '0px');
+      const reduced = motion.matches;
+      const width = Math.round(2 * ratio);
+      elements.forEach((bar, index) => {
+        const time = oldest + index * spacing;
+        while (cursor + 2 < history.length && history[cursor + 1].time < time) cursor++;
+        const a = history[cursor], b = history[cursor + 1];
+        const fraction = Math.max(0, (time - a.time) / Math.max(1, b.time - a.time));
+        const sample = reduced ? smoothed : a.value + fraction * (b.value - a.value);
+        const envelope = .65 + .35 * Math.sin(index / (count - 1) * Math.PI);
+        // Keep both ends of a bar on device pixels, including at fractional scales.
+        const height = Math.round((2 + range * Math.min(1, sample * 1.65) * envelope) * ratio);
+        if (heights[index] === height && lastRatio === ratio) return;
+        heights[index] = height;
+        const odd = (Math.round(20 * ratio) - height) % 2 !== 0;
+        // Scale the 2px bar without stretching its round caps or laying out the dock.
+        bar.style.transform = `translateY(${odd ? -.5 / ratio : 0}px) scaleY(${height / (2 * ratio)})`;
+        bar.style.borderRadius = `50% / ${50 * width / height}%`;
       });
+      lastRatio = ratio;
+      // Once the last change leaves the track, a steady signal costs no frames.
+      frame = smoothed !== target || (!reduced && lastChange > oldest) ? requestAnimationFrame(draw) : null;
+    };
+    const wake = () => {
+      if (frame !== null) return;
+      previous = performance.now();
+      history.length = 0;
+      history.push({time: previous, value: smoothed});
       frame = requestAnimationFrame(draw);
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    update.current = level => {
+      const value = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
+      if (value === target || (value !== 0 && Math.abs(value - target) < .015)) return;
+      target = value;
+      wake();
+    };
+    wake();
+    window.addEventListener('resize', wake);
+    return () => {
+      update.current = null;
+      if (frame !== null) cancelAnimationFrame(frame);
+      window.removeEventListener('resize', wake);
+    };
   }, [active, count]);
+  useLayoutEffect(() => { update.current?.(level); }, [active, count, level]);
   useSnappedMeter(bars);
   return <div ref={bars} className="pill-meter" aria-hidden="true">{Array.from({length: count}, (_, index) => <i key={index} />)}</div>;
+}
+
+function LiveTranscript({text}: {text: string}) {
+  const transcript = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const node = transcript.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [text]);
+  return <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}><span ref={transcript}>{text}</span></div>;
 }
 
 export interface WorkflowState {
@@ -119,19 +169,22 @@ export interface WorkflowState {
   dictationWritingStyle: WritingStyle | ''; writingStyleRefinementAllowed: boolean;
 }
 type Method = 'startRecordingFromButton' | 'stopRecording' | 'cancelRecording' | 'chooseTranslation' | 'cancelTranslation' | 'openSettings' | 'openRecordingSetup' | 'resolveRecordingSetup' | 'openFiles' | 'showResult' | 'copyResult' | 'finish' | 'reset' | 'undoCancellation' | 'dismissFeedback' | 'retryTranscription' | 'openFailureSetup' | 'pasteLastTranscription' | 'toggleWindow' | 'quit' | 'runTextAction' | 'selectQuickMicrophone' | 'refreshMicrophones' | 'installUpdate';
-type MeetingIndicator = { status?: MeetingActivity; id?: string; level?: number; assistant?: AssistantState | null };
+type MeetingIndicator = { status?: MeetingActivity; id?: string; level?: number; duration?: number; assistant?: AssistantState | null };
 function languageName(code: string, locale: string) {
   const name = new Intl.DisplayNames([locale], {type:'language'}).of(code) || code;
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 }
 export function Pill() {
   const [state, setState] = useState<Partial<WorkflowState>>({surface: 'idle'});
-  const [{ status: meetingActivity, id: meetingId, level: meetingLevel, assistant: meetingAssistant }, setMeeting] = useState<MeetingIndicator>({});
+  const [indicator, setMeeting] = useState<MeetingIndicator>({});
+  const { status: meetingActivity, id: meetingId, level: meetingLevel, duration: meetingDuration = 0, assistant: meetingAssistant } = indicator;
   // The meeting assistant lives in the pill while a meeting records or is paused.
-  const assistant = usePillAssistant(meetingActivity === "recording" || meetingActivity === "paused" ? meetingId : undefined, meetingAssistant);
+  const timed = meetingActivity === "recording" || meetingActivity === "paused";
+  const assistant = usePillAssistant(timed ? meetingId : undefined, meetingAssistant);
   const meetingActive = !!meetingActivity && meetingActivity !== "interrupted";
   const result = !meetingActive && !state.recordingSetupFeedback && ['result', 'voice_result', 'voice_error'].includes(state.surface || '');
   const translation = !meetingActive && state.surface === 'translation_picker';
+  const [meetingFocus, setMeetingFocus] = useState(false);
   const [openingMeeting, setOpeningMeeting] = useState(false);
   const [error, setError] = useState('');
   const outputTrigger = useRef<HTMLButtonElement>(null);
@@ -174,12 +227,13 @@ export function Pill() {
   }, [menu, state.surface]);
   useLayoutEffect(() => {
     if (!menu || !submenu || !quickMenu.current || !sideMenu.current) return;
-    const parent = quickMenu.current.getBoundingClientRect();
-    const trigger = (submenu === 'microphone' ? microphoneTrigger : actionsTrigger).current?.getBoundingClientRect();
-    const child = sideMenu.current.getBoundingClientRect();
-    const right = parent.right + 6;
-    const left = Math.max(8, Math.min(innerWidth - child.width - 8, right + child.width <= innerWidth - 8 ? right : parent.left - child.width - 6));
-    const top = Math.max(8, Math.min(trigger?.top ?? parent.top, innerHeight - child.height - 8));
+    const parent = quickMenu.current;
+    const trigger = (submenu === 'microphone' ? microphoneTrigger : actionsTrigger).current;
+    // Use layout coordinates even while the menu is entering.
+    const child = sideMenu.current;
+    const right = parent.offsetLeft + parent.offsetWidth + 6;
+    const left = Math.max(8, Math.min(innerWidth - child.offsetWidth - 8, right + child.offsetWidth <= innerWidth - 8 ? right : parent.offsetLeft - child.offsetWidth - 6));
+    const top = Math.max(8, Math.min(parent.offsetTop + (trigger?.offsetTop ?? 0) - parent.scrollTop, innerHeight - child.offsetHeight - 8));
     setSubmenuPosition(previous => previous.left === left && previous.top === top ? previous : {left, top});
     if (focusSubmenu.current) {
       const first = sideMenu.current.querySelector<HTMLButtonElement>('button:not(:disabled)');
@@ -189,23 +243,6 @@ export function Pill() {
   const dock = useDockPresentation(() => { setMenu(false); setLanguageMenu(false); setSubmenu(null); }, menu || languageMenu);
   const [completion, setCompletion] = useState("");
   const seenCompletion = useRef("");
-  const feedbackLabel = useRef<HTMLSpanElement>(null);
-  const feedbackActions = useRef<HTMLDivElement>(null);
-  const feedbackLayer = useRef<HTMLDivElement>(null);
-  const doneContent = useRef<HTMLSpanElement>(null);
-  const [doneWidth, setDoneWidth] = useState(92);
-  const retainedFeedback = useRef<Partial<WorkflowState>>({});
-  if (state.feedbackVisible) retainedFeedback.current = state;
-  const [feedbackWidth, setFeedbackWidth] = useState(242);
-  useLayoutEffect(() => {
-    if (!state.feedbackVisible || meetingActive) return;
-    const layout = feedbackLayer.current && getComputedStyle(feedbackLayer.current);
-    const inset = layout ? parseFloat(layout.paddingLeft) + parseFloat(layout.paddingRight) + parseFloat(layout.columnGap) : 60;
-    setFeedbackWidth(Math.min(620, Math.max(120, Math.ceil((feedbackLabel.current?.getBoundingClientRect().width || 0) + (feedbackActions.current?.getBoundingClientRect().width || 0) + inset + 2))));
-  }, [meetingActive, state.feedbackVisible, state.feedbackTitle, state.canUndoCancellation, state.canRetryTranscription, state.canShowResult, state.recoveryResultVisible, state.refinementFailed, state.recordingSetupFeedback, state.canOpenRecordingSetup, state.failureSetupPage, state.surface, state.uiLanguage, state.targetIcon]);
-  useLayoutEffect(() => {
-    if (completion && doneContent.current) setDoneWidth(Math.max(72, Math.ceil(doneContent.current.getBoundingClientRect().width) + 24));
-  }, [completion, meetingActive, state.uiLanguage]);
   const run = (method: Method, ...args: unknown[]) => {
     setMenu(false); setLanguageMenu(false); setSubmenu(null); setError('');
     void electron()?.call('workflow', method, args).catch(error => setError(String(error)));
@@ -224,8 +261,15 @@ export function Pill() {
   useEffect(() => {
     dock.workflowChanged();
   }, [state.surface, meetingActivity]);
+  useLayoutEffect(() => { setMeetingFocus(false); }, [meetingId, assistant.asking]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      // Electron can restore focus to the timer when the assistant closes.
+      // Only keyboard navigation should keep the actions open after hover ends.
+      if (event.key === 'Tab' && timed && !assistant.asking &&
+          (event.target === document.body || content.current?.contains(event.target as Node))) {
+        setMeetingFocus(true);
+      }
       if (event.key !== 'Escape') return;
       if (submenu) { clearSubmenuTimer(); setSubmenu(null); (submenu === 'microphone' ? microphoneTrigger : actionsTrigger).current?.focus(); return; }
       if (menu || languageMenu) { (menu ? moreOptions : outputTrigger).current?.focus(); setMenu(false); setLanguageMenu(false); return; }
@@ -236,7 +280,7 @@ export function Pill() {
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [translation, result, menu, languageMenu, submenu, state.recordingSetupFeedback, state.feedbackVisible, state.feedbackOperationId]);
+  }, [translation, result, menu, languageMenu, submenu, timed, assistant.asking, state.recordingSetupFeedback, state.feedbackVisible, state.feedbackOperationId]);
   useEffect(() => {
     if (!translation) return;
     const focusLanguage = () => {
@@ -267,16 +311,19 @@ export function Pill() {
     const timer = setTimeout(() => setCompletion(""), 1200);
     return () => clearTimeout(timer);
   }, [state.completionId, state.busy, state.recording, state.transitionPending, state.feedbackVisible]);
+  const persistentFeedback = state.canRetryTranscription || state.recoveryResultVisible || state.recordingSetupFeedback || state.failureSetupPage;
+  const feedbackDuration = !state.feedbackVisible || persistentFeedback ? 0 : state.cancellationVisible || state.refinementFailed ? 5000 : 3200;
   useEffect(() => {
-    if (!state.feedbackVisible || state.canRetryTranscription || state.recoveryResultVisible || state.recordingSetupFeedback || state.failureSetupPage) return;
-    const timer = setTimeout(() => run('dismissFeedback', state.feedbackOperationId), state.cancellationVisible || state.refinementFailed ? 5000 : 3200);
+    if (!feedbackDuration) return;
+    const timer = setTimeout(() => run('dismissFeedback', state.feedbackOperationId), feedbackDuration);
     return () => clearTimeout(timer);
-  }, [state.feedbackVisible, state.feedbackOperationId, state.canRetryTranscription, state.recoveryResultVisible, state.cancellationVisible, state.refinementFailed, state.recordingSetupFeedback, state.failureSetupPage]);
+  }, [feedbackDuration, state.feedbackOperationId]);
+  const frame = useRef<HTMLSpanElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   // Native hit testing must follow the painted edges throughout expansion.
   useLayoutEffect(() => {
     const host = electron();
-    if (!host) return;
-    const elements = Array.from(document.querySelectorAll('[data-pill-interactive]'));
+    const elements = Array.from(document.querySelectorAll('[data-pill-interactive]:not([inert] *)'));
     let previousRegions = '';
     const update = () => {
       const regions = elements.map(element => {
@@ -285,34 +332,90 @@ export function Pill() {
         const x = Math.max(0, bounds.x - padding), y = Math.max(0, bounds.y - padding);
         return {x, y, width: Math.min(innerWidth, bounds.right + padding) - x, height: Math.min(innerHeight, bounds.bottom + padding) - y};
       });
+      // Controls lay out at their destination. Reveal only the part inside
+      // the moving edge, and let tooltips extend outside once it settles.
+      if (frame.current && content.current) {
+        const bounds = frame.current.getBoundingClientRect();
+        const box = content.current.getBoundingClientRect();
+        const top = bounds.top - box.top;
+        const left = bounds.left - box.left;
+        const right = box.right - bounds.right;
+        // The wave stays still on hover. It follows the edge only as chat opens or closes.
+        if (timed) {
+          const offset = Math.round((left + 1) * devicePixelRatio) / devicePixelRatio;
+          content.current.style.setProperty('--meeting-offset', `${offset}px`);
+        }
+        // A shrinking frame can still contain the outgoing, wider controls.
+        const clip = timed || top > 0 || left > 0 || right > 0 || content.current.closest('.pill-capture');
+        content.current.style.clipPath = clip ? `inset(${top}px ${right}px 0 ${left}px round 18px)` : '';
+      }
       const serialized = JSON.stringify(regions);
       if (serialized === previousRegions) return;
       previousRegions = serialized;
-      void host.window('regions', regions);
+      void host?.window('regions', regions);
     };
     const observer = new ResizeObserver(update);
     window.addEventListener('resize', update);
-    elements.forEach(element => observer.observe(element)); update();
-    return () => { observer.disconnect(); window.removeEventListener('resize', update); };
-  }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, state.feedbackVisible, meetingActivity, meetingId, assistant.asking, assistant.showCard, assistant.available, !assistant.chat.draft.trim(), assistant.chat.streaming]);
-  const button = (label: string, icon: React.ReactNode, method: Method, disabled = false) => <button type="button" aria-label={t(label)} disabled={disabled} onClick={() => run(method)}>{icon}<span className="pill-tooltip">{method === 'startRecordingFromButton' ? <>{t('Ditar')}{state.recordingShortcut && <kbd>{state.recordingShortcut}</kbd>}</> : t(label)}</span></button>;
+    elements.forEach(element => observer.observe(element));
+    update();
+    // A transform changes the painted bounds without notifying ResizeObserver.
+    const transitions = elements.flatMap(element => element.getAnimations()).filter(animation =>
+      animation instanceof CSSTransition && ['scale', 'transform'].includes(animation.transitionProperty));
+    let nextFrame = 0;
+    const track = () => {
+      update();
+      if (transitions.some(animation => animation.playState === 'running')) nextFrame = requestAnimationFrame(track);
+    };
+    if (transitions.length) nextFrame = requestAnimationFrame(track);
+    return () => { cancelAnimationFrame(nextFrame); observer.disconnect(); window.removeEventListener('resize', update); };
+  }, [state.surface, menu, languageMenu, submenu, submenuPosition, completion, error, dock.expanded, meetingFocus, state.feedbackVisible, timed, meetingActivity, meetingId, assistant.asking, assistant.showCard, assistant.available, assistant.showPrompts]);
+  const button = (label: string, icon: React.ReactNode, method: Method, disabled = false) => {
+    const labeled = ['copyResult', 'finish', 'showResult', 'retryTranscription'].includes(method);
+    return <button type="button" aria-label={t(label)} className={labeled ? 'pill-action' : undefined}
+      disabled={disabled} onClick={() => run(method)}>{icon}{labeled && t(label)}</button>;
+  };
   const processing = state.busy || state.transitionPending || state.surface === 'processing' || state.surface === 'voice_processing';
-  const feedback = retainedFeedback.current;
   const done = !!completion && !processing && !state.recording && !state.feedbackVisible;
   const capture = !meetingActive && !!(state.recording || processing || state.feedbackVisible || done);
   const starting = capture && ((state.transitionPending && !state.canRetryTranscription && !state.cancellationVisible) || (state.recording && !state.recordingReady));
   const problem = !!state.feedbackVisible && (state.surface === 'error' || state.surface === 'voice_error' || !!state.refinementFailed || !!state.recordingSetupFeedback);
-  const width = state.feedbackVisible ? feedbackWidth : done ? doneWidth : state.recording ? (state.showRecordingStop ? (starting ? 112 : 128) : starting ? (state.targetIcon ? 96 : 72) : state.targetIcon ? 104 : 72) : state.targetIcon ? 96 : 72;
+  const listening = !!state.recording && !starting && !state.feedbackVisible;
+  const showControls = state.showRecordingStop && (starting || listening) && !state.feedbackVisible;
+  const processingLabel = state.mode === 'translation' || state.mode === 'voice_translation' ? 'Traduzindo' : 'Processando';
   const meeting = !capture && !result && !translation ? meetingActivity : undefined;
   const meetingRecording = meeting === "recording";
+  const controls = timed && !!meetingId && !assistant.asking && (dock.expanded || meetingFocus);
+  const time = timed && !assistant.asking ? elapsed(meetingDuration) : undefined;
+  const meetingButton = meeting && <button type="button" className="pill-meeting-open"
+    aria-label={meetingRecording ? meetingsLabel("workspace") : meeting === "paused" ? meetingsLabel("paused") : undefined}
+    aria-description={time}
+    onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
+    {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active bars={8} />
+      : meeting === "paused" ? <Pause aria-hidden="true" /> : <span key={meeting}>{meetingsLabel(meeting)}</span>}
+    {time && <span className="pill-meeting-time">{time}</span>}
+  </button>;
   const collapsed = !dock.expanded && !capture && !result && !translation && !meeting && !menu && !languageMenu && !error;
+  // The dock and capture share a layer so their controls can crossfade.
+  // Keep the meter mounted while composing so it retains the latest audio history.
+  const view = result ? "result" : translation ? "translation"
+    : meeting ? "meeting" : "dock";
+  const showTools = !capture && !result && !translation && (!meeting || meeting === "interrupted");
   return <main className="pill-stage" onPointerDownCapture={dock.press} onPointerUpCapture={dock.release} onPointerCancelCapture={dock.release}>
-    <section data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined} data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible} data-setup-feedback={!!state.recordingSetupFeedback} data-feedback-problem={problem} data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording} data-meeting={meeting} data-asking={!!meeting && assistant.asking} data-assistant={!!meeting && assistant.available} className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${meeting ? ' pill-meeting' : ''}${collapsed ? ' pill-collapsed' : ''}`} aria-label={meeting ? meetingsLabel(meeting) : t(state.status || 'Clarify')} aria-busy={!!starting}
-      style={{ width: capture && !result && !translation ? width : undefined }}
+    <section data-collapsed={collapsed} data-surface={state.surface} data-feedback={!!state.feedbackVisible}
+      data-setup-feedback={!!state.recordingSetupFeedback} data-feedback-problem={problem}
+      data-starting={!!starting} data-done={done} data-target={!!state.targetIcon} data-recording={!!state.recording}
+      data-meeting={meeting} data-asking={!!meeting && assistant.asking} data-controls={controls}
+      data-assistant={!!meeting && assistant.available}
+      className={`workflow-pill ${result || translation ? 'pill-panel' : capture ? 'pill-capture' : 'pill-idle'}${meeting ? ' pill-meeting' : ''}${collapsed ? ' pill-collapsed' : ''}`} aria-label={meeting ? meetingsLabel(meeting) : t(state.status || 'Clarify')} aria-busy={!!starting}
       tabIndex={!meeting && !capture && !result && !translation ? 0 : undefined}
       onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave}
-      onFocusCapture={dock.expand}
+      onFocusCapture={timed ? undefined : dock.expand}
+      onBlurCapture={event => {
+        if (timed && !event.currentTarget.contains(event.relatedTarget)) setMeetingFocus(false);
+      }}
       onKeyDown={event => {
+        if (timed && event.key === 'Escape') setMeetingFocus(false);
+        if (assistant.asking && event.key === 'Escape') { event.stopPropagation(); assistant.collapse(); return; }
         if (!capture && !result && !translation && (event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); dock.expand(); return; }
         if (!translation || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
         event.preventDefault();
@@ -323,8 +426,12 @@ export function Pill() {
         buttons[next]?.focus();
       }}
     >
-      <span className="dock-handle" aria-hidden="true" />
-      <div className="pill-content" inert={collapsed} aria-hidden={collapsed}>
+      <span className="pill-size" aria-hidden="true">
+        <span ref={frame} className="pill-frame" data-pill-interactive data-dock-hover-target={!result && !translation ? "" : undefined}>
+          <span className="dock-handle" />
+        </span>
+      </span>
+      <div ref={content} key={view} className="pill-content" inert={collapsed} aria-hidden={collapsed}>
       {result ? <>
         <div className="pill-result" aria-label={t('Resultado')}>{state.result || t(state.status || '')}</div>
         <div className="pill-actions">{button('Copiar', <Copy />, 'copyResult')}{state.surface === 'result' && button('Concluir', <Check />, 'finish')}{button('Fechar', <X />, 'reset')}</div>
@@ -332,83 +439,88 @@ export function Pill() {
         <div className="pill-actions"><span>{t('Traduzir para')}</span>{button('Cancelar', <X />, 'cancelTranslation')}</div>
         <div className="pill-languages">{state.translationOptions?.map(option => <button key={option.code} onClick={() => run('chooseTranslation', option.code)}><LanguageMark code={option.code} /><span>{option.label || option.name || option.code}</span></button>)}</div>
       </> : capture ? <>
-        {!problem && state.targetIcon && !done && (!state.showRecordingStop || state.feedbackVisible) && <img className="pill-target-icon" src={state.targetIcon} alt="" />}
-        {problem && <TriangleAlert className="pill-problem-icon" aria-hidden="true" />}
-        <span className="pill-sr-only" role="status">{t(done ? 'Concluído' : state.feedbackVisible ? state.feedbackTitle || '' : state.status || '')}</span>
-        <div className="pill-live-layer" data-visible={!state.feedbackVisible} aria-hidden={!!state.feedbackVisible}>
-          <div className="pill-motion-layer" data-visible={!!starting}><LoaderCircle className="pill-spinner" /></div>
-          <div className="pill-motion-layer" data-visible={!!state.recording && !starting}>
-            <CaptureWave level={state.level || 0} active={!!state.recording && !starting && !state.feedbackVisible} />
+        {state.targetIcon && !done && !state.feedbackVisible && !showControls && <img className="pill-target-icon" src={state.targetIcon} alt="" />}
+        <span className="pill-sr-only" role="status">{t(done ? 'Concluído' : state.feedbackVisible ? state.feedbackTitle || '' : state.status || (starting ? 'Iniciando' : processing ? processingLabel : ''))}</span>
+        <div className="pill-live-layer" inert={!!state.feedbackVisible} data-visible={!state.feedbackVisible && !done} aria-hidden={!!state.feedbackVisible || done}>
+          <div className="pill-motion-layer" aria-hidden="true" data-visible={!!starting}><LoaderCircle className="pill-spinner" /></div>
+          <div className="pill-motion-layer" aria-hidden="true" data-visible={listening}>
+            <CaptureWave level={state.level || 0} active={listening} />
           </div>
-          <div className="pill-motion-layer" data-visible={!!processing && !starting && !state.recording}><div className="pill-typing" aria-hidden="true"><i /><i /><i /></div></div>
-          <div className="pill-motion-layer pill-done-layer" data-visible={done}><span className="pill-done-content" ref={doneContent}><Check className="pill-success" /><span>{t("Concluído")}</span></span></div>
-          {state.showRecordingStop && <div className="pill-cancel">{button('Cancelar gravação', <X />, 'cancelRecording', !state.recordingReady || !!state.feedbackVisible)}</div>}
-          {state.showRecordingStop && <div className="pill-stop">{button('Parar gravação', <Square />, 'stopRecording', !state.recordingReady || !!state.feedbackVisible)}</div>}
+          <div className="pill-motion-layer" aria-hidden="true" data-visible={!!processing && !starting && !state.recording}><div className="pill-typing"><i /><i /><i /></div></div>
+          <PillOverlay>{showControls && <div className="pill-recording-actions">
+            <div className="pill-cancel">{button('Cancelar gravação', <X />, 'cancelRecording', !state.recordingReady)}</div>
+            <div className="pill-stop">{button('Parar gravação', <Square />, 'stopRecording', !state.recordingReady)}</div>
+          </div>}</PillOverlay>
         </div>
-        <div ref={feedbackLayer} className="pill-feedback-layer" data-visible={!!state.feedbackVisible} aria-hidden={!state.feedbackVisible}>
-          <span className="pill-feedback-label" title={t(feedback.feedbackTitle || '')}><span ref={feedbackLabel}>{t(feedback.feedbackTitle || '')}</span></span>
-          <div ref={feedbackActions} className="pill-feedback-actions">
-            {feedback.recordingSetupFeedback ? <>
-              {feedback.canOpenRecordingSetup && <button className="pill-undo" disabled={!state.feedbackVisible} onClick={() => run('openRecordingSetup', state.feedbackOperationId)}>{t('recording_fix_setup')}</button>}
-              <button aria-label={t('Fechar')} disabled={!state.feedbackVisible} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
-            </> : feedback.cancellationVisible ? <button className="pill-undo" disabled={!state.feedbackVisible || !state.canUndoCancellation} onClick={() => run('undoCancellation')}>{t('Desfazer')}</button> : <>
-              {feedback.recoveryResultVisible ? button('Copiar', <Copy />, 'copyResult', !state.feedbackVisible) : feedback.canShowResult && button('Ver resultado', <Copy />, 'showResult', !state.feedbackVisible)}
-              {feedback.failureSetupPage && <button className="pill-undo" disabled={!state.feedbackVisible} onClick={() => run('openFailureSetup')}>{t('recording_fix_setup')}</button>}
-              {feedback.canRetryTranscription && button('Tentar novamente', <RotateCcw />, 'retryTranscription', !state.feedbackVisible)}
-              <button aria-label={t('Fechar')} disabled={!state.feedbackVisible} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
+        <PillOverlay>{state.feedbackVisible && <div key={state.feedbackOperationId} className="pill-feedback-layer" data-problem={problem} data-cancelled={!!state.cancellationVisible}>
+          {problem ? <TriangleAlert className="pill-problem-icon" aria-hidden="true" />
+            : state.targetIcon && <img className="pill-target-icon" src={state.targetIcon} alt="" />}
+          <span className="pill-feedback-label" title={t(state.feedbackTitle || '')}>{t(state.cancellationVisible ? 'Cancelada' : state.feedbackTitle || '')}</span>
+          <div className="pill-feedback-actions">
+            {state.recordingSetupFeedback ? <>
+              {state.canOpenRecordingSetup && <button className="pill-undo" onClick={() => run('openRecordingSetup', state.feedbackOperationId)}>{t('recording_fix_setup')}</button>}
+              <button aria-label={t('Fechar')} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
+            </> : state.cancellationVisible ? <button className="pill-undo" disabled={!state.canUndoCancellation} onClick={() => run('undoCancellation')}>{t('Desfazer')}</button> : <>
+              {state.recoveryResultVisible ? button('Copiar', <Copy />, 'copyResult') : state.canShowResult && button('Ver resultado', <Eye />, 'showResult')}
+              {state.failureSetupPage && <button className="pill-undo" onClick={() => run('openFailureSetup')}>{t('recording_fix_setup')}</button>}
+              {state.canRetryTranscription && button('Tentar novamente', <RotateCcw />, 'retryTranscription')}
+              <button aria-label={t('Fechar')} onClick={() => run('dismissFeedback', state.feedbackOperationId)}><X /></button>
             </>}
           </div>
-        </div>
+        </div>}</PillOverlay>
       </> : <>
-        {meeting && assistant.asking && <PillComposer assistant={assistant} wave={
-          <button type="button" className="pill-meeting-open" aria-label={meetingRecording ? meetingsLabel("workspace") : undefined}
-            onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
-            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active bars={8} /> : <span>{meetingsLabel(meeting)}</span>}
-          </button>} />}
-        {meeting && !assistant.asking && <>
-          <button type="button" className="pill-meeting-open" aria-label={meetingRecording ? meetingsLabel("workspace") : undefined}
-            onClick={() => void electron()?.call("meetings", "open", []).catch(error => setError(String(error)))}>
-            {meetingRecording ? <CaptureWave level={meetingLevel ?? 0} active bars={8} /> : <span>{meetingsLabel(meeting)}</span>}
+        {meetingButton}
+        {assistant.available && <PillComposer assistant={assistant} visible={controls || assistant.asking} />}
+        {timed && meetingId && !assistant.asking && <div className="pill-meeting-actions" inert={!controls} aria-hidden={!controls}>
+          <button type="button" className="pill-meeting-stop" aria-label={meetingsLabel("stop")}
+            onClick={() => void electron()?.window("stopMeeting", meetingId).catch(error => setError(String(error)))}>
+            <Square aria-hidden="true" />
           </button>
-          {assistant.available && <PillAskButton assistant={assistant} />}
-          {meetingId && (meetingRecording || meeting === "paused") &&
-            <button type="button" className="pill-meeting-stop" aria-label={meetingsLabel("stop")}
-              onClick={() => void electron()?.window("stopMeeting", meetingId).catch(error => setError(String(error)))}>
-              <Square aria-hidden="true" />
-            </button>}
-        </>}
-        {(!meeting || meeting === "interrupted") && <>
-          {state.recordingSetupMessage ? <span className="pill-disabled-mic">
-            <button type="button" aria-label={t('Iniciar gravação')} aria-description={t(state.recordingSetupMessage)} disabled><Mic /></button>
-            <span className="pill-tooltip" aria-hidden="true">{t(state.recordingSetupMessage)}</span>
-          </span> : button('Iniciar gravação', <Mic />, 'startRecordingFromButton')}
+        </div>}
+      </>}
+      {view === "dock" && <div className="pill-motion-layer pill-done-layer" data-visible={done} aria-hidden="true">
+        <span className="pill-done-content"><Check className="pill-success" /><span>{t("Concluído")}</span></span>
+      </div>}
+      <PillOverlay>{showTools && <div className="pill-tools">
+          <span className="pill-dictate-wrap">
+            <button type="button" className="pill-dictate" aria-label={t('Iniciar gravação')}
+              aria-description={state.recordingSetupMessage ? t(state.recordingSetupMessage) : undefined}
+              disabled={!!state.recordingSetupMessage} onClick={() => run('startRecordingFromButton')}>
+              <Mic />
+            </button>
+            <span className="pill-tooltip" aria-hidden="true">{state.recordingSetupMessage
+              ? t(state.recordingSetupMessage)
+              : <>{t('Ditar')}{state.recordingShortcut && <kbd>{state.recordingShortcut}</kbd>}</>}</span>
+          </span>
           {electron()?.separateMeetingWindow && !meetingActivity && <button type="button" className="pill-new-meeting"
             aria-label={meetingText('create')} disabled={openingMeeting} onClick={event => {
               if (event.detail <= 1) void newMeeting();
             }}>
-            <AudioLines aria-hidden="true" /><span className="pill-tooltip">{meetingText('create')}</span>
+            <UsersRound aria-hidden="true" /><span className="pill-tooltip">{meetingText('create')}</span>
           </button>}
-          <button ref={outputTrigger} className="pill-language" aria-label={t('Idioma de saída')} aria-expanded={languageMenu} onClick={event => {keyboardOpen.current = event.detail === 0; clearSubmenuTimer(); setSubmenu(null); setLanguageMenu(!languageMenu); setMenu(false);}}><LanguageMark code={state.language} /><span className="pill-tooltip">{t("Idioma de saída")}</span></button>
+          <span className="pill-separator" aria-hidden="true" />
+          <button ref={outputTrigger} className="pill-language" aria-label={t('Idioma de saída')} aria-expanded={languageMenu} onClick={event => {keyboardOpen.current = event.detail === 0; clearSubmenuTimer(); setSubmenu(null); setLanguageMenu(!languageMenu); setMenu(false);}}>{state.language && state.language !== 'auto'
+              ? <span className="pill-language-code" key={state.language}>{state.language.toUpperCase()}</span>
+              : <LanguageMark />}<span className="pill-tooltip">{t("Idioma de saída")}</span></button>
           <button ref={moreOptions} aria-label={t('Mais opções')} aria-expanded={menu} onClick={event => {
             keyboardOpen.current = event.detail === 0;
             setMenu(!menu); setLanguageMenu(false); setSubmenu(null);
             if (!menu) void electron()?.call('workflow', 'refreshMicrophones', []).catch(error => setError(String(error)));
-          }}><Settings /><span className="pill-tooltip">{t("Mais opções")}</span>{state.updateAvailable && <i className="pill-update-dot" />}</button>
-        </>}
-      </>}
+          }}><Ellipsis /><span className="pill-tooltip">{t("Mais opções")}</span>{state.updateAvailable && <i className="pill-update-dot" />}</button>
+      </div>}</PillOverlay>
       </div>
     </section>
-    {meeting && <PillCard assistant={assistant} />}
-    {meeting && <PillPrompts assistant={assistant} />}
-    {capture && state.recording && state.liveTranscript && <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}>{state.liveTranscript}</div>}
-    {languageMenu && <nav ref={outputMenu} onKeyDown={event => moveButtonFocus(event)} data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
+    {meeting && <PillOverlay key={meetingId}>{assistant.showCard && <PillCard assistant={assistant} />}</PillOverlay>}
+    {meeting && <PillOverlay>{assistant.showPrompts && <PillPrompts assistant={assistant} />}</PillOverlay>}
+    <PillOverlay>{capture && state.recording && state.liveTranscript && <LiveTranscript text={state.liveTranscript} />}</PillOverlay>
+    <PillOverlay>{languageMenu && <nav ref={outputMenu} onKeyDown={event => moveButtonFocus(event)} data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
       {['auto', 'en', 'pt', 'es', 'de', 'ru'].map(code => <button key={code} aria-pressed={(state.language || "auto") === code} onClick={event => {
         if (event.detail === 0) outputTrigger.current?.focus();
         setLanguageMenu(false);
         void electron()?.call('settings', 'savePreference', ['setLanguage', [code]]).catch(error => setError(String(error)));
       }}><LanguageMark code={code} /><span>{code === 'auto' ? t('Keep original language') : languageName(code, state.uiLanguage || 'en')}</span>{state.language === code && <Check className="language-selected" />}</button>)}
-    </nav>}
-    {menu && <nav ref={quickMenu} onKeyDown={event => moveButtonFocus(event)} data-pill-interactive className="pill-menu pill-quick-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Mais opções')}>
+    </nav>}</PillOverlay>
+    <PillOverlay>{menu && <nav ref={quickMenu} onKeyDown={event => moveButtonFocus(event)} data-pill-interactive className="pill-menu pill-quick-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Mais opções')}>
       {state.recordingSetupAvailable && <button aria-description={t(state.recordingSetupMessage || '')} onPointerEnter={() => hoverSubmenu(null)} onClick={() => run('resolveRecordingSetup')}><TriangleAlert />{t('recording_fix_setup')}</button>}
       <button ref={microphoneTrigger} className="pill-submenu-trigger" aria-haspopup="menu" aria-expanded={submenu === 'microphone'}
         onPointerEnter={() => hoverSubmenu('microphone')} onClick={() => openSubmenu('microphone')}
@@ -420,8 +532,8 @@ export function Pill() {
       <button onPointerEnter={() => hoverSubmenu(null)} onClick={() => run('openFiles')}><FileAudio />{t('Transcrever arquivos')}</button>
       <button onPointerEnter={() => hoverSubmenu(null)} disabled={!state.canPasteLastTranscription} onClick={() => run('pasteLastTranscription')}><ClipboardPaste />{t('Colar última transcrição')}</button>
       {state.updateAvailable && <button onPointerEnter={() => hoverSubmenu(null)} disabled={state.updateBusy} onClick={() => run('installUpdate')}><RotateCcw />{t('Instalar atualização')} {state.updateVersion}</button>}
-    </nav>}
-    {menu && submenu && <nav ref={sideMenu} data-pill-interactive className="pill-menu pill-submenu" role="menu" style={submenuPosition}
+    </nav>}</PillOverlay>
+    <PillOverlay>{menu && submenu && <nav key={submenu} ref={sideMenu} data-pill-interactive className="pill-menu pill-submenu" role="menu" style={submenuPosition}
       aria-label={t(submenu === 'microphone' ? 'Microfone' : 'Ações de texto')}
       onPointerEnter={() => { clearSubmenuTimer(); dock.pointerEnter(); }} onPointerLeave={dock.pointerLeave}
       onKeyDown={event => {
@@ -433,7 +545,7 @@ export function Pill() {
         : <button role="menuitem" disabled>{t(state.microphoneInventoryBusy ? 'Carregando…' : 'Sem microfones')}</button>
         : state.textActions?.length ? state.textActions.map(action => <button key={action.id} role="menuitem" disabled={!action.enabled || state.busy} onClick={() => run('runTextAction', action.id)}><span>{action.name}</span></button>)
         : <button role="menuitem" disabled>{t('Nenhuma ação salva.')}</button>}
-    </nav>}
-    {error && <div data-pill-interactive className="pill-error" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} role="alert">{error}<button onClick={() => setError('')} aria-label={t('Fechar')}><X /></button></div>}
+    </nav>}</PillOverlay>
+    <PillOverlay>{error && <div data-pill-interactive className="pill-error" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} role="alert">{error}<button onClick={() => setError('')} aria-label={t('Fechar')}><X /></button></div>}</PillOverlay>
   </main>;
 }

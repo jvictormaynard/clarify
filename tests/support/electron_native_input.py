@@ -107,7 +107,9 @@ def native_pill_input(request):
             )
             if foreground_pid.value != request["pid"]:
                 raise RuntimeError("The test window does not have keyboard focus")
-            key = {"ArrowDown": 0x28, "ArrowUp": 0x26, "Enter": 0x0D}[request["key"]]
+            key = {"ArrowDown": 0x28, "ArrowUp": 0x26, "Enter": 0x0D, "Escape": 0x1B}[
+                request["key"]
+            ]
             user.keybd_event(key, 0, 0, 0)
             user.keybd_event(key, 0, 2, 0)
         elif action != "bounds":

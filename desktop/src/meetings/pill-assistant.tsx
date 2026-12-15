@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, MessageCircle, Square, X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, ChevronDown, ChevronUp, Square, X } from "lucide-react";
 import { electron } from "../platform";
 import { meetingText as m } from "../pages/meetings-copy";
 import { AssistantLog, AssistantPrompts, sendOnEnter, useAssistantChat } from "./assistant";
@@ -62,20 +62,15 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
   const [open, setOpen] = useState(false);
   // A card opened from the keyboard (Enter, or a global shortcut) appears at once.
   const [instant, setInstant] = useState(false);
-  const asked = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const card = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const focused = useRef(false);
+  const dismissedSend = useRef(false);
   const chat = useAssistantChat({
     meetingId: meetingId ?? "",
     assistant: meetingId ? assistant : null,
-    onAsked: () => { follow.current = true; setOpen(true); },
   });
-  // Errors and the cloud consent appear in the card, so it opens for them.
-  const needsCard = !!chat.errorText || chat.consent !== null;
-  useEffect(() => { if (needsCard) setOpen(true); }, [needsCard]);
   const available = !!meetingId && !!chat.route;
 
   const focus = useCallback(async () => {
@@ -83,20 +78,36 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
       focused.current = true;
       await electron()?.window("assistantFocus", true).catch(() => { focused.current = false; });
     }
-    field.current?.focus();
+    if (focused.current) field.current?.focus({ preventScroll: true });
   }, []);
   const release = useCallback(() => {
     if (!focused.current) return;
     focused.current = false;
     void electron()?.window("assistantFocus", false).catch(() => {});
   }, []);
-  const ask = () => { setAsking(true); void focus(); };
-  const collapse = useCallback(() => {
-    setAsking(false);
+  const reveal = (keyboard: boolean) => {
+    dismissedSend.current = false;
+    follow.current = true;
+    setInstant(keyboard);
+    setOpen(true);
+    void focus();
+  };
+  const ask = (keyboard = false) => {
+    if (asking) { void focus(); return; }
+    setAsking(true);
+    reveal(keyboard);
+  };
+  const hide = useCallback(() => {
+    dismissedSend.current = chat.sending;
     setOpen(false);
+  }, [chat.sending]);
+  const collapse = useCallback(() => {
+    hide();
+    field.current?.blur();
+    setAsking(false);
     chat.cancelConsent();
     release();
-  }, [chat.cancelConsent, release]);
+  }, [chat.cancelConsent, hide, release]);
 
   // A click in another app takes focus away: give the pill back its passive state.
   useEffect(() => {
@@ -105,44 +116,65 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
   }, [release]);
   // An ended meeting, or a removed route, closes the assistant.
   useEffect(() => { if (!available) collapse(); }, [available, collapse]);
-  // An answer started elsewhere, such as a shortcut, opens the card without taking focus.
+  // Escape or Hide wins over a late reply. A new shortcut can still open
+  // a card without taking keyboard focus from the call.
   const requestId = chat.job?.requestId;
+  const shortcut = chat.job?.origin === "shortcut";
+  useLayoutEffect(() => {
+    dismissedSend.current = false;
+    setOpen(false);
+    setAsking(false);
+    release();
+  }, [meetingId, release]);
   useEffect(() => {
     if (!requestId) return;
-    if (!asked.current) setInstant(true);
-    asked.current = false;
+    if (dismissedSend.current && !shortcut) {
+      dismissedSend.current = false;
+      return;
+    }
+    if (shortcut || !asking) setInstant(true);
     follow.current = true;
     setOpen(true);
-  }, [requestId]);
+  }, [requestId, shortcut]);
+  useEffect(() => {
+    if (chat.notice || (asking && (chat.errorText || chat.consent))) setOpen(true);
+  }, [chat.notice?.code, chat.notice?.promptId, chat.errorText, !!chat.consent, asking]);
   const send = (keyboard: boolean) => {
-    asked.current = true;
-    setInstant(keyboard);
+    if (!chat.draft.trim() || chat.sending || chat.streaming) return;
+    reveal(keyboard);
     chat.send();
   };
 
-  const showCard = available && open && (chat.hasConversation || chat.consent !== null || !!chat.errorText);
-  // The card may use 40% of the screen. The host grows the window upward to fit it.
+  const showCard = available && open && !!(chat.hasConversation || chat.submitting || chat.consent || chat.errorText || chat.historyError);
+  // Reserve transparent space once. A growing answer must not move or
+  // resize the native window for every new line.
   useLayoutEffect(() => {
-    document.documentElement.style.setProperty("--pill-assistant-max", `${Math.round(screen.availHeight * 0.4)}px`);
-  }, []);
-  // A long question grows the composer upward, up to three lines. The card
-  // sits above whatever height the composer has.
+    if (!showCard) return;
+    let reserved = 0;
+    const reserve = () => {
+      const height = Math.round(screen.availHeight * 0.4);
+      if (height === reserved) return;
+      reserved = height;
+      document.documentElement.style.setProperty("--pill-assistant-max", height + "px");
+      void electron()?.window("assistantHeight", height).catch(() => {});
+    };
+    reserve();
+    window.addEventListener("resize", reserve);
+    return () => {
+      window.removeEventListener("resize", reserve);
+      void electron()?.window("assistantHeight", 0).catch(() => {});
+    };
+  }, [showCard]);
+  // A long question grows upward. Keep the card above the last input line.
   useLayoutEffect(() => {
     const pill = field.current?.closest<HTMLElement>(".workflow-pill");
-    const element = card.current;
-    const root = document.documentElement;
-    const report = (height: number) => void electron()?.window("assistantHeight", height).catch(() => {});
-    if (!asking && !showCard) { report(0); return; }
-    const measure = () => {
-      const composer = Math.ceil(pill?.getBoundingClientRect().height ?? 40);
-      root.style.setProperty("--pill-composer-height", `${composer}px`);
-      if (showCard && element) report(Math.ceil(element.getBoundingClientRect().height) + Math.max(0, composer - 40) + 12);
-    };
+    if (!pill || (!asking && !showCard)) return;
+    const measure = () => document.documentElement.style.setProperty(
+      "--pill-composer-height", Math.ceil(pill.getBoundingClientRect().height) + "px");
     const observer = new ResizeObserver(measure);
-    if (pill) observer.observe(pill);
-    if (element) observer.observe(element);
+    observer.observe(pill);
     measure();
-    return () => { observer.disconnect(); report(0); };
+    return () => observer.disconnect();
   }, [asking, showCard]);
 
   // Only a finished shortcut answer counts down, and only while nobody types.
@@ -151,65 +183,83 @@ export function usePillAssistant(meetingId: string | undefined, assistant: Assis
     && (job.status === "done" || job.status === "stopped");
   const countdownBar = useDismissCountdown(countdown, job?.text ?? "", job?.requestId ?? "", () => setOpen(false));
 
-  return { chat, asking, open, instant, showCard, available, field, card, log, follow, ask, send, focus, collapse, setOpen, countdown, countdownBar };
+  const showPrompts = available && asking && !showCard && !chat.draft.trim() && !chat.streaming && chat.prompts.length > 0;
+  return { chat, asking, reveal, instant, showCard, showPrompts, available, field, log, follow, ask, send, focus, collapse, hide, countdown, countdownBar };
 }
 type PillAssistant = ReturnType<typeof usePillAssistant>;
 
-/** The pill row while the user asks: live wave, question field, Send or Stop, and Close. */
-export function PillComposer({ assistant, wave }: { assistant: PillAssistant; wave: ReactNode }) {
-  const { chat, field, focus, collapse, send } = assistant;
+/** The same field accepts the first keystroke and the rest of the question.
+ * Hover alone must never take native focus away from the call. */
+export function PillComposer({ assistant, visible }: { assistant: PillAssistant; visible: boolean }) {
+  const { chat, field, asking, ask, collapse, send } = assistant;
   const fieldId = useId();
-  return <div className="pill-assistant-composer" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); collapse(); } }}>
-    {wave}
+  return <div className="pill-assistant-composer" inert={!visible} aria-hidden={!visible}>
     <label className="pill-sr-only" htmlFor={fieldId}>{m("askPlaceholder")}</label>
-    <textarea id={fieldId} ref={field} rows={1} maxLength={MAX_ASSISTANT_TEXT} value={chat.draft} placeholder={m("askPlaceholder")}
-      onPointerDown={() => void focus()} onChange={event => chat.setDraft(event.target.value)} onKeyDown={sendOnEnter(() => send(true))} />
-    {chat.streaming
-      ? <button type="button" aria-label={m("askStop")} onClick={chat.stop}><Square className="meeting-assistant-swap" aria-hidden="true" /></button>
-      : <button type="button" className="pill-assistant-send" aria-label={m("askSend")} disabled={!chat.draft.trim() || chat.sending} onClick={() => send(false)}>
-        <ArrowUp className={chat.job ? "meeting-assistant-swap" : undefined} aria-hidden="true" />
-      </button>}
-    <button type="button" aria-label={m("askClose")} onClick={collapse}><X aria-hidden="true" /></button>
+    <textarea id={fieldId} ref={field} rows={1} maxLength={MAX_ASSISTANT_TEXT}
+      value={asking ? chat.draft : ""} placeholder={m("askInline")}
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        if (!asking) event.preventDefault();
+        ask();
+      }}
+      onChange={event => {
+        if (!asking) ask(true);
+        chat.setDraft(asking ? event.target.value : (chat.draft + event.target.value).slice(0, MAX_ASSISTANT_TEXT));
+      }}
+      onKeyDown={sendOnEnter(() => asking ? send(true) : ask(true))} />
+    {asking && <>
+      {!assistant.showCard && chat.hasConversation &&
+        <button type="button" aria-label={m("askOpen")} onClick={event => assistant.reveal(event.detail === 0)}>
+          <ChevronUp aria-hidden="true" />
+        </button>}
+      {chat.streaming
+        ? <button type="button" className="pill-assistant-stop" aria-label={m("askStop")} onClick={() => { void assistant.focus(); chat.stop(); }}><Square className="meeting-assistant-swap" aria-hidden="true" /></button>
+        : <button type="button" className="pill-assistant-send" aria-label={m("askSend")} disabled={!chat.draft.trim() || chat.sending} onClick={event => send(event.detail === 0)}>
+          <ArrowUp className={chat.job ? "meeting-assistant-swap" : undefined} aria-hidden="true" />
+        </button>}
+      <button type="button" aria-label={m("askClose")} onClick={collapse}><X aria-hidden="true" /></button>
+    </>}
   </div>;
 }
 
 /** Quick prompts above the pill while the user asks and no card is open. */
 export function PillPrompts({ assistant }: { assistant: PillAssistant }) {
-  const { chat, asking, showCard, available } = assistant;
-  if (!available || !asking || showCard || chat.draft.trim() || chat.streaming || !chat.prompts.length) return null;
+  const { chat } = assistant;
   return <div data-pill-interactive className="pill-assistant-prompt-row"
+    onClickCapture={event => {
+      if ((event.target as Element).closest("button")) assistant.reveal(event.detail === 0);
+    }}
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); assistant.collapse(); } }}>
     <AssistantPrompts chat={chat} pill />
   </div>;
 }
 
-/** The Ask button in the small recording pill. */
-export function PillAskButton({ assistant }: { assistant: PillAssistant }) {
-  return <button type="button" className="pill-assistant-ask" aria-label={m("assistant")} onClick={assistant.ask}>
-    <MessageCircle aria-hidden="true" />
-  </button>;
-}
-
 /** The card above the pill: the conversation, or the consent for a cloud route. */
 export function PillCard({ assistant }: { assistant: PillAssistant }) {
-  const { chat, card, log, follow, collapse, setOpen, showCard, instant, countdown, countdownBar } = assistant;
+  const { chat, log, follow, collapse, hide, instant, countdown, countdownBar } = assistant;
   const headingId = useId();
-  if (!showCard) return null;
-  return <div ref={card} data-pill-interactive className="meeting-assistant-card pill-assistant-card" data-instant={instant || !!chat.notice || undefined}
+  return <div data-pill-interactive className="meeting-assistant-card pill-assistant-card" data-instant={instant || !!chat.notice || undefined}
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); collapse(); } }}>
     {/* No visible header: it would only repeat where the user is. The title stays
         for screen readers. The consent is its own question and Cancel closes it. */}
     <span id={headingId} className="pill-sr-only">{m("assistant")}</span>
-    {chat.consent === null && <button type="button" className="pill-assistant-close" aria-label={m("askClose")}
-      onClick={() => setOpen(false)}><X aria-hidden="true" /></button>}
+    {chat.consent === null && <button type="button" className="pill-assistant-close"
+      aria-label={m(assistant.asking ? "askHide" : "askClose")}
+      onClick={() => {
+        hide();
+        if (assistant.asking) void assistant.focus();
+      }}>
+      {assistant.asking ? <ChevronDown aria-hidden="true" /> : <X aria-hidden="true" />}
+    </button>}
     {chat.consent !== null ? <div className="pill-assistant-consent" role="alertdialog" aria-labelledby={`${headingId}-consent`}>
       <strong id={`${headingId}-consent`}>{chat.consentTitle}</strong>
       <p>{chat.consentHint}</p>
       <div>
-        <button type="button" onClick={chat.cancelConsent}>{m("cancel")}</button>
-        <button type="button" className="pill-assistant-primary" onClick={() => void chat.accept()}>{chat.consentAction}</button>
+        <button type="button" onClick={() => { chat.cancelConsent(); if (assistant.asking) void assistant.focus(); }}>{m("cancel")}</button>
+        <button type="button" className="pill-assistant-primary" onClick={() => { if (assistant.asking) void assistant.focus(); void chat.accept(); }}>{chat.consentAction}</button>
       </div>
-    </div> : <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />}
+    </div> : (chat.hasConversation || chat.submitting || chat.historyError) &&
+      <AssistantLog chat={chat} labelledBy={headingId} follow={follow} log={log} />}
     {chat.errorText && <p className="error meeting-assistant-error" role="alert">{chat.errorText}</p>}
     {countdown && <div ref={countdownBar} className="pill-assistant-countdown" aria-hidden="true" />}
   </div>;

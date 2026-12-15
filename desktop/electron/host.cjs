@@ -52,6 +52,7 @@ async function startHost(
   const meetingStatus = () => meetingState?.active?.status || (meetingState?.interruptedId ? 'interrupted' : undefined);
   const meetingIndicator = () => ({
     status: meetingStatus(), id: meetingState?.active?.id, level: meetingState?.level ?? 0,
+    duration: Math.floor(meetingState?.active?.duration ?? 0),
     ...(meetingState?.active && meetingState.assistant ? {assistant: meetingState.assistant} : {}),
   });
   let placementTimer;
@@ -180,11 +181,10 @@ async function startHost(
       || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
     )) || (assistantFocus && !!meetingState?.active);
     if (panel !== pillFocusable) {
-      // Hide the active panel before removing its ability to take focus.
+      // On Windows, return focus while the pill still owns the foreground.
+      passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), !panel);
       if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
-      if (panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), false);
       pillFocusable = panel; windows.pill.setFocusable(panel);
-      if (!panel) passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), true);
     }
     syncPill();
   };
@@ -318,7 +318,7 @@ async function startHost(
       }
       const indicator = meetingIndicator();
       if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level
-          || JSON.stringify(previous.assistant) !== JSON.stringify(indicator.assistant)) {
+          || previous.duration !== indicator.duration || JSON.stringify(previous.assistant) !== JSON.stringify(indicator.assistant)) {
         emit(windows.pill, 'clarify:state', {event: 'meeting-status', state: indicator});
       }
       if (!meetingState.active && (assistantFocus || assistantHeight)) {
