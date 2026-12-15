@@ -37,6 +37,22 @@ function requirePassedNativeTests(lines) {
   }
 }
 
+function compilationCache(env = process.env) {
+  const value = env.CLARIFY_IOS_COMPILATION_CACHE;
+  if (!value) return undefined;
+  if (!path.isAbsolute(value)) throw new Error('CLARIFY_IOS_COMPILATION_CACHE must be an absolute path.');
+  return path.resolve(value);
+}
+
+function bootSimulator(simulator) {
+  // The build needs the simulator only as a destination, so both can run together.
+  return new Promise((resolve, reject) => {
+    const child = spawn('xcrun', ['simctl', 'bootstatus', simulator, '-b'], { stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('close', code => code === 0 ? resolve() : reject(new Error(`Simulator boot failed (${code}).`)));
+  });
+}
+
 async function runXcode(args, method) {
   const lines = [];
   await new Promise((resolve, reject) => {
@@ -69,7 +85,10 @@ async function main() {
   const fingerprint = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   const original = path.join(root, 'ios');
   const preserved = ['Clarify/Info.plist', 'Clarify.xcodeproj/project.pbxproj', 'Pods/Pods.xcodeproj/project.pbxproj', '../modules/clarify-core/ios/ComputerConnection.swift', '../modules/clarify-core/ios/ComputerScanner.swift'].map(name => [name, fingerprint(path.join(original, name))]);
-  const fixture = fs.mkdtempSync(path.join(root, '.app-ui-'));
+  const cache = compilationCache();
+  // Compiled objects contain their source paths. A random name would miss every time.
+  const fixture = cache ? path.join(root, '.app-ui-cached') : fs.mkdtempSync(path.join(root, '.app-ui-'));
+  if (cache) fs.mkdirSync(fixture); // Fails if another run owns this directory.
   const journalPath = path.join(output, 'requests.jsonl');
   function record(event) {
     const line = JSON.stringify({ at: new Date().toISOString(), ...event });
@@ -82,7 +101,7 @@ async function main() {
   let simulator;
   const results = [];
   const scenarios = [];
-  const derivedData = fs.mkdtempSync(path.join(os.tmpdir(), 'clarify-app-ui-derived-'));
+  const derivedData = cache ? path.join(path.dirname(cache), 'ClarifyAppUIDerived') : fs.mkdtempSync(path.join(os.tmpdir(), 'clarify-app-ui-derived-'));
   let testRun, buildSeconds;
   let nativeTextInputAcceptance = false;
   let exitCode = 1;
@@ -119,17 +138,24 @@ async function main() {
       await fetch(endpoint + '/__fixture/control', { method: 'POST', body: JSON.stringify({ catalog: 'ready', revision: 1, release: true, resetLibrary: true }) });
       if (!runtime || !device) throw new Error('Matching iPhone simulator is unavailable.');
       simulator = run('xcrun', ['simctl', 'create', `Clarify App UI ${process.pid}`, device.identifier, runtime.identifier], { encoding: 'utf8', stdio: 'pipe' }).trim();
-      run('xcrun', ['simctl', 'bootstatus', simulator, '-b']);
-      run('xcrun', ['simctl', 'ui', simulator, 'appearance', scenario.appearance]);
-      run('xcrun', ['simctl', 'ui', simulator, 'content_size', scenario.text]);
+      const booted = bootSimulator(simulator);
+      booted.catch(() => {}); // prepare() reports this failure.
+      const prepare = async () => {
+        await booted;
+        run('xcrun', ['simctl', 'ui', simulator, 'appearance', scenario.appearance]);
+        run('xcrun', ['simctl', 'ui', simulator, 'content_size', scenario.text]);
+      };
+      if (testRun) await prepare();
       const result = path.join(output, scenario.name + '.xcresult');
       results.push({ path: result, name: scenario.name });
       if (!testRun) {
         // Installed simulator apps need base entitlements for the real Keychain.
         // Ad-hoc signing applies to this copied project and needs no certificate.
         const started = Date.now();
-        await runXcode(['build-for-testing', '-workspace', path.join(fixture, 'Clarify.xcworkspace'), '-scheme', 'ClarifyAppFlow', '-configuration', 'Release', '-destination', `platform=iOS Simulator,id=${simulator}`, '-derivedDataPath', derivedData, 'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_IDENTITY=-', 'CODE_SIGN_INJECT_BASE_ENTITLEMENTS=YES', 'ONLY_ACTIVE_ARCH=YES', 'OTHER_SWIFT_FLAGS=$(inherited) -D CLARIFY_APP_FLOW_TESTING']);
+        await runXcode(['build-for-testing', '-workspace', path.join(fixture, 'Clarify.xcworkspace'), '-scheme', 'ClarifyAppFlow', '-configuration', 'Release', '-destination', `platform=iOS Simulator,id=${simulator}`, '-derivedDataPath', derivedData, 'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGN_IDENTITY=-', 'CODE_SIGN_INJECT_BASE_ENTITLEMENTS=YES', 'ONLY_ACTIVE_ARCH=YES', 'OTHER_SWIFT_FLAGS=$(inherited) -D CLARIFY_APP_FLOW_TESTING',
+          ...(cache ? ['COMPILATION_CACHE_ENABLE_CACHING=YES', 'COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES', `COMPILATION_CACHE_CAS_PATH=${cache}`] : [])]);
         buildSeconds = (Date.now() - started) / 1000;
+        await prepare();
         const products = path.join(derivedData, 'Build/Products');
         const manifests = fs.readdirSync(products).filter(name => name.endsWith('.xctestrun'));
         if (manifests.length !== 1) throw new Error(`Expected one App UI test manifest, found ${manifests.length}.`);

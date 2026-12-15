@@ -28,12 +28,13 @@ try {
     : join(root, 'electron-dist/Clarify Desktop-win32-x64/Clarify Desktop.exe');
   const args = ['--remote-debugging-port=0'];
   if (!mac) args.push('--user-data-dir=' + join(environment.profile, 'chromium'));
-  hostProcess = spawn(executable, args, {env, windowsHide:true, stdio:'pipe'});
+  hostProcess = spawn(executable, args, {env:{...env, NODE_DEBUG:'clarify-focus'}, windowsHide:true, stdio:'pipe'});
   const endpoint = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('No packaged Chromium endpoint')),30000);
     hostProcess.once('error', reject);
     hostProcess.once('exit', code => { clearTimeout(timer); reject(new Error('Package exited: '+code)); });
     createInterface({input:hostProcess.stderr}).on('line', line => {
+      if (line.startsWith('CLARIFY-FOCUS ')) { console.log(line); return; }
       errors.push(line);
       const match = /DevTools listening on (ws:\/\/.*)/.exec(line);
       if (match) { clearTimeout(timer); resolve(match[1]); }
@@ -56,6 +57,7 @@ try {
     try { value = JSON.parse(line); } catch { errors.push('Non-JSON stdout: ' + line); return; }
     messages.push(value);
     if (value.channel === 'settings') fixture.stdin.write(JSON.stringify(value) + '\n');
+    if (value.channel === 'meetings' && value.method === 'assistantHistory') send({id:value.id, result: []});
     if (value.channel === 'workflow') send({id: value.id, result: null});
   });
   app = await chromium.connectOverCDP(await endpoint);
@@ -127,23 +129,29 @@ try {
     await pill.screenshot({path:join(evidence, name + '.png'), omitBackground:true});
   };
   const hoverDock = async () => {
-    let rect = await pill.locator('.workflow-pill').boundingBox();
+    // The bottom of the handle stays inside the hit region throughout
+    // expansion and collapse. Wait for the painted frame before aiming at a button.
+    const frame = pill.locator('.pill-frame');
+    const rect = await frame.boundingBox();
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height - 6;
     if (process.platform === 'win32' || mac) {
       let bounds;
       await expect.poll(async () => !!(bounds = await nativeInput({action:'bounds'}))).toBe(true);
       const viewport = await pill.evaluate(() => ({width:innerWidth,height:innerHeight}));
       await nativeInput({action:'move',x:bounds.x+2,y:bounds.y+2});
       await new Promise(resolve => setTimeout(resolve,60));
-      await pill.locator('.workflow-pill').evaluate(async node => {
-        await Promise.all(node.getAnimations().filter(animation => animation instanceof CSSTransition && ['width', 'height'].includes(animation.transitionProperty)).map(animation => animation.finished.catch(() => {})));
-      });
-      rect = await pill.locator('.workflow-pill').boundingBox();
-      await nativeInput({action:'move',x:bounds.x+(rect.x+rect.width/2)*bounds.width/viewport.width,y:bounds.y+(rect.y+rect.height/2)*bounds.height/viewport.height});
-    } else await pill.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+      await nativeInput({action:'move',x:bounds.x+x*bounds.width/viewport.width,y:bounds.y+y*bounds.height/viewport.height});
+    } else await pill.mouse.move(x, y);
     await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-collapsed','false');
-    await expect.poll(() => pill.locator('.workflow-pill').evaluate(node => Math.round(node.getBoundingClientRect().width))).toBe(144);
+    await expect(frame).toHaveCSS('width','140px');
   };
   await state('idle', {});
+  const languageButton = pill.getByRole('button', {name:'Output language', exact:true});
+  for (const language of ['en', 'pt', 'es', 'de', 'ru', 'auto']) {
+    send({event:'workflow', state:{...initial, language}});
+    const mark = language === 'auto' ? '.language-mark-original' : `svg.language-mark[data-language="${language}"]`;
+    await expect(languageButton.locator(mark)).toBeVisible();
+  }
   send({window:'pill-hide'});
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-collapsed','true');
   await expect(pill.getByRole('button', {name:'Start recording',exact:true})).toHaveCount(0);
@@ -237,7 +245,7 @@ try {
   await expect.poll(() => messages.some(message => message.method === 'startRecordingFromButton')).toBe(true);
   await state('starting', {surface:'recording',recording:true,recordingReady:false,showRecordingStop:true,transitionPending:true});
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('aria-busy','true');
-  await expect(pill.locator('.pill-content')).toHaveCSS('opacity','0.45');
+  await expect(pill.locator('.pill-stop button')).toHaveCSS('opacity','0.5');
   const spinner = await pill.locator('.pill-motion-layer:has(.pill-spinner)').boundingBox();
   const stop = await pill.getByRole('button', {name:'Stop recording',exact:true}).boundingBox();
   expect(spinner.x + spinner.width).toBeLessThan(stop.x);
@@ -246,9 +254,10 @@ try {
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('aria-busy','false');
   await expect(pill.locator('.pill-content')).toHaveCSS('opacity','1');
   const recordingBounds = await pill.locator('.workflow-pill').boundingBox();
+  expect(recordingBounds.width).toBe(idleBounds.width);
   expect(recordingBounds.height).toBe(idleBounds.height);
   expect(recordingBounds.y).toBe(idleBounds.y);
-  await expect(pill.locator('.pill-meter i')).toHaveCount(12);
+  await expect(pill.locator('.pill-meter i')).toHaveCount(17);
   await expect(pill.locator('.pill-caption')).toHaveCount(0);
   const heights = () => pill.locator('.pill-meter i').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
   const waveInsets = await pill.locator('.workflow-pill').evaluate(node => {
@@ -256,8 +265,13 @@ try {
     return Array.from(node.querySelectorAll('.pill-meter i')).map(bar => { const rect = bar.getBoundingClientRect(); return {top:rect.top-bounds.top,bottom:bounds.bottom-rect.bottom}; });
   });
   expect(waveInsets.every(inset => inset.top >= 6 && inset.bottom >= 6)).toBe(true);
-  const waveBefore = await heights();
-  await expect.poll(heights).not.toEqual(waveBefore);
+  await expect.poll(async () => Math.max(...await heights())).toBeGreaterThan(5);
+  send({event:'workflow',state:{...initial,surface:'recording',recording:true,recordingReady:true,showRecordingStop:true,level:0}});
+  const ratio = await pill.evaluate(() => devicePixelRatio);
+  await expect.poll(async () => (await heights()).map(height => Math.round(height * ratio)))
+    .toEqual(Array(17).fill(Math.round(2 * ratio)));
+  send({event:'workflow',state:{...initial,surface:'recording',recording:true,recordingReady:true,showRecordingStop:true,level:.4}});
+  await expect.poll(async () => Math.max(...await heights())).toBeGreaterThan(5);
   const startWidth = await pill.locator('.workflow-pill').evaluate(node => node.getBoundingClientRect().width);
   send({event:'workflow',state:{...initial,feedbackVisible:true,feedbackTitle:'Recording cancelled',canUndoCancellation:true,cancellationVisible:true,feedbackOperationId:1}});
   await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-feedback','true');
@@ -301,7 +315,46 @@ try {
   await expect.poll(() => messages.some(message => message.method === 'chooseTranslation' && message.args[0] === 'pt')).toBe(true);
   await state('passive-return', {});
   if (process.platform === 'win32') await nativePassiveCheck('panel-to-idle');
-  if (process.platform === 'win32') await nativeInput({action:'releaseTarget'});
+  if (process.platform === 'win32') {
+    await nativeInput({action:'focusTarget'});
+    const target = await nativeInput({action:'bounds'});
+    expect(target.foreground).toBe(false);
+    expect(target.foregroundHwnd).toBeTruthy();
+    send({event:'meetings',state:{active:{status:'recording',id:'test',duration:3725},
+      assistant:{route:{provider:'openai',model:'fake',label:'Local',local:true,key:'test',consented:true},job:null,revision:0}}});
+    await expect(pill.getByText('1:02:05')).toBeVisible();
+    const viewport = await pill.evaluate(() => ({width:innerWidth,height:innerHeight}));
+    const aim = async locator => {
+      const rect = await locator.boundingBox();
+      await nativeInput({action:'move',x:target.x+(rect.x+rect.width/2)*target.width/viewport.width,
+        y:target.y+(rect.y+rect.height/2)*target.height/viewport.height});
+    };
+    await aim(pill.locator('.workflow-pill'));
+    const field = pill.getByRole('textbox');
+    await expect(field).toBeVisible();
+    await pill.locator('.pill-frame').evaluate(node => Promise.all(node.getAnimations().map(a => a.finished.catch(() => {}))));
+    await aim(field);
+    await expect.poll(async () => (await nativeInput({action:'bounds'})).receives).toBe(true);
+    expect((await nativeInput({action:'bounds'})).foregroundHwnd).toBe(target.foregroundHwnd);
+    await nativeInput({action:'down'});
+    await nativeInput({action:'up'});
+    await expect(field).toBeFocused();
+    await expect.poll(async () => (await nativeInput({action:'bounds'})).foreground).toBe(true);
+    const composer = await nativeInput({action:'bounds'});
+    expect(composer.passive).toBe(false);
+    await nativeInput({action:'key',key:'Escape'});
+    await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-asking','false');
+    await expect.poll(async () => {
+      const bounds = await nativeInput({action:'bounds'});
+      return {passive:bounds?.passive, foregroundHwnd:bounds?.foregroundHwnd};
+    }, {
+      message: `Escape must return focus from pill HWND ${composer.foregroundHwnd} to HWND ${target.foregroundHwnd}`,
+    }).toEqual({passive:true, foregroundHwnd:target.foregroundHwnd});
+    send({event:'meetings',state:{active:null}});
+    await expect(pill.locator('.pill-idle')).toBeVisible();
+    expect((await nativeInput({action:'bounds'})).foregroundHwnd).toBe(target.foregroundHwnd);
+    await nativeInput({action:'releaseTarget'});
+  }
   await state('done', {completionId:'workflow:8',writingStyleFinished:true,writingStyleApplied:false,feedbackOperationId:8});
   await expect(pill.locator('.pill-done-layer')).toHaveAttribute('data-visible','true');
   await expect(pill.getByRole('status')).toHaveText('Done');

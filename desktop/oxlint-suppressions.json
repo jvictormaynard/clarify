@@ -1,0 +1,796 @@
+{
+  "boot-tests/boot.spec.ts": {
+    "promise/no-callback-in-promise": {
+      "count": 1
+    }
+  },
+  "electron/bridge.cjs": {
+    "no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "electron/host.cjs": {
+    "no-shadow": {
+      "count": 1
+    },
+    "no-unused-expressions": {
+      "count": 1
+    },
+    "promise/always-return": {
+      "count": 2
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 3
+    }
+  },
+  "electron/webrtc-main.cjs": {
+    "no-unused-expressions": {
+      "count": 1
+    },
+    "promise/always-return": {
+      "count": 1
+    }
+  },
+  "electron/webrtc-transport.mjs": {
+    "unicorn/prefer-add-event-listener": {
+      "count": 3
+    }
+  },
+  "electron/webrtc-worker.mjs": {
+    "no-unmodified-loop-condition": {
+      "count": 1
+    },
+    "unicorn/no-useless-spread": {
+      "count": 2
+    }
+  },
+  "scripts/check-ui-styles.mjs": {
+    "import/no-named-as-default-member": {
+      "count": 1
+    },
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "scripts/electron.test.cjs": {
+    "no-shadow": {
+      "count": 8
+    },
+    "typescript/no-extraneous-class": {
+      "count": 1
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 9
+    }
+  },
+  "scripts/sync-ui-colors.mjs": {
+    "unicorn/no-array-sort": {
+      "count": 2
+    }
+  },
+  "src/app.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 3
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/refs": {
+      "count": 9
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/account-sign-in.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    }
+  },
+  "src/components/after-dictation-action.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 3
+    }
+  },
+  "src/components/chatgpt-plan.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/computer-access.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 4
+    },
+    "promise/always-return": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 3
+    },
+    "react/purity": {
+      "count": 1
+    },
+    "react/refs": {
+      "count": 4
+    },
+    "react/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "src/components/dictation-model-settings.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    }
+  },
+  "src/components/dictation-permissions.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 4
+    },
+    "promise/always-return": {
+      "count": 1
+    },
+    "react/refs": {
+      "count": 3
+    }
+  },
+  "src/components/dictation-practice.tsx": {
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 7
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/refs": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/feature-guide.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/history-audio-actions.tsx": {
+    "jsx-a11y/media-has-caption": {
+      "count": 1
+    }
+  },
+  "src/components/history-correction-dialog.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 3
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 4
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/refs": {
+      "count": 1
+    }
+  },
+  "src/components/history-entry.tsx": {
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    },
+    "promise/always-return": {
+      "count": 2
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/refs": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/library-editor.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/library-page-layout.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/picker.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    },
+    "jsx-a11y/role-has-required-aria-props": {
+      "count": 1
+    }
+  },
+  "src/components/settings-dialog.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/settings-disclosure.tsx": {
+    "react/refs": {
+      "count": 1
+    }
+  },
+  "src/components/settings-error.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/settings-index.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    },
+    "unicorn/no-array-sort": {
+      "count": 1
+    }
+  },
+  "src/components/settings-navigation.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    },
+    "react/refs": {
+      "count": 2
+    }
+  },
+  "src/components/settings-page.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/setup-status.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/speech-advice.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/text-action-editor.tsx": {
+    "jsx-a11y/no-autofocus": {
+      "count": 3
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 5
+    },
+    "no-shadow": {
+      "count": 2
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/components/text-profile-editor.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    }
+  },
+  "src/components/ui.tsx": {
+    "jsx-a11y/control-has-associated-label": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/components/workflow-route.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    },
+    "promise/always-return": {
+      "count": 1
+    }
+  },
+  "src/components/workspace-header.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    }
+  },
+  "src/meetings/assistant.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 4
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    },
+    "react/immutability": {
+      "count": 2
+    },
+    "react/refs": {
+      "count": 3
+    },
+    "react/set-state-in-effect": {
+      "count": 2
+    },
+    "unicorn/no-array-reverse": {
+      "count": 1
+    }
+  },
+  "src/meetings/bridge.ts": {
+    "promise/always-return": {
+      "count": 2
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 2
+    },
+    "unicorn/prefer-add-event-listener": {
+      "count": 2
+    },
+    "unicorn/require-post-message-target-origin": {
+      "count": 3
+    }
+  },
+  "src/meetings/markdown.tsx": {
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 2
+    }
+  },
+  "src/meetings/pcm-worklet.js": {
+    "unicorn/prefer-add-event-listener": {
+      "count": 1
+    },
+    "unicorn/require-post-message-target-origin": {
+      "count": 2
+    }
+  },
+  "src/meetings/pill-assistant.tsx": {
+    "jsx-a11y/no-static-element-interactions": {
+      "count": 2
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 4
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 4
+    },
+    "react/memo-dependencies": {
+      "count": 1
+    },
+    "react/refs": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 4
+    }
+  },
+  "src/meetings/prompts-editor.tsx": {
+    "jsx-a11y/no-autofocus": {
+      "count": 2
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 1
+    }
+  },
+  "src/meetings/window.tsx": {
+    "no-shadow": {
+      "count": 1
+    }
+  },
+  "src/pages/account-page.tsx": {
+    "jsx-a11y/no-autofocus": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/pages/actions-page.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/pages/dictation-page.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    }
+  },
+  "src/pages/dictionary-page.tsx": {
+    "no-shadow": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/history-page.tsx": {
+    "jsx-a11y/no-autofocus": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 7
+    },
+    "no-shadow": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/refs": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/pages/meetings-page.tsx": {
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 14
+    },
+    "no-control-regex": {
+      "count": 1
+    },
+    "no-shadow": {
+      "count": 3
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 3
+    },
+    "react/refs": {
+      "count": 2
+    },
+    "react/set-state-in-effect": {
+      "count": 3
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 1
+    }
+  },
+  "src/pages/models-page.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 5
+    },
+    "no-shadow": {
+      "count": 2
+    },
+    "react/hooks": {
+      "count": 1
+    }
+  },
+  "src/pages/onboarding-page.tsx": {
+    "jsx-a11y/interactive-supports-focus": {
+      "count": 1
+    },
+    "jsx-a11y/label-has-associated-control": {
+      "count": 1
+    },
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 10
+    },
+    "no-shadow": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/no-unstable-nested-components": {
+      "count": 4
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/privacy-page.tsx": {
+    "jsx-a11y/no-autofocus": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/shortcuts-page.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/pages/snippets-page.tsx": {
+    "no-shadow": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pages/style-page.tsx": {
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 1
+    }
+  },
+  "src/pill-overlay.tsx": {
+    "react/refs": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/pill.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 3
+    },
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": {
+      "count": 1
+    },
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "count": 2
+    },
+    "jsx-a11y/role-supports-aria-props": {
+      "count": 4
+    },
+    "no-shadow": {
+      "count": 7
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 9
+    },
+    "react/set-state-in-effect": {
+      "count": 2
+    },
+    "unicorn/no-new-array": {
+      "count": 1
+    }
+  },
+  "src/settings/recording.ts": {
+    "unicorn/consistent-function-scoping": {
+      "count": 1
+    }
+  },
+  "src/settings/settings-dialogs.tsx": {
+    "jsx-a11y/no-autofocus": {
+      "count": 1
+    }
+  },
+  "src/settings/use-settings-window.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/preserve-manual-memoization": {
+      "count": 1
+    }
+  },
+  "src/settings/use-settings.ts": {
+    "no-shadow": {
+      "count": 22
+    },
+    "promise/always-return": {
+      "count": 2
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 4
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 3
+    },
+    "react/immutability": {
+      "count": 2
+    },
+    "react/memo-dependencies": {
+      "count": 3
+    },
+    "react/refs": {
+      "count": 5
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 1
+    },
+    "unicorn/no-useless-spread": {
+      "count": 1
+    }
+  },
+  "src/settings/use-text-actions.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    },
+    "react/exhaustive-effect-dependencies": {
+      "count": 2
+    },
+    "react/memo-dependencies": {
+      "count": 1
+    },
+    "react/refs": {
+      "count": 1
+    }
+  },
+  "src/settings/use-text-profile-editor.ts": {
+    "react/refs": {
+      "count": 2
+    }
+  },
+  "src/use-dock-presentation.ts": {
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    },
+    "react/refs": {
+      "count": 2
+    }
+  },
+  "tests/account.spec.ts": {
+    "no-shadow": {
+      "count": 1
+    }
+  },
+  "tests/chatgpt.spec.ts": {
+    "promise/no-callback-in-promise": {
+      "count": 1
+    }
+  },
+  "tests/history.spec.ts": {
+    "no-shadow": {
+      "count": 5
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 1
+    }
+  },
+  "tests/meeting-assistant.spec.ts": {
+    "no-shadow": {
+      "count": 3
+    }
+  },
+  "tests/meeting-overlap.spec.ts": {
+    "no-shadow": {
+      "count": 3
+    }
+  },
+  "tests/meeting-pill-assistant.spec.ts": {
+    "unicorn/consistent-function-scoping": {
+      "count": 1
+    }
+  },
+  "tests/pill-motion.spec.ts": {
+    "no-shadow": {
+      "count": 1
+    }
+  },
+  "tests/pill-recovery.spec.ts": {
+    "no-shadow": {
+      "count": 2
+    }
+  },
+  "tests/pill-wave.spec.ts": {
+    "no-shadow": {
+      "count": 1
+    }
+  },
+  "tests/settings-fixture.ts": {
+    "no-shadow": {
+      "count": 1
+    }
+  },
+  "tests/settings.spec.ts": {
+    "no-shadow": {
+      "count": 1
+    },
+    "unicorn/consistent-function-scoping": {
+      "count": 5
+    }
+  },
+  "tests/text-actions.spec.ts": {
+    "no-shadow": {
+      "count": 4
+    }
+  },
+  "unit-tests/recording-playback.test.ts": {
+    "vitest/require-mock-type-parameters": {
+      "count": 2
+    }
+  },
+  "unit-tests/settings-hook.test.js": {
+    "no-shadow": {
+      "count": 1
+    },
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "unit-tests/settings-process.test.ts": {
+    "vitest/require-to-throw-message": {
+      "count": 4
+    },
+    "vitest/valid-expect": {
+      "count": 2
+    }
+  },
+  "unit-tests/settings-window.test.tsx": {
+    "jsx-a11y/control-has-associated-label": {
+      "count": 1
+    }
+  },
+  "unit-tests/support/react-fixture.jsx": {
+    "react/globals": {
+      "count": 1
+    },
+    "vitest/expect-expect": {
+      "count": 1
+    },
+    "vitest/valid-title": {
+      "count": 1
+    }
+  }
+}

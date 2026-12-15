@@ -173,7 +173,7 @@ if (-not $BuildOnly) {
 }
 
 if (-not $DesktopShellDirectory) {
-    & (Join-Path $PSScriptRoot 'setup.ps1') -Dev
+    & (Join-Path $PSScriptRoot 'setup.ps1') -Dev -SkipGitHooks
     & (Join-Path $PSScriptRoot 'build-desktop.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Desktop shell build failed.' }
     $DesktopShellDirectory = Join-Path $repoRoot 'dist\desktop-shell'

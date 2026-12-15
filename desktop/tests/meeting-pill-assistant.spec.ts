@@ -10,9 +10,12 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
       route: { provider: "openai", model: "gpt", label: "OpenAI", local: false, key: "openai|api.openai.com", consented: false },
       job: null as null | object, revision: 0,
     };
-    const meeting = () => publish({ event: "meeting-status", state: { status: "recording", id: "m1", level: .3, assistant } });
+    const meeting = () => publish({ event: "meeting-status", state: { status: "recording", id: "m1", level: .3, duration: assistant.job ? 9 : 0, assistant } });
     Object.assign(window, {
       windowCalls, calls,
+      nextMeeting: () => publish({ event: "meeting-status", state: {
+        status: "recording", id: "m2", duration: 1, assistant: { ...assistant, job: null },
+      } }),
       streamAnswer: (text: string, status = "streaming") => {
         assistant = { ...assistant, job: { meetingId: "m1", requestId: "r1", question: "What did Ana decide?", status, text, error: "", durationMs: 1200 } };
         if (status === "done") {
@@ -24,7 +27,10 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
       clarifyDesktop: {
         subscribe(listener: typeof publish) { publish = listener; return () => {}; },
         ready: async () => { publish({ event: "workflow", state: { surface: "idle", uiLanguage: "en", language: "en" } }); meeting(); },
-        onWindow: () => () => {},
+        onWindow(listener: (event: string) => void) {
+          window.addEventListener("dock", event => listener((event as CustomEvent).detail));
+          return () => {};
+        },
         call: async (channel: string, method: string, args: unknown[]) => {
           calls.push([method, args]);
           if (method === "assistantHistory") return history;
@@ -49,10 +55,45 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
   await page.setViewportSize({ width: 660, height: 600 });
   await page.goto("/?surface=pill");
   const dock = page.locator(".workflow-pill");
-  await dock.getByRole("button", { name: "Meeting assistant" }).click();
-  const field = page.getByRole("textbox", { name: "Ask about this meeting" });
+  const wave = await dock.locator(".pill-meter").elementHandle();
+  const pointer = (inside: boolean) => page.evaluate(detail =>
+    window.dispatchEvent(new CustomEvent("dock", { detail })), inside ? "pointer-enter" : "pointer-leave");
+  const timer = dock.getByRole("button", { name: "Meetings", exact: true });
+  const field = dock.getByRole("textbox", { name: "Ask about this meeting" });
+  const stop = dock.getByRole("button", { name: "Stop meeting recording" });
+  await expect(timer).toHaveText("00:00");
+  await expect(dock.getByRole("button")).toHaveCount(1);
+  // Finish the initial idle-to-recording transition before measuring hover.
+  const settle = () => dock.locator(".pill-frame").evaluate(async frame => {
+    await Promise.all(frame.getAnimations().map(animation => animation.finished));
+  });
+  await settle();
+  const position = await timer.boundingBox();
+  await pointer(true);
+  await expect(field).toBeVisible();
+  await expect(field).toHaveAttribute("placeholder", "Ask Clarify…");
+  await expect(field).not.toBeFocused();
+  expect(await focusCalls()).toEqual([]);
+  await expect(stop).toBeVisible();
+  await settle();
+  expect(await timer.boundingBox()).toEqual(position);
+  await pointer(false);
+  await expect(dock.getByRole("button")).toHaveCount(1);
+  await timer.focus();
+  await page.keyboard.press("Tab");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(stop).toBeFocused();
+  await pointer(true);
+  const input = await field.elementHandle();
+  await field.click();
+  await pointer(false);
+  expect(await input?.evaluate(node => node.isConnected)).toBe(true);
+  await expect(timer).toHaveText("");
   await expect(field).toBeFocused();
   expect(await focusCalls()).toEqual([true]);
+  // Opening the composer must not reset the recent samples on the meter.
+  expect(await wave?.evaluate(node => node.isConnected)).toBe(true);
 
   // A cloud route asks inside the card, because the pill has no room for a dialog.
   await field.fill("What did Ana decide?");
@@ -71,6 +112,7 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
     .streamAnswer("Ana moved the launch to **Friday**.", "done"));
   await expect(log.getByRole("button", { name: "Copy answer" })).toHaveCount(1);
   await expect(log.locator("strong")).toHaveText("Friday");
+  await expect(timer).toHaveText("");
   // The card asks the host for room above the pill; the pill never asks for Add to notes.
   await expect.poll(() => page.evaluate(() => (window as unknown as { windowCalls: [string, unknown][] }).windowCalls
     .filter(([method]) => method === "assistantHeight").at(-1)?.[1] as number)).toBeGreaterThan(100);
@@ -79,11 +121,37 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
   await field.focus();
   await page.keyboard.press("Escape");
   await expect(log).toBeHidden();
+  await expect(timer).toHaveText("00:09");
   await expect(field).toHaveCount(0);
   expect((await focusCalls()).at(-1)).toBe(false);
   await expect.poll(() => page.evaluate(() => (window as unknown as { windowCalls: [string, unknown][] }).windowCalls
     .filter(([method]) => method === "assistantHeight").at(-1)?.[1])).toBe(0);
-  await expect(dock.getByRole("button", { name: "Meeting assistant" })).toBeVisible();
+  await pointer(true);
+  await field.focus();
+  await page.keyboard.type("Next");
+  await expect(field).toHaveValue("Next");
+  await expect(dock).toHaveAttribute("data-asking", "true");
+  await field.press("Escape");
+  await expect(dock).toHaveAttribute("data-asking", "false");
+  await expect(field).not.toBeFocused();
+  await field.click();
+  await expect(field).toHaveValue("Next");
+  await field.press("Escape");
+  expect(await wave?.evaluate(node => node.isConnected)).toBe(true);
+  await expect(timer).toHaveText("00:09");
+
+  // Electron can restore focus to the timer as the window becomes passive.
+  await timer.focus();
+  await pointer(false);
+  await expect(field).toHaveCount(0);
+
+  // A compact field must not append the new question to another meeting's draft.
+  await pointer(true);
+  await page.evaluate(() => (window as unknown as { nextMeeting: () => void }).nextMeeting());
+  await expect(timer).toHaveText("00:01");
+  await field.focus();
+  await page.keyboard.type("New question");
+  await expect(field).toHaveValue("New question");
 });
 
 test("a shortcut that needs consent asks for it in the pill card and then asks the prompt", async ({ page }) => {
@@ -219,4 +287,80 @@ test("a typed answer never counts down", async ({ page }) => {
   await page.goto("/?surface=pill");
   await expect(page.locator(".pill-assistant-card")).toBeVisible();
   await expect(page.locator(".pill-assistant-countdown")).toHaveCount(0);
+});
+
+test("the assistant keeps typing focus and respects Escape while a question is in flight", async ({ page }) => {
+  await page.addInitScript(() => {
+    let publish: (message: unknown) => void;
+    let acknowledge: () => void;
+    const assistant = {
+      route: { provider: "openai", model: "fake", label: "Local", local: true, key: "fake", consented: true },
+      job: null as object | null, revision: 0,
+    };
+    const update = () => publish({ event: "meeting-status", state: {
+      id: "call", status: "recording", duration: 7200, level: 0, assistant,
+    } });
+    Object.assign(window, {
+      reply: (text: string) => {
+        assistant.job = { meetingId: "call", requestId: "late", origin: "typed", question: "First?", status: "streaming", text };
+        update();
+        acknowledge();
+      },
+      clarifyDesktop: {
+        subscribe(listener: typeof publish) { publish = listener; return () => {}; },
+        ready: async () => { publish({ event: "workflow", state: { surface: "idle", uiLanguage: "en" } }); update(); },
+        onWindow(listener: (event: string) => void) {
+          window.addEventListener("hover", () => listener("pointer-enter"));
+          return () => {};
+        },
+        window: async () => {},
+        call: async (_channel: string, method: string) => {
+          if (method === "assistantHistory") return [];
+          if (method === "assistantAsk") {
+            await new Promise<void>(resolve => { acknowledge = resolve; });
+            return { requestId: "late" };
+          }
+        },
+      },
+    });
+  });
+  await page.setViewportSize({ width: 660, height: 600 });
+  await page.goto("/?surface=pill");
+  await expect(page.getByText("2:00:00")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("hover")));
+  const field = page.getByRole("textbox");
+  await field.click();
+  await field.fill("First?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await expect(page.getByRole("status")).toHaveText("Thinking…");
+  await field.press("Escape");
+  const reply = (text: string) => page.evaluate(value => (window as unknown as { reply: (s: string) => void }).reply(value), text);
+  await reply("It starts at noon.");
+  await expect(field).toHaveValue("");
+  const log = page.getByRole("log");
+  await expect(log).toHaveCount(0);
+  await field.click();
+  await expect(log).toContainText("It starts at noon.");
+  await expect(field).toBeFocused();
+  await field.fill("Where?");
+  await reply("It starts at noon. ".repeat(120));
+  await expect(field).toHaveValue("Where?");
+  // Wait for React to render the overflow before simulating a reader scrolling up.
+  await expect.poll(() => log.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await log.evaluate(node => { node.scrollTop = 0; node.dispatchEvent(new Event("scroll")); });
+  await reply("It starts at noon. ".repeat(140) + "More details.");
+  await expect(log).toContainText("More details.");
+  expect(await log.evaluate(node => node.scrollTop)).toBe(0);
+  await page.getByRole("button", { name: "Hide conversation" }).click();
+  await expect(log).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await page.getByRole("button", { name: "Show conversation" }).click();
+  await expect(log).toBeVisible();
+  await expect(field).toBeFocused();
+  await field.press("Escape");
+  await field.click();
+  await expect(field).toHaveValue("Where?");
+  await expect(log).toBeVisible();
 });

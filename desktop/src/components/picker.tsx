@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { useMemo, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode, type Ref } from "react";
 import { Check, RefreshCw } from "lucide-react";
 import type { Option } from "../settings/bridge";
 import { Button } from "./primitives/button";
@@ -29,6 +29,26 @@ export function Picker({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const pickerId = useId();
+  const [wasDisabled, setWasDisabled] = useState(!!disabled);
+  const [restoreFocus, setRestoreFocus] = useState(false);
+  if (wasDisabled !== !!disabled) {
+    // The owner can disable the picker while its list is open, for example
+    // during a background refresh. The disabled list would keep no keyboard
+    // focus, so close it and give focus back to the trigger when it is enabled.
+    setWasDisabled(!!disabled);
+    if (disabled) {
+      setRestoreFocus(open);
+      setOpen(false);
+    }
+  }
+  useEffect(() => {
+    if (disabled || !restoreFocus) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    [...document.querySelectorAll<HTMLElement>("[data-picker-trigger]")]
+      .find(element => element.dataset.pickerTrigger === pickerId)?.focus();
+  }, [disabled, restoreFocus, pickerId]);
   const { contains } = useComboboxFilter();
   const filteredOptions = useMemo(
     () => options.filter(item => contains(literalLabels ? item.label : t(item.label), search.trim()) ||
@@ -61,6 +81,7 @@ export function Picker({
     >
       <ComboboxTrigger
         ref={triggerRef}
+        data-picker-trigger={pickerId}
         role="combobox"
         aria-label={label}
         render={<SelectButton className="min-w-0" />}

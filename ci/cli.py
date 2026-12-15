@@ -1,6 +1,7 @@
 """Plan and execute bounded validation without publication or hidden skipped gates."""
 
 import argparse
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -9,8 +10,8 @@ import subprocess
 import sys
 import time
 
-from ci import evidence, impact
-from ci.tasks import JOBS, ROOT, commands
+from ci import evidence, gate, impact
+from ci.tasks import CHECKS, JOBS, ROOT, commands
 from scripts.run_tests import isolated_environment
 
 TEMP_PATH = "{validation-temp}"
@@ -23,6 +24,15 @@ def git(repo, *arguments):
         check=True,
         timeout=30,
     ).stdout
+
+
+def merge_queue():
+    """Ask GitHub whether main has a merge queue; a failure keeps all PR tasks."""
+    try:
+        return impact.has_merge_queue(evidence.GitHub().get("rules/branches/main"))
+    except (OSError, KeyError, ValueError, HTTPException) as error:
+        print(f"Merge queue unknown ({type(error).__name__})", file=sys.stderr)
+        return False
 
 
 def build_plan(repo, base="origin/main", full=False, quick=False):
@@ -78,10 +88,8 @@ def build_plan(repo, base="origin/main", full=False, quick=False):
 
         checks.extend(quick_checks(repo, paths, jobs))
     else:
-        checks.extend(commands("policy", repo))
-        checks.extend(
-            check for job in JOBS if job in jobs for check in commands(job, repo)
-        )
+        selected = (*CHECKS, *(job for job in JOBS if job in jobs))
+        checks.extend(check for job in selected for check in commands(job, repo))
     for platform in ("Windows" if os.name != "nt" else "Linux",):
         if not quick and jobs & {"python", "qt"}:
             checks.append(
@@ -101,7 +109,7 @@ def build_plan(repo, base="origin/main", full=False, quick=False):
         "paths": sorted(paths),
         "full": full,
         "mode": "quick" if quick else ("full" if full else "affected"),
-        "ci_required": ["policy", *sorted(jobs)],
+        "ci_required": [*CHECKS, *sorted(jobs)],
         "reasons": impact.explain(paths, jobs, repo),
         "components": {job: job in jobs for job in JOBS},
         "checks": checks,
@@ -143,7 +151,7 @@ def stop_process(process):
 def run_plan(plan, timeout=3600, check_timeout=1800):
     deadline = time.monotonic() + timeout
     results = []
-    cancelled = False
+    cancelled = [False]  # The threads of a quick run share it.
     # Browser downloads belong to the tool cache, outside the isolated app profile.
     browser_cache = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
     if browser_cache is None:
@@ -168,12 +176,12 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
         # Each nested test runner owns its own report; never inherit an outer path.
         environment.pop("CLARIFY_TEST_DURATIONS_JSON", None)
         environment.pop("CLARIFY_TEST_DURATIONS_UNIT", None)
-        for check in plan["checks"]:
-            result = {"id": check["id"], "component": check["component"]}
-            results.append(result)
+        running = set()
+
+        def execute(check, result, output=None):
             reason = check.get("reason")
             remaining = deadline - time.monotonic()
-            if cancelled or remaining <= 0:
+            if cancelled[0] or remaining <= 0:
                 reason = (
                     reason
                     or "The validation run was cancelled or its total time limit expired."
@@ -190,7 +198,7 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
                     reason = "Local dotenv files prevent isolated frontend validation."
             if reason:
                 result.update(status="unexecuted", reason=reason)
-                continue
+                return
             started = time.monotonic()
             process = None
             try:
@@ -223,14 +231,17 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
                     cwd=check["cwd"],
                     env=check_env,
                     # Unittest -b replaces sys.stderr with a buffer without fileno.
-                    stdout=sys.__stderr__,
-                    stderr=sys.__stderr__,
+                    stdout=output or sys.__stderr__,
+                    stderr=output or sys.__stderr__,
                     start_new_session=os.name != "nt",
                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
                     if os.name == "nt"
                     else 0,
                 )
+                running.add(process)
                 code = process.wait(timeout=min(check_timeout, remaining))
+                if cancelled[0]:
+                    raise KeyboardInterrupt
                 result.update(
                     status="passed" if code == 0 else "failed", returncode=code
                 )
@@ -242,9 +253,48 @@ def run_plan(plan, timeout=3600, check_timeout=1800):
                         stop_process(process)
                     except (OSError, subprocess.SubprocessError) as cleanup_error:
                         result["reason"] = f"Process cleanup failed: {cleanup_error}"
-                cancelled = isinstance(error, KeyboardInterrupt)
-                result.update(status="cancelled" if cancelled else "timed_out")
+                cancelled[0] = cancelled[0] or isinstance(error, KeyboardInterrupt)
+                result.update(status="cancelled" if cancelled[0] else "timed_out")
+            running.discard(process)
             result["duration_seconds"] = time.monotonic() - started
+
+        def parallel(items):
+            """Run independent quick checks together; print each output at its end."""
+            import tempfile
+            from concurrent.futures import ThreadPoolExecutor
+
+            def one(check, result):
+                with tempfile.TemporaryFile() as output:
+                    execute(check, result, output)
+                    output.seek(0)
+                    sys.__stderr__.write(output.read().decode(errors="replace"))
+                    sys.__stderr__.flush()
+
+            pool = ThreadPoolExecutor(max_workers=os.cpu_count() or 2)
+            try:
+                for future in [pool.submit(one, *item) for item in items]:
+                    future.result()
+            except KeyboardInterrupt:
+                cancelled[0] = True
+                for process in list(running):
+                    stop_process(process)
+            finally:
+                pool.shutdown(wait=True)
+
+        pairs = []
+        for check in plan["checks"]:
+            result = {"id": check["id"], "component": check["component"]}
+            results.append(result)
+            pairs.append((check, result))
+        if plan.get("mode") == "quick":
+            # Package installs come first; the checks of their folder need them.
+            installs = [item for item in pairs if item[0]["id"].endswith("-install")]
+            for item in installs:
+                execute(*item)
+            parallel([item for item in pairs if item not in installs])
+        else:
+            for item in pairs:
+                execute(*item)
     states = {result["status"] for result in results}
     status = (
         "failed"
@@ -282,7 +332,7 @@ def main(arguments=None):
     mode.add_argument("--github-plan", action="store_true")
     mode.add_argument("--check-results", action="store_true")
     mode.add_argument("--emit-proof", metavar="PATH")
-    mode.add_argument("--task", choices=("policy", *JOBS))
+    mode.add_argument("--task", choices=(*CHECKS, *JOBS))
     mode.add_argument("--list-tasks", action="store_true")
     mode.add_argument(
         "--quick",
@@ -298,8 +348,8 @@ def main(arguments=None):
     args = parser.parse_args(arguments)
     if args.quick and args.full:
         parser.error("--quick cannot be combined with --full")
-    if args.shard and args.task != "python":
-        parser.error("--shard requires --task python")
+    if args.shard and not args.task:
+        parser.error("--shard requires --task")
     try:
         if args.inspect_run is not None:
             from ci.diagnostics import inspect_run
@@ -323,9 +373,16 @@ def main(arguments=None):
                 evidence.emit(ROOT, os.environ, event, needs, args.emit_proof)
             else:
                 expected = impact.event_jobs(
-                    ROOT, os.environ["GITHUB_EVENT_NAME"], event, head
+                    ROOT, os.environ["GITHUB_EVENT_NAME"], event, head, merge_queue()
                 )
                 evidence.validate(ROOT, head, expected, needs, os.environ)
+                if os.environ["GITHUB_REPOSITORY"] == evidence.REPOSITORY:
+                    gate.check(
+                        Path(os.environ["CLARIFY_SHARDS_DIR"]),
+                        needs["plan"]["outputs"],
+                        evidence.GitHub(),
+                        os.environ,
+                    )
             print("All selected CI jobs passed")
             return 0
         if args.github_plan:
@@ -336,7 +393,7 @@ def main(arguments=None):
             if head != os.environ["GITHUB_SHA"]:
                 raise ValueError("The checked-out source does not match the CI event")
             selection = impact.event_selection(
-                ROOT, os.environ["GITHUB_EVENT_NAME"], event, head
+                ROOT, os.environ["GITHUB_EVENT_NAME"], event, head, merge_queue()
             )
             jobs = set(selection["jobs"])
             jobs, reuse = evidence.plan(ROOT, head, jobs, os.environ)
@@ -395,10 +452,7 @@ def main(arguments=None):
             )
             return 0
         if args.task:
-            checks = commands(args.task)
-            if args.shard:
-                for check in checks:
-                    check["argv"].extend(["--shard", args.shard])
+            checks = commands(args.task, shard=args.shard)
             plan = {"schema": 2, "task": args.task, "checks": checks}
         else:
             plan = build_plan(ROOT, base=args.base, full=args.full, quick=args.quick)
@@ -425,6 +479,10 @@ def main(arguments=None):
             )
         else:
             print(json.dumps(report, indent=2))
+            shards = os.environ.get("CLARIFY_SHARDS_DIR")
+            if args.shard and shards and report["status"] == "passed":
+                durations = Path(os.environ["RUNNER_TEMP"]) / "durations"
+                gate.write_shard(args.task, args.shard, ROOT, durations, shards)
         return {"passed": 0, "failed": 1, "incomplete": 2}[report["status"]]
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({"status": "failed", "error": str(error)}))

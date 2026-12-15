@@ -29,11 +29,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @contextmanager
 def isolated_environment():
-    """Give tests and local checks a disposable profile without provider keys."""
+    """Give tests and local checks a disposable profile without provider keys.
+
+    Git hooks export GIT_DIR. Keep it out, or fixtures change the real repository.
+    """
     environment = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(("GEMINI_", "OPENAI_", "GROQ_", "REFINEMENT_"))
+        if not name.startswith(("GEMINI_", "OPENAI_", "GROQ_", "REFINEMENT_", "GIT_"))
         and not re.search(r"(?:TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY)$", name, re.I)
     }
     with TemporaryDirectory(prefix="clarify-test-profile-") as directory:
@@ -120,7 +123,7 @@ class DurationRunner(unittest.TextTestRunner):
     resultclass = DurationResult
 
 
-def duration_report(result, unit):
+def duration_report(result, unit, collected=()):
     records = result.records
     if unit == "file":
         files = {}
@@ -151,6 +154,8 @@ def duration_report(result, unit):
             "expected_failure": len(result.expectedFailures),
             "unexpected_success": len(result.unexpectedSuccesses),
         },
+        # Every identity before the shard split; CI proves that the shards cover it.
+        "collected": sorted(collected),
         "records": records,
     }
 
@@ -243,6 +248,7 @@ class SuiteProgram(unittest.TestProgram):
                     ),
                 }
             )
+        self.collected = [row["id"] for row in rows]
         if self.shard:
             cases = shard_cases(cases, self.shard)
             identities = {test.id() for test in cases}
@@ -386,7 +392,10 @@ def main(arguments=None):
         destination = Path(report_path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(
-            json.dumps(duration_report(program.result, unit), indent=2) + "\n",
+            json.dumps(
+                duration_report(program.result, unit, program.collected), indent=2
+            )
+            + "\n",
             encoding="utf-8",
         )
     if not args.list and program.result.testsRun == 0 and not program.result.skipped:

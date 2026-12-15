@@ -986,10 +986,8 @@ class ReleaseDeliveryTests(unittest.TestCase):
         self.assertEqual(
             release_jobs("desktop"),
             {
-                "static",
                 "python",
                 "qt",
-                "settings_unit",
                 "settings_browser",
                 "desktop_shell",
                 "package",

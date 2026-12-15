@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
-from ci.tasks import JOBS
+from ci.tasks import JOBS, QUEUE_ONLY
 from scripts.sync_locales import CATALOG_PATH, DESKTOP_KEYS_PATH, native_catalog
 
 COMPONENTS = (
@@ -29,7 +29,10 @@ POLICY_TOOLS = {
     "scripts/release_status.py",
     "scripts/app_store_handoff.py",
     "scripts/check_agent_skills.py",
-    "scripts/format_staged.py",
+    "scripts/locked.py",
+    "scripts/setup-hooks.mjs",
+    "hk.pkl",
+    "mise.toml",
 }
 FULL_INPUTS = {
     "ci/impact.py",
@@ -105,8 +108,6 @@ PACKAGE_INPUTS = {
     "scripts/windows-build-paths.ps1",
     "scripts/deploy.ps1",
     "scripts/deployment_profile_backup.py",
-    "scripts/setup.ps1",
-    "scripts/install_bootstrap_tools.py",
     "scripts/check_settings_payload.py",
     "scripts/desktop_payload.py",
     "scripts/settings_inventory.py",
@@ -123,6 +124,9 @@ PACKAGE_INPUTS = {
     ".github/workflows/release.yml",
 }
 INSTALLER_INPUTS = {
+    # Only the installer baseline builds in the environment of setup.ps1.
+    "scripts/setup.ps1",
+    "scripts/install_bootstrap_tools.py",
     "scripts/build-installer.ps1",
     "scripts/test-installer.ps1",
     "scripts/build-manifest-container.ps1",
@@ -182,25 +186,30 @@ def path_components(path: str) -> set[str]:
         return set()
     if path.startswith(".agents/"):
         # Agent guidance ships in no product. The policy job always checks skills,
-        # links and the release preflight; scripts still need lint and types.
-        return {"static"} if path.endswith(".py") else set()
+        # links, scripts and the release preflight.
+        return set()
     if path in POLICY_TOOLS:
-        return {"static"}
+        return set()
     if path.startswith(("desktop/unit-tests/", "desktop/test-support/")) or path in {
-        "desktop/vitest.config.ts",
+        "desktop/bunfig.toml",
         "desktop/tsconfig.unit.json",
         "desktop/scripts/test-unit.mjs",
     }:
-        return {"settings_unit"}
+        return set()
     if path.startswith(
         (".github/actions/ios-env/", ".github/actions/ios-fixture-toolchain/")
     ):
         return {"mobile", "ios"}
     if path.startswith(".github/actions/python-env/"):
         return DESKTOP_BUILD.copy()
+    if path.startswith(".github/actions/chromium/"):
+        return {"settings"}
+    if path.startswith(".github/actions/mobile-packages/"):
+        return {"mobile", "ios", "audit"}
     if path in {
         ".github/workflows/release-preparation.yml",
         ".github/workflows/release-promotion.yml",
+        ".github/workflows/cache-seed.yml",
     }:
         return set()
     if path in {"LICENSE", "THIRD_PARTY_NOTICES.md"}:
@@ -349,10 +358,8 @@ def select_jobs(paths, repo=None):
             return set(JOBS)
         old = path_components(path)
         mapping = {
-            "desktop": {"static", "python", "qt"},
-            "settings": {"settings_unit", "settings_browser"},
-            "static": {"static"},
-            "settings_unit": {"settings_unit"},
+            "desktop": {"python", "qt"},
+            "settings": {"settings_browser"},
             **{
                 name: {name}
                 for name in (
@@ -368,8 +375,6 @@ def select_jobs(paths, repo=None):
         }
         for component in old:
             selected.update(mapping[component])
-        if path.startswith("tests/policy/"):
-            selected.add("static")
         if dependency_input(path):
             selected.add("audit")
     if "installer" in selected:
@@ -428,7 +433,14 @@ def explain(paths, selected, repo=None):
     return reasons
 
 
-def event_selection(repo, event_name, event, head):
+def has_merge_queue(rules):
+    """Read the active rules of main. Anything unexpected means no queue."""
+    return isinstance(rules, list) and any(
+        isinstance(rule, dict) and rule.get("type") == "merge_queue" for rule in rules
+    )
+
+
+def event_selection(repo, event_name, event, head, merge_queue=False):
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise ValueError("CI head must be a complete commit SHA")
 
@@ -442,6 +454,8 @@ def event_selection(repo, event_name, event, head):
 
     if event_name == "schedule":
         return result(JOBS, reason="Scheduled full validation")
+    if event_name == "merge_group":
+        return result(JOBS, reason="Full validation before the change reaches main")
     if event_name == "workflow_dispatch":
         scope = event.get("inputs", {}).get("scope", "full")
         if scope == "full":
@@ -476,6 +490,10 @@ def event_selection(repo, event_name, event, head):
             reason = (
                 "Full validation required by changed controls or unclassified paths"
             )
+        if event_name == "pull_request" and merge_queue and selected & QUEUE_ONLY:
+            later = ", ".join(sorted(selected & QUEUE_ONLY))
+            selected = selected - QUEUE_ONLY
+            reason = f"{reason}. The merge queue must still run: {later}"
         return result(selected, paths, reason)
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         # An unavailable diff is a request for full validation, never no checks.
@@ -485,8 +503,9 @@ def event_selection(repo, event_name, event, head):
         )
 
 
-def event_jobs(repo, event_name, event, head):
-    return set(event_selection(repo, event_name, event, head)["jobs"])
+def event_jobs(repo, event_name, event, head, merge_queue=False):
+    selection = event_selection(repo, event_name, event, head, merge_queue)
+    return set(selection["jobs"])
 
 
 def git_links(repo, revisions, paths, *, index=False):

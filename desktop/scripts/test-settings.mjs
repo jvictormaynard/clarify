@@ -17,6 +17,10 @@ const browserCache = process.env.PLAYWRIGHT_BROWSERS_PATH ?? (
 );
 const profile = await mkdtemp(join(tmpdir(), "clarify-settings-test-"));
 let child;
+// CI gives each runner one shard. The reports let it prove that the shards
+// together ran every test. See ci/gate.py.
+const sharded = args.some(arg => arg.startsWith("--shard="));
+const report = name => join(root, "test-results/shard", name);
 const stop = () => { if (child) stopProcessTree(child); };
 try {
   const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browserCache, QT_QPA_PLATFORM: "offscreen", CLARIFY_SKIP_DOTENV: "1" };
@@ -36,17 +40,24 @@ try {
     await new Promise((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()));
   }
   console.log(`Settings ${built ? "built boot" : "browser suite"}: port ${env.CLARIFY_TEST_PORT}, profile ${profile}`);
-  child = spawnOwned(process.execPath, [
-    join(root, "node_modules/playwright/cli.js"), "test", "--config",
-    built ? "playwright.boot.config.ts" : "playwright.config.ts", ...args,
-  ], { cwd: root, env, windowsHide: true, stdio: "inherit", ownDetached: true });
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
-  try {
-    process.exitCode = await new Promise((resolve, reject) => {
+  const run = (extra, output) => {
+    child = spawnOwned(process.execPath, [
+      join(root, "node_modules/playwright/cli.js"), "test", "--config",
+      built ? "playwright.boot.config.ts" : "playwright.config.ts", ...extra,
+    ], { cwd: root, env: output ? { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: report(output) } : env, windowsHide: true, stdio: "inherit", ownDetached: true });
+    return new Promise((resolve, reject) => {
       child.once("error", reject);
       child.once("close", code => resolve(code ?? 1));
     });
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    if (sharded) {
+      const all = args.filter(arg => !arg.startsWith("--shard="));
+      process.exitCode = await run([...all, "--list", "--reporter=json"], "collected.json")
+        || await run([...args, "--reporter=dot,json"], "ran.json");
+    } else process.exitCode = await run(args);
   } finally {
     process.removeListener("SIGINT", stop);
     process.removeListener("SIGTERM", stop);

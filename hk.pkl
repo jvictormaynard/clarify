@@ -1,0 +1,33 @@
+amends "hk:/Config.pkl"
+
+// Ruff reads its file exclusions from pyproject.toml, also for explicit paths.
+local python = new Mapping<String, Step> {
+  ["ruff-check"] {
+    glob = "**/*.py"
+    check = "ruff check --force-exclude -- {{files}}"
+    fix = "ruff check --force-exclude --fix -- {{files}}"
+  }
+  ["ruff-format"] {
+    glob = "**/*.py"
+    depends = "ruff-check"
+    check = "ruff format --check --force-exclude -- {{files}}"
+    fix = "ruff format --force-exclude -- {{files}}"
+  }
+}
+
+hooks {
+  // Formats and lints the staged content. Unstaged edits stay out of the commit.
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps = python
+  }
+  // The same task selection and commands as CI, without browsers, Qt or builds.
+  ["pre-push"] {
+    steps {
+      ["ci-quick"] {
+        check = "uv run --quiet --no-project scripts/locked.py scripts/ci.py --quick"
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+name: Ubuntu packages
+description: Unpack Ubuntu packages from the cache that main seeds.
+inputs:
+  packages:
+    description: Package names, separated by spaces
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Identify the packages and the runner image
+      id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      # The image version decides which dependencies are already installed.
+      run: echo "key=apt-v1-$ImageOS-$ImageVersion-$(tr ' ' '-' <<< "$(xargs <<< "$PACKAGES")")" >> "$GITHUB_OUTPUT"
+    - name: Restore the package files
+      id: cache
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ~/.cache/clarify-apt
+        key: ${{ steps.key.outputs.key }}
+    - name: Download the package files
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        read -ra packages <<< "$PACKAGES"
+        mkdir -p ~/.cache/clarify-apt/partial
+        download() {
+          sudo apt-get install -y --no-install-recommends --download-only \
+            -o Dir::Cache::archives="$HOME/.cache/clarify-apt" "${packages[@]}"
+        }
+        # The image includes a package index. Download a new one only when the
+        # archive no longer has a version that the index names.
+        download || { sudo apt-get update; download; }
+        sudo rm -rf ~/.cache/clarify-apt/partial ~/.cache/clarify-apt/lock
+        sudo chown -R "$USER" ~/.cache/clarify-apt
+    - name: Save the package files from main
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ~/.cache/clarify-apt
+        key: ${{ steps.key.outputs.key }}
+    - name: Unpack the packages
+      shell: bash
+      # These packages contain libraries, fonts and command-line tools. They need
+      # no configuration, so this skips the slow package database and triggers.
+      run: |
+        for package in ~/.cache/clarify-apt/*.deb; do sudo dpkg-deb --extract "$package" /; done
+        sudo ldconfig
