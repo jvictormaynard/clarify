@@ -39,7 +39,7 @@
     "bun": "1.4.5-canary.20261214.1",
     "bun-types": "1.5.0-canary.20261214T141253",
     "color-name": "2.0.2",
-    "electron": "45.2.3",
+    "electron": "45.7.0",
     "jsdom": "27.4.0",
     "node-gyp": "12.1.0",
     "postcss": "8.5.31",
