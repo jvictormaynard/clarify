@@ -223,6 +223,12 @@ class MacOSClipboard:
         )
 
     @staticmethod
+    def accessibility_trusted() -> bool:
+        # macOS ties this permission to the code signature. A rebuilt app can
+        # show as allowed in System Settings while the running copy is denied.
+        return accessibility_allowed()
+
+    @staticmethod
     def _attribute(element, name):
         error, value = _accessibility().AXUIElementCopyAttributeValue(
             element, name, None
