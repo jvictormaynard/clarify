@@ -5,11 +5,12 @@ const path = require('node:path');
 
 function commands(python, node = process.execPath, root = path.resolve(__dirname, '..')) {
   const tests = fs.readdirSync(path.join(root, 'tests')).filter(name => name.endsWith('.test.ts')).sort();
+  const bun = path.join(root, 'node_modules/bun/bin/bun.exe');
   return [
     [python, '../scripts/sync_locales.py', '--check'],
     [python, '../scripts/sync_processing_contract.py', '--check'],
-    [node, 'node_modules/typescript/bin/tsc', '--noEmit'],
-    [node, 'node_modules/expo/bin/cli', 'lint'],
+    [bun, 'check', '--no-script'],
+    [bun, 'lint', '--no-script', '.'],
     [node, '--experimental-strip-types', '--test', ...tests.map(name => `tests/${name}`)],
     [node, 'node_modules/expo/bin/cli', 'install', '--check'],
   ];

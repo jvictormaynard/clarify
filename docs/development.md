@@ -54,7 +54,8 @@ pip-audit, pip-tools, CycloneDX, and PyInstaller from being reported as shipped
 application components while retaining pinned, reproducible build inputs.
 Development locks are compiled with `--allow-unsafe`, so their exact
 `pip==26.2.1`, `setuptools==84.2.1`, and `pip-tools==7.6.1` versions are
-committed and installed before the rest of the toolchain. This pip release is
+committed. CI installs them with the rest of the toolchain through `uv`, from the
+same lock. This pip release is
 compatible with pip-tools and includes fixes for the audited pip advisories.
 The runtime-only lock intentionally excludes those bootstrap tools.
 The release checks that every shared runtime package has the same version in
@@ -376,18 +377,26 @@ Python interpreter. Do not share a Linux `node_modules` install with Windows.
 If mypy reports a locked SQLite cache over UNC, use `--cache-dir` with a fresh
 directory under the Windows temporary directory; do not change the type rules.
 
-## Automatic Python formatting before commits
+## Git hooks
 
-Install the repository hook once in each clone:
+Install [mise](https://mise.jdx.dev/getting-started.html), then run this command
+once in each clone. All worktrees of the clone use the same hooks:
 
 ```bash
 npm run setup-hooks
 ```
 
-The hook runs `ruff format` on staged Python files and stages the formatted
-result automatically. It refuses to change a file that also has unstaged
-edits, so unrelated work is not added to the commit. `npm run setup` also
-installs the hook on Windows. CI keeps the format check as the final guard.
+[`mise.toml`](../mise.toml) pins hk, Ruff and uv. [`hk.pkl`](../hk.pkl) defines two
+hooks:
+
+- Before a commit, Ruff fixes and formats the staged Python content. Unstaged
+  edits in the same file stay out of the commit.
+- Before a push, `scripts/ci.py --quick` runs the bounded checks that the change
+  selects. It uses the same selection rules as CI. The first push in a clone or
+  worktree also installs the locked Python and npm packages that the checks need.
+
+`npm run setup` also installs the hooks on Windows. CI repeats all checks, so a
+push with `--no-verify` cannot avoid them.
 
 ## Automated quality and supply-chain checks
 

@@ -1,6 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import { navigate } from "./settings-navigation";
 import { SettingsProcess } from "./settings-process";
+import { startupAccountRefresh } from "./startup-refresh";
 
 export type SettingsScenario = {
   locale?: "pt" | "en" | "es";
@@ -110,6 +111,7 @@ export const test = base.extend<Fixtures & { settingsScenario: SettingsScenario 
       await page.goto("/");
       await expect(scenario.onboarding ? page.getByRole("heading", { name: locale === "en" ? "Choose your language" : locale === "es" ? "Elige tu idioma" : "Escolha seu idioma" }) : page.getByRole("heading", { name: locale === "en" ? "History" : locale === "es" ? "Historial" : "Histórico", exact: true })).toBeVisible({ timeout: 30000 });
       await expect(page.getByRole("button", { name: "Salvar alterações" })).toBeHidden();
+      if (scenario.signedIn) await startupAccountRefresh(async () => (await controller.request({ method: "snapshot", args: [] })).result as any);
       if (scenario.initialPage === "style") await navigate(page, locale === "en" ? "Style" : "Estilo");
       testInfo.setTimeout(actionTimeout + Math.ceil(performance.now() - setupStarted));
       await use();

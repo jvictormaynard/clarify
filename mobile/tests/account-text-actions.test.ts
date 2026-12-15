@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import test from 'node:test';
 import { actionReplacement, ownsActionLibrary } from '../src/account-text-actions.ts';
 import type { AccountTextActionLibrary } from '../modules/clarify-core/index.ts';

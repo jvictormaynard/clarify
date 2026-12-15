@@ -57,7 +57,8 @@ test('component locks match their declarations and keep runtime inputs inside th
 });
 
 test('every selected task has a job and a mandatory terminal result', () => {
-  const jobs = tasks.filter(task => task !== 'policy');
+  const small = ['policy', 'static', 'settings_unit'];
+  const jobs = tasks.filter(task => !small.includes(task));
   assert.deepEqual(Object.keys(ci.jobs), ['plan', 'policy', ...jobs, 'required'].sort((a,b) => Object.keys(ci.jobs).indexOf(a)-Object.keys(ci.jobs).indexOf(b)));
   assert.deepEqual(new Set(ci.jobs.required.needs), new Set(['plan', 'policy', ...jobs]));
   assert.equal(ci.jobs.required.name, 'CI required');
@@ -69,10 +70,21 @@ test('every selected task has a job and a mandatory terminal result', () => {
   assert.ok(ci.jobs.required.steps.some(step => step.run === 'python scripts/ci.py --check-results'));
 });
 
+test('every job has a time budget and every budget has a job', () => {
+  const budgets = Object.keys(JSON.parse(readFileSync(resolve(root, 'ci/budgets.json'), 'utf8')));
+  const names = Object.entries(ci.jobs).filter(([id]) => id !== 'required').flatMap(([, job]) => job.uses
+    ? Object.values(workflows.get(job.uses.split('/').at(-1)).jobs).map(inner => `${job.name} / ${inner.name.replace(/^.*\|\| '(.*)' }}$/, '$1')}`)
+    : [job.name]);
+  // A matrix value follows " (", so compare the fixed part of the name.
+  const fixed = name => name.split(/ \(/)[0];
+  assert.deepEqual([...new Set(budgets.map(fixed))].sort(), [...new Set(names.map(fixed))].sort());
+});
+
 test('PRs, main, scheduled and manual CI share one entry point', () => {
   assert.deepEqual(ci.on.pull_request.branches, ['main']);
   assert.deepEqual(ci.on.push.branches, ['main']);
   assert.ok(ci.on.schedule.length);
+  assert.ok(Object.hasOwn(ci.on, 'merge_group'));
   assert.ok(Object.hasOwn(ci.on, 'workflow_dispatch'));
   assert.ok(!Object.hasOwn(ci.on, 'pull_request_target'));
   assert.deepEqual(ci.permissions, { contents: 'read' });
@@ -88,9 +100,28 @@ test('Python shards and Qt tests cover Linux and Windows independently', () => {
   assert.ok(ci.jobs.qt.steps.some(step => step.run === 'python scripts/ci.py --task qt'));
 });
 
-test('Settings unit tests need neither Qt nor a browser', () => {
-  assert.ok(ci.jobs.settings_unit.steps.some(step => step.run === 'python scripts/ci.py --task settings_unit'));
-  assert.ok(!ci.jobs.settings_unit.steps.some(step => /playwright|python-env|settings-build/.test(step.uses || step.run || '')));
+test('every sharded job runs all of its shards', () => {
+  const sharded = [...workflows].flatMap(([file, workflow]) => Object.entries(workflow.jobs)
+    .filter(([, job]) => job.strategy?.matrix?.shard)
+    .map(([name, job]) => [`${file} ${name}`, job.strategy.matrix.shard]));
+  assert.deepEqual(sharded.map(([name]) => name), ['ci.yml python', 'ci.yml settings_browser']);
+  for (const [name, shards] of sharded) {
+    assert.deepEqual(shards, shards.map((_, index) => `${index + 1}/${shards.length}`), name);
+  }
+});
+
+test('one job runs every small check and lists all failures', () => {
+  const checks = ci.jobs.policy.steps.filter(step => step.run?.startsWith('python scripts/ci.py --task'));
+  assert.deepEqual(checks.map(step => step.run.split(' ').at(-1)), ['policy', 'static', 'settings_unit']);
+  const audits = workflows.get('dependency-audit.yml').jobs.javascript.steps.filter(step => step.run?.includes('javascript_dependency_audit.py'));
+  assert.deepEqual(audits.map(step => step.run.split(' ').at(-1)), ['ci', 'desktop', 'mobile']);
+  for (const [first, ...rest] of [checks, audits]) {
+    assert.equal(first.if, undefined);
+    for (const step of rest) assert.equal(step.if, '$' + '{{ !cancelled() }}');
+  }
+});
+
+test('Browser lanes do not build the native package', () => {
   const step = ci.jobs.settings_browser.steps.find(step => step.uses === './.github/actions/settings-build');
   assert.equal(step.with.native, 'false');
   const browser = ci.jobs.settings_browser;
@@ -366,7 +397,7 @@ test('optional Bitrise iOS routing isolates forks and selects the matching Xcode
       [context('push'), '', false],
       [context('push'), 'unknown', false],
     ]) {
-      const githubRunner = job === validation.jobs.build ? 'macos-26-intel' : 'macos-26';
+      const githubRunner = 'macos-26';
       assert.equal(value(job['runs-on'], github, setting), bitrise ? 'bitrise-runner-clarify-ios-validation' : githubRunner);
       assert.equal(value(job.env.DEVELOPER_DIR, github, setting), bitrise ? '/Applications/Xcode-26.6.0.app/Contents/Developer' : '/Applications/Xcode_26.6.app/Contents/Developer');
       if (job === validation.jobs.app) assert.equal(value(job['timeout-minutes'], github, setting), bitrise ? 60 : 90);

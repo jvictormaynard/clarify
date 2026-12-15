@@ -7,7 +7,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const generated = mkdtempSync(join(tmpdir(), "clarify-settings-web-"));
 const output = resolve(root, process.argv.includes("--electron") ? "dist-electron" : "dist");
 try {
-  for (const [file, args] of [["typescript/bin/tsc", ["--noEmit"]], ["vite/bin/vite.js", ["build", ...(process.argv.includes("--electron") ? ["--base", "./"] : []), "--outDir", generated, "--emptyOutDir"]]]) {
+  const types = spawnSync(resolve(root, "node_modules/bun/bin/bun.exe"), ["check", "--no-script"], { cwd: root, stdio: "inherit" });
+  if (types.status !== 0) process.exitCode = types.status || 1;
+  else for (const [file, args] of [["vite/bin/vite.js", ["build", ...(process.argv.includes("--electron") ? ["--base", "./"] : []), "--outDir", generated, "--emptyOutDir"]]]) {
     const result = spawnSync(process.execPath, [resolve(root, "node_modules", file), ...args], { cwd: root, stdio: "inherit" });
     if (result.status !== 0) {
       process.exitCode = result.status || 1;

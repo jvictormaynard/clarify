@@ -7,7 +7,8 @@ test('mobile checks use the configured Python and fixed argument arrays', () => 
   const steps = commands('python with spaces.exe', 'node with spaces.exe');
   assert.equal(steps[0][0], 'python with spaces.exe');
   assert.equal(steps[1][0], 'python with spaces.exe');
-  assert.ok(steps.slice(2).every((step: string[]) => step[0] === 'node with spaces.exe'));
+  assert.deepEqual(steps.slice(2, 4).map((step: string[]) => step[1]), ['check', 'lint']);
+  assert.ok(steps.slice(4).every((step: string[]) => step[0] === 'node with spaces.exe'));
   assert.ok(steps[4].includes('tests/check.test.ts'));
   assert.deepEqual(steps[5].slice(-2), ['install', '--check']);
 });

@@ -9,11 +9,11 @@ delete environment.env.CLARIFY_TEST_FIXTURE;
 let child;
 const stop = () => { if (child) stopProcessTree(child); };
 try {
-  // Only Node and the locked unit dependencies run in this child. No Vite
+  // Only the pinned Bun and the locked unit dependencies run in this child. No
   // development server, Python controller, or Playwright browser starts here.
-  child = spawnOwned(process.execPath, [
-    fileURLToPath(new URL("../node_modules/vitest/vitest.mjs", import.meta.url)),
-    "run", "--config", "vitest.config.ts", ...process.argv.slice(2),
+  // Each file gets fresh modules and a fresh DOM, in a random order.
+  child = spawnOwned(fileURLToPath(new URL("../node_modules/bun/bin/bun.exe", import.meta.url)), [
+    "test", "--isolate=modules", "--randomize", ...process.argv.slice(2),
   ], { cwd: root, env: environment.env, windowsHide: true, stdio: "inherit", detached: process.platform !== "win32" });
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -24,8 +24,8 @@ try {
 } finally {
   process.removeListener("SIGINT", stop);
   process.removeListener("SIGTERM", stop);
-  // Vitest closes its worker pool on normal exit. Kill the owned process group
-  // on POSIX too, so an abnormal child exit cannot leave descendants running.
+  // Kill the owned process group on POSIX too, so an abnormal child exit cannot
+  // leave descendants running.
   if (child && (child.exitCode === null || process.platform !== "win32")) stop();
   await environment.dispose();
 }

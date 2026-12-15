@@ -113,8 +113,8 @@ Invoke-CheckedProcess $venvPython @(
 
 if (-not $SkipGitHooks) {
     Write-Host "Installing the repository Git hooks..."
-    Invoke-CheckedProcess "git.exe" @(
-        "-C", $repoRoot, "config", "core.hooksPath", ".githooks"
+    Invoke-CheckedProcess "node.exe" @(
+        (Join-Path $PSScriptRoot "setup-hooks.mjs")
     ) "Could not configure the repository Git hooks."
 }
 

@@ -1,0 +1,79 @@
+name: Seed CI caches
+# A pull request can read the caches of main, but not those of another pull
+# request. CI on main skips work that the pull request already proved, so this
+# workflow fills the caches instead.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/actions/**
+      - .github/workflows/cache-seed.yml
+      - desktop/package-lock.json
+      - mobile/package.json
+      - mobile/package-lock.json
+      - mobile/patches/**
+      - mobile/app.json
+      - mobile/plugins/**
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cache-seed-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  linux:
+    name: Linux caches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/python-env
+        with:
+          platform: linux
+      - uses: ./.github/actions/python-env
+        with:
+          platform: linux
+          qt: "true"
+      - uses: ./.github/actions/apt-packages
+        with:
+          packages: ffmpeg
+      - uses: ./.github/actions/mobile-packages
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.21.1
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --ignore-scripts --no-fund
+        working-directory: desktop
+      - uses: ./.github/actions/chromium
+  windows:
+    name: Windows caches
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.21.1
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --ignore-scripts --no-fund
+        working-directory: desktop
+      - uses: ./.github/actions/chromium
+  macos:
+    name: macOS caches
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ios-env

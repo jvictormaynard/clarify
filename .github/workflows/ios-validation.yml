@@ -84,8 +84,9 @@ jobs:
   build:
     name: Unsigned app and extensions build
     if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
-    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'macos-26-intel' }}
-    # A cold Intel build compiles both simulator architectures.
+    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'macos-26' }}
+    # A cold build compiles both simulator architectures. The Intel host lost its
+    # connection in 5 of 72 runs, so the Apple silicon host now does this work.
     timeout-minutes: 120
     defaults:
       run:
@@ -100,6 +101,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ios-env
+      - name: Restore compiled objects
+        # The nightly run compiles everything again, so the cache cannot hide a failure.
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/ClarifyCompilationCache
+          key: ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
+          restore-keys: |
+            ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-
       - name: Compile app and extensions without signing or upload
         shell: bash
         run: |
@@ -107,7 +117,16 @@ jobs:
           xcodebuild -workspace ios/Clarify.xcworkspace -scheme Clarify \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/ClarifyAccount" -showBuildTimingSummary \
+            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
+            COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/ClarifyCompilationCache" \
             CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/ios-build.log" | xcbeautify
+      - name: Keep compiled objects for later runs
+        # Pull requests only read the cache. Their copies would push out main's.
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/ClarifyCompilationCache
+          key: ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
       - name: Retain native build timing
         if: ${{ (always()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -139,8 +158,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ios-env
+      - name: Restore compiled objects
+        # The nightly run compiles everything again, so the cache cannot hide a failure.
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/ClarifyCompilationCache
+          key: ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
+          restore-keys: |
+            ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-
       - name: Test the containing app on an isolated simulator service
+        env:
+          CLARIFY_IOS_COMPILATION_CACHE: ${{ runner.temp }}/ClarifyCompilationCache
         run: node scripts/test-app-ui.cjs
+      - name: Keep compiled objects for later runs
+        # Pull requests only read the cache. Their copies would push out main's.
+        if: github.event_name != 'pull_request' && matrix.profile == 'regular'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/ClarifyCompilationCache
+          key: ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
       - name: Retain containing-app test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
