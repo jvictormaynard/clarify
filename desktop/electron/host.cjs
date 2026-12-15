@@ -3,6 +3,7 @@ const {existsSync} = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL, fileURLToPath} = require('node:url');
 const {Bridge, validateRequest} = require('./bridge.cjs');
+const traceFocus = require('node:util').debuglog('clarify-focus');
 
 const meetingSize = {width: 540, height: 820};
 const meetingMinimum = {width: 440, height: 480};
@@ -175,23 +176,28 @@ async function startHost(
     clearInterval(hitTimer);
     hitTimer = setInterval(hitTest, 25); hitTimer.unref();
   };
+  const setPassive = passive => {
+    if (!passiveWindow) return;
+    const status = passiveWindow.setPassive(windows.pill.getNativeWindowHandle(), passive);
+    traceFocus('%s: %s', passive ? 'close' : 'open', status);
+  };
   const syncPillFocus = () => {
     const panel = (!meetingState?.active && (
       ['translation_picker', 'result', 'voice_result', 'voice_error'].includes(workflowState?.surface)
       || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
     )) || (assistantFocus && !!meetingState?.active);
+    const release = pillFocusable && !panel;
     if (panel !== pillFocusable) {
-      // On Windows the native handler owns both WS_EX_NOACTIVATE and focus
-      // restoration. Electron's setFocusable(false) would then activate the
-      // next visible window in Z order, overriding the restored window.
-      passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), !panel);
-      if (!isWindows) {
-        if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
-        windows.pill.setFocusable(panel);
-      }
+      // Disabling a visible Chromium window can activate its Z-order neighbor.
+      if (release) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
+      if (panel) setPassive(false);
       pillFocusable = panel;
+      windows.pill.setFocusable(panel);
     }
     syncPill();
+    // Complete the native handoff last. Re-showing the pill can otherwise
+    // undo the foreground change even though it is already non-focusable.
+    if (release) setPassive(true);
   };
   const clampPill = (display) => {
     const win = windows.pill, bounds = win.getBounds();
@@ -427,8 +433,7 @@ async function startHost(
       minHeight: Math.min(bounds.height, meeting ? meetingMinimum.height : pill ? 50 : 480),
       show: false, frame: meeting || (isMac && !pill), transparent: pill, backgroundColor: pill ? '#00000000' : meeting ? (nativeTheme?.shouldUseDarkColors ? '#0c0c0d' : '#ffffff')
         : nativeTheme?.shouldUseDarkColors ? '#000000' : '#f4f4f5',
-      // The Windows pill gets its native passive style while still hidden.
-      alwaysOnTop: pill, skipTaskbar: pill, focusable: !pill || isWindows, resizable: !pill,
+      alwaysOnTop: pill, skipTaskbar: pill, focusable: !pill, resizable: !pill,
       thickFrame: !pill, hasShadow: !pill,
       icon,
       // A macOS panel can take key focus without activating the app. The

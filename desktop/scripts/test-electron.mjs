@@ -28,12 +28,13 @@ try {
     : join(root, 'electron-dist/Clarify Desktop-win32-x64/Clarify Desktop.exe');
   const args = ['--remote-debugging-port=0'];
   if (!mac) args.push('--user-data-dir=' + join(environment.profile, 'chromium'));
-  hostProcess = spawn(executable, args, {env, windowsHide:true, stdio:'pipe'});
+  hostProcess = spawn(executable, args, {env:{...env, NODE_DEBUG:'clarify-focus'}, windowsHide:true, stdio:'pipe'});
   const endpoint = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('No packaged Chromium endpoint')),30000);
     hostProcess.once('error', reject);
     hostProcess.once('exit', code => { clearTimeout(timer); reject(new Error('Package exited: '+code)); });
     createInterface({input:hostProcess.stderr}).on('line', line => {
+      if (line.startsWith('CLARIFY-FOCUS ')) { console.log(line); return; }
       errors.push(line);
       const match = /DevTools listening on (ws:\/\/.*)/.exec(line);
       if (match) { clearTimeout(timer); resolve(match[1]); }

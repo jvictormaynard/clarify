@@ -64,37 +64,35 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
     return Fail(env, "SetWindowSubclass failed");
   if (!passive && installed && !RemoveWindowSubclass(hwnd, PassiveProc, id))
     return Fail(env, "RemoveWindowSubclass failed");
-  // Change only the activation style. Electron's focusable setter also
-  // changes taskbar membership and deactivates to an unrelated window.
-  const LONG style = GetWindowLongW(hwnd, GWL_EXSTYLE);
-  const LONG next = passive ? style | WS_EX_NOACTIVATE : style & ~WS_EX_NOACTIVATE;
-  if (next != style) {
-    SetLastError(ERROR_SUCCESS);
-    if (!SetWindowLongW(hwnd, GWL_EXSTYLE, next) && GetLastError() != ERROR_SUCCESS)
-      return Fail(env, "Cannot change the pill activation style");
-  }
   // One pill per UI thread. Remember the window that owned the keyboard
   // before the pill became focusable. Never override a subsequent app switch.
   static thread_local FocusTarget previous{};
+  const char* status = "unchanged";
   if (!passive && installed) {
     previous = ForegroundTarget(hwnd);
     if (previous.window == hwnd && clickTarget.pill == hwnd &&
         GetTickCount64() - clickTime <= GetDoubleClickTime())
       previous = clickTarget;
     clickTarget = {};
+    status = previous.thread ? "saved" : "no target";
   } else if (passive && previous.pill == hwnd) {
     const FocusTarget target = previous;
     previous = {};
     DWORD owner = 0;
-    if (target.thread && target.window != hwnd &&
-        GetWindowThreadProcessId(target.window, &owner) == target.thread &&
-        owner == target.process && IsWindowVisible(target.window) &&
-        IsWindowEnabled(target.window) && !IsIconic(target.window) &&
-        GetForegroundWindow() == hwnd)
-      SetForegroundWindow(target.window);
+    if (!target.thread ||
+        GetWindowThreadProcessId(target.window, &owner) != target.thread ||
+        owner != target.process || !IsWindowVisible(target.window) ||
+        !IsWindowEnabled(target.window) || IsIconic(target.window)) {
+      status = "target unavailable";
+    } else {
+      const HWND foreground = GetForegroundWindow();
+      if (foreground == target.window) status = "already restored";
+      else if (foreground != hwnd) status = foreground ? "focus moved" : "no foreground";
+      else status = SetForegroundWindow(target.window) ? "restore requested" : "restore denied";
+    }
   }
   napi_value result;
-  napi_get_boolean(env, true, &result);
+  napi_create_string_utf8(env, status, NAPI_AUTO_LENGTH, &result);
   return result;
 }
 
