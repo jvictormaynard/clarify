@@ -21,3 +21,4 @@ or a product race; find the cause.
 | 2026-12-14 | `settings.spec.ts` page-fit test | Test defect | One test visited 33 page states in 30 seconds. It is now one test per window width. |
 | 2026-12-15 | `history.spec.ts` large history | Test defect | The click came while the entry panel moved. The tests wait until the panel is ready. |
 | 2026-12-15 | Dictionary and snippet tests in Python, Qt and browser suites | Caught regression | Deliberate fault in `dictionary_snippets.py`, with the PR selection told to ignore that file. The selection chose no jobs, but the full suite failed in 11 jobs (run 49425409947). |
+| 2026-12-15 | `test_pyside6_qml_runtime.py` held-fake tests | Test defect | Six checks gave a background thread 0.5 seconds. On a slow Windows runner, finalization took longer (run 49445809380). The checks now wait 2 seconds. That is still less than the 3-second hold, so a call that blocks still fails. |

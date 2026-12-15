@@ -20,6 +20,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+# A held fake gives up after 3 seconds. A shorter wait still detects a call
+# that blocks on it, and a slow CI runner gets time to start its threads.
+UNBLOCKED_WAIT = 2.0
+
 try:
     from PySide6.QtWidgets import QApplication
 except (ImportError, ModuleNotFoundError):
@@ -526,7 +530,9 @@ class QtRecordingSessionTests(unittest.TestCase):
                 starter.start()
                 self.assertTrue(entered.wait(1))
                 sampler.start()
-                self.assertTrue(sampled.wait(0.5), "Qt capture sample waited for Popen")
+                self.assertTrue(
+                    sampled.wait(UNBLOCKED_WAIT), "Qt capture sample waited for Popen"
+                )
                 self.assertEqual(samples, [False])
             finally:
                 release.set()
@@ -575,7 +581,8 @@ class QtRecordingSessionTests(unittest.TestCase):
                     sampler.start()
                     self.assertTrue(entered.wait(1))
                     self.assertTrue(
-                        sampled.wait(0.5), "Qt sample performed readiness file I/O"
+                        sampled.wait(UNBLOCKED_WAIT),
+                        "Qt sample performed readiness file I/O",
                     )
                     self.assertFalse(recorder.capture_active)
                     path.write_bytes(header + b"\0\0")
@@ -723,12 +730,13 @@ class QtRecordingSessionTests(unittest.TestCase):
                         starter.start()
                         self.assertTrue(entered.wait(1))
                         self.assertTrue(
-                            session.start_finished.wait(0.5),
+                            session.start_finished.wait(UNBLOCKED_WAIT),
                             "startup waited for visual meter",
                         )
                         finisher.start()
                         self.assertTrue(
-                            finalized.wait(0.5), "finalization waited for visual meter"
+                            finalized.wait(UNBLOCKED_WAIT),
+                            "finalization waited for visual meter",
                         )
                         self.assertTrue(session.shutdown_complete.is_set())
                         self._drain_readiness(recorder)
@@ -807,7 +815,9 @@ class QtRecordingSessionTests(unittest.TestCase):
                 starter.start()
                 self.assertTrue(entered.wait(1))
                 canceller.start()
-                self.assertTrue(cancelled.wait(0.5), "cancel waited for native launch")
+                self.assertTrue(
+                    cancelled.wait(UNBLOCKED_WAIT), "cancel waited for native launch"
+                )
                 recorder.start(Path(directory) / "next.wav", threading.Event())
                 next_capture = recorder._capture
                 release.set()
@@ -874,7 +884,9 @@ class QtRecordingSessionTests(unittest.TestCase):
             try:
                 stopper.start()
                 self.assertTrue(entered.wait(1))
-                self.assertTrue(stopped.wait(0.5), "stop waited for meter driver close")
+                self.assertTrue(
+                    stopped.wait(UNBLOCKED_WAIT), "stop waited for meter driver close"
+                )
                 recorder.start(Path(directory) / "next.wav", threading.Event())
                 next_capture = recorder._capture
                 self.assertEqual(len(streams), 1)
