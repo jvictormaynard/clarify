@@ -10,7 +10,11 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "./tests", timeout: 30000,
   // Each test owns its Python controller and page, so tests can share the machine.
-  fullyParallel: true, workers: process.env.CI ? "100%" : undefined,
+  // Hosted Windows runners have 4 cores. With 4 workers there, one Python
+  // controller and one browser per core starved the tests, and timing-dependent
+  // steps failed. Windows uses half the cores.
+  fullyParallel: true,
+  workers: process.env.CI ? (process.platform === "win32" ? "50%" : "100%") : undefined,
   // Unit contracts live in unit-tests/ and use bunfig.toml.
   testMatch: "**/*.spec.ts",
   outputDir: "./test-results/browser",
