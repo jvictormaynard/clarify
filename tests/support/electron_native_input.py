@@ -55,12 +55,16 @@ def native_pill_input(request):
             ]
             user.CreateWindowExW.restype = wintypes.HWND
             user.SetForegroundWindow.argtypes = [wintypes.HWND]
+            user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            user.IsWindowVisible.argtypes = [wintypes.HWND]
+            user.IsWindowEnabled.argtypes = [wintypes.HWND]
+            user.IsIconic.argtypes = [wintypes.HWND]
             if not _foreground_target:
                 _foreground_target = user.CreateWindowExW(
                     0x8,
                     "EDIT",
                     "Clarify isolated foreground target",
-                    0x10CF0000,
+                    0x00CF0000,  # WS_OVERLAPPEDWINDOW, initially hidden
                     20,
                     420,
                     300,
@@ -70,8 +74,21 @@ def native_pill_input(request):
                     None,
                     None,
                 )
-            if not _foreground_target:
-                raise RuntimeError("Cannot create isolated foreground target")
+                if not _foreground_target:
+                    raise RuntimeError("Cannot create isolated foreground target")
+                # The fixture runs with windowsHide. Windows can override the
+                # first ShowWindow with the launcher's hidden startup state.
+                user.ShowWindow(_foreground_target, 1)  # SW_SHOWNORMAL
+                if not user.IsWindowVisible(_foreground_target) or user.IsIconic(
+                    _foreground_target
+                ):
+                    user.ShowWindow(_foreground_target, 9)  # SW_RESTORE
+            if not user.IsWindowVisible(_foreground_target):
+                raise RuntimeError("Isolated focus target is hidden")
+            if user.IsIconic(_foreground_target):
+                raise RuntimeError("Isolated focus target is minimized")
+            if not user.IsWindowEnabled(_foreground_target):
+                raise RuntimeError("Isolated focus target is disabled")
             user.SetForegroundWindow(_foreground_target)
             if user.GetForegroundWindow() != _foreground_target:
                 # Click only this fixture's own target if Windows denies focus.

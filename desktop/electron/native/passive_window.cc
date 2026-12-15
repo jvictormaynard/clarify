@@ -81,9 +81,14 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
     DWORD owner = 0;
     if (!target.thread ||
         GetWindowThreadProcessId(target.window, &owner) != target.thread ||
-        owner != target.process || !IsWindowVisible(target.window) ||
-        !IsWindowEnabled(target.window) || IsIconic(target.window)) {
-      status = "target unavailable";
+        owner != target.process) {
+      status = "target gone";
+    } else if (!IsWindowVisible(target.window)) {
+      status = "target hidden";
+    } else if (!IsWindowEnabled(target.window)) {
+      status = "target disabled";
+    } else if (IsIconic(target.window)) {
+      status = "target minimized";
     } else {
       const HWND foreground = GetForegroundWindow();
       if (foreground == target.window) status = "already restored";
