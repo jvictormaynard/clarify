@@ -6,6 +6,7 @@ import {
 import {
   Button, Confirm, EmptyState, Input, Notice, Picker, Section, SettingsDisclosure, SettingsTabs, Switch, TextArea, Toggle,
 } from "../components/ui";
+import { elapsed } from "../meetings/elapsed";
 import { PageSearch } from "../components/page-search";
 import { WorkspaceHeader } from "../components/workspace-header";
 import {
@@ -130,14 +131,6 @@ function dateLabel(value: number, detailed = false) {
     dateStyle: detailed ? "long" : "medium",
     timeStyle: detailed ? "short" : undefined,
   }).format(value);
-}
-
-function elapsed(value: number) {
-  const seconds = Math.max(0, Math.floor(value));
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(seconds / 60) % 60;
-  return [hours ? String(hours) : "", String(minutes).padStart(2, "0"), String(seconds % 60).padStart(2, "0")]
-    .filter(Boolean).join(":");
 }
 
 function isCapturing(status: MeetingEntry["status"]) {

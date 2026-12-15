@@ -68,6 +68,14 @@ test('pill recovery uses the current processing animation and distinct error pre
   expect(await calls()).toEqual(beforePartial);
   await expect(partial).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('04-live-transcription.png'), omitBackground: true });
+  await publish({ liveTranscript: 'Um\nDois\nTrês\nQuatro\nCinco' });
+  await expect(partial).toContainText('Cinco');
+  const lines = await partial.evaluate(element => {
+    const text = element.querySelector('span') ?? element;
+    const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
+    return [text.clientHeight / lineHeight, text.scrollHeight - text.clientHeight - text.scrollTop];
+  });
+  expect(lines).toEqual([3, 0]);
   await publish({ surface: 'processing', recording: false });
   await expect(partial).toHaveCount(0);
 
