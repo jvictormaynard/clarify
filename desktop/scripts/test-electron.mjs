@@ -340,11 +340,15 @@ try {
     await expect(field).toBeFocused();
     await expect.poll(async () => (await nativeInput({action:'bounds'})).foreground).toBe(true);
     const composer = await nativeInput({action:'bounds'});
+    expect(composer.passive).toBe(false);
     await nativeInput({action:'key',key:'Escape'});
     await expect(pill.locator('.workflow-pill')).toHaveAttribute('data-asking','false');
-    await expect.poll(async () => (await nativeInput({action:'bounds'}))?.foregroundHwnd, {
+    await expect.poll(async () => {
+      const bounds = await nativeInput({action:'bounds'});
+      return {passive:bounds?.passive, foregroundHwnd:bounds?.foregroundHwnd};
+    }, {
       message: `Escape must return focus from pill HWND ${composer.foregroundHwnd} to HWND ${target.foregroundHwnd}`,
-    }).toBe(target.foregroundHwnd);
+    }).toEqual({passive:true, foregroundHwnd:target.foregroundHwnd});
     send({event:'meetings',state:{active:null}});
     await expect(pill.locator('.pill-idle')).toBeVisible();
     expect((await nativeInput({action:'bounds'})).foregroundHwnd).toBe(target.foregroundHwnd);

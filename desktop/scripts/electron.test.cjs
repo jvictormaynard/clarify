@@ -321,6 +321,23 @@ async function windowsMeetingHost() {
   return {...e, windows, bridge, commands, ready, command, call, send, reply, sender};
 }
 
+test('Windows releases the assistant without hiding and showing the pill during focus transfer', async t => {
+  const {windows: {pill}, bridge, ready, command, send, passiveWindow} = await windowsMeetingHost();
+  try {
+    ready(pill);
+    send({event: 'meetings', state: {active: {id: 'note', status: 'recording'}}});
+    command(pill, 'assistantFocus', true);
+    assert.equal(pill.focusable, true);
+    const hide = t.mock.method(pill, 'hide');
+    const show = t.mock.method(pill, 'showInactive');
+    command(pill, 'assistantFocus', false);
+    assert.deepEqual(passiveWindow.changes, [true, false, true]);
+    assert.equal(pill.focusable, false);
+    assert.equal(hide.mock.callCount(), 0);
+    assert.equal(show.mock.callCount(), 0);
+  } finally { bridge.end(); }
+});
+
 test('Windows puts a resizable meeting editor on the current monitor and restores its active note', async () => {
   const {app, screen, passiveWindow, windows, bridge, commands, ready, command, call, send} = await windowsMeetingHost();
   const {settings, pill} = windows;

@@ -6,9 +6,30 @@
 #include <node_api.h>
 #include <cstring>
 
+struct FocusTarget {
+  HWND pill, window;
+  DWORD process, thread;
+};
+
+static FocusTarget ForegroundTarget(HWND pill) {
+  FocusTarget target{pill, GetForegroundWindow(), 0, 0};
+  if (target.window && target.window != pill)
+    target.thread = GetWindowThreadProcessId(target.window, &target.process);
+  return target;
+}
+
+// Chromium can activate its text input before the renderer's focus request
+// reaches the host. Keep the owner from the start of that click.
+static thread_local FocusTarget clickTarget{};
+static thread_local ULONGLONG clickTime = 0;
+
 static LRESULT CALLBACK PassiveProc(HWND hwnd, UINT message, WPARAM wparam,
                                     LPARAM lparam, UINT_PTR id, DWORD_PTR) {
-  if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+  if (message == WM_MOUSEACTIVATE) {
+    clickTarget = ForegroundTarget(hwnd);
+    clickTime = GetTickCount64();
+    return MA_NOACTIVATE;
+  }
   if (message == WM_NCDESTROY) RemoveWindowSubclass(hwnd, PassiveProc, id);
   return DefSubclassProc(hwnd, message, wparam, lparam);
 }
@@ -45,15 +66,13 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
     return Fail(env, "RemoveWindowSubclass failed");
   // One pill per UI thread. Remember the window that owned the keyboard
   // before the pill became focusable. Never override a subsequent app switch.
-  struct FocusTarget {
-    HWND pill, window;
-    DWORD process, thread;
-  };
   static thread_local FocusTarget previous{};
   if (!passive && installed) {
-    previous = {hwnd, GetForegroundWindow(), 0, 0};
-    if (previous.window)
-      previous.thread = GetWindowThreadProcessId(previous.window, &previous.process);
+    previous = ForegroundTarget(hwnd);
+    if (previous.window == hwnd && clickTarget.pill == hwnd &&
+        GetTickCount64() - clickTime <= GetDoubleClickTime())
+      previous = clickTarget;
+    clickTarget = {};
   } else if (passive && previous.pill == hwnd) {
     const FocusTarget target = previous;
     previous = {};
@@ -62,14 +81,8 @@ static napi_value SetPassive(napi_env env, napi_callback_info info) {
         GetWindowThreadProcessId(target.window, &owner) == target.thread &&
         owner == target.process && IsWindowVisible(target.window) &&
         IsWindowEnabled(target.window) && !IsIconic(target.window) &&
-        GetForegroundWindow() == hwnd && SetForegroundWindow(target.window) &&
-        target.thread != thread) {
-      // Cross-thread activation is asynchronous. Let the target process the
-      // activation before Electron hides the pill and Windows picks a successor.
-      // Bound the wait in case the other app stops responding.
-      SendMessageTimeoutW(target.window, WM_NULL, 0, 0,
-                          SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 50, nullptr);
-    }
+        GetForegroundWindow() == hwnd)
+      SetForegroundWindow(target.window);
   }
   napi_value result;
   napi_get_boolean(env, true, &result);

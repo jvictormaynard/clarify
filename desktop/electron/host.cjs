@@ -181,9 +181,10 @@ async function startHost(
       || (workflowState?.recordingSetupFeedback === true && workflowState?.feedbackVisible === true)
     )) || (assistantFocus && !!meetingState?.active);
     if (panel !== pillFocusable) {
-      // On Windows, return focus while the pill still owns the foreground.
+      // Windows transfers focus natively. Hiding and showing the same HWND
+      // during that transfer can activate the pill again.
       passiveWindow?.setPassive(windows.pill.getNativeWindowHandle(), !panel);
-      if (pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
+      if (!isWindows && pillFocusable && !panel) { windows.pill.hide(); pillShown = false; clearInterval(hitTimer); hitTimer = undefined; }
       pillFocusable = panel; windows.pill.setFocusable(panel);
     }
     syncPill();

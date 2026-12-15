@@ -22,6 +22,7 @@ def native_pill_input(request):
         ctypes.POINTER(wintypes.DWORD),
     ]
     user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     user.SendMessageW.argtypes = [
         wintypes.HWND,
         wintypes.UINT,
@@ -152,6 +153,8 @@ def native_pill_input(request):
                             width=rect.right - rect.left,
                             height=rect.bottom - rect.top,
                             capture=bool(info.capture),
+                            # GWL_EXSTYLE, WS_EX_NOACTIVATE
+                            passive=bool(user.GetWindowLongW(hwnd, -20) & 0x08000000),
                             foreground=user.GetAncestor(user.GetForegroundWindow(), 2)
                             == hwnd,
                             foregroundHwnd=int(user.GetForegroundWindow() or 0),
