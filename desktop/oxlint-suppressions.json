@@ -339,7 +339,7 @@
       "count": 1
     },
     "jsx-a11y/prefer-tag-over-role": {
-      "count": 3
+      "count": 4
     },
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -386,13 +386,13 @@
   },
   "src/meetings/pill-assistant.tsx": {
     "jsx-a11y/no-static-element-interactions": {
-      "count": 3
+      "count": 2
     },
     "react-hooks/exhaustive-deps": {
-      "count": 1
+      "count": 4
     },
     "react/exhaustive-effect-dependencies": {
-      "count": 1
+      "count": 4
     },
     "react/memo-dependencies": {
       "count": 1
@@ -401,7 +401,7 @@
       "count": 1
     },
     "react/set-state-in-effect": {
-      "count": 3
+      "count": 4
     }
   },
   "src/meetings/prompts-editor.tsx": {
@@ -573,6 +573,14 @@
       "count": 1
     }
   },
+  "src/pill-overlay.tsx": {
+    "react/refs": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
   "src/pill.tsx": {
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 3
@@ -587,21 +595,21 @@
       "count": 2
     },
     "jsx-a11y/role-supports-aria-props": {
-      "count": 2
+      "count": 4
     },
     "no-shadow": {
       "count": 7
     },
     "react-hooks/exhaustive-deps": {
-      "count": 3
+      "count": 2
     },
     "react/exhaustive-effect-dependencies": {
-      "count": 8
-    },
-    "react/refs": {
-      "count": 17
+      "count": 9
     },
     "react/set-state-in-effect": {
+      "count": 2
+    },
+    "unicorn/no-new-array": {
       "count": 1
     }
   },
@@ -715,9 +723,19 @@
       "count": 1
     }
   },
+  "tests/pill-motion.spec.ts": {
+    "no-shadow": {
+      "count": 1
+    }
+  },
   "tests/pill-recovery.spec.ts": {
     "no-shadow": {
       "count": 2
+    }
+  },
+  "tests/pill-wave.spec.ts": {
+    "no-shadow": {
+      "count": 1
     }
   },
   "tests/settings-fixture.ts": {
