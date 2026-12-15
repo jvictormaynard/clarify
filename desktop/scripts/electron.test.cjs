@@ -845,13 +845,13 @@ test('ICE gathering ends soon after the first relay candidate', async () => {
     iceGatheringState: 'gathering', localDescription: { type: 'offer', sdp: 'v=0\r\n' },
   });
   let done = false;
-  const result = gather(peer, 2000, 20).then(() => { done = true; });
+  const result = (async () => { await gather(peer, 2000, 20); done = true; })();
   const add = type => {
     peer.localDescription.sdp += `a=candidate:1 1 udp 100 192.0.2.1 50000 typ ${type}\r\n`;
     peer.dispatchEvent(new Event('icecandidate'));
   };
   const started = Date.now();
-  add('host'); await new Promise(resolve => setTimeout(resolve, 60));
+  add('host'); await new Promise(wake => setTimeout(wake, 60));
   assert.equal(done, false, 'a host address alone does not work from another network');
   add('relay'); await result;
   assert.ok(Date.now() - started < 1000, 'gathering waited for slower relay addresses');
@@ -922,6 +922,9 @@ test('terminal channel closure retires its owner exactly once and blocks later d
   assert.equal(closed,1); assert.equal(dispatched,0);
 });
 
+// Let pending promise chains and immediates run before the next fake second.
+const settle = async () => { for (let i = 0; i < 50; i++) await new Promise(next => setImmediate(next)); };
+
 test('brief signaling failures keep an established computer peer, and lasting ones end it', async t => {
   const answered = 'a'.repeat(43), broken = 'b'.repeat(43);
   const calls = [];
@@ -957,7 +960,6 @@ test('brief signaling failures keep an established computer peer, and lasting on
   const previous = Object.fromEntries(Object.keys(globals).map(name => [name, globalThis[name]]));
   Object.assign(globalThis, globals);
   t.mock.timers.enable({apis: ['setTimeout', 'Date']});
-  const settle = async () => { for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve)); };
   const seconds = async count => { for (let i = 0; i < count; i++) { await settle(); t.mock.timers.tick(1000); } await settle(); };
   try {
     // The worker module runs until its page closes, so its import stays pending.

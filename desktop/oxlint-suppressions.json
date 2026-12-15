@@ -41,7 +41,7 @@
       "count": 1
     },
     "unicorn/no-useless-spread": {
-      "count": 2
+      "count": 1
     }
   },
   "scripts/check-ui-styles.mjs": {
