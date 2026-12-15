@@ -13,6 +13,19 @@ struct TypingEdit: Equatable {
   var text: String
 }
 
+// A correction plan for the word before the caret. `automatic` permits the
+// first candidate to replace the word when a separator is typed.
+struct CorrectionChoice: Equatable {
+  var candidates: [String]
+  var automatic: Bool
+}
+
+// An optional replacement for the system dictionary ranking. Return nil to use
+// the system path for this word.
+protocol CorrectionRanker {
+  func choose(_ word: String, before: String) -> CorrectionChoice?
+}
+
 struct TypingCorrection {
   private struct Undo {
     var context: TypingContext

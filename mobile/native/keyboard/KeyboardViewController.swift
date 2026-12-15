@@ -215,9 +215,19 @@ class KeyboardViewController: UIInputViewController {
   private lazy var typing = TypingAssistant(autocorrectionEnabled: false, spelling: makeSpelling())
   // Tests replace the system dictionaries, which a fresh simulator may not have loaded.
   func makeSpelling() -> SpellingDictionary { SystemSpelling() }
+  private var frequencyListLanguage: String?
   private var typingVocabularyRevision = -1
   private var typingVocabularyCheckedAt = Date.distantPast
   private let suggestions = UIStackView()
+  private let suggestionSeparators = [UIView(), UIView()]
+  private var barMode = TypingBarMode()
+  private var barOptions = false
+  private var barUndo = false
+  private var typingBarShown = false
+  private var panelHidesMic = false
+  private var panelHidesActivation = true
+  // Times the return of the output pill and microphone. Tests replace it.
+  var barClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   private let addToDictionary = UIButton(type: .system)
   private let undoDictation = UIButton(type: .system)
   private var dictationEdit: DictationEdit?
@@ -298,7 +308,7 @@ class KeyboardViewController: UIInputViewController {
     }
     keys.onMoveCursor = { [weak self] offset in
       guard let self, self.attached, !self.keys.isHidden else { return false }
-      self.dictationEdit = nil
+      self.dictationEdit = nil; self.barMode.touch(at: self.barClock())
       let accepted = self.typing.moveCursor(offset, in: self.textDocumentProxy)
       self.updateCapitalization(); self.updateSuggestions()
       return accepted
@@ -306,12 +316,12 @@ class KeyboardViewController: UIInputViewController {
     keys.onEndCursor = { [weak self] in self?.typing.endCursor() }
     keys.onInsert = { [weak self] text in
       guard let self = self else { return }
-      self.dictationEdit = nil
+      self.dictationEdit = nil; self.barMode.key(text, at: self.barClock())
       self.typing.insert(text, into: self.textDocumentProxy); self.updateCapitalization(); self.updateSuggestions()
     }
     keys.onDelete = { [weak self] in
       guard let self = self else { return }
-      self.dictationEdit = nil
+      self.dictationEdit = nil; self.barMode.touch(at: self.barClock())
       self.typing.delete(in: self.textDocumentProxy); self.updateCapitalization(); self.updateSuggestions()
     }
     keys.onNextKeyboard = { [weak self] button, event in
@@ -320,6 +330,29 @@ class KeyboardViewController: UIInputViewController {
     }
     suggestions.axis = .horizontal; suggestions.distribution = .fillEqually
     suggestions.clipsToBounds = true
+    for _ in 0..<3 {
+      let slot = UIButton(type: .system)
+      // The undo symbol is quieter than the word that it restores.
+      slot.tintColor = .secondaryLabel; slot.setTitleColor(.label, for: .normal)
+      slot.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(textStyle: .subheadline), forImageIn: .normal)
+      slot.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 18), maximumPointSize: 24)
+      slot.titleLabel?.adjustsFontSizeToFitWidth = true
+      slot.titleLabel?.minimumScaleFactor = 0.8
+      slot.titleLabel?.lineBreakMode = .byTruncatingMiddle
+      slot.contentEdgeInsets = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+      suggestions.addArrangedSubview(slot)
+    }
+    for (line, slot) in zip(suggestionSeparators, suggestions.arrangedSubviews) {
+      line.backgroundColor = .separator; line.isUserInteractionEnabled = false
+      line.translatesAutoresizingMaskIntoConstraints = false
+      suggestions.addSubview(line)
+      NSLayoutConstraint.activate([
+        line.centerXAnchor.constraint(equalTo: slot.trailingAnchor),
+        line.centerYAnchor.constraint(equalTo: suggestions.centerYAnchor),
+        line.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+        line.heightAnchor.constraint(equalTo: suggestions.heightAnchor, multiplier: 0.5)
+      ])
+    }
     suggestions.accessibilityIdentifier = "clarify.keyboard.suggestions"
     addToDictionary.accessibilityIdentifier = "clarify.output-preferences"
     addToDictionary.showsMenuAsPrimaryAction = true
@@ -337,8 +370,9 @@ class KeyboardViewController: UIInputViewController {
       mic.widthAnchor.constraint(equalToConstant: 44), mic.heightAnchor.constraint(equalToConstant: 44),
       keys.topAnchor.constraint(equalTo: view.topAnchor, constant: 58), keys.heightAnchor.constraint(equalToConstant: keySizing.gridHeight),
       keys.leadingAnchor.constraint(equalTo: view.leadingAnchor), keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      suggestions.leadingAnchor.constraint(equalTo: addToDictionary.trailingAnchor, constant: 4),
-      suggestions.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -8),
+      // While typing, the corrections use the whole row.
+      suggestions.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+      suggestions.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
       suggestions.topAnchor.constraint(equalTo: view.topAnchor, constant: 7),
       suggestions.heightAnchor.constraint(equalToConstant: 44)
     ])
@@ -430,7 +464,7 @@ class KeyboardViewController: UIInputViewController {
     updateSuggestions()
   }
   override func viewWillAppear(_ animated: Bool) {
-    super.viewWillAppear(animated); attached = true; updateInputTraits(); feedback.prepare(); refreshFromStore(); updateCapitalization(); updateSuggestions(); timer?.invalidate()
+    super.viewWillAppear(animated); attached = true; barMode.end(); updateInputTraits(); feedback.prepare(); refreshFromStore(); updateCapitalization(); updateSuggestions(); timer?.invalidate()
     timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.refreshFromStore() }
   }
   override func viewDidDisappear(_ animated: Bool) {
@@ -507,6 +541,7 @@ class KeyboardViewController: UIInputViewController {
       typing.autocorrectionEnabled = autocorrect
       updateSuggestions()
     }
+    if autocorrect { loadFrequencyLists() }
     let previousContext = state.processingContext
     state = store?.snapshot() ?? DictationSnapshot()
     if previousContext != state.processingContext {
@@ -639,8 +674,9 @@ class KeyboardViewController: UIInputViewController {
     let visible = hasFullAccess && ((state.isLive && (state.phase.busy || pending != nil)) || error != nil)
     insert.isHidden = (visible && error == nil) || !canInsertResult
     actions.isHidden = !visible && insert.isHidden
-    mic.isHidden = visible
-    activation?.view.isHidden = visible || !hasFullAccess || state.isLive
+    // updateToolbar applies these, because typing can also hide both.
+    panelHidesMic = visible
+    panelHidesActivation = visible || !hasFullAccess || state.isLive
     guard visible || recordingPanelVisible else { updateToolbar(); return }
 
     let recording = visible && pending == nil && error == nil && [.recording, .locked].contains(state.phase)
@@ -735,6 +771,21 @@ class KeyboardViewController: UIInputViewController {
       state.text?.isEmpty == false, !isCancelled(id), store.receipt() != id else { return false }
     return !state.textOperation || (textOperationID == id && textSelection == currentTextSelection())
   }
+  // Portuguese and English rank corrections with bundled frequency lists. Parsing
+  // takes about 0.1 s, so the system dictionaries serve typing until it ends.
+  private func loadFrequencyLists() {
+    let language = ClarifyLocale.language
+    guard frequencyListLanguage != language else { return }
+    frequencyListLanguage = language
+    guard FrequencyLists.languages(for: language) != nil else { typing.ranker = nil; return }
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let lexicons = FrequencyLists.load(for: language, bundle: .main)
+      DispatchQueue.main.async {
+        guard let self, let lexicons, self.frequencyListLanguage == language else { return }
+        self.typing.useLexicons(lexicons); self.updateSuggestions()
+      }
+    }
+  }
   private func updateSuggestions() {
     updateReturnAvailability()
     if typingVocabularyRevision != state.libraryRevision || Date().timeIntervalSince(typingVocabularyCheckedAt) >= 1 {
@@ -743,21 +794,27 @@ class KeyboardViewController: UIInputViewController {
       typing.protectVocabulary((vocabulary?.words.filter(\.enabled).map(\.term) ?? []) + pending)
       typingVocabularyRevision = state.libraryRevision; typingVocabularyCheckedAt = Date()
     }
-    suggestions.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    for suggestion in typing.suggestions(textDocumentProxy) {
-      let button = UIButton(type: .system)
-      button.setTitle(suggestion.title, for: .normal); button.tintColor = .label
-      button.titleLabel?.font = .systemFont(ofSize: 18)
-      button.titleLabel?.adjustsFontSizeToFitWidth = true
-      button.titleLabel?.minimumScaleFactor = 0.65
+    let items = typing.suggestions(textDocumentProxy)
+    barUndo = items.count == 1 && items[0].undo
+    barOptions = !items.isEmpty && !barUndo
+    let slots = TypingAssistant.slots(items)
+    for (button, suggestion) in zip(suggestions.arrangedSubviews.compactMap { $0 as? UIButton }, slots) {
+      button.enumerateEventHandlers { action, _, event, _ in if let action { button.removeAction(action, for: event) } }
+      button.setTitle(suggestion?.title, for: .normal)
+      button.setImage(suggestion?.undo == true ? UIImage(systemName: "arrow.uturn.backward") : nil, for: .normal)
+      let gap: CGFloat = suggestion?.undo == true ? 3 : 0
+      button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -gap, bottom: 0, right: gap)
+      button.titleEdgeInsets = UIEdgeInsets(top: 0, left: gap, bottom: 0, right: -gap)
+      button.isEnabled = suggestion != nil; button.isAccessibilityElement = suggestion != nil
+      guard let suggestion else { button.accessibilityLabel = nil; continue }
       button.accessibilityLabel = suggestion.undo ? L("Desfazer correção: {word}", ["word": suggestion.value]) : L("Usar {word}", ["word": suggestion.value])
       button.addAction(UIAction { [weak self] _ in
         guard let self = self else { return }
-        self.dictationEdit = nil
+        self.dictationEdit = nil; self.barMode.touch(at: self.barClock())
         self.feedback.type(); self.typing.choose(suggestion, in: self.textDocumentProxy); self.updateCapitalization(); self.updateSuggestions()
       }, for: .touchUpInside)
-      suggestions.addArrangedSubview(button)
     }
+    suggestionSeparators.forEach { $0.isHidden = items.isEmpty }
     updateToolbar()
   }
   private func updateToolbar(forceDictionaryRefresh: Bool = false) {
@@ -817,7 +874,7 @@ class KeyboardViewController: UIInputViewController {
       addToDictionary.titleLabel?.minimumScaleFactor = 0.65
       addToDictionary.semanticContentAttribute = .forceLeftToRight; addToDictionary.tintColor = .label
     }
-    addToDictionary.isHidden = false; addToDictionary.isEnabled = hasFullAccess && store != nil
+    addToDictionary.isEnabled = hasFullAccess && store != nil
     addToDictionary.accessibilityLabel = L("Saída do ditado") + ": " + preferences.language.title + (state.toneAllowed ? ", " + preferences.style.title : "")
     addToDictionary.accessibilityHint = dictionaryError ?? (wand ? L("Preferências e ações para o texto selecionado.") : L("Altera o idioma e o estilo do próximo ditado."))
     if !hasFullAccess { addToDictionary.accessibilityHint = L("Ajustes > Geral > Teclado > Clarify") }
@@ -837,10 +894,29 @@ class KeyboardViewController: UIInputViewController {
     capsuleLeading?.constant = showEdit ? 60 : 10
     dictionaryTrailing?.constant = recordingPanelVisible ? (clock.isHidden ? -8 : -84) :
       !state.isLive ? -82 : insert.isHidden ? -8 : -94
-    // Suggestions use the remaining toolbar width. The existing recording panel
-    // also shows complete errors without changing the keyboard's fixed height.
+    // The recording panel shows complete errors without changing the
+    // keyboard's fixed height.
     let showingError = hasFullAccess && state.isLive && state.phase == .error
-    suggestions.isHidden = recordingPanelVisible || !typing.autocorrectionEnabled || selection != nil || showEdit || !insert.isHidden || !available || showingError || !state.isLive
+    // Correction is local, so it does not wait for a live app session.
+    // Recording, Insert, dictation undo and errors keep the row.
+    let emptyField = (proxy.documentContextBeforeInput ?? "").isEmpty && (proxy.documentContextAfterInput ?? "").isEmpty
+    barMode.refresh(at: barClock(), options: barOptions, undo: barUndo, emptyField: emptyField, selection: selection != nil)
+    if recordingPanelVisible || !available { barMode.end() }
+    let typingBar = barMode.active && typing.autocorrectionEnabled && proxy.isSecureTextEntry != true &&
+      selection == nil && !showEdit && insert.isHidden && !showingError
+    suggestions.isHidden = !typingBar
+    addToDictionary.isHidden = typingBar
+    mic.isHidden = panelHidesMic || typingBar
+    activation?.view.isHidden = panelHidesActivation || typingBar
+    if typingBarShown, !typingBar, attached, !UIAccessibility.isReduceMotionEnabled {
+      // The tools return after a pause, not on a keystroke, so a short fade is calm.
+      let tools = [addToDictionary, mic, activation?.view].compactMap { $0 }.filter { !$0.isHidden }
+      tools.forEach { $0.alpha = 0 }
+      UIView.animate(withDuration: 0.15, delay: 0, options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]) {
+        tools.forEach { $0.alpha = 1 }
+      }
+    }
+    typingBarShown = typingBar
     if showingError { addToDictionary.accessibilityHint = state.message }
     if let outputPreferenceError { addToDictionary.accessibilityHint = outputPreferenceError }
   }

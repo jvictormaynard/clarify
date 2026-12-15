@@ -111,54 +111,86 @@ private final class ImpactFeedbackSpy: UIImpactFeedbackGenerator {
 }
 
 final class KeyboardUITests: XCTestCase {
-  func testAutocorrectIsOptInAndKeepsTheOutputCapsuleVisible() async throws {
+  func testTypingGivesTheTopRowToCorrectionsAndTheToolsReturnAfterAPause() async throws {
     try await MainActor.run {
       let spelling = FixedSpelling(guesses: ["helllo": ["hello", "hell"]])
       let (keyboard, store, window) = try self.makeDictationFixture(spelling: spelling)
       defer { window.isHidden = true; try? FileManager.default.removeItem(at: store.root) }
+      var time: TimeInterval = 100
+      keyboard.barClock = { time }
       XCTAssertFalse(store.keyboardAutocorrectEnabled())
       let assistant = TypingAssistant(autocorrectionEnabled: store.keyboardAutocorrectEnabled(), spelling: spelling)
       let field = Field(); field.before = "I would say helllo"
       XCTAssertTrue(assistant.suggestions(field).isEmpty)
       assistant.insert(" ", into: field)
       XCTAssertEqual(field.before, "I would say helllo ")
-      let row = try XCTUnwrap(self.descendants(keyboard.view).first { $0.accessibilityIdentifier == "clarify.keyboard.suggestions" })
-      keyboard.refreshFromStore(); XCTAssertTrue(row.isHidden)
-      try store.setKeyboardAutocorrectEnabled(true)
-      XCTAssertTrue(SharedState(root: store.root).keyboardAutocorrectEnabled())
-      keyboard.field.before = "I would say helllo"
-      keyboard.refreshFromStore()
+      let row = try XCTUnwrap(self.descendants(keyboard.view).first { $0.accessibilityIdentifier == "clarify.keyboard.suggestions" } as? UIStackView)
+      let slots = row.arrangedSubviews.compactMap { $0 as? UIButton }
+      let titles = { slots.map { $0.title(for: .normal) } }
       let capsule = try self.outputCapsule(keyboard)
+      let mic = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? RecordControl }.first)
+      let grid = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+      XCTAssertEqual(slots.count, 3)
+
+      // With autocorrect off, typing keeps the output pill and the microphone.
+      keyboard.field.before = "I would say hell"; grid.onInsert?("l")
+      XCTAssertTrue(row.isHidden); XCTAssertFalse(capsule.isHidden); XCTAssertFalse(mic.isHidden)
+
+      // Corrections are local: an expired app session must not hide them.
+      time += 2
+      try store.setKeyboardAutocorrectEnabled(true)
+      var expired = store.snapshot(); expired.heartbeat -= 60; try store.write(expired, to: "state.json")
+      keyboard.refreshFromStore()
+      XCTAssertTrue(row.isHidden, "A refresh without a keystroke must not show the corrections")
+      grid.onInsert?("o")
+      XCTAssertEqual(keyboard.field.before, "I would say helllo")
+      XCTAssertFalse(row.isHidden); XCTAssertTrue(capsule.isHidden); XCTAssertTrue(mic.isHidden)
+      XCTAssertEqual(titles(), ["“helllo”", "hello", "hell"])
       for width in [CGFloat(320), 393, 430] {
-        for button in (row as? UIStackView)?.arrangedSubviews.compactMap({ $0 as? UIButton }) ?? [] {
-          button.setTitle("extraordinarilylongsuggestion", for: .normal)
-        }
         keyboard.view.frame.size.width = width; keyboard.view.layoutIfNeeded()
-        XCTAssertFalse(row.isHidden)
-        XCTAssertEqual(capsule.bounds.width, capsule.intrinsicContentSize.width, accuracy: 1,
-          "Long suggestions must not compress the capsule or add empty side space")
-        XCTAssertLessThanOrEqual(capsule.frame.maxX, row.frame.minX)
-        let compactWidth = capsule.bounds.width
-        keyboard.field.selectedText = "Clarify"; keyboard.selectionDidChange(nil)
-        keyboard.view.layoutIfNeeded(); capsule.layoutIfNeeded()
-        XCTAssertNotNil(capsule.configuration?.image)
-        XCTAssertGreaterThan(capsule.bounds.width, compactWidth,
-          "Selecting text must expand the capsule to fit the wand")
-        XCTAssertEqual(capsule.bounds.width, capsule.intrinsicContentSize.width, accuracy: 1)
-        keyboard.field.selectedText = nil; keyboard.selectionDidChange(nil)
-        keyboard.view.layoutIfNeeded(); capsule.layoutIfNeeded()
-        XCTAssertNil(capsule.configuration?.image)
-        XCTAssertEqual(capsule.bounds.width, compactWidth, accuracy: 1,
-          "Clearing selection must restore the compact width")
+        XCTAssertEqual(row.frame.minX, 6, accuracy: 1); XCTAssertEqual(row.frame.maxX, width - 6, accuracy: 1)
+        XCTAssertEqual(slots[0].frame.width, slots[2].frame.width, accuracy: 1)
       }
+      keyboard.view.frame.size.width = 393; keyboard.view.layoutIfNeeded()
+      time += 5; keyboard.refreshFromStore()
+      XCTAssertFalse(row.isHidden, "Options for an open word must stay until the user acts")
+
+      // The automatic fix leaves an undo chip with a symbol, not a text arrow.
+      grid.onInsert?(" ")
+      XCTAssertEqual(keyboard.field.before, "I would say hello ")
+      XCTAssertEqual(titles(), [nil, "helllo", nil])
+      XCTAssertNotNil(slots[1].image(for: .normal)); XCTAssertNil(slots[0].image(for: .normal))
+      time += TypingBarMode.idle + 0.1; keyboard.refreshFromStore()
+      XCTAssertFalse(row.isHidden, "The undo chip holds the row briefly")
+      time += TypingBarMode.undoHold; keyboard.refreshFromStore()
+      XCTAssertTrue(row.isHidden); XCTAssertFalse(capsule.isHidden); XCTAssertFalse(mic.isHidden)
+
+      // A word without options holds the row only until the pause.
+      grid.onInsert?("x"); XCTAssertFalse(row.isHidden)
+      time += TypingBarMode.idle - 0.1; keyboard.refreshFromStore(); XCTAssertFalse(row.isHidden)
+      time += 0.2; keyboard.refreshFromStore(); XCTAssertTrue(row.isHidden)
+
+      // A selection returns the pill with its text actions at once.
+      grid.onInsert?("y"); XCTAssertFalse(row.isHidden)
+      keyboard.field.selectedText = "Clarify"; keyboard.selectionDidChange(nil)
+      XCTAssertTrue(row.isHidden); XCTAssertFalse(capsule.isHidden); XCTAssertNotNil(capsule.configuration?.image)
+      keyboard.field.selectedText = nil; keyboard.selectionDidChange(nil)
+      XCTAssertTrue(row.isHidden, "A selection ends typing mode")
+
+      // An empty field returns the tools at once.
+      grid.onInsert?("z"); XCTAssertFalse(row.isHidden)
+      keyboard.field.before = ""; keyboard.field.after = ""; keyboard.refreshFromStore()
+      XCTAssertTrue(row.isHidden); XCTAssertFalse(capsule.isHidden)
+
       assistant.autocorrectionEnabled = true
       field.before = "I would say helllo"; assistant.insert(" ", into: field)
       XCTAssertEqual(field.before, "I would say hello ")
       assistant.autocorrectionEnabled = false
       assistant.delete(in: field)
       XCTAssertEqual(field.before, "I would say hello", "Disabling must discard correction undo state")
+      grid.onInsert?("w"); XCTAssertFalse(row.isHidden)
       try store.setKeyboardAutocorrectEnabled(false)
-      keyboard.refreshFromStore(); XCTAssertTrue(row.isHidden)
+      keyboard.refreshFromStore(); XCTAssertTrue(row.isHidden); XCTAssertFalse(capsule.isHidden)
       XCTAssertFalse(SharedState(root: store.root).keyboardAutocorrectEnabled())
     }
   }
@@ -1867,6 +1899,24 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(field.before, original)
       assistant.insert(" ", into: field)
       XCTAssertEqual(field.before, original + " ")
+    }
+  }
+  func testFrequencyListsRankCorrectionsAndANilRankingKeepsTheSystemPath() async {
+    await MainActor.run {
+      // The fixed system dictionary accepts "voce", so only the lists can correct it.
+      let spelling = FixedSpelling(guesses: ["helllo": ["hello"]])
+      let lexicon = FrequencyLexicon(language: "pt_BR", text: "você 7800000\nhello 900000\n")
+      let assistant = TypingAssistant(spelling: spelling)
+      assistant.useLexicons([lexicon])
+      let field = Field(); field.before = "Oi, voce"
+      XCTAssertEqual(assistant.suggestions(field).map(\.value), ["voce", "você"])
+      assistant.insert(" ", into: field)
+      XCTAssertEqual(field.before, "Oi, você ")
+      struct Abstain: CorrectionRanker { func choose(_ word: String, before: String) -> CorrectionChoice? { nil } }
+      assistant.ranker = Abstain(); field.before = "Oi, helllo"
+      assistant.insert(" ", into: field)
+      XCTAssertEqual(field.before, "Oi, hello ")
+      assistant.useLexicons([]); XCTAssertNil(assistant.ranker)
     }
   }
   func testFieldsThatDisableCorrectionAndEmailRemainUntouched() async {

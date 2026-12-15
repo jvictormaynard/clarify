@@ -5,6 +5,8 @@ description: "Design, implement, or review Clarify desktop and mobile UI with sh
 
 Read the [desktop design system](../../../docs/desktop-design-system.md) for
 desktop work or the [mobile guide](../../../mobile/AGENTS.md) for mobile work.
+For the iOS keyboard extension, read the
+[keyboard design](../../../mobile/docs/keyboard-design.md).
 
 ## Emil workflows
 

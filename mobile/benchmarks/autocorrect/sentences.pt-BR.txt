@@ -1,0 +1,218 @@
+# Informal pt-BR messages written for this benchmark. No line comes from a real
+# conversation or a public corpus, and no line names a private person.
+# One message per line. Lines that start with # are comments.
+Oi, tudo bem? Você vai conseguir vir hoje?
+Não sei se vou chegar a tempo, o trânsito está horrível.
+Amanhã eu te ligo para combinarmos o horário.
+Obrigado pela ajuda de ontem, você salvou meu dia.
+Já mandei o arquivo por email, confere aí depois.
+Vamos almoçar juntos na sexta? Tem um restaurante novo perto do escritório.
+Desculpa a demora, estava numa reunião que não acabava nunca.
+Minha mãe pediu para você trazer o bolo de cenoura.
+Que horas começa a apresentação?
+Acho que a gente precisa conversar sobre o orçamento do projeto.
+Estou saindo agora, chego em vinte minutos.
+Você viu a mensagem que eu mandei no grupo?
+Ele disse que vai pensar e responde até o fim da semana.
+Preciso comprar pão, leite e café no mercado.
+O médico pediu mais exames, mas não é nada grave.
+Fiquei muito feliz com a notícia, parabéns!
+Não esquece de levar o guarda-chuva, vai chover à tarde.
+A reunião foi remarcada para quinta às três horas.
+Pode me mandar a localização? Não estou achando o prédio.
+Hoje o dia foi bem cansativo, só quero dormir.
+Vou ver com a equipe e te dou um retorno amanhã cedo.
+Você prefere pizza ou hambúrguer hoje à noite?
+Ainda não recebi o pagamento, pode verificar para mim?
+Que saudade de vocês, precisamos marcar um encontro logo.
+Meu celular está quase sem bateria, qualquer coisa me liga no fixo.
+O voo atrasou duas horas, vou chegar bem tarde.
+Esqueci a senha do aplicativo de novo.
+Você sabe se a farmácia da esquina abre no domingo?
+Terminei o relatório, agora só falta revisar a introdução.
+Olha que foto linda da praia que eu tirei ontem.
+Combinado então, nos vemos no sábado depois do almoço.
+Não consigo abrir o anexo, acho que o arquivo está corrompido.
+Estou pensando em mudar de apartamento no ano que vem.
+Ela comentou que a prova foi mais difícil do que esperava.
+Vou fazer um churrasco no domingo, você está convidado.
+Perdi o ônibus e vou ter que pegar um táxi.
+A internet aqui em casa caiu de novo, que raiva.
+Me avisa quando você sair do trabalho.
+Comprei os ingressos para o show do mês que vem.
+O cachorro do vizinho latiu a noite inteira.
+Você pode buscar as crianças na escola hoje?
+Estou com uma dor de cabeça terrível desde cedo.
+Acabei de ver o jogo, que virada incrível!
+Preciso trocar o óleo do carro esta semana.
+Já fez a matrícula da faculdade?
+Não tenho certeza, mas acho que a loja fecha às dez.
+Vamos dividir a conta do jantar em quatro.
+Meu chefe elogiou o trabalho que entreguei ontem.
+A previsão diz que vai fazer frio no fim de semana.
+Você lembra o nome daquele filme que vimos no cinema?
+Estou na fila do banco faz meia hora.
+Manda um beijo para a sua avó por mim.
+O professor adiou a entrega do trabalho para segunda.
+Tentei te ligar, mas só dava caixa postal.
+Acho melhor a gente sair mais cedo para evitar o trânsito.
+Que dia é o aniversário da sua irmã?
+Estou aprendendo a cozinhar, ontem fiz uma lasanha.
+A geladeira quebrou e perdi toda a comida.
+Pode deixar que eu resolvo isso amanhã.
+Você já tomou a segunda dose da vacina?
+O condomínio aumentou de novo este mês.
+Fui na academia hoje cedo e estou morto.
+Precisamos decidir logo onde vamos passar o Natal.
+Vi uma promoção ótima de passagem para o Nordeste.
+Não esquece de pagar a conta de luz até sexta.
+Ele está trabalhando de casa esta semana.
+Consegue me emprestar o carregador por um minuto?
+Estou terminando de arrumar a mala para a viagem.
+Achei a palestra muito interessante, aprendi bastante.
+Vou chegar um pouco atrasado, me espera aí.
+A gente pode remarcar para a semana que vem?
+Minha filha começou a andar ontem, estou emocionado.
+O que você acha de chamarmos mais gente para a festa?
+Parece que vai ter greve dos ônibus amanhã.
+Estou procurando um presente para o meu pai.
+O atendimento do restaurante foi péssimo.
+Separei umas roupas para doação, quer ver se alguma serve?
+A entrevista de emprego foi melhor do que eu imaginava.
+Você tem o telefone do encanador?
+Acordei atrasado e saí sem tomar café.
+Não acredito que o mercado já fechou.
+O síndico pediu para todo mundo comparecer à assembleia.
+Estou maratonando aquela série que você indicou.
+Preciso de uma opinião sincera sobre esse vestido.
+A cerimônia vai começar pontualmente às sete.
+Esqueci meu guarda-chuva no seu carro.
+Você conseguiu falar com o advogado?
+A obra do vizinho começa às oito da manhã todo dia.
+Me lembra de comprar ração para o gato.
+Fiz as contas e a viagem vai sair mais barata de carro.
+Que tal a gente ir ao parque no domingo de manhã?
+Não estou me sentindo bem, vou faltar hoje.
+O pedido chegou faltando um item.
+Quero muito conhecer aquela cafeteria nova.
+Já está tudo pronto para a mudança?
+Ele prometeu que ia ligar, mas até agora nada.
+Recebi uma ligação estranha de um número desconhecido.
+A bateria do notebook não dura nem uma hora.
+Você viu como o céu estava bonito ontem?
+Por favor, confirma se recebeu os documentos.
+Estou estudando para o concurso todos os dias.
+Minha avó faz o melhor feijão do mundo.
+Vamos combinar um horário que seja bom para todos.
+A caixa d'água vazou e molhou a garagem inteira.
+Você tem alguma sugestão de livro para as férias?
+O estacionamento do shopping estava lotado.
+Infelizmente não vou poder ir ao casamento.
+Acho que deixei a janela aberta antes de sair.
+Que bom que deu tudo certo no final.
+Preciso renovar a carteira de motorista este ano.
+O bebê finalmente dormiu, vou aproveitar para descansar.
+Você me empresta aquele livro de receitas?
+A conexão está muito lenta, não consigo carregar nada.
+Fico te devendo essa, muito obrigada mesmo.
+Mandei o currículo para três empresas ontem.
+Será que vai dar tempo de pegar o último trem?
+A gente se fala melhor pessoalmente.
+Estou orgulhoso de você, mandou muito bem na apresentação.
+Hoje é feriado? Ninguém me avisou.
+O exame de sangue fica pronto em dois dias.
+Lembrei de você quando ouvi aquela música.
+Preciso cortar o cabelo urgentemente.
+A sua encomenda já saiu para entrega.
+Não entendi direito o que ele quis dizer.
+Bora tomar um açaí depois da aula?
+Meu irmão vai se formar no fim do ano.
+Você poderia revisar esse texto antes de eu enviar?
+As inscrições terminam na próxima segunda-feira.
+Que calor absurdo hoje, nem o ventilador resolve.
+Passei no mercado e esqueci justamente o que fui comprar.
+Ela está grávida de três meses, que notícia maravilhosa.
+Precisamos levar o carro para a revisão.
+Você vai assistir à final do campeonato?
+O aluguel vence no dia cinco.
+Comecei a correr toda manhã antes do trabalho.
+O suco de maracujá daqui é ótimo.
+Estou sem dinheiro até o fim do mês.
+Me manda o endereço completo, por favor.
+Fiquei preso no elevador por quinze minutos.
+Você acredita que encontrei meu professor do colégio no metrô?
+A palestra foi cancelada por causa da chuva.
+Preciso responder um monte de emails ainda hoje.
+O jantar está quase pronto, pode vir.
+Ainda dá tempo de mudar a reserva do hotel?
+Hoje acordei com uma disposição que nem sei explicar.
+Meu pai está se recuperando bem da cirurgia.
+Essa semana passou voando.
+Já reservei a mesa para oito pessoas.
+Vou tentar sair mais cedo para te encontrar.
+O site da prefeitura está fora do ar.
+Não gosto muito de filme de terror.
+Será que alguém achou minha carteira?
+Comprei uma planta nova para a sala.
+O treino de hoje foi puxado.
+Você conhece algum eletricista de confiança?
+Tô chegando, vc já está aí?
+Blz, então a gente se vê amanhã.
+Vlw pela força, tmj.
+Kkkk não acredito que ele fez isso.
+Pq você não me avisou antes?
+Tbm acho, mas vamos ver o que o pessoal decide.
+Hj não dá, mas amanhã com ctz.
+Td certo por aí?
+Pfv me manda o link da call.
+Sdds de você, mds.
+Vou fazer o deploy depois do almoço.
+Marquei uma call com o cliente às duas.
+Me passa o feedback da reunião quando puder.
+O app travou de novo no login.
+Estou de home office hoje.
+Ok, pode mandar o print.
+O Nubank aprovou meu cartão novo.
+Pedi um lanche pelo iFood.
+Peguei um Uber porque estava atrasada.
+A Thaís vai passar aqui mais tarde.
+O João disse que vai trazer o violão.
+Falei com a Ana sobre o projeto de Brasília.
+Meu voo para Fortaleza sai às seis.
+O show do Gilberto Gil foi incrível.
+Comprei o ingresso pelo site oficial.
+Você vai no aniversário da Júlia?
+O Flamengo ganhou de novo, rs.
+Abre o Google Maps e vê o caminho mais rápido.
+A senha do Wi-Fi está atrás do roteador.
+Mandei o PDF pelo WhatsApp.
+Esse fim de semana vou para Florianópolis.
+A professora Mariana pediu o trabalho impresso.
+Rs, sabia que você ia falar isso.
+Agr não posso, depois te ligo.
+Oq você acha dessa ideia?
+Msg recebida, já estou vendo.
+Fiz um post no Instagram sobre a viagem.
+O streaming caiu bem no último episódio.
+Estou fazendo um curso online de design.
+Cancelei a assinatura porque não usava mais.
+Quanto ficou a conta do jantar?
+Ele é muito educado e prestativo.
+Acho que vou pedir demissão no mês que vem.
+A experiência foi muito além do que eu esperava.
+Estou economizando para fazer um intercâmbio.
+Não deixa de experimentar o pastel da feira.
+A conversa com o gerente foi tranquila.
+Esqueci completamente do seu aniversário, me desculpa.
+Precisamos agendar a vistoria do apartamento.
+Foi a melhor decisão que eu tomei este ano.
+Vou levar a sobremesa, pode deixar.
+O time jogou muito mal no segundo tempo.
+Eles chegaram atrasados porque o pneu furou.
+Encontrei uma receita fácil de pão caseiro.
+O contrato precisa ser assinado até amanhã.
+Que pena que você não pôde vir.
+Estou ansioso para as férias.
+A maquiagem ficou perfeita na foto.
+Você já pensou em adotar um cachorro?
+Me conta como foi a viagem.
