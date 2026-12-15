@@ -45,6 +45,11 @@ export const motion = {
   exit: 180,
   // Entering content moves this far before it rests.
   enterOffset: 8,
+  // A short sequence, such as dots that change one after the other.
+  stagger: 45,
+  // Waiting on a connection: one pass of the light, and the delay between dots.
+  sweep: 1200,
+  sweepStep: 110,
   // Reduced-motion feedback replaces scale with this opacity.
   reducedPressOpacity: 0.6,
   easeOut: Easing.bezier(...easeOut),

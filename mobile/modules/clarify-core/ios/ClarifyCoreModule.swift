@@ -47,7 +47,7 @@ public class ClarifyCoreModule: Module {
           let destination = ProcessingDestination.shared
           switch action {
           case "scan":
-            guard !self.computerScanning, !CloudAccount.shared.isBusy, !ComputerConnection.shared.busy,
+            guard !self.computerScanning, !destination.connectionCommandBlocked,
               let presenter = self.appContext?.utilities?.currentViewController() else { throw ComputerFailure.busy }
             self.computerScanning = true
             defer { self.computerScanning = false }
@@ -56,6 +56,7 @@ public class ClarifyCoreModule: Module {
             let context = destination.historyContext
             let qr = try await ComputerScanner.scan(from: presenter)
             guard context == destination.historyContext else { throw ComputerFailure.cancelled }
+            try await destination.waitForAutomaticRefresh()
             try destination.select("computer")
             try await ComputerConnection.shared.pair(qr, deviceName: UIDevice.current.name)
             try? await ComputerConnection.shared.refresh()
@@ -66,7 +67,7 @@ public class ClarifyCoreModule: Module {
           case "disconnect":
             ComputerConnection.shared.disconnect()
             ClarifyAudioSession.shared.destinationChanged()
-          case "refresh": try await ComputerConnection.shared.refresh()
+          case "refresh": try await destination.refreshConnection()
           case "refresh-internet": try await ComputerConnection.shared.refresh(preferInternet: true)
           default: throw ComputerFailure.invalidResponse
           }

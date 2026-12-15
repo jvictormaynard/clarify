@@ -4,6 +4,8 @@ import { Alert, AppState } from 'react-native';
 import Core, { type Snapshot, type AccountSnapshot } from '../../modules/clarify-core';
 import { activateMicrophone } from './activation';
 import { errorMessage } from '../errors';
+import { connectionCheckDelay } from '../processing';
+import { motion } from '../components/design-system';
 
 const idle: Snapshot = { sessionActive: false, heartbeat: 0, phase: 'idle', configured: false };
 export const isBusy = (state: Snapshot) => ['recording', 'locked', 'transcribing', 'rewriting'].includes(state.phase);
@@ -73,36 +75,74 @@ function useClarifyState() {
     }
     finally { setAccountBusy(false); await refreshAccount(); }
   }, [refreshAccount]);
+  // A check that the user started, and the app's own check. See `connecting`.
+  const [manualCheck, setManualCheck] = useState(false);
+  const [automaticCheck, setAutomaticCheck] = useState(false);
+  const checkEnd = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const automaticChecks = useRef<{ start: () => void; restart: (account: AccountSnapshot) => void }>(undefined);
+  const checkConnection = useCallback(() => automaticChecks.current?.start(), []);
   const computerCommand = useCallback(async (action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'refresh-internet' | 'disconnect') => {
     const request = ++accountRequest.current;
+    const started = Date.now();
     setAccountBusy(true);
+    if (action === 'refresh') { clearTimeout(checkEnd.current); setManualCheck(true); }
     try {
       const next = await Core.computerCommand(action);
       if (mounted.current && request === accountRequest.current) setAccount(next);
+      return next;
     } finally {
       setAccountBusy(false);
-      await refreshAccount();
+      // A check on the local network ends in milliseconds. Show one full pass of
+      // the light, so that the tap has a visible answer and the label does not flash.
+      if (action === 'refresh') checkEnd.current = setTimeout(() => { if (mounted.current) setManualCheck(false); },
+        Math.max(0, motion.sweep - (Date.now() - started)));
+      const latest = await refreshAccount();
+      if (action === 'refresh') automaticChecks.current?.restart(latest);
       const snapshot = await Core.getSnapshot();
       if (mounted.current) setState(snapshot);
     }
   }, [refreshAccount]);
-  // Native snapshots are local reads. Server refresh has its own one-minute gate.
+  // Connect when the app opens or becomes active, and keep looking for an offline
+  // computer while it stays open. Server refresh has its own one-minute gate.
   useEffect(() => {
     let live = true;
     let pending = false;
+    let offlineChecks = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (latest?: AccountSnapshot) => {
+      if (!live) return;
+      const offline = latest?.computer?.paired === true && latest.computer.status === 'offline';
+      offlineChecks = offline ? offlineChecks + 1 : 0;
+      clearTimeout(timer);
+      timer = setTimeout(() => void sync(), connectionCheckDelay(offlineChecks));
+    };
     const sync = async () => {
       if (pending || AppState.currentState !== 'active') return;
+      clearTimeout(timer);
       pending = true;
+      setAutomaticCheck(true);
       const request = ++accountRequest.current;
-      try { const next = await Core.accountCommand('auto', ''); if (live && request === accountRequest.current) setAccount(next); }
+      let next: AccountSnapshot | undefined;
+      try {
+        next = await Core.accountCommand('auto', '');
+        // A local read during the check is newer than this request, but it can
+        // hold the state from before the result. Read the state again.
+        if (live && request === accountRequest.current) setAccount(next);
+        else if (live) await refreshAccount();
+      }
       catch { /* Keep cached data during temporary offline periods. */ }
-      finally { pending = false; }
+      finally {
+        pending = false;
+        if (live) setAutomaticCheck(false);
+        schedule(next);
+      }
     };
-    void sync();
-    const timer = setInterval(() => void sync(), 60000);
-    const listener = AppState.addEventListener('change', value => { if (value === 'active') void sync(); });
-    return () => { live = false; clearInterval(timer); listener.remove(); };
-  }, []);
+    const start = () => { offlineChecks = 0; void sync(); };
+    automaticChecks.current = { start, restart: latest => { offlineChecks = 0; schedule(latest); } };
+    start();
+    const listener = AppState.addEventListener('change', value => { if (value === 'active') start(); });
+    return () => { live = false; automaticChecks.current = undefined; clearTimeout(timer); listener.remove(); };
+  }, [refreshAccount]);
   const [activating, setActivating] = useState(false);
   const [keyboardEntry, setKeyboardEntry] = useState(false);
   const [keyboardToken, setKeyboardToken] = useState<string | undefined>();
@@ -152,7 +192,9 @@ function useClarifyState() {
     });
     return () => { mounted.current = false; clearInterval(timer); listener.remove(); };
   }, [refresh]);
-  return { state, refresh, activate, activating, keyboardEntry, setKeyboardEntry, keyboardToken, setKeyboardToken,
+  // Routine checks of a connected computer stay silent.
+  const connecting = manualCheck || (automaticCheck && account?.computer?.paired === true && account.computer.status === 'offline');
+  return { state, refresh, connecting, checkConnection, activate, activating, keyboardEntry, setKeyboardEntry, keyboardToken, setKeyboardToken,
     account, accountBusy, refreshAccount, accountCommand, computerCommand,
     onboardingRequired, setupError, refreshOnboarding, markOnboardingPresented, dismissOnboarding, completeOnboarding };
 }

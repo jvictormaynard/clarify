@@ -143,7 +143,7 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     publishMeter()
   }
   func activate() throws {
-    guard !ProcessingDestination.shared.isBusy else { throw ClarifyError(L("Aguarde a operação da conta.")) }
+    guard MainActor.assumeIsolated({ !ProcessingDestination.shared.dictationStartBlocked }) else { throw ClarifyError(L("Aguarde a operação da conta.")) }
     guard store != nil else { throw ClarifyError(L("Não foi possível acessar os dados do teclado.")) }
     guard ProcessingDestination.shared.configured else { throw ClarifyError(L("Entre na sua conta primeiro.")) }
     if engine.isRunning { publish(); return }
@@ -280,7 +280,10 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     }
     if [.recording, .locked].contains(state.phase) { publishMeter() }
     // Refresh liveness once per second, without disk writes on every audio buffer.
-    if Date().timeIntervalSince1970 - state.heartbeat >= 1 { try? importKeyboardVocabulary(); publish() }
+    if Date().timeIntervalSince1970 - state.heartbeat >= 1 {
+      try? importKeyboardVocabulary(); publish()
+      if !state.phase.busy { Task { @MainActor in await ProcessingDestination.shared.recoverConnection() } }
+    }
   }
   func handle(_ action: String, id: String, haptics: Bool = true, preferences: OutputPreferences? = nil, retryOfOperationID: String? = nil) {
     switch action {
@@ -321,9 +324,8 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     }
   }
   private func prepareDictation(preferences: OutputPreferences? = nil) throws {
-    if ProcessingDestination.shared.computerMode, ComputerConnection.shared.busy { throw ComputerFailure.busy }
+    guard MainActor.assumeIsolated({ !ProcessingDestination.shared.dictationStartBlocked }) else { throw ComputerFailure.busy }
     guard ProcessingDestination.shared.configured else { throw ClarifyError(L("Entre na sua conta primeiro.")) }
-    guard !ProcessingDestination.shared.isBusy else { throw ClarifyError(L("Aguarde a operação da conta.")) }
     if ProcessingDestination.shared.computerMode, !ComputerConnection.shared.isReady(for: "dictate") {
       throw ComputerConnection.shared.status == "offline" ? ComputerFailure.offline : ComputerFailure.notReady
     }
@@ -384,6 +386,8 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     state.phase = locked ? .locked : .recording
     state.text = nil; state.livePartial = nil; state.message = nil; state.errorRecovery = nil; state.errorCode = nil; state.errorPhase = nil; state.errorStatus = nil
     publish()
+    // Repair a lost connection while the user speaks, before the upload needs it.
+    if capture == nil { Task { @MainActor in await ProcessingDestination.shared.checkConnection() } }
   }
   private func closeFile(finalize: Bool = false) -> URL? {
     fileLock.lock()

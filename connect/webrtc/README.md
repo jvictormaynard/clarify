@@ -151,11 +151,19 @@ downloads or shuts down the shared engine.
 
 Unanswered setup tickets expire after 120 seconds. After an answer, authenticated
 polls renew a 90-second idle lease, with 8 sessions per account and 1024 total.
+`pending` and `poll` accept `wait: true`: the service holds the request for at most
+2 seconds, until an offer or answer arrives or the authority ends. `create` accepts
+`turn: true` and returns the ICE grant in the same reply when it is available. Both
+fields are optional, so either app works with an older service. Each online
+computer holds one of the 256 request slots.
 SDP messages are immutable once submitted. TURN credentials use coturn's
 HMAC-SHA1 REST scheme with a 15-minute expiry. Native status preparation replaces
 an aging connection before a new operation after five minutes, leaving time for
 capture and finalization. Existing processing is never replayed on that connection.
-Host or account revocation closes peers at the next authenticated poll. Terminal
+The host keeps a peer through signaling failures of less than 20 seconds, because
+one lost reply does not show a revocation. Host or account revocation fails every
+authenticated poll and closes the peers after that period. Each processing
+request still checks the paired device token immediately. Terminal
 channel closure immediately retires the host bridge and notifies native code.
 The phone retains an old transport only for bounded cancellation or revocation,
 then closes it. The keyboard never receives those credentials.

@@ -9,6 +9,13 @@ export function processingAvailable(account: ProcessingStatus | undefined): bool
   if (!account) return false;
   return account.mode === 'computer' && account.computer?.paired === true;
 }
+/**
+ * How long the open app waits before its next automatic check. It looks for an
+ * offline computer soon, then less often. A connected computer needs one check a minute.
+ */
+export function connectionCheckDelay(offlineChecks: number): number {
+  return offlineChecks > 0 ? Math.min(60000, 5000 * 2 ** (offlineChecks - 1)) : 60000;
+}
 export function computerStatus(status: string | undefined): string {
   switch (status) {
     case 'ready': return 'Computador disponível';

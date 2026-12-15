@@ -3,6 +3,7 @@
 import base64
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from tests.support.computer_host import ComputerHostFixture, audio
 from connect.webrtc.bridge import ComputerBridge
@@ -206,6 +207,42 @@ class ControlTests(unittest.TestCase):
         call("revoke")
         with self.assertRaises(Rejected):
             call("turn", ticket=ticket)
+
+    def test_waiting_peers_receive_an_offer_and_answer_without_a_poll_delay(self):
+        c = Control(
+            lambda token: token,
+            turn_secret=b"x" * 32,
+            turn_urls=["turn:127.0.0.1:3478"],
+        )
+        c.hosts["a", "pc"] = {}
+
+        def call(action, **fields):
+            return c.call("a", dict(action=action, host="pc", **fields))
+
+        opened = call("create", turn=True)
+        ticket = opened["ticket"]
+        self.assertEqual(
+            opened["iceServers"], call("turn", ticket=ticket)["iceServers"]
+        )
+        self.assertNotIn("iceServers", call("create"))
+        with (
+            patch("connect.webrtc.control.LONG_POLL", 30),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            lookup = pool.submit(call, "pending", wait=True)
+            answer = pool.submit(call, "poll", ticket=ticket, wait=True)
+            call("offer", ticket=ticket, payload={"sdp": "offer"})
+            self.assertEqual(lookup.result(5), {"tickets": [ticket]})
+            self.assertFalse(answer.done())
+            call("answer", ticket=ticket, payload={"sdp": "answer"})
+            self.assertEqual(answer.result(5)["answer"], {"sdp": "answer"})
+            # A wait must not outlive the authority that it started with.
+            for end in ("close", "revoke"):
+                ticket = call("create")["ticket"]
+                waiting = pool.submit(call, "poll", ticket=ticket, wait=True)
+                call(end, ticket=ticket)
+                with self.assertRaises(Rejected):
+                    waiting.result(5)
 
 
 class InjectedAdapterTests(unittest.TestCase):
