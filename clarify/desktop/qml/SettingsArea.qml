@@ -17,6 +17,7 @@ TextArea {
     selectedTextColor: visualTheme.text
     wrapMode: TextEdit.Wrap
     selectByMouse: true
+    HoverHandler { cursorShape: Qt.ArrowCursor }
     background: Rectangle {
         radius: field.visualTheme.fieldRadius
         color: field.flat ? "transparent" : field.enabled

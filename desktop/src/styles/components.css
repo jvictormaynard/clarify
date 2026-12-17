@@ -130,7 +130,6 @@
 .row-label p {
   line-height: 1.5;
   max-width: 672px;
-  text-wrap: balance;
 }
 
 .row .row-control {
@@ -155,15 +154,6 @@
 
 .row-control > .inline-actions { margin: 0; }
 
-/* Short controls can stay beside the label in a narrow editor or dialog. */
-@container settings-row (min-width: 16rem) and (width < 32rem) {
-  .row-layout:has(> .row-control > [data-slot="switch"]) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 16px;
-  }
-}
 @container settings-row (min-width: 32rem) {
   .row > .row-layout {
     display: grid;
@@ -201,6 +191,16 @@
      own w-full utility follows the track, so a minimum sets the track width. */
   .row-control > .control:has(> input:not([type="number"])) {
     min-width: 288px;
+  }
+}
+
+/* Leave the full label width available beside a switch. */
+@container settings-row (min-width: 16rem) {
+  .row-layout:has(> .row-control > [data-slot="switch"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 16px;
   }
 }
 

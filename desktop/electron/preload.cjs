@@ -28,3 +28,9 @@ ipcRenderer.on('clarify:stop-audio', (_event, lease) => {
   for (const audio of document.querySelectorAll('audio')) audio.pause();
   void ipcRenderer.invoke('clarify:call', 'settings', 'endRecordingPlayback', [lease]);
 });
+
+// A recorder targeting a window directly can keep reading its backing store
+// after hide(). Blank the document without unmounting drafts or audio.
+ipcRenderer.on('clarify:windows-hidden', (_event, hidden) => {
+  document.documentElement.style.opacity = hidden ? '0' : '';
+});

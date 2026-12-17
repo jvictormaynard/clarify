@@ -355,8 +355,24 @@ only. Screenshots require macOS 14 or later or Windows 10 version 2004 or later.
 
 ### Screen sharing
 
-To read meeting notes or a transcript while you present, share only the
-presentation window or browser tab. Check the preview before you start.
+In Google Meet, share only the presentation tab or window if you need to
+read Clarify while you present. Check the preview before you start.
+
+On macOS, click the Clarify icon and select **Hide Clarify from the menu bar
+during meetings**. This optional setting hides the icon, app menu and Dock
+entry while Clarify records a meeting, including pauses. The pill and windows
+stay available. Use the pill to stop recording. The icon returns when Clarify
+finishes the meeting. Clarify remembers your choice.
+
+To hide the windows on your computer too, open the Clarify menu in the menu bar
+or system tray and select **Hide windows for screen sharing**. Wait until
+the windows and pill disappear. This also hides them on your computer.
+Meeting recording continues. You can select **Stop meeting** from the same
+menu. After you stop sharing, select **Show Clarify windows**.
+
+Clarify does not detect when a share starts. When you hide all windows,
+the menu icon stays visible so you can restore them.
+If you quit and reopen Clarify, select the hide command again.
 
 On Windows and macOS, Clarify asks the system to exclude its windows from
 screen capture. **A full-screen share can still show Clarify.** Apps that use

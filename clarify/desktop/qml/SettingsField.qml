@@ -16,6 +16,7 @@ TextField {
     selectionColor: visualTheme.controlPressed
     selectedTextColor: visualTheme.text
     selectByMouse: true
+    HoverHandler { cursorShape: Qt.ArrowCursor }
     background: Rectangle {
         radius: field.visualTheme.fieldRadius
         color: field.enabled ? field.visualTheme.control : field.visualTheme.controlDisabled

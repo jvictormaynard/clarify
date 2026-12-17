@@ -14,6 +14,7 @@ ApplicationWindow {
     minimumWidth: 400
     minimumHeight: 300
     visible: presentationVisible
+    onPresentationVisibleChanged: if (!presentationVisible) audioFileDialog.close()
     title: qsTr("Import audio")
     color: theme.card
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
