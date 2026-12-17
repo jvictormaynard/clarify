@@ -42,12 +42,18 @@ private final class KeyButton: UIButton {
 struct KeyboardKeySizing {
   let gridHeight: CGFloat
   let bottomInset: CGFloat
-  var contentHeight: CGFloat { 58 + gridHeight }
-  static let standard = KeyboardKeySizing(gridHeight: 220, bottomInset: 3)
+  static let toolbarTop: CGFloat = 7
+  // The grid supplies the last four points of the lower margin.
+  static let toolbarHeight = toolbarTop + 44 + 3
+  var contentHeight: CGFloat { Self.toolbarHeight + gridHeight }
+  static let standard: KeyboardKeySizing = {
+    if #available(iOS 26.0, *) { return KeyboardKeySizing(gridHeight: 212, bottomInset: 3) }
+    return KeyboardKeySizing(gridHeight: 220, bottomInset: 3)
+  }()
   static func portrait(width: CGFloat) -> KeyboardKeySizing {
     // The measured 430-point portrait viewport uses 45-point keys, rather
     // than the 43-point keys of the existing smaller-phone reference.
-    abs(width - 430) < 0.5 ? KeyboardKeySizing(gridHeight: 230, bottomInset: 5) : .standard
+    abs(width - 430) < 0.5 ? KeyboardKeySizing(gridHeight: 222, bottomInset: 5) : .standard
   }
   static let current: KeyboardKeySizing = {
     if #available(iOS 26.0, *) {
@@ -284,7 +290,7 @@ final class KeyGridView: UIView {
     stack.axis = .vertical; stack.spacing = modern ? 11 : 10; stack.distribution = .fillEqually
     addSubview(stack); stack.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: topAnchor, constant: modern ? 12 : 4),
+      stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
       stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: modern ? -sizing.bottomInset : -6),
       stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: modern ? 6.5 : 6),
       stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: modern ? -6.5 : -6)
@@ -604,11 +610,17 @@ final class KeyGridView: UIView {
       var choices = KeyboardState.accents(for: title)
       let bar = UIStackView(); bar.axis = .horizontal; bar.distribution = .fillEqually
       let modern = usesModernKeyAppearance
+      let center = button.convert(CGPoint(x: button.bounds.midX, y: 0), to: self)
+      // Keep the entire picker inside the keyboard above the first row.
+      let room = KeyboardKeySizing.toolbarHeight + center.y
+      let lift = min(modern ? 73 : 52, room)
+      let height = min(modern ? 68 : 46, lift - 2)
       bar.spacing = modern ? 0 : 2
       let padding: CGFloat = modern ? 11 : 0
       if modern {
         bar.isLayoutMarginsRelativeArrangement = true
-        bar.layoutMargins = UIEdgeInsets(top: 10, left: padding, bottom: 10, right: padding)
+        let inset = max(0, (height - 48) / 2)
+        bar.layoutMargins = UIEdgeInsets(top: inset, left: padding, bottom: inset, right: padding)
       }
       // Keep extended rows at their existing pitch so a drag toward R still selects é.
       let cellWidth: CGFloat = modern ? (choices.count > 7 ? 37 : 40) : 42
@@ -616,7 +628,6 @@ final class KeyGridView: UIView {
       let fittedCellWidth = choices.count > 7 ? min(cellWidth, (bounds.width - 2 * padding) / CGFloat(choices.count + 2)) : cellWidth
       let preferredWidth = CGFloat(choices.count) * fittedCellWidth + (modern ? CGFloat(choices.count - 1) * bar.spacing + 2 * padding : 0)
       let width = min(bounds.width - 12, preferredWidth)
-      let center = button.convert(CGPoint(x: button.bounds.midX, y: 0), to: self)
       let cell = (width - 2 * padding - CGFloat(choices.count - 1) * bar.spacing) / CGFloat(choices.count)
       var baseIndex = 0, origin: CGFloat = 6, distance = CGFloat.greatestFiniteMagnitude
       // Keep the base aligned; prefer the rightmost equally aligned slot for right-half keys.
@@ -629,7 +640,7 @@ final class KeyGridView: UIView {
         if gap < distance { baseIndex = index; origin = candidate; distance = gap }
       }
       let base = choices.removeFirst(); choices.insert(base, at: baseIndex)
-      bar.frame = CGRect(x: origin, y: center.y - (modern ? 73 : 52), width: width, height: modern ? 68 : 46)
+      bar.frame = CGRect(x: origin, y: center.y - lift, width: width, height: height)
       bar.backgroundColor = modern ? UIColor { traits in
         // Keep the measured gray opaque so toolbar buttons cannot show through.
         if traits.userInterfaceStyle == .dark {

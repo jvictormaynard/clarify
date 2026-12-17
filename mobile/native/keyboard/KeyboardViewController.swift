@@ -164,7 +164,9 @@ private struct ActivationLink: View {
         ClarifyMark().fill(Color(uiColor: .systemBackground)).frame(width: 22, height: 24)
         Text(L("Começar")).font(.system(size: 14, weight: .semibold))
       }.foregroundStyle(Color(uiColor: .systemBackground))
-        .frame(width: 118, height: 44).background(Color(uiColor: .label), in: Capsule())
+        .frame(maxWidth: .infinity).frame(height: 40)
+        .background(Color(uiColor: .label), in: Capsule())
+        .frame(height: 44).contentShape(Rectangle())
     }.buttonStyle(.plain).disabled(opening).accessibilityLabel(L("Começar no Clarify"))
       .accessibilityIdentifier("clarify.keyboard.start")
       .accessibilityHint(L("Abre o Clarify para ativar o microfone."))
@@ -255,6 +257,7 @@ class KeyboardViewController: UIInputViewController {
   private var dictationEdit: DictationEdit?
   private var applyingDictationEdit = false
   private var dictionaryTrailing: NSLayoutConstraint?
+  private var matchingCapsuleWidth: NSLayoutConstraint?
   private var capsuleLeading: NSLayoutConstraint?
   private var selectedTerm: String?
   private var selectedScope: String?
@@ -380,7 +383,7 @@ class KeyboardViewController: UIInputViewController {
     suggestions.accessibilityIdentifier = "clarify.keyboard.suggestions"
     addToDictionary.accessibilityIdentifier = "clarify.output-preferences"
     addToDictionary.showsMenuAsPrimaryAction = true
-    addToDictionary.setContentHuggingPriority(UILayoutPriority(999), for: .horizontal)
+    addToDictionary.setContentHuggingPriority(UILayoutPriority(997), for: .horizontal)
     addToDictionary.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
     undoDictation.accessibilityIdentifier = "clarify.undo-dictation"
     undoDictation.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 22, weight: .medium), forImageIn: .normal)
@@ -390,14 +393,14 @@ class KeyboardViewController: UIInputViewController {
       element.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(element)
     }
     NSLayoutConstraint.activate([
-      mic.topAnchor.constraint(equalTo: view.topAnchor, constant: 7), mic.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+      mic.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardKeySizing.toolbarTop), mic.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
       mic.widthAnchor.constraint(equalToConstant: 44), mic.heightAnchor.constraint(equalToConstant: 44),
-      keys.topAnchor.constraint(equalTo: view.topAnchor, constant: 58), keys.heightAnchor.constraint(equalToConstant: keySizing.gridHeight),
+      keys.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardKeySizing.toolbarHeight), keys.heightAnchor.constraint(equalToConstant: keySizing.gridHeight),
       keys.leadingAnchor.constraint(equalTo: view.leadingAnchor), keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       // While typing, the corrections use the whole row.
       suggestions.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
       suggestions.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
-      suggestions.topAnchor.constraint(equalTo: view.topAnchor, constant: 7),
+      suggestions.topAnchor.constraint(equalTo: mic.topAnchor),
       suggestions.heightAnchor.constraint(equalToConstant: 44)
     ])
     NSLayoutConstraint.activate([
@@ -420,6 +423,10 @@ class KeyboardViewController: UIInputViewController {
       host.view.trailingAnchor.constraint(equalTo: mic.trailingAnchor), host.view.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
       host.view.widthAnchor.constraint(equalToConstant: 118), host.view.heightAnchor.constraint(equalToConstant: 44)
     ])
+    let match = addToDictionary.widthAnchor.constraint(equalTo: host.view.widthAnchor)
+    // Let long output labels grow and narrow hosts compress the control.
+    match.priority = UILayoutPriority(998)
+    matchingCapsuleWidth = match
     activation = host
     configureRecordingPanel()
     requestSupplementaryLexicon { [weak self] lexicon in
@@ -966,6 +973,7 @@ class KeyboardViewController: UIInputViewController {
     if selectedTextMenuState != menuState {
       addToDictionary.menu = outputMenu(menuState); selectedTextMenuState = menuState
     }
+    matchingCapsuleWidth?.isActive = !panelHidesActivation && setupTitle == nil
     capsuleLeading?.constant = showEdit ? 60 : 10
     dictionaryTrailing?.constant = recordingPanelVisible ? (clock.isHidden ? -8 : -84) :
       !state.isLive ? -82 : insert.isHidden ? -8 : -94
