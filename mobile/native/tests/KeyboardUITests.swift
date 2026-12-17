@@ -158,8 +158,8 @@ final class KeyboardUITests: XCTestCase {
       // The automatic fix leaves an undo chip with a symbol, not a text arrow.
       grid.onInsert?(" ")
       XCTAssertEqual(keyboard.field.before, "I would say hello ")
-      XCTAssertEqual(titles(), [nil, "helllo", nil])
-      XCTAssertNotNil(slots[1].image(for: .normal)); XCTAssertNil(slots[0].image(for: .normal))
+      XCTAssertEqual(titles(), ["helllo", nil, nil])
+      XCTAssertNotNil(slots[0].image(for: .normal)); XCTAssertNil(slots[1].image(for: .normal))
       time += TypingBarMode.idle + 0.1; keyboard.refreshFromStore()
       XCTAssertFalse(row.isHidden, "The undo chip holds the row briefly")
       time += TypingBarMode.undoHold; keyboard.refreshFromStore()
@@ -1988,6 +1988,50 @@ final class KeyboardUITests: XCTestCase {
       }
     }
   }
+  func testSpacingAfterCorrectionAndManualChoice() async throws {
+    try await MainActor.run {
+      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["resolvrr": ["resolver"]]))
+      field.before = "Vou resolvrr"
+      assistant.insert(" ", into: field)
+      assistant.delete(in: field)
+      XCTAssertEqual(field.before, "Vou resolver")
+      assistant.insert(".", into: field)
+      XCTAssertEqual(field.before, "Vou resolver.")
+      for mark in [".", ",", "?", "!", ":", ";"] {
+        assistant.reset()
+        field.before = "Vou resolvrr"
+        assistant.insert(" ", into: field)
+        assistant.insert(mark, into: field)
+        XCTAssertEqual(field.before, "Vou resolver" + mark)
+        assistant.choose(try XCTUnwrap(assistant.suggestions(field).first), in: field)
+        XCTAssertEqual(field.before, "Vou resolvrr" + mark)
+      }
+      field.before = "Vou resolvrr"
+      assistant.choose(try XCTUnwrap(assistant.suggestions(field).last), in: field)
+      assistant.insert(",", into: field)
+      XCTAssertEqual(field.before, "Vou resolver,")
+      field.before = "texto "
+      assistant.insert("!", into: field)
+      XCTAssertEqual(field.before, "texto !")
+    }
+  }
+
+  func testCompletionOnlyOnTap() async throws {
+    try await MainActor.run {
+      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "resolver 10000")])
+      field.before = "Vou reso"
+      let item = try XCTUnwrap(assistant.suggestions(field).first { $0.value == "resolver" })
+      assistant.insert(" ", into: field)
+      XCTAssertEqual(field.before, "Vou reso ")
+      assistant.choose(item, in: field)
+      XCTAssertEqual(field.before, "Vou reso ")
+      field.before = "Vou reso"
+      assistant.choose(item, in: field)
+      XCTAssertEqual(field.before, "Vou resolver ")
+    }
+  }
+
   func testLocalDictionaryCorrectionAndUndo() async {
     await MainActor.run {
       let field = Field(), assistant = TypingAssistant()
@@ -1998,6 +2042,8 @@ final class KeyboardUITests: XCTestCase {
       let original = field.before
       assistant.insert(" ", into: field)
       XCTAssertEqual(field.before, expected + " ")
+      assistant.choose(assistant.suggestions(field)[0], in: field)
+      XCTAssertEqual(field.before, original + " ")
       assistant.delete(in: field)
       XCTAssertEqual(field.before, original)
       assistant.insert(" ", into: field)

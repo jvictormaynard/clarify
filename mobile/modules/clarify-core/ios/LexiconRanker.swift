@@ -11,10 +11,12 @@ struct FrequencyLexicon {
   // Diacritic-free form -> words with that form, most frequent first.
   let byBase: [String: [String]]
 
+  let completions: [String: [String]]
   private let accentContext: [String: String]
 
   // `text` has one `word count` pair on each line, most frequent first.
   init(language: String, text: String, context: String? = nil) {
+    var prefixes: [String: [String]] = [:]
     var priors: [String: Float] = [:]
     var groups: [String: [(String, Float)]] = [:]
     for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -23,6 +25,13 @@ struct FrequencyLexicon {
       guard !word.isEmpty, word.allSatisfy(\.isLetter), priors[word] == nil else { continue }
       let prior = log10(max(frequency, 1))
       priors[word] = prior
+      // Bound the extra index to frequent words, in frequency order.
+      if priors.count <= 3000, word.count > 2 {
+        for length in 2...min(6, word.count - 1) {
+          let prefix = String(word.prefix(length))
+          if (prefixes[prefix]?.count ?? 0) < 2 { prefixes[prefix, default: []].append(word) }
+        }
+      }
       groups[Self.plain(word), default: []].append((word, prior))
     }
     // Build the index alongside the lists, off the keyboard's main thread.
@@ -34,6 +43,7 @@ struct FrequencyLexicon {
         index[String(fields[0])] = String(fields[1])
       }
     }
+    completions = prefixes
     accentContext = index
     self.language = language
     self.priors = priors
@@ -121,6 +131,31 @@ struct LexiconRanker: CorrectionRanker {
     return lexicons.indices.map { $0 == primary ? 0 : settings.secondaryLanguage }
   }
 
+  func completions(_ word: String, before: String) -> [String] {
+    guard (2...6).contains(word.count), word.dropFirst().allSatisfy(\.isLowercase),
+          let primary = penalties(before: before).firstIndex(of: 0),
+          let matches = lexicons[primary].completions[word.lowercased()] else { return [] }
+    return word.first?.isUppercase == true ? matches.map { $0.prefix(1).uppercased() + $0.dropFirst() } : matches
+  }
+
+  // Restrict automatic agreement to adjacent, unambiguous count nouns.
+  private static let feminine: Set<String> = [
+    "coisa", "pessoa", "palavra", "pergunta", "ideia", "foto", "semana", "hora", "dúvida", "página"
+  ]
+  private static let masculine: Set<String> = [
+    "livro", "documento", "arquivo", "minuto", "pedido", "produto", "projeto", "amigo", "dia", "ano"
+  ]
+  private static func plural(_ word: String, after before: String) -> Bool {
+    guard before.last == " ", let previous = before.dropLast().split(whereSeparator: { $0.isWhitespace }).last else {
+      return false
+    }
+    switch previous.lowercased() {
+    case "algumas", "muitas", "poucas", "várias", "duas": return feminine.contains(word)
+    case "alguns", "muitos", "poucos", "vários", "dois": return masculine.contains(word)
+    default: return false
+    }
+  }
+
   func choose(_ word: String, before: String) -> CorrectionChoice? {
     guard !lexicons.isEmpty else { return nil }
     let typed = word.lowercased()
@@ -154,6 +189,24 @@ struct LexiconRanker: CorrectionRanker {
           let channel = costs[candidate] ?? cost(typed: typedCharacters, intended: Array(candidate))
           costs[candidate] = channel
           best[candidate] = max(best[candidate] ?? -.infinity, prior - penalty[index] - channel)
+        }
+      }
+    }
+    if word == typed, let primary = penalty.firstIndex(of: 0), lexicons[primary].language == "pt_BR" {
+      let pt = lexicons[primary].priors
+      if listed, pt[typed + "s"] != nil, Self.plural(typed, after: before) {
+        return CorrectionChoice(candidates: [typed + "s"], automatic: true)
+      }
+      // A missing vowel before a final s can make a singular substitution
+      // outrank the plural. Preserve the suffix when both forms compete.
+      if !listed, typed.count >= 5, typed.hasSuffix("s") {
+        let stem = String(typed.dropLast())
+        for vowel in ["a", "o"] {
+          let singular = stem + vowel, plural = singular + "s"
+          if let score = best[singular], let pluralScore = best[plural],
+             pt[plural] != nil, pt[singular] != nil, score - pluralScore < 1 {
+            best[plural] = max(pluralScore, score + 0.1)
+          }
         }
       }
     }

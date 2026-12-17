@@ -36,7 +36,7 @@ final class TypingAssistant {
     var undo = false
   }
   var autocorrectionEnabled: Bool {
-    didSet { if oldValue != autocorrectionEnabled { correction.reset() } }
+    didSet { if oldValue != autocorrectionEnabled { reset() } }
   }
   init(autocorrectionEnabled: Bool = true, spelling: SpellingDictionary = SystemSpelling(),
        ranker: CorrectionRanker? = nil,
@@ -195,7 +195,15 @@ final class TypingAssistant {
       return [Suggestion(title: original, value: original, context: context, undo: true)]
     }
     guard let word = TypingCorrection.word(in: context) else { return [] }
-    let values = choice(word, context: context).candidates
+    var values = choice(word, context: context).candidates
+    // Completions are tap-only. They never enter the automatic replacement plan.
+    if values.count < 2, let model = ranker as? LexiconRanker,
+       !protectedWords.contains(word.lowercased()), !vocabularyWords.contains(word.lowercased()) {
+      for value in model.completions(word, before: String(context.before.dropLast(word.count).suffix(200)))
+        where !values.contains(value) && values.count < 2 {
+        values.append(value)
+      }
+    }
     guard !values.isEmpty else { return [] }
     return [Suggestion(title: "“\(word)”", value: word, context: context)] + values.map {
       Suggestion(title: $0, value: $0, context: context)
@@ -206,14 +214,16 @@ final class TypingAssistant {
     let generation = inputGeneration, time = now(), before = context(proxy)
     let permitsShortcut = proxy.isSecureTextEntry != true &&
       [.default, .alphabet, .twitter].contains(proxy.keyboardType ?? .default)
-    if text == " ", permitsShortcut, let before, !before.hasSelection,
-       let previousSpace, previousSpace.context == before,
-       (0...0.3).contains(time - previousSpace.time) {
-      correction.reset()
+    // Only consume a space we inserted in this exact field and cursor position.
+    if permitsShortcut, let before, !before.hasSelection, let previousSpace, previousSpace.context == before,
+       (text == " " && (0...0.3).contains(time - previousSpace.time)) ||
+       (enabled(proxy) && [".", ",", "!", "?", ":", ";"].contains(text)) {
+      if text == " " { correction.reset() }
+      else { correction.replaceSpace(in: before, with: text) }
       var expected = before; expected.before.removeLast()
       proxy.deleteBackward()
       guard inputGeneration == generation, matches(context(proxy), expected) else { return }
-      proxy.insertText(". "); return
+      proxy.insertText(text == " " ? ". " : text); return
     }
     var expected = before
     expected?.before += text
@@ -234,19 +244,28 @@ final class TypingAssistant {
   }
   func delete(in proxy: UITextDocumentProxy) {
     invalidateSpace()
-    if let context = context(proxy), let edit = correction.revert(in: context) { apply(edit, to: proxy) }
-    else { proxy.deleteBackward() }
+    // Backspace removes one character. Only the explicit undo action restores spelling.
+    proxy.deleteBackward()
   }
   func choose(_ suggestion: Suggestion, in proxy: UITextDocumentProxy) {
     invalidateSpace()
     guard enabled(proxy), context(proxy) == suggestion.context else { return }
+    let generation = inputGeneration
+    let edit: TypingEdit?
     if suggestion.undo {
-      if let edit = correction.revert(in: suggestion.context, keepSeparator: true) { apply(edit, to: proxy) }
-    } else if let edit = correction.replacement(in: suggestion.context, candidate: suggestion.value, separator: " ", automatic: false) {
-      apply(edit, to: proxy)
+      edit = correction.revert(in: suggestion.context, keepSeparator: true)
+    } else if suggestion.value == TypingCorrection.word(in: suggestion.context) {
+      edit = correction.keepOriginal(in: suggestion.context)
     } else {
-      // Choosing the quoted original explicitly keeps its spelling.
-      if let edit = correction.keepOriginal(in: suggestion.context) { apply(edit, to: proxy) }
+      edit = correction.replacement(in: suggestion.context, candidate: suggestion.value, separator: " ", automatic: false)
+    }
+    guard let edit else { return }
+    apply(edit, to: proxy)
+    var expected = suggestion.context
+    expected.before = String(expected.before.dropLast(edit.deleteCount)) + edit.text
+    if edit.text.last == " ", generation == inputGeneration,
+       let after = context(proxy), matches(after, expected) {
+      pendingSpace = (after, now())
     }
   }
   private func apply(_ edit: TypingEdit, to proxy: UITextDocumentProxy) {
@@ -257,9 +276,8 @@ final class TypingAssistant {
 
 extension TypingAssistant {
   // Fixed slots: the typed word on the left, the best fix in the middle and
-  // the second option on the right. A lone item, such as undo, is centered.
+  // the second option on the right. Undo stays where the original word was.
   static func slots(_ suggestions: [Suggestion]) -> [Suggestion?] {
-    if suggestions.count == 1 { return [nil, suggestions[0], nil] }
     return (0..<3).map { $0 < suggestions.count ? suggestions[$0] : nil }
   }
 }
