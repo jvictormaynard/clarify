@@ -3,6 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const plist = require('@expo/plist');
 const targetName = 'ClarifyKeyboard';
+// Frequency lists for Portuguese and English corrections, with their notice.
+const frequencyResources = [['pt_br_50k.txt', 'FrequencyWords-pt_BR.txt'], ['en_50k.txt', 'FrequencyWords-en.txt'],
+  ['PortugueseContext.tsv', 'PortugueseContext.tsv'], ['NOTICE.md', 'FrequencyWords.NOTICE.md'], ['LICENSE', 'FrequencyWords.LICENSE']];
 
 module.exports = function withClarifyKeyboard(config) {
   const bundle = config.ios.bundleIdentifier;
@@ -19,10 +22,11 @@ module.exports = function withClarifyKeyboard(config) {
     const out = path.join(mod.modRequest.platformProjectRoot, targetName);
     fs.mkdirSync(out, { recursive: true });
     fs.copyFileSync(path.join(root, 'third-party/KeyboardHostBundleID/LICENSE'), path.join(out, 'KeyboardHostBundleID.LICENSE'));
+    for (const [source, name] of frequencyResources) fs.copyFileSync(path.join(root, 'third-party/FrequencyWords', source), path.join(out, name));
     for (const name of ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift', 'KBHostArbiterHook.m', 'KBHostArbiterHook.h', 'KeyboardHeightSync.m', 'KeyboardHeightSync.h', 'ClarifyKeyboard-Bridging-Header.h']) {
       fs.copyFileSync(path.join(root, 'native/keyboard', name), path.join(out, name));
     }
-    for (const name of ['SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'KeyboardState.swift', 'TypingCorrection.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'Localization.swift']) {
+    for (const name of ['SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'KeyboardState.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'Localization.swift']) {
       fs.copyFileSync(path.join(root, 'modules/clarify-core/ios', name), path.join(out, name));
     }
     fs.writeFileSync(path.join(out, 'Info.plist'), plist.default.build({
@@ -43,7 +47,7 @@ module.exports = function withClarifyKeyboard(config) {
     const project = mod.modResults;
     if (project.pbxTargetByName(targetName)) return mod;
     const target = project.addTarget(targetName, 'app_extension', targetName, `${bundle}.keyboard`);
-    const files = ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift', 'KBHostArbiterHook.m', 'KeyboardHeightSync.m', 'SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'KeyboardState.swift', 'TypingCorrection.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'Localization.swift'];
+    const files = ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift', 'KBHostArbiterHook.m', 'KeyboardHeightSync.m', 'SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'KeyboardState.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'Localization.swift'];
     const sources = files.map(name => `${targetName}/${name}`);
     // Use the same project-relative paths in the group and phase. Xcode
     // requires separate references for copied files that share a basename.
@@ -51,7 +55,8 @@ module.exports = function withClarifyKeyboard(config) {
     project.addToPbxGroup(pbxGroup.uuid, project.getFirstProject().firstProject.mainGroup);
     project.addBuildPhase(sources, 'PBXSourcesBuildPhase', 'Sources', target.uuid);
     project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
-    project.addBuildPhase([`${targetName}/KeyboardHostBundleID.LICENSE`], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
+    project.addBuildPhase([`${targetName}/KeyboardHostBundleID.LICENSE`, ...frequencyResources.map(([, name]) => `${targetName}/${name}`)],
+      'PBXResourcesBuildPhase', 'Resources', target.uuid);
     for (const entry of Object.values(project.pbxXCBuildConfigurationSection())) {
       if (!entry?.buildSettings || entry.buildSettings.PRODUCT_NAME !== `"${targetName}"`) continue;
       Object.assign(entry.buildSettings, {

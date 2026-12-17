@@ -39,8 +39,19 @@ final class TypingAssistant {
     didSet { if oldValue != autocorrectionEnabled { correction.reset() } }
   }
   init(autocorrectionEnabled: Bool = true, spelling: SpellingDictionary = SystemSpelling(),
+       ranker: CorrectionRanker? = nil,
        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
-    self.autocorrectionEnabled = autocorrectionEnabled; self.spelling = spelling; self.now = now
+    self.autocorrectionEnabled = autocorrectionEnabled; self.spelling = spelling; self.ranker = ranker; self.now = now
+  }
+  // Nil uses the system dictionaries. The keyboard sets frequency lists once they load.
+  var ranker: CorrectionRanker?
+  func useLexicons(_ lexicons: [FrequencyLexicon], settings: LexiconRankerSettings = .init()) {
+    guard let primary = lexicons.first else { ranker = nil; return }
+    // The primary list's system dictionary keeps an unlisted word that it accepts.
+    let spelling = self.spelling
+    let validate = languages.first { $0.hasPrefix(primary.language.prefix(2)) }
+      .map { code in { (word: String) in spelling.isWord(word, language: code) } }
+    ranker = LexiconRanker(lexicons: lexicons, settings: settings, validate: validate)
   }
   private let now: () -> TimeInterval
   private var pendingSpace: (context: TypingContext, time: TimeInterval)?
@@ -149,8 +160,18 @@ final class TypingAssistant {
           proxy.isSecureTextEntry != true else { return false }
     return [.default, .alphabet, .twitter].contains(proxy.keyboardType ?? .default)
   }
+  private func choice(_ word: String, context: TypingContext) -> CorrectionChoice {
+    guard !protectedWords.contains(word.lowercased()), !vocabularyWords.contains(word.lowercased()) else {
+      return CorrectionChoice(candidates: [], automatic: false)
+    }
+    if var ranked = ranker?.choose(word, before: String(context.before.dropLast(word.count).suffix(200))) {
+      ranked.candidates = Array(ranked.candidates.filter { $0 != word }.prefix(2))
+      return ranked
+    }
+    return CorrectionChoice(candidates: guesses(word, context: context), automatic: true)
+  }
   private func guesses(_ word: String, context: TypingContext) -> [String] {
-    guard !protectedWords.contains(word.lowercased()), !vocabularyWords.contains(word.lowercased()), !languages.isEmpty else { return [] }
+    guard !languages.isEmpty else { return [] }
     // Do not correct a valid word in any supported language.
     if languages.contains(where: { spelling.isWord(word, language: $0) }) { return [] }
     var results: [String] = []
@@ -170,10 +191,11 @@ final class TypingAssistant {
   func suggestions(_ proxy: UITextDocumentProxy) -> [Suggestion] {
     guard enabled(proxy), let context = context(proxy) else { return [] }
     if let original = correction.original(in: context) {
-      return [Suggestion(title: "↶ \(original)", value: original, context: context, undo: true)]
+      // The bar draws the undo symbol beside this title.
+      return [Suggestion(title: original, value: original, context: context, undo: true)]
     }
     guard let word = TypingCorrection.word(in: context) else { return [] }
-    let values = guesses(word, context: context)
+    let values = choice(word, context: context).candidates
     guard !values.isEmpty else { return [] }
     return [Suggestion(title: "“\(word)”", value: word, context: context)] + values.map {
       Suggestion(title: $0, value: $0, context: context)
@@ -197,8 +219,9 @@ final class TypingAssistant {
     expected?.before += text
     if enabled(proxy), [" ", "\n", ".", ",", "!", "?", ";", ":"].contains(text),
        let context = context(proxy), let word = TypingCorrection.word(in: context),
-       let guess = guesses(word, context: context).first,
-       let edit = correction.replacement(in: context, candidate: guess, separator: text, automatic: true) {
+       case let planned = choice(word, context: context), planned.automatic, let guess = planned.candidates.first,
+       let edit = correction.replacement(in: context, candidate: guess, separator: text,
+                                         automatic: true, contextualAccent: planned.contextualAccent) {
       expected?.before = String(context.before.dropLast(edit.deleteCount)) + edit.text
       apply(edit, to: proxy)
     } else { proxy.insertText(text) }
@@ -229,5 +252,36 @@ final class TypingAssistant {
   private func apply(_ edit: TypingEdit, to proxy: UITextDocumentProxy) {
     for _ in 0..<edit.deleteCount { proxy.deleteBackward() }
     proxy.insertText(edit.text)
+  }
+}
+
+extension TypingAssistant {
+  // Fixed slots: the typed word on the left, the best fix in the middle and
+  // the second option on the right. A lone item, such as undo, is centered.
+  static func slots(_ suggestions: [Suggestion]) -> [Suggestion?] {
+    if suggestions.count == 1 { return [nil, suggestions[0], nil] }
+    return (0..<3).map { $0 < suggestions.count ? suggestions[$0] : nil }
+  }
+}
+
+// While the user types, the top row shows only the corrections. The output
+// pill and the microphone return after a pause, but the row never removes
+// options for an open word. An undo chip alone holds the row only briefly.
+struct TypingBarMode {
+  static let idle: TimeInterval = 1.5
+  static let undoHold: TimeInterval = 3
+  private(set) var active = false
+  private var lastKey: TimeInterval = 0
+  mutating func key(_ text: String, at time: TimeInterval) {
+    if text.contains(where: \.isLetter) { active = true }
+    lastKey = time
+  }
+  mutating func touch(at time: TimeInterval) { lastKey = time }
+  mutating func end() { active = false }
+  mutating func refresh(at time: TimeInterval, options: Bool, undo: Bool, emptyField: Bool, selection: Bool) {
+    guard active else { return }
+    let idle = time - lastKey
+    let holds = options || (undo && idle < Self.undoHold)
+    if emptyField || selection || (!holds && idle >= Self.idle) { active = false }
   }
 }

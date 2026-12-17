@@ -60,10 +60,20 @@ def check_zip(archive):
         )
 
 
+# Files the keyboard bundles unchanged, with the source path they must match.
+KEYBOARD_THIRD_PARTY = {
+    "KeyboardHostBundleID.LICENSE": "third-party/KeyboardHostBundleID/LICENSE",
+    "FrequencyWords-pt_BR.txt": "third-party/FrequencyWords/pt_br_50k.txt",
+    "FrequencyWords-en.txt": "third-party/FrequencyWords/en_50k.txt",
+    "PortugueseContext.tsv": "third-party/FrequencyWords/PortugueseContext.tsv",
+    "FrequencyWords.NOTICE.md": "third-party/FrequencyWords/NOTICE.md",
+    "FrequencyWords.LICENSE": "third-party/FrequencyWords/LICENSE",
+}
+
+
 def verify_ipa(ipa_value=None):
     config = json.loads(Path("app.json").read_text())["expo"]
     ipa = Path(sys.argv[1] if ipa_value is None else ipa_value).resolve()
-    license_source = Path("third-party/KeyboardHostBundleID/LICENSE")
     verified = []
     with tempfile.TemporaryDirectory(prefix="clarify-ipa-") as directory:
         extracted = Path(directory)
@@ -135,13 +145,12 @@ def verify_ipa(ipa_value=None):
                     "build": info["CFBundleVersion"],
                 }
             )
-        license_path = (
-            app / "PlugIns/ClarifyKeyboard.appex/KeyboardHostBundleID.LICENSE"
-        )
-        require(
-            license_path.read_bytes() == license_source.read_bytes(),
-            "Bundled third-party license differs from source",
-        )
+        for name, source in KEYBOARD_THIRD_PARTY.items():
+            bundled = app / "PlugIns/ClarifyKeyboard.appex" / name
+            require(
+                bundled.read_bytes() == Path(source).read_bytes(),
+                f"Bundled third-party file differs from source: {name}",
+            )
     digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
     ipa.with_suffix(".ipa.sha256").write_text(digest + "  " + ipa.name + "\n")
     result = {"sha256": digest, "bytes": ipa.stat().st_size, "bundles": verified}

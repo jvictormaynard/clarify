@@ -23,6 +23,7 @@ TEAM = "8K353P3496"
 CLOUD = json.loads((ROOT / "mobile/app.json").read_text())["expo"]["ios"]["infoPlist"][
     "ClarifyCloudURL"
 ]
+THIRD_PARTY = runpy.run_path(str(SCRIPT))["KEYBOARD_THIRD_PARTY"]
 
 
 class IPAHelperTests(unittest.TestCase):
@@ -81,11 +82,10 @@ class IPAHelperTests(unittest.TestCase):
                 }
             )
         )
-        license_path = self.cwd / "third-party/KeyboardHostBundleID/LICENSE"
-        license_path.parent.mkdir(parents=True, exist_ok=True)
-        license_path.write_bytes(
-            (ROOT / "mobile/third-party/KeyboardHostBundleID/LICENSE").read_bytes()
-        )
+        for source in THIRD_PARTY.values():
+            path = self.cwd / source
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / "mobile" / source).read_bytes())
 
     def write_ipa(self, *, extra=None, bundle_build="8", cloud=CLOUD):
         with zipfile.ZipFile(self.ipa, "w") as archive:
@@ -117,10 +117,11 @@ class IPAHelperTests(unittest.TestCase):
                 archive.writestr(
                     name + "/embedded.mobileprovision", b"synthetic profile"
                 )
-            archive.writestr(
-                "Payload/Clarify.app/PlugIns/ClarifyKeyboard.appex/KeyboardHostBundleID.LICENSE",
-                (ROOT / "mobile/third-party/KeyboardHostBundleID/LICENSE").read_bytes(),
-            )
+            for name, source in THIRD_PARTY.items():
+                archive.writestr(
+                    "Payload/Clarify.app/PlugIns/ClarifyKeyboard.appex/" + name,
+                    (ROOT / "mobile" / source).read_bytes(),
+                )
             if extra:
                 archive.writestr(*extra)
 
@@ -382,7 +383,8 @@ class IPAHelperTests(unittest.TestCase):
             for name, content in changed_license.items():
                 archive.writestr(name, content)
         with self.assertRaisesRegex(
-            ValueError, "Bundled third-party license differs from source"
+            ValueError,
+            "Bundled third-party file differs from source: KeyboardHostBundleID",
         ):
             self.execute()
         for removed, error, message in [
@@ -395,6 +397,11 @@ class IPAHelperTests(unittest.TestCase):
                 "Payload/Clarify.app/PlugIns/ClarifyKeyboard.appex/KeyboardHostBundleID.LICENSE",
                 FileNotFoundError,
                 "KeyboardHostBundleID\\.LICENSE",
+            ),
+            (
+                "Payload/Clarify.app/PlugIns/ClarifyKeyboard.appex/FrequencyWords-pt_BR.txt",
+                FileNotFoundError,
+                "FrequencyWords-pt_BR\\.txt",
             ),
         ]:
             self.write_ipa()

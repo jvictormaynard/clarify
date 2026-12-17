@@ -3,7 +3,8 @@
 This guide is the visual specification for the Clarify iOS app screens in
 `mobile/src/app/` and the shared parts in `mobile/src/components/`. Read it before
 you add or change a screen, sheet, row or state. The native keyboard extension
-keeps its own UIKit design and is not part of this guide.
+keeps its own UIKit design and is not part of this guide. Its rules are in the
+[keyboard design](keyboard-design.md).
 
 Follow the [Emil workflows in Clarify UI](../../.agents/skills/clarify-ui/SKILL.md#emil-workflows)
 and [`animate-expo`](../../.agents/skills/animate-expo/SKILL.md) for motion.

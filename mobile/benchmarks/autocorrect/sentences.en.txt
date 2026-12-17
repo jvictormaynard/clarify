@@ -1,0 +1,122 @@
+# English messages written for this benchmark. A Portuguese-first corrector
+# must not damage them. No line comes from a real conversation.
+Hey, are you still coming to the meeting later?
+I just sent you the report, let me know what you think.
+Can we move the call to tomorrow morning?
+Thanks for the help yesterday, it really made a difference.
+I'm running a little late, traffic is terrible today.
+Did you see the message I posted in the group?
+The deploy failed again, I will check the logs after lunch.
+Let's grab coffee next week if you have time.
+My phone is almost dead, call me on the other number.
+I think we should talk about the budget before Friday.
+Sorry for the delay, I was stuck in another meeting.
+What time does the presentation start?
+I ate too much at dinner and now I just want to sleep.
+Please review the document before you send it to the client.
+The weather looks great for the weekend.
+I forgot my password again, can you reset it?
+We need to decide where to spend the holidays.
+Have you finished the slides for the demo?
+The flight was delayed for two hours.
+I will pick up the kids from school today.
+Can you send me the address of the restaurant?
+That movie was much better than I expected.
+The new version of the app looks really good.
+I love this song, it reminds me of our trip.
+Let me know when you get home safely.
+I have a doctor appointment at three.
+Do you want pizza or burgers tonight?
+The internet at home went down again.
+We should invite more people to the party.
+Happy birthday, I hope you have an amazing day.
+Can you remind me to call the bank tomorrow?
+I left my keys at the office, can you open the door?
+The meeting went well, they liked the proposal.
+We are out of milk and bread again.
+Do you know a good mechanic near the station?
+I just finished the first chapter and I love it already.
+The train is packed, I will be there in twenty minutes.
+Could you check if the package arrived?
+My sister is visiting next weekend.
+I need to renew my passport before the trip.
+That restaurant was closed, we went to the place next door.
+Please confirm the time of the interview.
+The kids are finally asleep, I can relax now.
+I think I left the oven on, can you check?
+The new manager seems really friendly.
+We should leave early to avoid the traffic.
+I can't find the charger anywhere.
+Let me know if you need anything from the store.
+The report is due on Monday morning.
+I bought tickets for the concert in March.
+My back hurts after the gym yesterday.
+Have you seen the latest episode yet?
+The printer is broken again, I will use the one downstairs.
+I am thinking about adopting a cat.
+Thanks again for dinner, it was delicious.
+We need more chairs for the party.
+The rain stopped, let's go for a walk.
+I sent the invoice to the client this morning.
+Did you remember to water the plants?
+I will be working from home on Thursday.
+The doctor said I should rest for a few days.
+Can you help me move the couch on Saturday?
+I forgot to bring my lunch today.
+The store closes at nine on Sundays.
+This coffee is way too strong for me.
+Our neighbors are making so much noise tonight.
+I finally fixed the bug that was crashing the app.
+Please send me the final version of the contract.
+The bus was late again this morning.
+I am so proud of you, great job today.
+lol that was the funniest thing I have seen all week.
+idk if I can make it tonight, I will let you know.
+btw the meeting moved to four.
+thx for sending the files so fast.
+omg did you see the score last night?
+Can u send me the photos from the trip?
+Is that ur car parked outside?
+pls call me when you land.
+tbh I liked the first version better.
+lmk when you are free this week.
+brb, someone is at the door.
+Sarah said the flight to Boston was full.
+We had lunch with Michael and Emma yesterday.
+I ordered a new phone from Amazon.
+Netflix raised the price again.
+Can you share the Google Doc with the team?
+I met Daniel at the conference in Chicago.
+The Lakers won again last night.
+My brother just moved to Seattle.
+I watched the new Pixar movie with the kids.
+The hotel was nice but the breakfast was cold.
+Remember to bring your umbrella, it looks like rain.
+I am almost done with the presentation.
+Who is going to pick up the cake?
+The battery died in the middle of the call.
+We need to talk about the schedule for next month.
+I accidentally deleted the email, can you resend it?
+That was the best pizza I have ever had.
+I have a headache, I am going to lie down.
+The garage door is stuck again.
+I will send you the link after the meeting.
+The deadline was extended until Friday.
+Could you lower the music a little?
+I am really excited about the new project.
+The elevator is out of order today.
+I lost my wallet on the subway.
+We should plan something for her birthday.
+The library is closed for renovations.
+I can't believe how fast this year went.
+Please don't forget to lock the door.
+The soup needs more salt.
+I am going to the gym after work.
+The flight leaves at seven in the morning.
+My laptop is so slow, I need a new one.
+I signed up for a cooking class.
+The weather is perfect for the beach today.
+I will call you back in five minutes.
+Our team won the game on Saturday.
+I need a break, this week has been crazy.
+Good morning, did you sleep well?

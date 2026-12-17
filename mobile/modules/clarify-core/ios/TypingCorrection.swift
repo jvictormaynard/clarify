@@ -13,6 +13,20 @@ struct TypingEdit: Equatable {
   var text: String
 }
 
+// A correction plan for the word before the caret. `automatic` permits the
+// first candidate to replace the word when a separator is typed.
+struct CorrectionChoice: Equatable {
+  var candidates: [String]
+  var automatic: Bool
+  var contextualAccent = false
+}
+
+// An optional replacement for the system dictionary ranking. Return nil to use
+// the system path for this word.
+protocol CorrectionRanker {
+  func choose(_ word: String, before: String) -> CorrectionChoice?
+}
+
 struct TypingCorrection {
   private struct Undo {
     var context: TypingContext
@@ -32,11 +46,15 @@ struct TypingCorrection {
     return token
   }
 
-  static func canAutomaticallyReplace(_ word: String, with candidate: String) -> Bool {
+  static func canAutomaticallyReplace(_ word: String, with candidate: String, contextualAccent: Bool = false) -> Bool {
     guard !word.isEmpty, !candidate.isEmpty, candidate != word, candidate.allSatisfy({ $0.isLetter }),
           word != word.uppercased(),
           word.dropFirst().allSatisfy({ !$0.isUppercase }) else { return false }
-    return editDistance(word, candidate) <= (word.count >= 6 ? 2 : 1)
+    // A short word can need two marks (opcao → opção). Keep the one-edit
+    // limit if even one base letter changes, or the choice came from spelling.
+    let marksOnly = contextualAccent && word.allSatisfy(\.isASCII) &&
+      candidate.folding(options: [.diacriticInsensitive], locale: nil) == word
+    return editDistance(word, candidate) <= (word.count >= 6 || marksOnly ? 2 : 1)
   }
 
   static func rankedCandidates(for word: String, guesses: [String]) -> [String] {
@@ -76,11 +94,12 @@ struct TypingCorrection {
   }
 
   mutating func replacement(in context: TypingContext, candidate: String,
-                            separator: String, automatic: Bool) -> TypingEdit? {
+                            separator: String, automatic: Bool, contextualAccent: Bool = false) -> TypingEdit? {
     undo = nil
     guard let word = Self.word(in: context), candidate != word,
           !candidate.isEmpty, candidate.allSatisfy({ $0.isLetter }),
-          !automatic || (word != rejectedWord && Self.canAutomaticallyReplace(word, with: candidate)) else { return nil }
+          !automatic || (word != rejectedWord && Self.canAutomaticallyReplace(
+            word, with: candidate, contextualAccent: contextualAccent)) else { return nil }
     var expected = context
     expected.before = String(context.before.dropLast(word.count)) + candidate + separator
     undo = Undo(context: expected, original: word, replacement: candidate, separator: separator)

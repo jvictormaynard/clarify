@@ -5,6 +5,11 @@ Notable user-facing changes are documented here. This project follows
 
 ## [Unreleased]
 
+### Changed
+
+- iOS keyboard: autocorrect in Portuguese and English now uses word-frequency lists on the iPhone. It fixes more typos and missing accents, changes fewer correct words, and responds faster.
+- iOS keyboard: while you type, the correction options use the whole top row. The output-language button and the microphone return when you pause. Corrections also work when the Clarify app is closed.
+
 ## [0.19.1] - 2026-11-26
 
 Changes since the last public release, 0.17.0.
