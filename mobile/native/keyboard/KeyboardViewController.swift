@@ -390,14 +390,14 @@ class KeyboardViewController: UIInputViewController {
       element.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(element)
     }
     NSLayoutConstraint.activate([
-      mic.topAnchor.constraint(equalTo: view.topAnchor, constant: 7), mic.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+      mic.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardKeySizing.toolbarTop), mic.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
       mic.widthAnchor.constraint(equalToConstant: 44), mic.heightAnchor.constraint(equalToConstant: 44),
-      keys.topAnchor.constraint(equalTo: view.topAnchor, constant: 58), keys.heightAnchor.constraint(equalToConstant: keySizing.gridHeight),
+      keys.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardKeySizing.toolbarHeight), keys.heightAnchor.constraint(equalToConstant: keySizing.gridHeight),
       keys.leadingAnchor.constraint(equalTo: view.leadingAnchor), keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       // While typing, the corrections use the whole row.
       suggestions.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
       suggestions.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
-      suggestions.topAnchor.constraint(equalTo: view.topAnchor, constant: 7),
+      suggestions.topAnchor.constraint(equalTo: mic.topAnchor),
       suggestions.heightAnchor.constraint(equalToConstant: 44)
     ])
     NSLayoutConstraint.activate([

@@ -24,7 +24,7 @@ final class KeyPreview: UIView {
     shape.fillColor = fill.resolvedColor(with: traitCollection).cgColor
   }
   func show(_ text: String, key: CGRect, in container: UIView, color: UIColor) {
-    let width = max(54, key.width + 22), cap: CGFloat = 54
+    let width = max(54, key.width + 22), cap = min(54, max(44, key.minY - 6))
     let centeredX = key.midX - width / 2
     var leadingInset: CGFloat = 2
     if #available(iOS 26.0, *), centeredX < leadingInset { leadingInset = key.minX }

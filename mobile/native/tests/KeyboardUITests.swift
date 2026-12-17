@@ -457,7 +457,7 @@ final class KeyboardUITests: XCTestCase {
   }
   func testSlidingReleaseOverlapsAndCancelledTouchesDoNotLoseOrDuplicateLetters() async throws {
     try await MainActor.run {
-      let grid = KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: 220)); grid.layoutIfNeeded()
+      let grid = KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight)); grid.layoutIfNeeded()
       @MainActor func key(_ title: String) throws -> UIButton {
         try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.title(for: .normal) == title })
       }
@@ -656,9 +656,9 @@ final class KeyboardUITests: XCTestCase {
       emit(reentrant, .ended)
       XCTAssertEqual(text, beforeCallback + "eq", "Insertion callbacks must see the completed accent's suppression cleared")
       grid.onInsert = { text += $0 }
-      let pickerHost = UIView(frame: CGRect(x: 0, y: 0, width: grid.bounds.width, height: grid.bounds.height + 58))
-      let toolbarCover = UIView(frame: CGRect(x: 0, y: 7, width: grid.bounds.width, height: 44))
-      grid.frame.origin.y = 58
+      let pickerHost = UIView(frame: CGRect(x: 0, y: 0, width: grid.bounds.width, height: grid.bounds.height + 46))
+      let toolbarCover = UIView(frame: CGRect(x: 0, y: 2, width: grid.bounds.width, height: 44))
+      grid.frame.origin.y = 46
       pickerHost.addSubview(grid); pickerHost.addSubview(toolbarCover)
       for (title, width) in [("e", CGFloat(393)), ("u", 393), ("e", 320), ("e", 402),
                              ("i", 320), ("i", 393), ("i", 430), ("u", 320), ("u", 430),
@@ -684,6 +684,7 @@ final class KeyboardUITests: XCTestCase {
         let basePoint = try accentPoint(title)
         let sourcePoint = letter.convert(CGPoint(x: letter.bounds.midX, y: letter.bounds.midY), to: picker)
         XCTAssertEqual(basePoint.x, sourcePoint.x, accuracy: 0.5, "The base choice must align with the held key")
+        XCTAssertGreaterThanOrEqual(picker.convert(picker.bounds, to: pickerHost).minY, 0)
         XCTAssertLessThanOrEqual(picker.frame.maxY, letter.convert(letter.bounds, to: grid).minY)
         XCTAssertGreaterThanOrEqual(picker.frame.minX, 6); XCTAssertLessThanOrEqual(picker.frame.maxX, grid.bounds.width - 6)
         XCTAssertTrue(pickerHost.subviews.last === grid, "Sibling toolbars must not cover the picker above the held key")
@@ -900,7 +901,7 @@ final class KeyboardUITests: XCTestCase {
       let cancelled = expectation(description: "Delete callback cancels its press")
       let lateDelete = expectation(description: "Cancelled hold must not delete again")
       lateDelete.isInverted = true
-      let grid = await MainActor.run { KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: 220)) }
+      let grid = await MainActor.run { KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight)) }
       let cancelAction = try await MainActor.run {
         grid.layoutIfNeeded()
         let key = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == L("Apagar") })
@@ -969,7 +970,7 @@ final class KeyboardUITests: XCTestCase {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
     let host = UIViewController(); window.rootViewController = host; window.makeKeyAndVisible()
     host.addChild(keyboard); host.view.addSubview(keyboard.view); keyboard.didMove(toParent: host)
-    keyboard.view.frame = CGRect(x: 0, y: 574, width: 393, height: 278)
+    keyboard.view.frame = CGRect(x: 0, y: 852 - KeyboardInputView.contentHeight, width: 393, height: KeyboardInputView.contentHeight)
     keyboard.beginAppearanceTransition(true, animated: false); keyboard.endAppearanceTransition()
     return (keyboard, store, window)
   }
@@ -982,7 +983,7 @@ final class KeyboardUITests: XCTestCase {
     replacement.field.before = keyboard.field.before; replacement.field.after = keyboard.field.after
     replacement.field.documentIdentifier = keyboard.field.documentIdentifier
     host.addChild(replacement); host.view.addSubview(replacement.view); replacement.didMove(toParent: host)
-    replacement.view.frame = CGRect(x: 0, y: 574, width: 393, height: 278)
+    replacement.view.frame = CGRect(x: 0, y: 852 - KeyboardInputView.contentHeight, width: 393, height: KeyboardInputView.contentHeight)
     replacement.beginAppearanceTransition(true, animated: false); replacement.endAppearanceTransition()
     return replacement
   }
@@ -1411,7 +1412,9 @@ final class KeyboardUITests: XCTestCase {
       for width in widths {
         let keyboard = ProfileKeyboard()
         keyboard.fixtureSizing = KeyboardKeySizing.portrait(width: width)
-        let expectedHeight: CGFloat = width == 430 ? 288 : 278
+        let expectedHeight: CGFloat
+        if #available(iOS 26.0, *) { expectedHeight = width == 430 ? 268 : 258 }
+        else { expectedHeight = 266 }
         XCTAssertFalse(keyboard.isViewLoaded)
         XCTAssertEqual(keyboard.preferredContentSize.height, expectedHeight,
           "The selected profile must be published before the view loads")
@@ -1427,7 +1430,11 @@ final class KeyboardUITests: XCTestCase {
         keyboard.view.layoutIfNeeded()
         func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
         let grid = descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first!
-        XCTAssertEqual(grid.bounds.height, width == 430 ? 230 : 220, accuracy: 0.5)
+        XCTAssertEqual(grid.bounds.height, expectedHeight - 46, accuracy: 0.5)
+        XCTAssertEqual(grid.frame.minY, 46)
+        let mic = descendants(keyboard.view).compactMap { $0 as? RecordControl }.first!
+        XCTAssertEqual(mic.frame.minY, 2)
+        XCTAssertEqual(mic.bounds.height, 44)
         let buttons = descendants(grid).compactMap { $0 as? UIButton }
         XCTAssertFalse(buttons.isEmpty)
         XCTAssertTrue(buttons.allSatisfy { $0.bounds.height < 50 })
@@ -1436,6 +1443,7 @@ final class KeyboardUITests: XCTestCase {
           let a = buttons.first { $0.currentTitle?.lowercased() == "a" }!
           XCTAssertEqual(q.bounds.height, width == 430 ? 45 : 43, accuracy: 0.01)
           let qFrame = q.convert(q.bounds, to: grid), aFrame = a.convert(a.bounds, to: grid)
+          XCTAssertEqual(qFrame.minY, 4)
           XCTAssertEqual(aFrame.minY - qFrame.minY, width == 430 ? 56 : 54, accuracy: 0.01)
           // UIStackView aligns horizontal frames to the display's pixel grid.
           let pixel = 1 / max(UIScreen.main.scale, 1)
