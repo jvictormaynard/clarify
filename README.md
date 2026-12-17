@@ -358,6 +358,12 @@ only. Screenshots require macOS 14 or later or Windows 10 version 2004 or later.
 To read meeting notes or a transcript while you present, share only the
 presentation window or browser tab. Check the preview before you start.
 
+On macOS, click the Clarify icon and select **Hide Clarify from the menu bar
+during meetings**. This optional setting hides the icon, app menu and Dock
+entry while Clarify records a meeting, including pauses. The pill and windows
+stay available. Use the pill to stop recording. The icon returns when Clarify
+finishes the meeting. Clarify remembers your choice.
+
 On Windows and macOS, Clarify asks the system to exclude its windows from
 screen capture. **A full-screen share can still show Clarify.** Apps that use
 ScreenCaptureKit on macOS can capture these windows. On Windows, protection

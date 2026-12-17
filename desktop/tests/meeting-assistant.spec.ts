@@ -92,6 +92,7 @@ test("asks after cloud consent, streams the answer and adds it to notes", async 
   await open(page, { provider: "openai", model: "gpt", label: "OpenAI", local: false, key: "openai|api.openai.com", consented: false });
   const field = page.getByRole("textbox", { name: "Ask about this meeting" });
   await field.fill("When is the launch?");
+  await expect(field).toHaveCSS("cursor", "default");
   await field.press("Enter");
 
   const consent = page.getByRole("dialog", { name: "Send this meeting to OpenAI?" });

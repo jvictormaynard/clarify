@@ -71,6 +71,8 @@ test("the recording pill asks, consents inline, streams and gives focus back on 
   const position = await timer.boundingBox();
   await pointer(true);
   await expect(field).toBeVisible();
+  await expect(field).toHaveCSS("cursor", "default");
+  await expect(stop).toHaveCSS("cursor", "default");
   await expect(field).toHaveAttribute("placeholder", "Ask Clarify…");
   await expect(field).not.toBeFocused();
   expect(await focusCalls()).toEqual([]);

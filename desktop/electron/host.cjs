@@ -1,5 +1,5 @@
 'use strict';
-const {existsSync} = require('node:fs');
+const {existsSync, writeFileSync, rmSync} = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL, fileURLToPath} = require('node:url');
 const {Bridge, validateRequest} = require('./bridge.cjs');
@@ -214,9 +214,14 @@ async function startHost(
       win.setBounds({x, y, width: 660, height});
     }
   };
+  // The presence of this empty file is the preference. Creation and removal
+  // are atomic and scoped to the current desktop profile.
+  const menuPreference = isMac && Tray && Menu && path.join(app.getPath('userData'), 'hide-menu-during-meetings');
+  let hideMeetingMenu = !!menuPreference && existsSync(menuPreference);
+  const meetingMenuHidden = () => hideMeetingMenu && !!meetingState?.active;
   const syncActivationPolicy = () => {
     if (!isMac) return;
-    const policy = ['settings', 'meeting'].some(surface => wantsVisible[surface] && loaded.has(windows[surface]))
+    const policy = !meetingMenuHidden() && ['settings', 'meeting'].some(surface => wantsVisible[surface] && loaded.has(windows[surface]))
       ? 'regular' : 'accessory';
     if (policy === activationPolicy) return;
     activationPolicy = policy;
@@ -328,6 +333,7 @@ async function startHost(
         meetingReleaseTimer.unref();
       }
       const indicator = meetingIndicator();
+      if (hideMeetingMenu && wasActive !== !!meetingState.active) refreshTray();
       if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level
           || previous.duration !== indicator.duration || JSON.stringify(previous.assistant) !== JSON.stringify(indicator.assistant)) {
         emit(windows.pill, 'clarify:state', {event: 'meeting-status', state: indicator});
@@ -488,30 +494,60 @@ async function startHost(
   createWindow('pill');
   syncActivationPolicy();
   const refreshTray = () => {
-    if (!tray) return;
+    if (!Tray || !Menu || stopping) return;
+    syncActivationPolicy();
+    if (meetingMenuHidden()) {
+      // Let the native menu finish handling its click before removing the icon.
+      if (tray) setImmediate(() => {
+        if (stopping || !tray || !meetingMenuHidden()) return;
+        tray.destroy();
+        tray = trayLocale = undefined;
+      });
+      return;
+    }
+    const command = method => { void bridge.call('workflow', method, []).catch(error => process.stderr.write(String(error) + '\n')); };
+    if (!tray) {
+      const trayIcon = isMac ? nativeImage.createFromPath(icon).resize({width: 18, height: 18}) : icon;
+      tray = new Tray(trayIcon);
+      tray.setToolTip('Clarify');
+      tray.on('double-click', () => command('openSettings'));
+    }
     const locale = workflowState?.uiLanguage;
     if (trayLocale === (locale || 'en')) return;
     trayLocale = locale || 'en';
     const text = locale === 'de' ? {settings: 'Einstellungen', dock: 'Dock ein-/ausklappen', quit: 'Beenden', meetings: 'Besprechungen'}
       : locale === 'ru' ? {settings: 'Настройки', dock: 'Развернуть или свернуть панель', quit: 'Выйти', meetings: 'Встречи'}
       : workflowState?.trayLabels ?? {settings: 'Settings', dock: 'Expand / collapse dock', quit: 'Quit', meetings: 'Open Meetings'};
-    const command = method => { void bridge.call('workflow', method, []).catch(error => process.stderr.write(String(error) + '\n')); };
+    const meetingMenuOption = {
+      de: 'Clarify während Besprechungen aus der Menüleiste ausblenden',
+      es: 'Ocultar Clarify en la barra de menús durante las reuniones',
+      pt: 'Ocultar o Clarify da barra de menus durante reuniões',
+      ru: 'Скрывать Clarify в строке меню во время встреч',
+    }[locale] ?? 'Hide Clarify from the menu bar during meetings';
     tray.setContextMenu(Menu.buildFromTemplate([
       {label: text.settings, click: () => command('openSettings')},
       {label: text.meetings, click: () => bridge.send({event: 'meetings-open'})},
       {label: text.dock, click: () => command('toggleWindow')},
       {type: 'separator'},
+      ...(isMac ? [{
+        label: meetingMenuOption, type: 'checkbox', checked: hideMeetingMenu,
+        click: item => {
+          try {
+            if (item.checked) writeFileSync(menuPreference, '', {flag: 'a', mode: 0o600});
+            else rmSync(menuPreference, {force: true});
+            hideMeetingMenu = item.checked;
+          } catch (error) {
+            item.checked = hideMeetingMenu;
+            process.stderr.write('Could not save menu bar preference: ' + error.code + '\n');
+            return;
+          }
+          if (meetingState?.active) refreshTray();
+        },
+      }] : []),
       {label: text.quit, click: requestQuit},
     ]));
   };
-  if (Tray && Menu) {
-    const trayIcon = isMac ? nativeImage.createFromPath(icon).resize({width: 18, height: 18}) : icon;
-    tray = new Tray(trayIcon);
-    tray.setToolTip('Clarify');
-    const command = method => { void bridge.call('workflow', method, []).catch(error => process.stderr.write(String(error) + '\n')); };
-    refreshTray();
-    tray.on('double-click', () => command('openSettings'));
-  }
+  refreshTray();
   for (const event of ['display-metrics-changed', 'display-removed', 'display-added']) screen.on?.(event, () => {
     clampPill();
     const win = windows.meeting;

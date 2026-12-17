@@ -1,5 +1,6 @@
 'use strict';
 const {test} = require('node:test');
+const {setImmediate: nextTurn} = require('node:timers/promises');
 const assert = require('node:assert/strict');
 const {PassThrough, Writable} = require('node:stream');
 const {EventEmitter, once} = require('node:events');
@@ -984,4 +985,58 @@ test('brief signaling failures keep an established computer peer, and lasting on
     t.mock.timers.reset();
     for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[name]; else globalThis[name] = value; }
   }
+});
+
+const event = win => ({sender: win.webContents, senderFrame: win.webContents.mainFrame});
+function installTestTray(e, profile) {
+  let menu;
+  e.app.getPath = () => profile;
+  e.Tray = class extends EventEmitter {
+    setToolTip() {}
+    setContextMenu(items) { menu = items; }
+    destroy() { menu = undefined; }
+  };
+  e.Menu = {buildFromTemplate: items => items};
+  e.nativeImage = {createFromPath: () => ({resize: () => ({})})};
+  return () => menu;
+}
+
+test('macOS meeting menu preference survives restart and keeps the pill and settings visible', async t => {
+  const profile = mkdtempSync(join(tmpdir(), 'clarify-menu-'));
+  t.after(() => rmSync(profile, {recursive: true, force: true}));
+  const launch = async () => {
+    const e = fakeElectron(), input = new PassThrough();
+    const menu = installTestTray(e, profile);
+    const {windows, bridge} = await startHost(e, input, new PassThrough(), null, 'darwin', null, null);
+    t.after(() => bridge.end());
+    for (const win of Object.values(windows)) e.handlers['clarify:renderer-ready'](event(win));
+    input.write('{"window":"settings-show"}\n');
+    return {
+      app: e.app, windows, menu, option: () => menu().find(item => item.type === 'checkbox'),
+      status: status => input.write(JSON.stringify({event: 'meetings', state: {active: status && {id:'m', status}}}) + '\n'),
+    };
+  };
+  const first = await launch();
+  first.status('recording');
+  assert.equal(first.option().checked, false);
+  assert.equal(first.app.activationPolicy, 'regular');
+  first.option().click({checked:true});
+  assert.ok(first.menu(), 'keep the tray alive until its click handler returns');
+  await nextTurn();
+  assert.equal(first.menu(), undefined);
+  assert.equal(first.app.activationPolicy, 'accessory');
+  assert.ok(first.windows.pill.isVisible() && first.windows.settings.isVisible());
+  const next = await launch();
+  assert.equal(next.option().checked, true);
+  for (const status of ['starting', 'recording', 'paused', 'recording', 'finalizing']) {
+    next.status(status);
+    await nextTurn();
+    assert.equal(next.menu(), undefined);
+    assert.equal(next.app.activationPolicy, 'accessory');
+  }
+  next.status(null);
+  assert.equal(next.app.activationPolicy, 'regular');
+  assert.ok(next.windows.pill.isVisible() && next.windows.settings.isVisible());
+  next.option().click({checked:false});
+  assert.equal((await launch()).option().checked, false);
 });
