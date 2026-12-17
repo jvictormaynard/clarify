@@ -11,8 +11,10 @@ struct FrequencyLexicon {
   // Diacritic-free form -> words with that form, most frequent first.
   let byBase: [String: [String]]
 
+  private let accentContext: [String: String]
+
   // `text` has one `word count` pair on each line, most frequent first.
-  init(language: String, text: String) {
+  init(language: String, text: String, context: String? = nil) {
     var priors: [String: Float] = [:]
     var groups: [String: [(String, Float)]] = [:]
     for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -23,9 +25,28 @@ struct FrequencyLexicon {
       priors[word] = prior
       groups[Self.plain(word), default: []].append((word, prior))
     }
+    // Build the index alongside the lists, off the keyboard's main thread.
+    var index: [String: String] = [:]
+    if language == "pt_BR", let context {
+      for row in context.split(separator: "\n") {
+        let fields = row.split(separator: "\t")
+        guard fields.count == 2 else { continue }
+        index[String(fields[0])] = String(fields[1])
+      }
+    }
+    accentContext = index
     self.language = language
     self.priors = priors
     byBase = groups.mapValues { $0.sorted { $0.1 > $1.1 }.map(\.0) }
+  }
+
+  func contextualVariant(_ word: String, after words: [String]) -> String? {
+    guard !accentContext.isEmpty, let last = words.last else { return nil }
+    let short = last + " " + word
+    if let previous = words.dropLast().last, let match = accentContext[previous + " " + short] {
+      return match
+    }
+    return accentContext[short]
   }
 
   static func plain(_ word: String) -> String {
@@ -52,7 +73,9 @@ enum FrequencyLists {
     for language in languages {
       guard let url = bundle.url(forResource: resourceName(for: language), withExtension: "txt"),
             let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-      lexicons.append(FrequencyLexicon(language: language, text: text))
+      let context = language == "pt_BR" ? bundle.url(forResource: "PortugueseContext", withExtension: "tsv")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } : nil
+      lexicons.append(FrequencyLexicon(language: language, text: text, context: context))
     }
     return lexicons
   }
@@ -136,6 +159,23 @@ struct LexiconRanker: CorrectionRanker {
     }
     let offered = best.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
       .filter { $0.value >= stay - settings.offerRange }.prefix(2)
+    // Context can promote an accent variant, never a different spelling.
+    // Leave capitals (including names), mixed case and explicit accents alone.
+    if word == typed, typedCharacters == plain,
+       let primary = lexicons.indices.first(where: { penalty[$0] == 0 }),
+       lexicons[primary].language == "pt_BR",
+       let variants = lexicons[primary].byBase[typed],
+       variants.contains(where: { $0 != typed }),
+       let accent = PortugueseAccent.preferred(for: typed, before: before, lexicons: lexicons) {
+      if accent == typed {
+        return CorrectionChoice(candidates: offered.map(\.key), automatic: false)
+      }
+      if variants.contains(accent) {
+        let alternative = offered.first { $0.key != accent }
+        return CorrectionChoice(candidates: [accent] + (alternative.map { [$0.key] } ?? []),
+                                automatic: true, contextualAccent: true)
+      }
+    }
     guard let top = offered.first else { return CorrectionChoice(candidates: [], automatic: false) }
     let capitalised = word.first?.isUppercase == true
     let candidates = offered.map { capitalised ? $0.key.prefix(1).uppercased() + $0.key.dropFirst() : $0.key }
@@ -198,4 +238,178 @@ struct LexiconRanker: CorrectionRanker {
       Set(centres.filter { hypot($0.value.0 - centre.0, $0.value.1 - centre.1) < 1.25 && $0.value != centre }.keys)
     }
   }()
+}
+
+// Only use cues to the left of the caret, within the current clause. A missing
+// cue leaves the normal frequency ranking and replacement thresholds in place.
+private enum PortugueseAccent {
+  private static let masculine: Set<String> = [
+    "o", "um", "do", "no", "ao", "pelo", "meu", "teu", "seu", "nosso", "este", "esse", "aquele",
+    "deste", "desse", "naquele", "neste", "nesse"
+  ]
+  private static let feminine: Set<String> = [
+    "a", "uma", "da", "na", "à", "pela", "minha", "tua", "sua", "nossa", "esta", "essa", "aquela",
+    "desta", "dessa", "naquela", "nesta", "nessa"
+  ]
+  private static let masculineNouns: [String: String] = [
+    "mes": "mês", "numero": "número", "ceu": "céu", "transito": "trânsito", "bebe": "bebê",
+    "sindico": "síndico", "irmao": "irmão", "pao": "pão", "onibus": "ônibus", "cafe": "café",
+    "ima": "ímã", "taxi": "táxi", "tunel": "túnel", "acai": "açaí"
+  ]
+  private static let feminineNouns: [String: String] = [
+    "mae": "mãe", "irma": "irmã", "musica": "música", "matricula": "matrícula",
+    "cerimonia": "cerimônia", "serie": "série", "saude": "saúde", "agua": "água", "analise": "análise"
+  ]
+
+  private static let ordinals = [
+    "decimo": "décimo", "decima": "décima", "setimo": "sétimo", "setima": "sétima",
+    "ultimo": "último", "ultima": "última", "proximo": "próximo", "proxima": "próxima"
+  ]
+
+  // Recognize a first-person subject or a coordinated past tense such as
+  // "almocei e saí". Do not infer the speaker from a bare "e".
+  private static func firstPerson(_ words: ArraySlice<String>) -> Bool {
+    if words.last == "eu" { return true }
+    guard words.last == "e" else { return false }
+    let tail = words.dropLast().suffix(3)
+    guard let last = tail.last else { return false }
+    let verb: String?
+    if tail.count == 3, ["a", "o", "uma", "um"].contains(tail.dropLast().last ?? "") {
+      verb = tail.first
+    } else if ["cedo", "tarde", "atrasado", "atrasada", "logo", "rápido"].contains(last) {
+      verb = tail.dropLast().last
+    } else {
+      verb = last
+    }
+    guard let verb else { return false }
+    return (verb.count >= 5 && verb.hasSuffix("ei")) ||
+      ["fui", "vi", "fiz", "vim", "pus", "dei", "perdi", "pedi", "comi", "abri"].contains(verb)
+  }
+
+  private static func singularSubject(_ subject: ArraySlice<String>, hasAdverb: Bool) -> Bool {
+    guard let head = subject.last else { return false }
+    let previous = subject.dropLast().last
+    let startsSubject = previous.map { ["que", "se", "mas", "e", "quando", "porque"].contains($0) } ?? true
+    if startsSubject && ["ele", "ela", "você", "vc", "isso", "isto", "tudo", "quem"].contains(head) {
+      return true
+    }
+    if subject.count == 2, let previous,
+       ["meu", "minha", "teu", "tua", "seu", "sua", "nosso", "nossa"].contains(previous) {
+      return true
+    }
+    // A definite subject with an adverb or a complement. A bare article
+    // and noun still leave "esta" ambiguous. Do not match an object at
+    // the end of a longer clause ("comprei o bilhete do trem esta ...").
+    if hasAdverb, subject.count == 3, let previous,
+       (subject.first == "o" && ["meu", "teu", "seu", "nosso"].contains(previous)) ||
+       (subject.first == "a" && ["minha", "tua", "sua", "nossa"].contains(previous)) {
+      return true
+    }
+    if hasAdverb && (previous == "a" || previous == "o") {
+      let lead = subject.dropLast(2)
+      return lead.isEmpty || lead.last == "que" || lead.last == "se" || lead.elementsEqual(["por", "acaso"])
+    }
+    guard subject.count == 4, subject.first == "a" || subject.first == "o",
+          previous == "da" || previous == "do" || previous == "de" else { return false }
+    // Exclude introductory phrases such as "a partir de hoje".
+    return !["partir", "pedido", "fim", "respeito", "caminho", "favor"].contains(subject[1])
+  }
+
+  // Require agreement across the whole short subject. A plural noun in
+  // a complement ("a mãe dos alunos") does not make the subject plural.
+  private static func pluralSubject(_ words: ArraySlice<String>) -> Bool {
+    guard let first = words.first else { return false }
+    if words.count == 1 { return ["eles", "elas", "vocês"].contains(first) }
+    return (2...3).contains(words.count) &&
+      ["os", "as", "meus", "minhas", "seus", "suas", "nossos", "nossas"].contains(first) &&
+      words.dropFirst().allSatisfy { $0.hasSuffix("s") }
+  }
+
+  // A noun phrase can resolve a verb/noun pair such as deposito/depósito.
+  // Only promote a strong internal accent, never a future ending or a cedilla alone.
+  private static func nounVariant(_ word: String, after words: [String], in pt: FrequencyLexicon) -> String? {
+    guard let last = words.last, word.count >= 4,
+          masculine.contains(last) || feminine.contains(last) || last == "de",
+          let variant = pt.byBase[word]?.first, variant != word,
+          let prior = pt.priors[variant], prior >= 3, prior >= (pt.priors[word] ?? 0) + 0.7,
+          variant.dropLast().contains(where: { "áéíóúâêôãõ".contains($0) }) else { return nil }
+    if (last == "a" || last == "o"), let previous = words.dropLast().last,
+       ["eu", "ele", "ela", "você", "quem", "que", "não"].contains(previous) { return nil }
+    return variant
+  }
+
+  static func preferred(for word: String, before: String, lexicons: [FrequencyLexicon]) -> String? {
+    let start = before.lastIndex { !$0.isLetter && $0 != " " }.map { before.index(after: $0) } ?? before.startIndex
+    let clause = before[start...]
+    let words = clause.lowercased().split(separator: " ").map(String.init)
+    guard let last = words.last else { return nil }
+    if let choice = grammaticalChoice(word, words: words, last: last, lexicons: lexicons) { return choice }
+    // A name can precede a demonstrative ("vi Tom esta manhã"). Do not
+    // infer a verb or a time expression from a frequent word pair alone.
+    if word == "esta" || word == "as" { return nil }
+    if word == "pais" {
+      guard masculine.contains(last),
+            !["os", "meus", "seus", "nossos"].contains(words.dropLast().last ?? "") else { return nil }
+    }
+    return lexicons.first { $0.language == "pt_BR" }?.contextualVariant(word, after: words)
+  }
+
+  private static func grammaticalChoice(_ word: String, words: [String], last: String,
+                                        lexicons: [FrequencyLexicon]) -> String? {
+    let subject = ["já", "ainda", "não", "sempre", "também"].contains(last)
+      ? words.dropLast() : words[...]
+    if (word.hasSuffix("ai") || word.hasSuffix("ui")), firstPerson(subject) {
+      return String(word.dropLast()) + "í"
+    }
+    switch word {
+    case "tem", "vem":
+      if pluralSubject(subject) { return word == "tem" ? "têm" : "vêm" }
+    case "poe":
+      if singularSubject(subject, hasAdverb: subject.count < words.count) { return "põe" }
+    case "pode":
+      if words.first == "ontem", singularSubject(subject.dropFirst(), hasAdverb: false) { return "pôde" }
+    case "esta":
+      return singularSubject(subject, hasAdverb: subject.count < words.count) ? "está" : nil
+    case "manha":
+      if ["muita", "tanta", "pura", "pouca", "faz", "fez", "fazendo"].contains(last) { return word }
+    case "avo", "vo":
+      if feminine.contains(last) { return word == "avo" ? "avó" : "vó" }
+      if masculine.contains(last) { return word == "avo" ? "avô" : "vô" }
+    case "ate", "la", "so":
+      // Short forms occur in other languages too. Require the previous word to be frequent
+      // in Portuguese and at least 100 times as frequent as in English.
+      guard last.count >= 3,
+            let pt = lexicons.first(where: { $0.language == "pt_BR" })?.priors[last],
+            pt >= 3 else { return nil }
+      let en = lexicons.first(where: { $0.language == "en" })?.priors[last] ?? 0
+      guard pt >= en + 2 else { return nil }
+      if word == "la" { return last.hasSuffix("r") ? "lá" : nil }
+      if word == "so" { return words.count >= 2 ? "só" : nil }
+      return "até"
+    case "facil", "dificil":
+      if ["é", "foi", "está", "ficou", "parece", "mais", "menos", "muito", "tão", "bem"].contains(last) {
+        return word == "facil" ? "fácil" : "difícil"
+      }
+    default:
+      if let ordinal = ordinals[word] {
+        let determiners = word.hasSuffix("a") ? feminine : masculine
+        return determiners.contains(last) ? ordinal : nil
+      }
+      // The caller verifies the accented variant against the Portuguese list.
+      if word.count > 3, word.hasSuffix("cao"), feminine.contains(last) ||
+          ["primeira", "segunda", "terceira", "última", "próxima", "outra"].contains(last) {
+        return String(word.dropLast(3)) + "ção"
+      }
+      if masculine.contains(last), let noun = masculineNouns[word] { return noun }
+      if feminine.contains(last), let noun = feminineNouns[word] { return noun }
+      if let pt = lexicons.first(where: { $0.language == "pt_BR" }) {
+        if let noun = nounVariant(word, after: words, in: pt) { return noun }
+        // A verb after a possessive subject may be rarer than its noun.
+        if word.hasSuffix("a"), pt.priors[word] != nil,
+           pt.byBase[word]?.first?.last == "a",
+           singularSubject(subject, hasAdverb: false) { return word }
+      }
+    }
+    return nil
+  }
 }

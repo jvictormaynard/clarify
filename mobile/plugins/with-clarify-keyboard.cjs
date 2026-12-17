@@ -5,7 +5,7 @@ const plist = require('@expo/plist');
 const targetName = 'ClarifyKeyboard';
 // Frequency lists for Portuguese and English corrections, with their notice.
 const frequencyResources = [['pt_br_50k.txt', 'FrequencyWords-pt_BR.txt'], ['en_50k.txt', 'FrequencyWords-en.txt'],
-  ['NOTICE.md', 'FrequencyWords.NOTICE.md'], ['LICENSE', 'FrequencyWords.LICENSE']];
+  ['PortugueseContext.tsv', 'PortugueseContext.tsv'], ['NOTICE.md', 'FrequencyWords.NOTICE.md'], ['LICENSE', 'FrequencyWords.LICENSE']];
 
 module.exports = function withClarifyKeyboard(config) {
   const bundle = config.ios.bundleIdentifier;

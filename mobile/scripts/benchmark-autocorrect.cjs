@@ -58,7 +58,7 @@ function main() {
 
   const build = path.join(out, 'build');
   fs.mkdirSync(build, { recursive: true });
-  const sources = ['native/keyboard/TypingAssistant.swift', 'modules/clarify-core/ios/TypingCorrection.swift',
+  const sources = ['benchmarks/autocorrect/BenchmarkField.swift', 'native/keyboard/TypingAssistant.swift', 'modules/clarify-core/ios/TypingCorrection.swift',
     'modules/clarify-core/ios/Localization.swift', 'modules/clarify-core/ios/LexiconRanker.swift'];
   for (const source of sources) fs.copyFileSync(path.join(root, source), path.join(build, path.basename(source)));
   fs.copyFileSync(path.join(root, 'benchmarks/autocorrect/Harness.swift'), path.join(build, 'main.swift'));
@@ -71,11 +71,15 @@ function main() {
   const devices = JSON.parse(run('xcrun', ['simctl', 'list', 'devices', 'available', '--json'])).devices;
   const runtimes = Object.entries(devices).filter(([runtime]) => !process.env.CLARIFY_IOS_RUNTIME
     || runtime.startsWith(`com.apple.CoreSimulator.SimRuntime.${process.env.CLARIFY_IOS_RUNTIME}`));
-  const device = runtimes.flatMap(([, list]) => list).find(entry => entry.name.startsWith('iPhone'));
+  const requested = process.env.CLARIFY_IOS_UDID;
+  const device = runtimes.flatMap(([, list]) => list).find(entry =>
+    entry.name.startsWith('iPhone') && (!requested || entry.udid === requested));
   if (!device) throw new Error('No matching iPhone simulator is available.');
   spawnSync('xcrun', ['simctl', 'boot', device.udid], { stdio: 'ignore' });
   run('xcrun', ['simctl', 'bootstatus', device.udid, '-b']);
   const listArgs = language.lists.flatMap(list => ['--list', `${list}=${path.join(root, 'third-party/FrequencyWords', LISTS[list])}`]);
+
+  listArgs.push('--context', path.join(root, 'third-party/FrequencyWords/PortugueseContext.tsv'));
 
   // NSArgumentDomain sets the process language without changing the simulator.
   const harness = (mode, input, output, config) => {

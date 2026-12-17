@@ -10,28 +10,6 @@ import UIKit
 // `typing` types whole messages key by key, as the keyboard calls the
 // assistant: insert, then suggestions for the bar.
 
-private final class BenchmarkField: NSObject, UITextDocumentProxy {
-  var documentIdentifier = UUID()
-  var before = ""
-  var documentContextBeforeInput: String? { before }
-  var documentContextAfterInput: String? { "" }
-  var documentInputMode: UITextInputMode? { nil }
-  var selectedText: String?
-  var hasText: Bool { !before.isEmpty }
-  var autocorrectionType: UITextAutocorrectionType = .yes
-  var spellCheckingType: UITextSpellCheckingType = .yes
-  var keyboardType: UIKeyboardType = .default
-  var keyboardAppearance: UIKeyboardAppearance = .default
-  var returnKeyType: UIReturnKeyType = .default
-  var enablesReturnKeyAutomatically = false
-  var isSecureTextEntry = false
-  var autocapitalizationType: UITextAutocapitalizationType = .sentences
-  func insertText(_ text: String) { before += text }
-  func deleteBackward() { if !before.isEmpty { before.removeLast() } }
-  func adjustTextPosition(byCharacterOffset offset: Int) {}
-  func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
-  func unmarkText() {}
-}
 
 private struct Item: Decodable {
   var id: String
@@ -100,10 +78,11 @@ var loadMilliseconds = 0.0
 if options["ranker"]?.first == "lexicon" {
   let start = DispatchTime.now().uptimeNanoseconds
   do {
+    let context = try options["context"]?.first.map { try String(contentsOfFile: $0, encoding: .utf8) }
     lexicons = try (options["list"] ?? []).map { entry -> FrequencyLexicon in
       let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
       guard parts.count == 2 else { fail("Invalid --list \(entry)") }
-      return FrequencyLexicon(language: parts[0], text: try String(contentsOfFile: parts[1], encoding: .utf8))
+      return FrequencyLexicon(language: parts[0], text: try String(contentsOfFile: parts[1], encoding: .utf8), context: context)
     }
     guard !lexicons.isEmpty else { fail("The lexicon ranker needs at least one --list.") }
     for pair in (options["settings"]?.first ?? "").split(separator: ",") {

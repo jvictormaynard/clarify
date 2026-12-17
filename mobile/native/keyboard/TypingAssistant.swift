@@ -164,8 +164,9 @@ final class TypingAssistant {
     guard !protectedWords.contains(word.lowercased()), !vocabularyWords.contains(word.lowercased()) else {
       return CorrectionChoice(candidates: [], automatic: false)
     }
-    if let ranked = ranker?.choose(word, before: String(context.before.dropLast(word.count).suffix(200))) {
-      return CorrectionChoice(candidates: Array(ranked.candidates.filter { $0 != word }.prefix(2)), automatic: ranked.automatic)
+    if var ranked = ranker?.choose(word, before: String(context.before.dropLast(word.count).suffix(200))) {
+      ranked.candidates = Array(ranked.candidates.filter { $0 != word }.prefix(2))
+      return ranked
     }
     return CorrectionChoice(candidates: guesses(word, context: context), automatic: true)
   }
@@ -219,7 +220,8 @@ final class TypingAssistant {
     if enabled(proxy), [" ", "\n", ".", ",", "!", "?", ";", ":"].contains(text),
        let context = context(proxy), let word = TypingCorrection.word(in: context),
        case let planned = choice(word, context: context), planned.automatic, let guess = planned.candidates.first,
-       let edit = correction.replacement(in: context, candidate: guess, separator: text, automatic: true) {
+       let edit = correction.replacement(in: context, candidate: guess, separator: text,
+                                         automatic: true, contextualAccent: planned.contextualAccent) {
       expected?.before = String(context.before.dropLast(edit.deleteCount)) + edit.text
       apply(edit, to: proxy)
     } else { proxy.insertText(text) }
