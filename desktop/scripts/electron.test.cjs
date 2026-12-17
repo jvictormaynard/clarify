@@ -1,5 +1,6 @@
 'use strict';
 const {test} = require('node:test');
+const {setImmediate: nextTurn} = require('node:timers/promises');
 const assert = require('node:assert/strict');
 const {PassThrough, Writable} = require('node:stream');
 const {EventEmitter, once} = require('node:events');
@@ -1132,7 +1133,7 @@ test('macOS meeting menu preference survives restart and retains access to hidde
   assert.equal(first.app.activationPolicy, 'regular');
   first.option().click({checked:true});
   assert.ok(first.menu(), 'keep the tray alive until its click handler returns');
-  await new Promise(resolve => setImmediate(resolve));
+  await nextTurn();
   assert.equal(first.menu(), undefined);
   assert.equal(first.app.activationPolicy, 'accessory');
   assert.ok(first.windows.pill.isVisible() && first.windows.settings.isVisible());
@@ -1140,7 +1141,7 @@ test('macOS meeting menu preference survives restart and retains access to hidde
   assert.equal(next.option().checked, true);
   for (const status of ['starting', 'recording', 'paused', 'recording', 'finalizing']) {
     next.status(status);
-    await new Promise(resolve => setImmediate(resolve));
+    await nextTurn();
     assert.equal(next.menu(), undefined);
     assert.equal(next.app.activationPolicy, 'accessory');
   }
@@ -1150,7 +1151,7 @@ test('macOS meeting menu preference survives restart and retains access to hidde
   next.status('recording');
   assert.ok(next.menu().some(item => item.label === 'Stop meeting'));
   next.menu().find(item => item.label === 'Show Clarify windows').click();
-  await new Promise(resolve => setImmediate(resolve));
+  await nextTurn();
   assert.equal(next.menu(), undefined);
   next.status(null);
   next.option().click({checked:false});
