@@ -12,12 +12,14 @@ struct FrequencyLexicon {
   let byBase: [String: [String]]
 
   private let prefixes: [String: [String]]
+  let commonWords: [String]
   private let nextWords: [String: String]
   private let accentContext: [String: String]
 
   // `text` has one `word count` pair on each line, most frequent first.
   init(language: String, text: String, context: String? = nil, predictions: String? = nil) {
     var prefixes: [String: [String]] = [:]
+    var common: [String] = []
     var priors: [String: Float] = [:]
     var groups: [String: [(String, Float)]] = [:]
     for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -29,6 +31,11 @@ struct FrequencyLexicon {
       let base = Self.plain(word)
       // Keep every longer word in one frequency-ordered bucket. Only the
       // shortest prefixes need a separate list to avoid scanning thousands.
+      if base.count > 1 {
+        if common.count < 4 { common.append(word) }
+        let first = String(base.prefix(1))
+        if (prefixes[first]?.count ?? 0) < 3 { prefixes[first, default: []].append(word) }
+      }
       if base.count > 2 {
         let short = String(base.prefix(2))
         if (prefixes[short]?.count ?? 0) < 3 { prefixes[short, default: []].append(word) }
@@ -36,6 +43,7 @@ struct FrequencyLexicon {
       if base.count > 3 { prefixes[String(base.prefix(3)), default: []].append(word) }
       groups[base, default: []].append((word, prior))
     }
+    commonWords = common
     self.prefixes = prefixes
     var next: [String: String] = [:]
     for line in (predictions ?? "").split(separator: "\n") {
@@ -212,11 +220,16 @@ struct LexiconRanker: CorrectionRanker {
     for list in lexicons where results.isEmpty && list.language != lexicons[primary].language {
       results = list.predictions(after: words)
     }
+    // Fill sparse rows only inside a word sequence. Never carry hints
+    // across punctuation, a URL, a number or a line break.
+    for word in lexicons[primary].commonWords where results.count < 3 && word != words.last && !results.contains(word) {
+      results.append(word)
+    }
     return Array(results.prefix(3))
   }
 
   func completions(_ word: String, before: String, learned: [String] = []) -> [String] {
-    guard (2...40).contains(word.count), word.dropFirst().allSatisfy(\.isLowercase),
+    guard (1...40).contains(word.count), word.dropFirst().allSatisfy(\.isLowercase),
           let primary = penalties(before: before).firstIndex(of: 0) else { return [] }
     let list = lexicons[primary]
     let preferred = learned + list.predictions(after: Self.recentWords(before))
