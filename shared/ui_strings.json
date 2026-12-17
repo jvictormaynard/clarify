@@ -8114,6 +8114,41 @@
     "en": "Autocorrect",
     "es": "Autocorrección"
   },
+  "Dados de aprendizado apagados.": {
+    "pt": "Dados de aprendizado apagados.",
+    "en": "Learning data cleared.",
+    "es": "Datos de aprendizaje eliminados."
+  },
+  "Apagar dados de aprendizado?": {
+    "pt": "Apagar dados de aprendizado?",
+    "en": "Clear learning data?",
+    "es": "¿Eliminar datos de aprendizaje?"
+  },
+  "O teclado voltará a aprender a partir de agora.": {
+    "pt": "O teclado voltará a aprender a partir de agora.",
+    "en": "The keyboard will start learning again.",
+    "es": "El teclado volverá a aprender desde ahora."
+  },
+  "Ao desativar, você apaga as contagens deste iPhone.": {
+    "pt": "Ao desativar, você apaga as contagens deste iPhone.",
+    "en": "Turning this off clears the counts on this iPhone.",
+    "es": "Al desactivar esta opción, se borran los recuentos de este iPhone."
+  },
+  "Personalizar sugestões": {
+    "pt": "Personalizar sugestões",
+    "en": "Personalize suggestions",
+    "es": "Personalizar sugerencias"
+  },
+  "Com a correção ativa, o teclado conta palavras e pares frequentes apenas neste iPhone. Desativar apaga as contagens.": {
+    "pt": "Com a correção ativa, o teclado conta palavras e pares frequentes apenas neste iPhone. Desativar apaga as contagens.",
+    "en": "When autocorrect is on, the keyboard counts frequent words and word pairs only on this iPhone. Turning personalization off clears the counts.",
+    "es": "Con la autocorrección activa, el teclado cuenta palabras y pares frecuentes solo en este iPhone. Al desactivar la personalización se borran los recuentos."
+  },
+  "Apagar dados de aprendizado": {
+    "pt": "Apagar dados de aprendizado",
+    "en": "Clear learning data",
+    "es": "Eliminar datos de aprendizaje"
+  },
   "Mostra sugestões e corrige palavras ao digitar no teclado Clarify.": {
     "pt": "Mostra sugestões e corrige palavras ao digitar no teclado Clarify.",
     "en": "Shows suggestions and corrects words when typing with the Clarify keyboard.",

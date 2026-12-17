@@ -2016,6 +2016,153 @@ final class KeyboardUITests: XCTestCase {
     }
   }
 
+  func testSpaceAfterAPauseRestartsPredictionsUntilIdle() {
+    var bar = TypingBarMode()
+    bar.key(" ", at: 4)
+    bar.refresh(at: 4, options: false, undo: false, emptyField: false, selection: false)
+    XCTAssertTrue(bar.active)
+    bar.refresh(at: 4 + TypingBarMode.idle, options: false, undo: false, emptyField: false, selection: false)
+    XCTAssertFalse(bar.active)
+  }
+
+  func testNextWordTapsRespectUndoCursorAndPunctuation() async throws {
+    try await MainActor.run {
+      let assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR",
+        text: "você 9000000\nestá 90000\nvai 12000\nsabe 9000\nnão 15000",
+        predictions: "você\tnão vai sabe\ncomo você\testá vai\n")])
+      let field = Field()
+      field.before = "Como voce"
+      assistant.insert(" ", into: field)
+      let items = assistant.suggestions(field)
+      XCTAssertEqual(items.map(\.value), ["voce", "está", "vai"])
+      XCTAssertTrue(try XCTUnwrap(items.first).undo)
+      let next = try XCTUnwrap(items.first { $0.prediction })
+      field.before = "Outra "
+      assistant.choose(next, in: field)
+      XCTAssertEqual(field.before, "Outra ")
+      field.before = "Como você "
+      assistant.choose(next, in: field)
+      XCTAssertEqual(field.before, "Como você está ")
+      assistant.insert("?", into: field)
+      XCTAssertEqual(field.before, "Como você está?")
+      for prefix in ["Como você. ", "Como você\n", "www.você ", "teste@você "] {
+        field.before = prefix
+        XCTAssertTrue(assistant.suggestions(field).isEmpty)
+      }
+    }
+  }
+
+  func testLearningRequiresRepeatedTypedWordsInAnEligibleField() async {
+    await MainActor.run {
+      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR",
+        text: "bom 70000\ndia 60000\ntrabalho 50000\ntrato 90000\ntraje 80000",
+        predictions: "bom\tdia")])
+      var saved: [String: Int] = [:]
+      @MainActor func typePhrase() {
+        field.before = ""
+        for letter in "bom trabalho " { assistant.insert(String(letter), into: field) }
+      }
+      typePhrase()
+      assistant.configureLearning { saved = $0 }
+      field.before = "bom trabalho"
+      assistant.insert(" ", into: field)
+      XCTAssertTrue(saved.isEmpty)
+      field.isSecureTextEntry = true
+      typePhrase()
+      field.isSecureTextEntry = false
+      field.keyboardType = .emailAddress
+      typePhrase()
+      field.keyboardType = .default
+      XCTAssertTrue(saved.isEmpty)
+      typePhrase()
+      field.before = "bom "
+      XCTAssertEqual(assistant.suggestions(field).first?.value, "dia")
+      typePhrase()
+      XCTAssertEqual(saved["bom trabalho"], 2)
+      field.before = "bom "
+      XCTAssertEqual(assistant.suggestions(field).first?.value, "trabalho")
+      field.before = "tra"
+      XCTAssertTrue(assistant.suggestions(field).contains { $0.value == "trabalho" })
+      assistant.configureLearning()
+      field.before = "bom "
+      XCTAssertEqual(assistant.suggestions(field).first?.value, "dia")
+    }
+  }
+
+  func testEnglishDoubleKeyCorrectionAndUndoOnSpace() async throws {
+    try await MainActor.run {
+      let spelling = FixedSpelling(guesses: ["wamma": [], "wama": []])
+      let list = FrequencyLexicon(language: "en", text: "i 27000000\nwanna 243109\namma 339\nama 30000\ndo 4419883")
+      for typed in ["wamma", "wama"] {
+        let field = Field(), assistant = TypingAssistant(spelling: spelling)
+        assistant.useLexicons([list])
+        for key in "I " + typed { assistant.insert(String(key), into: field) }
+        XCTAssertEqual(field.before, "I " + typed)
+        XCTAssertTrue(assistant.suggestions(field).contains { $0.value == "wanna" })
+        assistant.insert(" ", into: field)
+        XCTAssertEqual(field.before, "I wanna ")
+        let undo = try XCTUnwrap(assistant.suggestions(field).first { $0.undo })
+        assistant.choose(undo, in: field)
+        XCTAssertEqual(field.before, "I " + typed + " ")
+        assistant.delete(in: field)
+        assistant.insert(" ", into: field)
+        XCTAssertEqual(field.before, "I " + typed + " ")
+        assistant.reset()
+        field.before = ""
+        for key in "I " + typed + " do" { assistant.insert(String(key), into: field) }
+        XCTAssertEqual(field.before, "I wanna do")
+      }
+    }
+  }
+
+  func testSuggestionPositionsFollowTheTypedWord() async throws {
+    try await MainActor.run {
+      let assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR",
+        text: "corri 4246\ncorrida 25301\ncorrigindo 513\nvocê 7800000\nvoce 12")])
+      let field = Field()
+      field.before = "Eu corri"
+      let valid = assistant.suggestions(field)
+      XCTAssertEqual(valid.map(\.title), ["corrida", "corri", "corrigindo"])
+      assistant.choose(try XCTUnwrap(valid.first), in: field)
+      XCTAssertEqual(field.before, "Eu corrida ")
+      field.before = "Eu corri"
+      assistant.choose(try XCTUnwrap(valid.dropFirst().first), in: field)
+      XCTAssertEqual(field.before, "Eu corri ")
+      field.before = "Eu corrig"
+      let prefix = assistant.suggestions(field)
+      XCTAssertEqual(prefix.first?.title, "“corrig”")
+      XCTAssertTrue(prefix.dropFirst().contains { $0.value == "corrigindo" })
+      field.before = "Como voce"
+      XCTAssertEqual(assistant.suggestions(field).prefix(2).map(\.title), ["“voce”", "você"])
+      for word in ["x", "xkzpto"] {
+        field.before = word
+        let single = assistant.suggestions(field)
+        XCTAssertEqual(single.map(\.title), ["“\(word)”"])
+        assistant.choose(try XCTUnwrap(single.first), in: field)
+        XCTAssertEqual(field.before, word + " ")
+      }
+    }
+  }
+
+  func testLongCompletionIsAvailableWithoutReplacingThePrefix() async throws {
+    try await MainActor.run {
+      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "responsabilidade 100\nreunião 45000\npreço 60000\npreciso 50000"),
+                             FrequencyLexicon(language: "en", text: "run 5000000")])
+      field.before = "reun"
+      XCTAssertEqual(assistant.suggestions(field).dropFirst().first?.value, "reunião")
+      field.before = "prec"
+      XCTAssertEqual(assistant.suggestions(field).dropFirst().first?.value, "preciso")
+      field.before = "Minha responsabil"
+      let item = try XCTUnwrap(assistant.suggestions(field).first { $0.value == "responsabilidade" })
+      assistant.choose(item, in: field)
+      XCTAssertEqual(field.before, "Minha responsabilidade ")
+    }
+  }
+
   func testCompletionOnlyOnTap() async throws {
     try await MainActor.run {
       let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))

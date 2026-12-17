@@ -76,6 +76,53 @@ final class LexiconRankerTests: XCTestCase {
     XCTAssertEqual(ranker.choose("Avo", before: "Meu ")?.automatic, false)
   }
 
+  func testEnglishDoubleTapOnlyChangesAnUnknownPairOfAdjacentKeys() {
+    let en = FrequencyLexicon(language: "en", text: "wanna 240000\nletter 100000\nfeel 90000\nfeet 50000")
+    let ranker = LexiconRanker(lexicons: [en])
+    for (typed, expected) in [("wamma", "wanna"), ("lerrer", "letter"), ("fwwl", "feel")] {
+      let choice = ranker.choose(typed, before: "I ")
+      XCTAssertEqual(choice?.candidates.first, expected)
+      XCTAssertEqual(choice?.automatic, true)
+      XCTAssertTrue(TypingCorrection.canAutomaticallyReplace(typed, with: expected))
+    }
+    XCTAssertFalse(TypingCorrection.canAutomaticallyReplace("wassa", with: "wanna"))
+    XCTAssertFalse(TypingCorrection.canAutomaticallyReplace("wamsa", with: "wanna"))
+    XCTAssertFalse(TypingCorrection.canAutomaticallyReplace("WAMMA", with: "wanna"))
+    XCTAssertEqual(ranker.choose("Wamma", before: "Call ")?.automatic, false)
+    let protected = LexiconRanker(lexicons: [en], validate: { $0 == "wamma" })
+    XCTAssertEqual(protected.choose("wamma", before: "I ")?.automatic, false)
+  }
+
+  func testOneMissedTapNeedsAnInformalContextAndAnAdjacentKey() {
+    let en = FrequencyLexicon(language: "en", text: "wanna 240000\nama 30000")
+    let ranker = LexiconRanker(lexicons: [en])
+    let choice = ranker.choose("wama", before: "I ")
+    XCTAssertEqual(choice?.candidates.first, "wanna")
+    XCTAssertEqual(choice?.automatic, true)
+    XCTAssertFalse(ranker.choose("wama", before: "About ")?.candidates.contains("wanna") == true)
+    XCTAssertFalse(ranker.choose("wasa", before: "I ")?.candidates.contains("wanna") == true)
+    XCTAssertFalse(TypingCorrection.canAutomaticallyReplace("wama", with: "wanna"))
+  }
+
+  func testEnglishContextBreaksTiesWithoutChangingKnownWords() {
+    let en = FrequencyLexicon(language: "en", text: "send 50000\nsand 60000\nwant 5000\nhand 5000\nyou 200000",
+                              predictions: "please\tyou want hand send\n")
+    let ranker = LexiconRanker(lexicons: [en])
+    XCTAssertEqual(ranker.choose("snd", before: "Please ")?.candidates.first, "send")
+    XCTAssertEqual(ranker.choose("snd", before: "Please. ")?.candidates.first, "sand")
+    XCTAssertEqual(ranker.choose("sand", before: "Please ")?.automatic, false)
+    XCTAssertEqual(ranker.predictions(before: "Please "), ["you", "want", "hand"])
+  }
+
+  func testInformalEnglishWorksWithPortugueseFirst() {
+    let en = FrequencyLexicon(language: "en", text: "i 27000000\njust 3300000\nwanna 243109\namma 339\nmamma 3112\nlemme 1288\ngonna 900000")
+    let ranker = LexiconRanker(lexicons: [portuguese, en])
+    XCTAssertEqual(ranker.choose("wamma", before: "I ")?.candidates.first, "wanna")
+    XCTAssertEqual(ranker.choose("wamma", before: "I ")?.automatic, true)
+    XCTAssertEqual(ranker.choose("lemne", before: "Just ")?.automatic, true)
+    XCTAssertEqual(ranker.choose("gonna", before: "We are ")?.automatic, false)
+  }
+
   func testEnglishAteIsNotAPortuguesePreposition() {
     let pt = FrequencyLexicon(language: "pt_BR", text: "até 620000\nate 1900\nesperar 100000\nfunciona 25000\nshe 5000")
     let en = FrequencyLexicon(language: "en", text: "ate 24000\nwe 6000000\nboth 100000\nshe 5000000")
@@ -226,6 +273,18 @@ final class LexiconRankerTests: XCTestCase {
     for context in ["algumas. ", "algumas\n", "alguma ", "alguns ", "algumas de "] {
       XCTAssertNotEqual(model.choose("coisa", before: context)?.automatic, true, context)
     }
+  }
+
+  func testCompletionUsesLongAndRarePrefixesAndContext() throws {
+    let filler = (1...3001).map { String(repeating: "a", count: $0 % 12 + 1) + String(UnicodeScalar(0x4E00 + $0)!) + " 100" }
+    let text = (filler + ["amanhã 95", "reunião 90", "reunir 80", "responsabilidade 3"]).joined(separator: "\n")
+    let files = try bundle(["FrequencyWords-pt_BR.txt": text, "FrequencyWords-en.txt": "time 100",
+                            "NextWords-pt.tsv": "vamos\treunir\n"])
+    let model = LexiconRanker(lexicons: try XCTUnwrap(FrequencyLists.load(for: "pt", bundle: files)))
+    XCTAssertEqual(model.completions("responsabil", before: "").first, "responsabilidade")
+    XCTAssertEqual(model.completions("reunia", before: "").first, "reunião")
+    XCTAssertEqual(model.completions("Reun", before: "vamos ").first, "Reunir")
+    XCTAssertEqual(model.completions("aman", before: "").first, "amanhã")
   }
 
   func testValidatorKeepsAnUnlistedSystemWord() {

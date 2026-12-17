@@ -224,6 +224,49 @@ struct SharedState {
   func setKeyboardAutocorrectEnabled(_ enabled: Bool) throws {
     try write(enabled, to: "keyboard-autocorrect.json")
   }
+  // The token changes on every reset. Queued keyboard writes from an older
+  // session cannot repopulate the cache after a clear or opt-out.
+  private var learningPreference: URL { root.appendingPathComponent("keyboard-learning.json") }
+  private var learningCache: URL { root.appendingPathComponent("Library/Caches/keyboard-counts.json") }
+  func learningToken() -> UUID? { read("keyboard-learning.json", as: UUID.self) }
+
+  private func coordinateLearning(_ operation: () throws -> Void) throws {
+    var failure: Error?, coordinationError: NSError?
+    NSFileCoordinator().coordinate(writingItemAt: learningPreference, options: .forMerging, error: &coordinationError) { _ in
+      do { try operation() } catch { failure = error }
+    }
+    if let coordinationError { throw coordinationError }
+    if let failure { throw failure }
+  }
+
+  func resetLearning(enabled: Bool) throws {
+    try coordinateLearning {
+      let files = FileManager.default
+      if files.fileExists(atPath: learningCache.path) { try files.removeItem(at: learningCache) }
+      if enabled { try write(UUID(), to: learningPreference.lastPathComponent) }
+      else if files.fileExists(atPath: learningPreference.path) { try files.removeItem(at: learningPreference) }
+    }
+  }
+
+  func learnedCounts(for token: UUID) -> [String: Int] {
+    guard token == learningToken(), let data = try? Data(contentsOf: learningCache), data.count <= 131072,
+          let counts = try? JSONDecoder().decode([String: Int].self, from: data), counts.count <= 384,
+          counts.allSatisfy({ (1...255).contains($0.value) && $0.key.count <= 65 }), token == learningToken()
+    else { return [:] }
+    return counts
+  }
+
+  func saveLearnedCounts(_ counts: [String: Int], for token: UUID) throws {
+    try coordinateLearning {
+      guard token == learningToken(), counts.count <= 384 else { return }
+      try FileManager.default.createDirectory(at: learningCache.deletingLastPathComponent(), withIntermediateDirectories: true)
+      var options: Data.WritingOptions = .atomic
+      #if os(iOS) && !targetEnvironment(simulator)
+      options.insert(.completeFileProtection)
+      #endif
+      try JSONEncoder().encode(counts).write(to: learningCache, options: options)
+    }
+  }
   func outputPreferences() -> OutputPreferences {
     guard let data = try? Data(contentsOf: root.appendingPathComponent("output-preferences.json")), data.count <= 512,
       let value = try? JSONDecoder().decode(OutputPreferences.self, from: data) else { return OutputPreferences() }

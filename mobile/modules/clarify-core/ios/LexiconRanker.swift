@@ -11,11 +11,12 @@ struct FrequencyLexicon {
   // Diacritic-free form -> words with that form, most frequent first.
   let byBase: [String: [String]]
 
-  let completions: [String: [String]]
+  private let prefixes: [String: [String]]
+  private let nextWords: [String: String]
   private let accentContext: [String: String]
 
   // `text` has one `word count` pair on each line, most frequent first.
-  init(language: String, text: String, context: String? = nil) {
+  init(language: String, text: String, context: String? = nil, predictions: String? = nil) {
     var prefixes: [String: [String]] = [:]
     var priors: [String: Float] = [:]
     var groups: [String: [(String, Float)]] = [:]
@@ -25,15 +26,23 @@ struct FrequencyLexicon {
       guard !word.isEmpty, word.allSatisfy(\.isLetter), priors[word] == nil else { continue }
       let prior = log10(max(frequency, 1))
       priors[word] = prior
-      // Bound the extra index to frequent words, in frequency order.
-      if priors.count <= 3000, word.count > 2 {
-        for length in 2...min(6, word.count - 1) {
-          let prefix = String(word.prefix(length))
-          if (prefixes[prefix]?.count ?? 0) < 2 { prefixes[prefix, default: []].append(word) }
-        }
+      let base = Self.plain(word)
+      // Keep every longer word in one frequency-ordered bucket. Only the
+      // shortest prefixes need a separate list to avoid scanning thousands.
+      if base.count > 2 {
+        let short = String(base.prefix(2))
+        if (prefixes[short]?.count ?? 0) < 3 { prefixes[short, default: []].append(word) }
       }
-      groups[Self.plain(word), default: []].append((word, prior))
+      if base.count > 3 { prefixes[String(base.prefix(3)), default: []].append(word) }
+      groups[base, default: []].append((word, prior))
     }
+    self.prefixes = prefixes
+    var next: [String: String] = [:]
+    for line in (predictions ?? "").split(separator: "\n") {
+      let fields = line.split(separator: "\t")
+      if fields.count == 2 { next[String(fields[0])] = String(fields[1]) }
+    }
+    nextWords = next
     // Build the index alongside the lists, off the keyboard's main thread.
     var index: [String: String] = [:]
     if language == "pt_BR", let context {
@@ -43,11 +52,60 @@ struct FrequencyLexicon {
         index[String(fields[0])] = String(fields[1])
       }
     }
-    completions = prefixes
     accentContext = index
     self.language = language
     self.priors = priors
     byBase = groups.mapValues { $0.sorted { $0.1 > $1.1 }.map(\.0) }
+  }
+
+  func predictions(after words: [String]) -> [String] {
+    guard let last = words.last else { return [] }
+    var result: [String] = []
+    for key in [words.joined(separator: " "), last] {
+      guard let options = nextWords[key] else { continue }
+      for token in options.split(separator: " ", maxSplits: 3).prefix(3) {
+        let word = String(token)
+        if priors[word] != nil, !result.contains(word) { result.append(word) }
+        if result.count == 3 { return result }
+      }
+    }
+    return result
+  }
+
+  // Spelling can use the longer tail of the same conditional frequency
+  // table. Prediction still exposes at most the first three continuations.
+  func spellingHints(after words: [String]) -> [Substring: Float] {
+    guard let last = words.last else { return [:] }
+    var hints: [Substring: Float] = [:]
+    if let row = nextWords[last] {
+      for token in row.split(separator: " ") { hints[token] = 2 }
+    }
+    if words.count == 2, let row = nextWords[words.joined(separator: " ")] {
+      for token in row.split(separator: " ") { hints[token] = 2.5 }
+    }
+    return hints
+  }
+
+  func matching(_ prefix: String, preferred: [String]) -> [String] {
+    let base = Self.plain(prefix)
+    var result: [String] = []
+    let candidates = prefixes[String(base.prefix(3))] ?? []
+    // Exact spelling has priority. A partially typed "prec" should offer
+    // "preciso" before folded matches such as "preço".
+    for options in [preferred, candidates] {
+      for word in options where word.hasPrefix(prefix) && word != prefix && !result.contains(word) {
+        result.append(word)
+        if result.count == 2 { return result }
+      }
+    }
+    if prefix == base {
+      for word in candidates where !word.allSatisfy(\.isASCII) && word.count > prefix.count &&
+        !result.contains(word) && Self.plain(word).hasPrefix(base) {
+        result.append(word)
+        if result.count == 2 { return result }
+      }
+    }
+    return result
   }
 
   func contextualVariant(_ word: String, after words: [String]) -> String? {
@@ -85,7 +143,10 @@ enum FrequencyLists {
             let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
       let context = language == "pt_BR" ? bundle.url(forResource: "PortugueseContext", withExtension: "tsv")
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } : nil
-      lexicons.append(FrequencyLexicon(language: language, text: text, context: context))
+      let name = language == "pt_BR" ? "NextWords-pt" : "NextWords-en"
+      let predictions = bundle.url(forResource: name, withExtension: "tsv")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+      lexicons.append(FrequencyLexicon(language: language, text: text, context: context, predictions: predictions))
     }
     return lexicons
   }
@@ -116,25 +177,54 @@ struct LexiconRanker: CorrectionRanker {
   var settings = LexiconRankerSettings()
   var validate: ((String) -> Bool)?
 
+  private func languageIndex(for word: String) -> Int? {
+    let priors = lexicons.map { $0.priors[word] ?? 0 }
+    guard let best = priors.indices.max(by: { priors[$0] < priors[$1] }),
+          priors[best] > 0,
+          priors.indices.allSatisfy({ $0 == best || priors[best] > priors[$0] + 0.5 }) else { return nil }
+    return best
+  }
+
   // The recent words choose the primary list. With no clear evidence the
   // first list stays primary.
   private func penalties(before: String) -> [Float] {
     var votes = Array(repeating: 0, count: lexicons.count)
     let words = before.split(whereSeparator: { !$0.isLetter }).suffix(6).map { $0.lowercased() }
     for word in words where word.count > 1 {
-      let priors = lexicons.map { $0.priors[word] ?? 0 }
-      if let best = priors.indices.max(by: { priors[$0] < priors[$1] }),
-         priors.indices.allSatisfy({ $0 == best || priors[best] > priors[$0] + 0.5 }) { votes[best] += 1 }
+      if let best = languageIndex(for: word) { votes[best] += 1 }
     }
     let leader = votes.indices.max(by: { votes[$0] < votes[$1] }) ?? 0
     let primary = votes[leader] >= 2 && votes[leader] > votes[0] ? leader : 0
     return lexicons.indices.map { $0 == primary ? 0 : settings.secondaryLanguage }
   }
 
-  func completions(_ word: String, before: String) -> [String] {
-    guard (2...6).contains(word.count), word.dropFirst().allSatisfy(\.isLowercase),
-          let primary = penalties(before: before).firstIndex(of: 0),
-          let matches = lexicons[primary].completions[word.lowercased()] else { return [] }
+  static func recentWords(_ before: String) -> [String] {
+    guard before.last == " " else { return [] }
+    let tokens = before.suffix(120).split(separator: " ").suffix(2)
+    return tokens.reversed().prefix { $0.allSatisfy(\.isLetter) }.reversed().map { $0.lowercased() }
+  }
+
+  func predictions(before: String, learned: [String] = []) -> [String] {
+    let words = Self.recentWords(before)
+    guard !words.isEmpty, let primary = penalties(before: before).firstIndex(of: 0) else { return [] }
+    var results = learned
+    for value in lexicons[primary].predictions(after: words) where !results.contains(value) { results.append(value) }
+    for list in lexicons where results.isEmpty && list.language != lexicons[primary].language {
+      results = list.predictions(after: words)
+    }
+    return Array(results.prefix(3))
+  }
+
+  func completions(_ word: String, before: String, learned: [String] = []) -> [String] {
+    guard (2...40).contains(word.count), word.dropFirst().allSatisfy(\.isLowercase),
+          let primary = penalties(before: before).firstIndex(of: 0) else { return [] }
+    let list = lexicons[primary]
+    let preferred = learned + list.predictions(after: Self.recentWords(before))
+    let prefix = word.lowercased()
+    var matches = list.matching(prefix, preferred: preferred)
+    for alternate in lexicons where matches.isEmpty && alternate.language != list.language {
+      matches = alternate.matching(prefix, preferred: [])
+    }
     return word.first?.isUppercase == true ? matches.map { $0.prefix(1).uppercased() + $0.dropFirst() } : matches
   }
 
@@ -166,7 +256,8 @@ struct LexiconRanker: CorrectionRanker {
       if let prior = lexicon.priors[typed] { stay = max(stay, prior - penalty[index]) }
     }
     let listed = stay > -.infinity
-    if !listed { stay = validate?(word) == true ? settings.validFloor : settings.unknownFloor }
+    let accepted = !listed && validate?(word) == true
+    if !listed { stay = accepted ? settings.validFloor : settings.unknownFloor }
 
     // Every edit of the plain form reaches accent variants through byBase.
     let plain = Array(FrequencyLexicon.plain(typed))
@@ -191,6 +282,12 @@ struct LexiconRanker: CorrectionRanker {
           best[candidate] = max(best[candidate] ?? -.infinity, prior - penalty[index] - channel)
         }
       }
+    }
+    var missedTap: String?
+    if !listed, !accepted, typedCharacters.count >= 3, typedCharacters == plain,
+       let index = lexicons.firstIndex(where: { $0.language == "en" }) {
+      missedTap = rankEnglish(typedCharacters, before: before, list: lexicons[index],
+                              primary: penalty[index] == 0, scores: &best, costs: &costs)
     }
     if word == typed, let primary = penalty.firstIndex(of: 0), lexicons[primary].language == "pt_BR" {
       let pt = lexicons[primary].priors
@@ -236,7 +333,70 @@ struct LexiconRanker: CorrectionRanker {
     let required = settings.margin + (typedCharacters.count <= 3 ? settings.shortMargin : 0)
     // An unlisted capitalised word inside a sentence is probably a name.
     let automatic = top.value - stay >= required && !(capitalised && !sentenceStart && !listed)
-    return CorrectionChoice(candidates: candidates, automatic: automatic)
+    return CorrectionChoice(candidates: candidates, automatic: automatic, missedTap: top.key == missedTap)
+  }
+
+  // Spoken contractions are rare in the sentence corpus. Use grammatical
+  // cues only to rank nearby spellings, never to rewrite a known word.
+  private static let informalCues: [String: Set<String>] = [
+    "wanna": ["i", "you", "we", "they", "really", "just", "still"],
+    "gotta": ["i", "you", "we", "they", "really", "just", "still"],
+    "gonna": ["am", "is", "are", "was", "were", "never", "not"],
+    "kinda": ["is", "was", "feel", "feels", "look", "looks", "sounds"],
+    "sorta": ["is", "was", "feel", "feels", "look", "looks", "sounds"],
+    "lemme": ["hey", "just", "please", "now", "okay", "well"],
+    "dunno": ["i", "we", "they", "really", "just", "honestly"],
+    "outta": ["get", "got", "ran", "stay", "keep"]
+  ]
+
+  private func rankEnglish(_ typed: [Character], before: String, list: FrequencyLexicon,
+                           primary: Bool, scores: inout [String: Float], costs: inout [String: Float]) -> String? {
+    let words = Self.recentWords(before)
+    let last = words.last ?? ""
+    // A single strong cue, including “I”, can start an English message
+    // before the keyboard has enough evidence to switch its primary list.
+    guard primary || languageIndex(for: last).map({ lexicons[$0].language == "en" }) == true else { return nil }
+    // Two taps on the same adjacent key often represent one misplaced
+    // finger. Check only neighbours of that pair.
+    if typed.count >= 4 {
+      for i in 1..<typed.count where typed[i] == typed[i - 1] {
+        for key in Qwerty.neighbours[typed[i]] ?? [] {
+          var edit = typed
+          edit[i - 1] = key
+          edit[i] = key
+          let candidate = String(edit)
+          guard let prior = list.priors[candidate] else { continue }
+          let error = settings.neighbour + (i == 1 ? settings.firstLetter : 0)
+          costs[candidate] = error
+          scores[candidate] = prior - error
+        }
+      }
+    }
+    // If only one of the two misplaced taps reached the keyboard, require
+    // both a conversational cue and an exact match outside the pair.
+    var missedTap: String?
+    if typed.count == 4 {
+      for (candidate, cues) in Self.informalCues where cues.contains(last) {
+        guard let prior = list.priors[candidate], Qwerty.missedTap(typed, Array(candidate)) else { continue }
+        let error = settings.neighbour + settings.doubled
+        scores[candidate] = prior - error
+        costs[candidate] = error
+        missedTap = candidate
+      }
+    }
+    guard let top = scores.values.max() else { return nil }
+    // A likely continuation should not displace a much closer spelling.
+    let reference = scores.compactMap { $0.value == top ? costs[$0.key] : nil }.min() ?? 0
+    let hints = list.spellingHints(after: words)
+    for (candidate, score) in scores {
+      guard let prior = list.priors[candidate], let error = costs[candidate] else { continue }
+      if Self.informalCues[candidate]?.contains(last) == true {
+        scores[candidate] = max(score, prior - error) + 1.5
+      } else if let bonus = hints[candidate[...]] {
+        scores[candidate] = score + max(0, bonus - 2 * max(0, error - reference))
+      }
+    }
+    return missedTap
   }
 
   // Weighted Damerau-Levenshtein distance from the intended word to the typed word.
@@ -267,30 +427,18 @@ struct LexiconRanker: CorrectionRanker {
     if typed == intended { return 0 }
     let a = plain(typed), b = plain(intended)
     if a == b { return typed == a ? settings.accentDrop : (intended == b ? settings.accentAdded : settings.accentWrong) }
-    return (Self.neighbours[a]?.contains(b) == true ? settings.neighbour : settings.substitution) + (first ? settings.firstLetter : 0)
+    return (Qwerty.neighbours[a]?.contains(b) == true ? settings.neighbour : settings.substitution) + (first ? settings.firstLetter : 0)
   }
   private func insertCost(_ typed: [Character], _ i: Int) -> Float {
     let character = plain(typed[i])
     let around = [i > 0 ? plain(typed[i - 1]) : nil, i + 1 < typed.count ? plain(typed[i + 1]) : nil].compactMap { $0 }
-    return around.contains(character) || around.contains(where: { Self.neighbours[$0]?.contains(character) == true })
+    return around.contains(character) || around.contains(where: { Qwerty.neighbours[$0]?.contains(character) == true })
       ? settings.doubled : settings.insertion
   }
   private func deleteCost(_ intended: [Character], _ j: Int) -> Float {
     let doubled = (j > 0 && intended[j - 1] == intended[j]) || (j + 1 < intended.count && intended[j + 1] == intended[j])
     return doubled ? min(settings.doubled, settings.deletion) : settings.deletion
   }
-
-  // iOS QWERTY rows with their offsets, the same geometry as the benchmark generator.
-  static let neighbours: [Character: Set<Character>] = {
-    let rows: [(String, Double)] = [("qwertyuiop", 0), ("asdfghjkl", 0.5), ("zxcvbnm", 1.5)]
-    var centres: [Character: (Double, Double)] = [:]
-    for (row, (keys, offset)) in rows.enumerated() {
-      for (column, key) in keys.enumerated() { centres[key] = (Double(column) + offset, Double(row)) }
-    }
-    return centres.mapValues { centre in
-      Set(centres.filter { hypot($0.value.0 - centre.0, $0.value.1 - centre.1) < 1.25 && $0.value != centre }.keys)
-    }
-  }()
 }
 
 // Only use cues to the left of the caret, within the current clause. A missing

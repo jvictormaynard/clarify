@@ -72,7 +72,8 @@ bridge = File.join(root, 'native/keyboard/ClarifyKeyboard-Bridging-Header.h')
   source = name == 'SharedState.swift' ? shared_source : File.join(root, 'modules/clarify-core/ios', name)
   keyboard.source_build_phase.add_file_reference(project.main_group.new_file(source))
 end
-{ 'PortugueseContext.tsv' => 'PortugueseContext.tsv',
+{ 'NextWords-pt.tsv' => 'NextWords-pt.tsv', 'NextWords-en.tsv' => 'NextWords-en.tsv',
+  'PortugueseContext.tsv' => 'PortugueseContext.tsv',
   'pt_br_50k.txt' => 'FrequencyWords-pt_BR.txt', 'en_50k.txt' => 'FrequencyWords-en.txt' }.each do |source, name|
   copy = File.join(fixture, name); File.binwrite(copy, File.binread(File.join(root, 'third-party/FrequencyWords', source)))
   keyboard.resources_build_phase.add_file_reference(project.main_group.new_file(copy))

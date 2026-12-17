@@ -7,6 +7,23 @@ final class KeyboardVocabularyTests: XCTestCase {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     return (root, SharedState(root: root), try LocalLibrary(root: root.appendingPathComponent("app-only")))
   }
+  func testLearningRequiresConsentAndRejectsLateWrites() throws {
+    let (root, store, _) = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    XCTAssertNil(store.learningToken())
+    try store.resetLearning(enabled: true)
+    let token = try XCTUnwrap(store.learningToken())
+    try store.saveLearnedCounts(["bom dia": 3], for: token)
+    XCTAssertEqual(SharedState(root: root).learnedCounts(for: token), ["bom dia": 3])
+    try store.resetLearning(enabled: true)
+    let next = try XCTUnwrap(store.learningToken())
+    try store.saveLearnedCounts(["bom dia": 4], for: token)
+    XCTAssertTrue(store.learnedCounts(for: next).isEmpty)
+    try store.resetLearning(enabled: false)
+    try store.saveLearnedCounts(["bom dia": 5], for: next)
+    XCTAssertNil(store.learningToken())
+    XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Library/Caches/keyboard-counts.json").path))
+  }
   func testUpToFiveWordsWithinCharacterLimitAreOfferedAndUnicodeIsPreserved() {
     let invalid: [String?] = [nil, "", " \n ", "+ …", "one two three four five six", String(repeating: "a", count: 257)]
     for selection in invalid {

@@ -79,7 +79,9 @@ struct Probe: UIViewRepresentable {
           }
           let context = key == "pt_BR" ? try String(contentsOf: Bundle.main.bundleURL
             .appendingPathComponent("PortugueseContext.tsv"), encoding: .utf8) : nil
-          return FrequencyLexicon(language: key, text: try String(contentsOf: url, encoding: .utf8), context: context)
+          return FrequencyLexicon(language: key, text: try String(contentsOf: url, encoding: .utf8), context: context,
+            predictions: try String(contentsOf: Bundle.main.bundleURL
+              .appendingPathComponent(key == "pt_BR" ? "NextWords-pt.tsv" : "NextWords-en.tsv"), encoding: .utf8))
         })
         let proxy = BenchmarkField()
         proxy.before = prefix + word

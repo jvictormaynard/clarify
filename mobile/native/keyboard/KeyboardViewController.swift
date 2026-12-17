@@ -232,6 +232,8 @@ class KeyboardViewController: UIInputViewController {
   var keySizing: KeyboardKeySizing { .current }
   private lazy var keys = KeyGridView(frame: .zero, sizing: keySizing)
   private var requestedNumbersAndPunctuation = false
+  private var learningToken: UUID?
+  private static let learningQueue = DispatchQueue(label: "clarify.keyboard.learning", qos: .utility)
   private lazy var typing = TypingAssistant(autocorrectionEnabled: false, spelling: makeSpelling())
   // Tests replace the system dictionaries, which a fresh simulator may not have loaded.
   func makeSpelling() -> SpellingDictionary { SystemSpelling() }
@@ -564,6 +566,18 @@ class KeyboardViewController: UIInputViewController {
       updateSuggestions()
     }
     if autocorrect { loadFrequencyLists() }
+    let token = autocorrect ? store?.learningToken() : nil
+    if token != learningToken {
+      learningToken = token
+      if let token, let store {
+        typing.configureLearning(counts: store.learnedCounts(for: token)) { counts in
+          Self.learningQueue.async { try? store.saveLearnedCounts(counts, for: token) }
+        }
+      } else {
+        typing.configureLearning()
+      }
+      updateSuggestions()
+    }
     let previousContext = state.processingContext
     state = store?.snapshot() ?? DictationSnapshot()
     if previousContext != state.processingContext {
@@ -839,8 +853,8 @@ class KeyboardViewController: UIInputViewController {
       typingVocabularyRevision = state.libraryRevision; typingVocabularyCheckedAt = Date()
     }
     let items = typing.suggestions(textDocumentProxy)
-    barUndo = items.count == 1 && items[0].undo
-    barOptions = !items.isEmpty && !barUndo
+    barUndo = items.first?.undo == true
+    barOptions = items.contains { !$0.undo && !$0.prediction && !$0.original }
     let slots = TypingAssistant.slots(items)
     for (button, suggestion) in zip(suggestions.arrangedSubviews.compactMap { $0 as? UIButton }, slots) {
       button.enumerateEventHandlers { action, _, event, _ in if let action { button.removeAction(action, for: event) } }

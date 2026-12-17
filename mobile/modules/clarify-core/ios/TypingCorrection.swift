@@ -19,6 +19,7 @@ struct CorrectionChoice: Equatable {
   var candidates: [String]
   var automatic: Bool
   var contextualAccent = false
+  var missedTap = false
 }
 
 // An optional replacement for the system dictionary ranking. Return nil to use
@@ -37,24 +38,35 @@ struct TypingCorrection {
   private var undo: Undo?
   private var rejectedWord: String?
 
-  static func word(in context: TypingContext) -> String? {
+  static func word(in context: TypingContext, allowSingleLetter: Bool = false) -> String? {
     guard !context.hasSelection, context.before.last?.isLetter == true,
           context.after.first.map({ !$0.isLetter && !$0.isNumber && $0 != "_" }) ?? true else { return nil }
     let raw = context.before.split(whereSeparator: { $0.isWhitespace }).last ?? ""
     let token = String(raw.drop(while: { "([{«“\"'¿¡".contains($0) }))
-    guard (2...40).contains(token.count), token.allSatisfy({ $0.isLetter }) else { return nil }
+    guard ((allowSingleLetter ? 1 : 2)...40).contains(token.count), token.allSatisfy({ $0.isLetter }) else { return nil }
     return token
   }
 
-  static func canAutomaticallyReplace(_ word: String, with candidate: String, contextualAccent: Bool = false) -> Bool {
+  static func canAutomaticallyReplace(_ word: String, with candidate: String, contextualAccent: Bool = false,
+                                      missedTap: Bool = false) -> Bool {
     guard !word.isEmpty, !candidate.isEmpty, candidate != word, candidate.allSatisfy({ $0.isLetter }),
           word != word.uppercased(),
           word.dropFirst().allSatisfy({ !$0.isUppercase }) else { return false }
-    // A short word can need two marks (opcao → opção). Keep the one-edit
-    // limit if even one base letter changes, or the choice came from spelling.
+    // A short word can need two marks (opcao → opção).
     let marksOnly = contextualAccent && word.allSatisfy(\.isASCII) &&
       candidate.folding(options: [.diacriticInsensitive], locale: nil) == word
-    return editDistance(word, candidate) <= (word.count >= 6 || marksOnly ? 2 : 1)
+    let distance = editDistance(word, candidate)
+    if distance <= 1 { return true }
+    guard distance == 2 else { return false }
+    if word.count >= 6 || marksOnly { return true }
+    // A repeated adjacent-key error is the only short two-letter exception.
+    guard word.count >= 4 else { return false }
+    let a = Array(word.lowercased()), b = Array(candidate.lowercased())
+    if missedTap { return Qwerty.missedTap(a, b) }
+    guard a.count == b.count, let i = a.indices.first(where: { a[$0] != b[$0] }),
+          i + 1 < a.count, a[i] == a[i + 1], b[i] == b[i + 1],
+          a.dropFirst(i + 2) == b.dropFirst(i + 2) else { return false }
+    return Qwerty.neighbours[a[i]]?.contains(b[i]) == true
   }
 
   static func rankedCandidates(for word: String, guesses: [String]) -> [String] {
@@ -94,12 +106,13 @@ struct TypingCorrection {
   }
 
   mutating func replacement(in context: TypingContext, candidate: String,
-                            separator: String, automatic: Bool, contextualAccent: Bool = false) -> TypingEdit? {
+                            separator: String, automatic: Bool, contextualAccent: Bool = false,
+                            missedTap: Bool = false) -> TypingEdit? {
     undo = nil
     guard let word = Self.word(in: context), candidate != word,
           !candidate.isEmpty, candidate.allSatisfy({ $0.isLetter }),
           !automatic || (word != rejectedWord && Self.canAutomaticallyReplace(
-            word, with: candidate, contextualAccent: contextualAccent)) else { return nil }
+            word, with: candidate, contextualAccent: contextualAccent, missedTap: missedTap)) else { return nil }
     var expected = context
     expected.before = String(context.before.dropLast(word.count)) + candidate + separator
     undo = Undo(context: expected, original: word, replacement: candidate, separator: separator)
@@ -140,8 +153,29 @@ struct TypingCorrection {
   mutating func reset() { undo = nil; rejectedWord = nil }
 
   mutating func keepOriginal(in context: TypingContext) -> TypingEdit? {
-    guard let word = Self.word(in: context) else { return nil }
+    guard let word = Self.word(in: context, allowSingleLetter: true) else { return nil }
     undo = nil; rejectedWord = word
     return TypingEdit(deleteCount: 0, text: " ")
+  }
+}
+
+enum Qwerty {
+  // iOS QWERTY rows with their offsets, the same geometry as the benchmark generator.
+  static let neighbours: [Character: Set<Character>] = {
+    let rows: [(String, Double)] = [("qwertyuiop", 0), ("asdfghjkl", 0.5), ("zxcvbnm", 1.5)]
+    var centres: [Character: (Double, Double)] = [:]
+    for (row, (keys, offset)) in rows.enumerated() {
+      for (column, key) in keys.enumerated() { centres[key] = (Double(column) + offset, Double(row)) }
+    }
+    return centres.mapValues { centre in
+      Set(centres.filter { hypot($0.value.0 - centre.0, $0.value.1 - centre.1) < 1.25 && $0.value != centre }.keys)
+    }
+  }()
+
+  static func missedTap(_ typed: [Character], _ candidate: [Character]) -> Bool {
+    guard typed.count == 4, candidate.count == 5,
+          let i = typed.indices.first(where: { typed[$0] != candidate[$0] }),
+          candidate[i] == candidate[i + 1], neighbours[typed[i]]?.contains(candidate[i]) == true else { return false }
+    return typed.dropFirst(i + 1) == candidate.dropFirst(i + 2)
   }
 }

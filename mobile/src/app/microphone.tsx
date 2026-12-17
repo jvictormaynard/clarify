@@ -1,21 +1,22 @@
 import { t } from '../i18n';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { Linking, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, ScrollView, Text, View } from 'react-native';
 import Core from '../../modules/clarify-core';
-import { Button, Card, IconTile, StatusPill, Steps, Section, ToggleRow, space, type, ui, usePalette } from '../components/ui';
+import { ActionRow, Button, Card, IconTile, StatusPill, Steps, Section, ToggleRow, space, type, ui, usePalette } from '../components/ui';
 import { isBusy, report, useClarify } from '../state/clarify';
 
 export default function Details() {
   const c = usePalette();
   const { state, refresh, activate, activating, accountBusy, account } = useClarify();
   const [autocorrect, setAutocorrect] = useState(false);
+  const [learning, setLearning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
   useFocusEffect(useCallback(() => {
     let active = true;
-    Core.getKeyboardAutocorrectEnabled().then(value => {
-      if (active) { setAutocorrect(value); setLoaded(true); }
+    Promise.all([Core.getKeyboardAutocorrectEnabled(), Core.getKeyboardLearningEnabled()]).then(([value, enabled]) => {
+      if (active) { setAutocorrect(value); setLearning(enabled); setLoaded(true); }
     }).catch(report);
     return () => { active = false; };
   }, []));
@@ -25,6 +26,24 @@ export default function Details() {
     try { await Core.setKeyboardAutocorrectEnabled(value); setAutocorrect(value); }
     catch (error) { report(error); }
     finally { setSaving(false); }
+  }
+  async function resetLearning(enabled: boolean) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await Core.resetKeyboardLearning(enabled);
+      setLearning(enabled);
+      if (enabled && learning) Alert.alert(t('Dados de aprendizado apagados.'));
+    } catch (error) { report(error); }
+    finally { setSaving(false); }
+  }
+  function confirmReset(keepLearning: boolean) {
+    Alert.alert(t('Apagar dados de aprendizado?'), t(keepLearning
+      ? 'O teclado voltará a aprender a partir de agora.'
+      : 'Ao desativar, você apaga as contagens deste iPhone.'), [
+      { text: t('Cancelar'), style: 'cancel' },
+      { text: t('Apagar'), style: 'destructive', onPress: () => void resetLearning(keepLearning) },
+    ]);
   }
   const [action, setAction] = useState('');
   const busy = isBusy(state) || accountBusy || !!account?.busy || !!action;
@@ -48,6 +67,12 @@ export default function Details() {
       <Section title={t('Teclado')}>
         <ToggleRow testID="settings.autocorrect" title={t('Correção automática')} detail={t('Mostra sugestões e corrige palavras ao digitar no teclado Clarify.')}
           value={autocorrect} disabled={!loaded || saving} onValueChange={value => void changeAutocorrect(value)} />
+        <ToggleRow testID="settings.learning" title={t('Personalizar sugestões')}
+          detail={t('Com a correção ativa, o teclado conta palavras e pares frequentes apenas neste iPhone. Desativar apaga as contagens.')}
+          value={learning} disabled={!loaded || saving || (!autocorrect && !learning)}
+          onValueChange={value => value ? void resetLearning(true) : confirmReset(false)} />
+        {learning && <ActionRow testID="settings.clearLearning" title={t('Apagar dados de aprendizado')}
+          disabled={saving} destructive onPress={() => confirmReset(true)} />}
       </Section>
       <Steps items={[t('Abra os Ajustes do iPhone.'), t('Toque em Geral › Teclado › Teclados › Adicionar Novo Teclado e escolha Clarify.'), t('Toque em Clarify e ative “Acesso Total”.'), t('Em qualquer app, toque no globo e escolha Clarify.')]} />
     </View>
