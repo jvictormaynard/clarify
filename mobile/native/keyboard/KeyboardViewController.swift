@@ -351,7 +351,9 @@ class KeyboardViewController: UIInputViewController {
     suggestions.axis = .horizontal; suggestions.distribution = .fillEqually
     suggestions.clipsToBounds = true
     for _ in 0..<3 {
-      let slot = UIButton(type: .system)
+      // System buttons cross-fade every title change, even between rapid keystrokes.
+      let slot = UIButton(type: .custom)
+      slot.setTitleColor(.secondaryLabel, for: .highlighted)
       // The undo symbol is quieter than the word that it restores.
       slot.tintColor = .secondaryLabel; slot.setTitleColor(.label, for: .normal)
       slot.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(textStyle: .subheadline), forImageIn: .normal)
@@ -856,7 +858,9 @@ class KeyboardViewController: UIInputViewController {
         self.feedback.type(); self.typing.choose(suggestion, in: self.textDocumentProxy); self.updateCapitalization(); self.updateSuggestions()
       }, for: .touchUpInside)
     }
-    suggestionSeparators.forEach { $0.isHidden = items.isEmpty }
+    for (index, line) in suggestionSeparators.enumerated() {
+      line.isHidden = slots[index + 1] == nil
+    }
     updateToolbar()
   }
   private func updateToolbar(forceDictionaryRefresh: Bool = false) {

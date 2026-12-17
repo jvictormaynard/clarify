@@ -208,6 +208,26 @@ final class LexiconRankerTests: XCTestCase {
     }
   }
 
+  func testPortuguesePluralCandidatesAndLocalAgreement() {
+    let list = FrequencyLexicon(language: "pt_BR", text: """
+      alguma 310457
+      algumas 152471
+      alguns 177552
+      coisa 669387
+      coisas 405017
+      livro 55000
+      livros 42000
+      """)
+    let model = LexiconRanker(lexicons: [list])
+    XCTAssertEqual(model.choose("algums", before: "ainda ")?.candidates.first, "algumas")
+    XCTAssertEqual(model.choose("coisa", before: "algumas ")?.automatic, true)
+    XCTAssertEqual(model.choose("coisa", before: "algumas ")?.candidates.first, "coisas")
+    XCTAssertEqual(model.choose("livro", before: "muitos ")?.candidates.first, "livros")
+    for context in ["algumas. ", "algumas\n", "alguma ", "alguns ", "algumas de "] {
+      XCTAssertNotEqual(model.choose("coisa", before: context)?.automatic, true, context)
+    }
+  }
+
   func testValidatorKeepsAnUnlistedSystemWord() {
     // An extra non-adjacent letter costs 3.5, so "hoje" leads the floor of an
     // unknown word (0) but not the floor of a word the system accepts (3).

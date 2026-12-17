@@ -121,6 +121,14 @@ struct TypingCorrection {
       (context.before.count < undo.context.before.count && undo.context.before.hasSuffix(context.before))
   }
 
+  mutating func replaceSpace(in context: TypingContext, with mark: String) {
+    guard var undo, undo.separator == " ", matchesUndo(undo, context: context) else { return }
+    undo.context.before.removeLast()
+    undo.context.before += mark
+    undo.separator = mark
+    self.undo = undo
+  }
+
   mutating func revert(in context: TypingContext, keepSeparator: Bool = false) -> TypingEdit? {
     defer { undo = nil }
     guard let undo = undo, matchesUndo(undo, context: context) else { return nil }
