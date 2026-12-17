@@ -9,7 +9,7 @@ from pathlib import Path
 import platform
 import sys
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer
 
 from shared.localization import translate
 
@@ -138,8 +138,6 @@ def desktop_executable() -> Path | None:
 class ElectronDesktopProcess(QObject):
     """Keep presentation alive; controllers retain operation and data ownership."""
 
-    windowsHiddenChanged = Signal(bool)
-
     def __init__(
         self,
         settings,
@@ -206,8 +204,6 @@ class ElectronDesktopProcess(QObject):
         environment = QProcessEnvironment.systemEnvironment()
         environment.remove("ELECTRON_RUN_AS_NODE")
         environment.remove("NODE_OPTIONS")
-        environment.remove("CLARIFY_WINDOWS_HIDDEN")
-        self.windows_hidden = False
         self.process.setProcessEnvironment(environment)
         self.flush_timer = QTimer(self)
         self.flush_timer.setSingleShot(True)
@@ -270,7 +266,7 @@ class ElectronDesktopProcess(QObject):
         path = desktop_executable()
         if path is None:
             self.failed = True
-            self._report_unavailable()
+            self._unavailable()
             return False
         if self.process.state() == QProcess.ProcessState.NotRunning:
             self.buffer.clear()
@@ -281,11 +277,6 @@ class ElectronDesktopProcess(QObject):
             self.startup_timer.start()
             self.process.start(str(path), [])
         return True
-
-    def _report_unavailable(self):
-        # The recovery dialog belongs to Qt and can appear over a shared screen.
-        if not self.windows_hidden:
-            self._unavailable()
 
     def retry(self):
         """Explicit recovery after the bounded automatic restart budget."""
@@ -313,7 +304,7 @@ class ElectronDesktopProcess(QObject):
             if self._stop_attempts >= 20:
                 self.failed = True
                 self._recovering = False
-                self._report_unavailable()
+                self._unavailable()
             else:
                 self.restart_timer.start(100)
             return
@@ -629,20 +620,6 @@ class ElectronDesktopProcess(QObject):
         if event == "computer-webrtc-state" and self._webrtc is not None:
             self._webrtc.connected = request.get("connected") is True
             return
-        if event == "windows-hidden":
-            hidden = request.get("hidden")
-            if type(hidden) is not bool or hidden == self.windows_hidden:
-                return
-            self.windows_hidden = hidden
-            # A replacement renderer can paint the pill before its ready event.
-            environment = self.process.processEnvironment()
-            if hidden:
-                environment.insert("CLARIFY_WINDOWS_HIDDEN", "1")
-            else:
-                environment.remove("CLARIFY_WINDOWS_HIDDEN")
-            self.process.setProcessEnvironment(environment)
-            self.windowsHiddenChanged.emit(hidden)
-            return
         if event == "ready":
             self._ready = True
             if self._recovering or self.failed or self._shutting_down:
@@ -780,7 +757,7 @@ class ElectronDesktopProcess(QObject):
         if self._restart_attempts >= 3:
             self.failed = True
             self._recovering = False
-            self._report_unavailable()
+            self._unavailable()
             return
         delay = (250, 1000, 3000)[self._restart_attempts]
         self._restart_attempts += 1
@@ -821,10 +798,6 @@ class ElectronQtShell(QtShell):
         super().__init__(window, **kwargs)
 
     def activate_existing_window(self):
-        if self.desktop.windows_hidden:
-            if self.desktop.failed:
-                self.desktop.retry()
-            return
         if not self.desktop.failed and self.desktop.bridge.surface in {
             "idle",
             "success",
@@ -835,8 +808,6 @@ class ElectronQtShell(QtShell):
             self.show_window()
 
     def show_window(self):
-        if self.desktop.windows_hidden:
-            return
         if self.desktop.bridge.surface == "files":
             super().show_window()
         else:

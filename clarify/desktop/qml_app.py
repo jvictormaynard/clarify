@@ -298,17 +298,11 @@ class _AudioFilesWindowVisibility:
     def __init__(self, bridge, window):
         self._bridge = bridge
         self._window = window
-        self._hidden = False
         bridge.surfaceChanged.connect(self.sync)
         self.sync()
 
-    def set_hidden(self, hidden):
-        self._hidden = hidden
-        self._window.setOpacity(0.0 if hidden else 1.0)
-        self.sync()
-
     def sync(self):
-        visible = not self._hidden and self._bridge.surface == "files"
+        visible = self._bridge.surface == "files"
         self._window.setProperty("presentationVisible", visible)
         if visible:
             self._window.show()
@@ -1072,7 +1066,6 @@ def main(argv: list[str] | None = None) -> int:
     shell.hotkeyTriggered.connect(shortcut.handle)
     bridge.resultRequested.connect(shell.show_window)
     files_visibility = _AudioFilesWindowVisibility(bridge, window)
-    web_settings.windowsHiddenChanged.connect(files_visibility.set_hidden)
     bridge.settingsRequested.connect(web_settings.show)
     bridge.recordingSetupRequested.connect(web_settings.show_recording_setup)
     app.aboutToQuit.connect(shortcut.reset)

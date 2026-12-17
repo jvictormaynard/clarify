@@ -41,8 +41,7 @@ async function startHost(
   await app.whenReady();
   let stopping = false, settingsPatch = {}, workflowState = null, ready = false;
   const windows = {}, loaded = new Set(), wantsVisible = {settings: false, meeting: false};
-  let windowsHidden = process.env.CLARIFY_WINDOWS_HIDDEN === '1';
-  let tray, trayState, pillShown = false, pillFocusable = false, hitTimer, interactive = false, regions = [];
+  let tray, trayLocale, pillShown = false, pillFocusable = false, hitTimer, interactive = false, regions = [];
   // The meeting assistant in the pill: focus only while the user types, and
   // extra height above the pill only while its card is open.
   let assistantFocus = false, assistantHeight = 0;
@@ -84,7 +83,7 @@ async function startHost(
   const showPermissionGuide = (permission, locale) => {
     const access = permission === 'accessibility' ? settingsPatch.dictationPermissions?.accessibility
       : settingsPatch.inputMonitoringStatus;
-    if (windowsHidden || !draggableApp || !systemSettingsBounds || access === 'allowed') return;
+    if (!draggableApp || !systemSettingsBounds || access === 'allowed') return;
     closePermissionGuide();
     const width = 352, height = 164, gap = 16;
     const panel = new BrowserWindow({
@@ -166,7 +165,7 @@ async function startHost(
   };
   const syncPill = () => {
     const win = windows.pill;
-    if (windowsHidden || !loaded.has(win) || pillShown) return;
+    if (!loaded.has(win) || pillShown) return;
     pillShown = true;
     if (isMac) {
       clampPill();
@@ -219,10 +218,10 @@ async function startHost(
   // are atomic and scoped to the current desktop profile.
   const menuPreference = isMac && Tray && Menu && path.join(app.getPath('userData'), 'hide-menu-during-meetings');
   let hideMeetingMenu = !!menuPreference && existsSync(menuPreference);
-  const meetingMenuHidden = () => hideMeetingMenu && !windowsHidden && !!meetingState?.active;
+  const meetingMenuHidden = () => hideMeetingMenu && !!meetingState?.active;
   const syncActivationPolicy = () => {
     if (!isMac) return;
-    const policy = !windowsHidden && !meetingMenuHidden() && ['settings', 'meeting'].some(surface => wantsVisible[surface] && loaded.has(windows[surface]))
+    const policy = !meetingMenuHidden() && ['settings', 'meeting'].some(surface => wantsVisible[surface] && loaded.has(windows[surface]))
       ? 'regular' : 'accessory';
     if (policy === activationPolicy) return;
     activationPolicy = policy;
@@ -236,7 +235,7 @@ async function startHost(
   const showUserWindow = (surface, meetingArea) => {
     wantsVisible[surface] = true;
     const win = windows[surface];
-    if (windowsHidden || !loaded.has(win)) return;
+    if (!loaded.has(win)) return;
     lastUserSurface = surface;
     syncActivationPolicy();
     const currentArea = meetingArea && screen.getDisplayMatching(win.getNormalBounds()).workArea;
@@ -262,7 +261,6 @@ async function startHost(
     }
   };
   const showMeeting = (id, opener) => {
-    if (windowsHidden) return;
     meetingTarget = meetingState?.active?.id || meetingAdmission || id;
     const area = isWindows && (opener ? screen.getDisplayMatching(opener.getBounds())
       : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea;
@@ -271,16 +269,8 @@ async function startHost(
     deliverMeetingTarget();
     acknowledgeMeetingInterruption(meetingTarget);
   };
-  let initialPillExpanded = false;
   const applyWindow = (action) => {
     if (action === 'settings-show' || action === 'meetings-show') {
-      // Python replays open windows when the desktop helper restarts. Keep
-      // those requests without creating a meeting editor until restoration.
-      if (windowsHidden) {
-        if (action === 'settings-show') wantsVisible.settings = true;
-        else meetingOpenPending = true;
-        return;
-      }
       if (action === 'meetings-show') {
         meetingOpenPending = true;
         if (!loaded.has(windows.settings)) return;
@@ -303,21 +293,14 @@ async function startHost(
       // Only a user-confirmed close sends settings-hidden and permits updates.
       hideUserWindow('settings');
     } else if (['pill-show', 'pill-hide', 'pill-toggle'].includes(action)) {
-      if (!loaded.has(windows.pill)) {
-        initialPillExpanded = action === 'pill-toggle' ? !initialPillExpanded : action === 'pill-show';
-        return;
-      }
       const presentation = {'pill-show': 'dock-expand', 'pill-hide': 'dock-collapse', 'pill-toggle': 'dock-toggle'};
       emit(windows.pill, 'clarify:window-event', presentation[action]);
       syncPill();
     }
   };
-  let quitOnRestore = false;
   const requestQuit = () => {
     if (stopping || quitPending) return;
     if (!meetingDraft) { bridge.send({event: 'quit'}); return; }
-    // Keep unsaved notes private until the user explicitly restores the windows.
-    if (windowsHidden) { quitOnRestore = true; return; }
     quitPending = true;
     if (separateMeeting) showMeeting(meetingTarget);
     else applyWindow('settings-show');
@@ -350,7 +333,7 @@ async function startHost(
         meetingReleaseTimer.unref();
       }
       const indicator = meetingIndicator();
-      if (windowsHidden || (hideMeetingMenu && wasActive !== !!meetingState.active)) refreshTray();
+      if (hideMeetingMenu && wasActive !== !!meetingState.active) refreshTray();
       if (previous.status !== indicator.status || previous.id !== indicator.id || previous.level !== indicator.level
           || previous.duration !== indicator.duration || JSON.stringify(previous.assistant) !== JSON.stringify(indicator.assistant)) {
         emit(windows.pill, 'clarify:state', {event: 'meeting-status', state: indicator});
@@ -368,7 +351,7 @@ async function startHost(
       const previous = workflowState?.surface;
       workflowState = message.state;
       syncPillFocus();
-      if (!windowsHidden && pillFocusable && loaded.has(windows.pill) && workflowState.surface === 'translation_picker' && previous !== workflowState.surface) {
+      if (pillFocusable && loaded.has(windows.pill) && workflowState.surface === 'translation_picker' && previous !== workflowState.surface) {
         windows.pill.show(); windows.pill.focus();
       }
     }
@@ -469,7 +452,6 @@ async function startHost(
       webPreferences: {preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, backgroundThrottling: false, devTools: false},
     });
     windows[surface] = win;
-    if (windowsHidden && (isMac || isWindows)) win.setOpacity(0);
     if (!isMac) win.removeMenu();
     if (surface === 'settings') for (const event of ['maximize', 'unmaximize']) win.on(event, () => emit(win, 'clarify:window-event', 'resized'));
     if (isMac && !pill) {
@@ -511,43 +493,6 @@ async function startHost(
   createWindow('settings');
   createWindow('pill');
   syncActivationPolicy();
-  // ScreenCaptureKit can include protected windows. While presenting, keep
-  // renderers alive for audio and unsaved edits, but never map their windows.
-  const setWindowsHidden = hidden => {
-    if (hidden === windowsHidden) return;
-    windowsHidden = hidden;
-    bridge.send({event: 'windows-hidden', hidden});
-    if (hidden) {
-      closePermissionGuide();
-      assistantFocus = false;
-      clearInterval(hitTimer);
-      clearInterval(placementTimer);
-      hitTimer = placementTimer = undefined;
-      pillShown = false;
-      for (const win of Object.values(windows)) {
-        emit(win, 'clarify:windows-hidden', true);
-        if (isMac || isWindows) win.setOpacity(0);
-        win.hide();
-      }
-      syncActivationPolicy();
-    } else {
-      for (const win of Object.values(windows)) {
-        emit(win, 'clarify:windows-hidden', false);
-        if (isMac || isWindows) win.setOpacity(1);
-      }
-      syncPillFocus();
-      for (const surface of ['settings', 'meeting']) {
-        if (wantsVisible[surface]) showUserWindow(surface);
-      }
-      if (wantsVisible.settings) emit(windows.settings, 'clarify:window-event', 'reopen');
-      if (meetingOpenPending) applyWindow('meetings-show');
-      if (quitOnRestore) {
-        quitOnRestore = false;
-        requestQuit();
-      }
-    }
-    refreshTray();
-  };
   const refreshTray = () => {
     if (!Tray || !Menu || stopping) return;
     syncActivationPolicy();
@@ -556,7 +501,7 @@ async function startHost(
       if (tray) setImmediate(() => {
         if (stopping || !tray || !meetingMenuHidden()) return;
         tray.destroy();
-        tray = trayState = undefined;
+        tray = trayLocale = undefined;
       });
       return;
     }
@@ -565,29 +510,11 @@ async function startHost(
       const trayIcon = isMac ? nativeImage.createFromPath(icon).resize({width: 18, height: 18}) : icon;
       tray = new Tray(trayIcon);
       tray.setToolTip('Clarify');
-      tray.on('double-click', () => { if (!windowsHidden) command('openSettings'); });
+      tray.on('double-click', () => command('openSettings'));
     }
     const locale = workflowState?.uiLanguage;
-    const stopId = windowsHidden && ['recording', 'paused'].includes(meetingStatus()) && meetingState.active.id;
-    const state = [locale || 'en', windowsHidden, stopId, hideMeetingMenu].join('/');
-    if (trayState === state) return;
-    trayState = state;
-    const [hide, show, stopMeeting] = {
-      de: ['Fenster für die Bildschirmfreigabe ausblenden', 'Clarify-Fenster einblenden', 'Besprechung beenden'],
-      es: ['Ocultar ventanas para compartir pantalla', 'Mostrar ventanas de Clarify', 'Detener reunión'],
-      pt: ['Ocultar janelas para compartilhar a tela', 'Mostrar janelas do Clarify', 'Parar reunião'],
-      ru: ['Скрыть окна для демонстрации экрана', 'Показать окна Clarify', 'Остановить встречу'],
-    }[locale] ?? ['Hide windows for screen sharing', 'Show Clarify windows', 'Stop meeting'];
-    if (windowsHidden) {
-      const items = [{label: show, click: () => setWindowsHidden(false)}];
-      if (stopId) items.push({label: stopMeeting, click: () => {
-        if (windowsHidden && meetingState?.active?.id === stopId && ['recording', 'paused'].includes(meetingStatus())) {
-          emit(captureWindow(), 'clarify:window-event', 'meeting-stop', stopId);
-        }
-      }});
-      tray.setContextMenu(Menu.buildFromTemplate(items));
-      return;
-    }
+    if (trayLocale === (locale || 'en')) return;
+    trayLocale = locale || 'en';
     const text = locale === 'de' ? {settings: 'Einstellungen', dock: 'Dock ein-/ausklappen', quit: 'Beenden', meetings: 'Besprechungen'}
       : locale === 'ru' ? {settings: 'Настройки', dock: 'Развернуть или свернуть панель', quit: 'Выйти', meetings: 'Встречи'}
       : workflowState?.trayLabels ?? {settings: 'Settings', dock: 'Expand / collapse dock', quit: 'Quit', meetings: 'Open Meetings'};
@@ -614,10 +541,9 @@ async function startHost(
             process.stderr.write('Could not save menu bar preference: ' + error.code + '\n');
             return;
           }
-          refreshTray();
+          if (meetingState?.active) refreshTray();
         },
       }] : []),
-      {label: hide, click: () => setWindowsHidden(true)},
       {label: text.quit, click: requestQuit},
     ]));
   };
@@ -704,7 +630,6 @@ async function startHost(
   });
   ipcMain.handle('clarify:renderer-ready', event => {
     const surface = sender(event), win = windows[surface]; loaded.add(win);
-    if (windowsHidden) emit(win, 'clarify:windows-hidden', true);
     if (surface === 'settings' && Object.keys(settingsPatch).length) emit(win, 'clarify:state', {event: 'settings', state: settingsPatch});
     if (surface === 'pill' && workflowState) emit(win, 'clarify:state', {event: 'workflow', state: workflowState});
     if (surface !== 'pill' && meetingState) emit(win, 'clarify:state', {event: 'meetings', state: meetingState});
@@ -716,11 +641,7 @@ async function startHost(
       deliverMeetingTarget();
     }
     else if (wantsVisible[surface]) applyWindow(surface + '-show');
-    if (surface === 'pill') {
-      if (initialPillExpanded) emit(win, 'clarify:window-event', 'dock-expand');
-      initialPillExpanded = false;
-      syncPill();
-    }
+    if (surface === 'pill') syncPill();
     if (loaded.has(windows.settings) && loaded.has(windows.pill) && !ready) { ready = true; bridge.send({event: 'ready'}); }
   });
   ipcMain.handle('clarify:window', (event, method, value) => {
@@ -772,7 +693,7 @@ async function startHost(
         return;
       }
       if (method === 'assistantFocus' && typeof value === 'boolean') {
-        assistantFocus = !windowsHidden && value && !!meetingState?.active;
+        assistantFocus = value && !!meetingState?.active;
         syncPillFocus();
         if (assistantFocus) { win.show(); win.focus(); }
         return;
@@ -829,7 +750,6 @@ async function startHost(
         bridge.send({event: 'meetings-media-released', captureId: value});
       }
     }
-    else if (windowsHidden && ['minimize', 'toggleMaximize'].includes(method)) return false;
     else if (method === 'minimize') win.minimize();
     else if (method === 'toggleMaximize') { win.isMaximized() ? win.unmaximize() : win.maximize(); return win.isMaximized(); }
     else if (method === 'isMaximized') return win.isMaximized();
@@ -852,7 +772,7 @@ async function startHost(
     }
   });
   if (isMac) app.on('activate', () => {
-    if (windowsHidden || stopping || bridge.closed) return;
+    if (stopping || bridge.closed) return;
     if (wantsVisible[lastUserSurface]) showUserWindow(lastUserSurface);
     else if (meetingState?.active) showMeeting(meetingState.active.id);
     else void bridge.call('workflow', 'openSettings', []).catch(error => process.stderr.write(String(error) + '\n'));

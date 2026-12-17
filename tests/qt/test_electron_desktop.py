@@ -60,37 +60,6 @@ class ElectronDesktopTests(unittest.TestCase):
         self.settings.shutdown()
         self.directory.cleanup()
 
-    def test_screen_sharing_hides_import_and_survives_helper_restart(self):
-        from clarify.desktop.qml_app import _AudioFilesWindowVisibility
-
-        window = Mock()
-        visibility = _AudioFilesWindowVisibility(self.bridge, window)
-        self.host.windowsHiddenChanged.connect(visibility.set_hidden)
-        self.bridge.openFiles()
-        window.show.assert_called_once()
-        self.host._receive({"event": "windows-hidden", "hidden": True})
-        window.setProperty.assert_called_with("presentationVisible", False)
-        window.setOpacity.assert_called_with(0.0)
-        window.reset_mock()
-        self.bridge.surfaceChanged.emit()
-        ElectronQtShell.show_window(SimpleNamespace(desktop=self.host))
-        window.show.assert_not_called()
-        key = "CLARIFY_WINDOWS_HIDDEN"
-        self.assertEqual(self.host.process.processEnvironment().value(key), "1")
-        self.host._receive({"event": "windows-hidden", "hidden": False})
-        self.assertFalse(self.host.process.processEnvironment().contains(key))
-        window.show.assert_called_once()
-
-    def test_failed_hidden_helper_waits_for_explicit_activation_to_retry(self):
-        self.host._receive({"event": "windows-hidden", "hidden": True})
-        self.host._restart_attempts = 3
-        self.host._failed(None)
-        self.host._unavailable.assert_not_called()
-        with patch.object(self.host, "retry") as retry:
-            ElectronQtShell.activate_existing_window(SimpleNamespace(desktop=self.host))
-            retry.assert_called_once()
-        self.assertTrue(self.host.windows_hidden)
-
     def test_leaving_settings_hides_it_and_closes_activity_without_accepting_drafts(
         self,
     ):
