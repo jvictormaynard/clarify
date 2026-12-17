@@ -109,7 +109,7 @@ struct TypingCorrection {
                             separator: String, automatic: Bool, contextualAccent: Bool = false,
                             missedTap: Bool = false) -> TypingEdit? {
     undo = nil
-    guard let word = Self.word(in: context), candidate != word,
+    guard let word = Self.word(in: context, allowSingleLetter: !automatic), candidate != word,
           !candidate.isEmpty, candidate.allSatisfy({ $0.isLetter }),
           !automatic || (word != rejectedWord && Self.canAutomaticallyReplace(
             word, with: candidate, contextualAccent: contextualAccent, missedTap: missedTap)) else { return nil }

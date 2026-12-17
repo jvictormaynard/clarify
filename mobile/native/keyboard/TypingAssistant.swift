@@ -260,7 +260,11 @@ final class TypingAssistant {
   }
   func suggestions(_ proxy: UITextDocumentProxy) -> [Suggestion] {
     guard enabled(proxy), let context = context(proxy) else { return [] }
-    let model = proxy.textContentType == nil ? ranker as? LexiconRanker : nil
+    // UIKit exposes an optional getter returning an optional value. Both
+    // a missing getter and a getter returning nil describe ordinary text.
+    let contentType = proxy.textContentType ?? nil
+    let plainText = contentType?.rawValue.isEmpty ?? true
+    let model = plainText ? ranker as? LexiconRanker : nil
     var items: [Suggestion] = []
     if let original = correction.original(in: context) {
       items.append(Suggestion(title: original, value: original, context: context, undo: true))
@@ -277,9 +281,10 @@ final class TypingAssistant {
     guard let word = TypingCorrection.word(in: context, allowSingleLetter: true) else { return [] }
     let typed = word.lowercased()
     var original = Suggestion(title: "“\(word)”", value: word, context: context, original: true)
-    let fallback = proxy.textContentType == nil ? [original] : []
-    guard word.count > 1, !protectedWords.contains(typed), !vocabularyWords.contains(typed) else { return fallback }
-    let plan = choice(word, context: context)
+    let fallback = plainText ? [original] : []
+    let single = word.count == 1
+    guard !protectedWords.contains(typed), !vocabularyWords.contains(typed) else { return fallback }
+    let plan = single ? CorrectionChoice(candidates: [], automatic: false) : choice(word, context: context)
     var values = plan.candidates
     if let model {
       let prefix = String(context.before.dropLast(word.count).suffix(200))
@@ -302,7 +307,7 @@ final class TypingAssistant {
     guard !values.isEmpty else { return fallback }
     var options = values.map { Suggestion(title: $0, value: $0, context: context) }
     let recognized = model?.lexicons.contains { $0.priors[typed] != nil } == true
-    let centerOriginal = recognized && !plan.automatic
+    let centerOriginal = single || (recognized && !plan.automatic)
     if centerOriginal { original.title = word }
     options.insert(original, at: centerOriginal ? 1 : 0)
     return options

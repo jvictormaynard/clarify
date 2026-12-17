@@ -30,7 +30,7 @@ private final class UnexpectedSourceProcessState: NSObject {
 }
 
 @MainActor
-private final class Field: NSObject, UITextDocumentProxy {
+private class Field: NSObject, UITextDocumentProxy {
   var documentIdentifier = UUID()
   var before = ""
   var after = ""
@@ -70,6 +70,11 @@ private final class Field: NSObject, UITextDocumentProxy {
   }
   func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
   func unmarkText() {}
+}
+
+// A host can implement the optional UIKit getter and still return nil.
+private final class ChatField: Field {
+  @objc var textContentType: UITextContentType!
 }
 
 @MainActor
@@ -2023,6 +2028,43 @@ final class KeyboardUITests: XCTestCase {
     XCTAssertTrue(bar.active)
     bar.refresh(at: 4 + TypingBarMode.idle, options: false, undo: false, emptyField: false, selection: false)
     XCTAssertFalse(bar.active)
+  }
+
+  func testChatSuggestionsFromFirstLetterThroughNextWord() async throws {
+    try await MainActor.run {
+      let assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR",
+        text: "que 98000\nnão 89000\nde 75000\ncomo 70000\ncom 60000\ncasa 50000\ncasas 40000\ncasal 30000\nvou 20000\nsair 10000",
+        predictions: "eu\tvou sair de\nvou\tsair de casa\n")])
+      let field = ChatField()
+      for type in [nil, UITextContentType(rawValue: "")] {
+        field.textContentType = type
+        for fragment in ["c", "ca", "cas", "casa", "casa "] {
+          field.before = "Amanhã eu vou sair de " + fragment
+          let row = assistant.suggestions(field)
+          XCTAssertEqual(Set(row.map(\.value)).count, 3, fragment)
+          if fragment == "c" { XCTAssertEqual(row.map(\.value), ["como", "c", "com"]) }
+          if fragment == "casa" { XCTAssertEqual(row.dropFirst().first?.title, "casa") }
+        }
+        field.before = "Amanhã eu "
+        XCTAssertEqual(assistant.suggestions(field).map(\.value), ["vou", "sair", "de"])
+      }
+      field.before = "Vou c"
+      let item = try XCTUnwrap(assistant.suggestions(field).first { $0.value == "como" })
+      assistant.choose(item, in: field)
+      XCTAssertEqual(field.before, "Vou como ")
+      field.before = "C"
+      XCTAssertEqual(assistant.suggestions(field).map(\.value), ["Como", "C", "Com"])
+      assistant.insert(" ", into: field)
+      XCTAssertEqual(field.before, "C ")
+      for type in [UITextContentType.password, .oneTimeCode, .emailAddress] {
+        field.textContentType = type
+        field.before = "Amanhã eu "
+        XCTAssertTrue(assistant.suggestions(field).isEmpty)
+        field.before = "c"
+        XCTAssertTrue(assistant.suggestions(field).isEmpty)
+      }
+    }
   }
 
   func testNextWordTapsRespectUndoCursorAndPunctuation() async throws {

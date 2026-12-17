@@ -858,11 +858,26 @@ class KeyboardViewController: UIInputViewController {
     let slots = TypingAssistant.slots(items)
     for (button, suggestion) in zip(suggestions.arrangedSubviews.compactMap { $0 as? UIButton }, slots) {
       button.enumerateEventHandlers { action, _, event, _ in if let action { button.removeAction(action, for: event) } }
-      button.setTitle(suggestion?.title, for: .normal)
-      button.setImage(suggestion?.undo == true ? UIImage(systemName: "arrow.uturn.backward") : nil, for: .normal)
-      let gap: CGFloat = suggestion?.undo == true ? 3 : 0
-      button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -gap, bottom: 0, right: gap)
-      button.titleEdgeInsets = UIEdgeInsets(top: 0, left: gap, bottom: 0, right: -gap)
+      // Replace only the label that changed. Keep the hit target live,
+      // including when another keystroke interrupts the dissolve.
+      let previous = button.title(for: .normal)
+      if previous != suggestion?.title || (button.currentImage != nil) != (suggestion?.undo == true) {
+        let key = kCATransition
+        if !suggestions.isHidden, previous != nil, suggestion != nil, !UIAccessibility.isReduceMotionEnabled {
+          let fade = CATransition()
+          fade.type = .fade
+          fade.duration = 0.075
+          fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+          button.layer.add(fade, forKey: key)
+        } else {
+          button.layer.removeAnimation(forKey: key)
+        }
+        button.setTitle(suggestion?.title, for: .normal)
+        button.setImage(suggestion?.undo == true ? UIImage(systemName: "arrow.uturn.backward") : nil, for: .normal)
+        let gap: CGFloat = suggestion?.undo == true ? 3 : 0
+        button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -gap, bottom: 0, right: gap)
+        button.titleEdgeInsets = UIEdgeInsets(top: 0, left: gap, bottom: 0, right: -gap)
+      }
       button.isEnabled = suggestion != nil; button.isAccessibilityElement = suggestion != nil
       guard let suggestion else { button.accessibilityLabel = nil; continue }
       button.accessibilityLabel = suggestion.undo ? L("Desfazer correção: {word}", ["word": suggestion.value]) : L("Usar {word}", ["word": suggestion.value])
