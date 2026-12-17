@@ -656,9 +656,9 @@ final class KeyboardUITests: XCTestCase {
       emit(reentrant, .ended)
       XCTAssertEqual(text, beforeCallback + "eq", "Insertion callbacks must see the completed accent's suppression cleared")
       grid.onInsert = { text += $0 }
-      let pickerHost = UIView(frame: CGRect(x: 0, y: 0, width: grid.bounds.width, height: grid.bounds.height + 46))
-      let toolbarCover = UIView(frame: CGRect(x: 0, y: 2, width: grid.bounds.width, height: 44))
-      grid.frame.origin.y = 46
+      let pickerHost = UIView(frame: CGRect(x: 0, y: 0, width: grid.bounds.width, height: grid.bounds.height + 54))
+      let toolbarCover = UIView(frame: CGRect(x: 0, y: 7, width: grid.bounds.width, height: 44))
+      grid.frame.origin.y = 54
       pickerHost.addSubview(grid); pickerHost.addSubview(toolbarCover)
       for (title, width) in [("e", CGFloat(393)), ("u", 393), ("e", 320), ("e", 402),
                              ("i", 320), ("i", 393), ("i", 430), ("u", 320), ("u", 430),
@@ -1413,8 +1413,8 @@ final class KeyboardUITests: XCTestCase {
         let keyboard = ProfileKeyboard()
         keyboard.fixtureSizing = KeyboardKeySizing.portrait(width: width)
         let expectedHeight: CGFloat
-        if #available(iOS 26.0, *) { expectedHeight = width == 430 ? 268 : 258 }
-        else { expectedHeight = 266 }
+        if #available(iOS 26.0, *) { expectedHeight = width == 430 ? 276 : 266 }
+        else { expectedHeight = 274 }
         XCTAssertFalse(keyboard.isViewLoaded)
         XCTAssertEqual(keyboard.preferredContentSize.height, expectedHeight,
           "The selected profile must be published before the view loads")
@@ -1430,10 +1430,10 @@ final class KeyboardUITests: XCTestCase {
         keyboard.view.layoutIfNeeded()
         func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
         let grid = descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first!
-        XCTAssertEqual(grid.bounds.height, expectedHeight - 46, accuracy: 0.5)
-        XCTAssertEqual(grid.frame.minY, 46)
+        XCTAssertEqual(grid.bounds.height, expectedHeight - 54, accuracy: 0.5)
+        XCTAssertEqual(grid.frame.minY, 54)
         let mic = descendants(keyboard.view).compactMap { $0 as? RecordControl }.first!
-        XCTAssertEqual(mic.frame.minY, 2)
+        XCTAssertEqual(mic.frame.minY, 7)
         XCTAssertEqual(mic.bounds.height, 44)
         let buttons = descendants(grid).compactMap { $0 as? UIButton }
         XCTAssertFalse(buttons.isEmpty)

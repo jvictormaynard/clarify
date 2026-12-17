@@ -71,7 +71,7 @@ final class KeyboardExtensionTests: XCTestCase {
     // reject a keyboard that stays oversized or covers the bottom row.
     XCTAssertLessThan(values["displayFrames"]?.last ?? .infinity, 400, "The keyboard must settle at its usable height")
     let minimumHeight: Double
-    if #available(iOS 26.0, *) { minimumHeight = 258 } else { minimumHeight = 266 }
+    if #available(iOS 26.0, *) { minimumHeight = 266 } else { minimumHeight = 274 }
     XCTAssertGreaterThanOrEqual(values["displayFrames"]?.last ?? 0, minimumHeight, "The keyboard must remain fully visible")
   }
   private func expectText(_ text: String, in app: XCUIApplication) {

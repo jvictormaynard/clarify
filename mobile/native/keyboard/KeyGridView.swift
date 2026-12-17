@@ -42,8 +42,9 @@ private final class KeyButton: UIButton {
 struct KeyboardKeySizing {
   let gridHeight: CGFloat
   let bottomInset: CGFloat
-  static let toolbarTop: CGFloat = 2
-  static let toolbarHeight = toolbarTop + 44
+  static let toolbarTop: CGFloat = 7
+  // The grid supplies the last four points of the lower margin.
+  static let toolbarHeight = toolbarTop + 44 + 3
   var contentHeight: CGFloat { Self.toolbarHeight + gridHeight }
   static let standard: KeyboardKeySizing = {
     if #available(iOS 26.0, *) { return KeyboardKeySizing(gridHeight: 212, bottomInset: 3) }
