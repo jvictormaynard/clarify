@@ -5,19 +5,28 @@ require 'digest'
 require 'fileutils'
 
 language, size = ARGV
-abort 'Usage: ruby prepare.rb en-US|pt-BR smoke|sample|all' unless %w[en-US pt-BR].include?(language) && %w[smoke sample all].include?(size)
+english = language == 'en-US' && size == 'typing'
+abort 'Usage: ruby prepare.rb en-US|pt-BR smoke|sample|all or en-US typing < cases.jsonl' unless
+  english || (%w[en-US pt-BR].include?(language) && %w[smoke sample all].include?(size))
 root = File.expand_path('../../..', __dir__)
 dir = Dir.mktmpdir("KeyboardComparison-#{language}-")
-items = File.readlines(File.join(__dir__, '../items.pt-BR.v3.jsonl')).map { |line| JSON.parse(line) }
-prefix = language == 'en-US' ? 'e' : 's'
-eligible = items.select do |item|
-  item['split'] == 'test' && item['id'].start_with?(prefix) &&
-    item['separator'] == ' ' && item['typed'].match?(/\A[a-z]+\z/)
+if english
+  rows = STDIN.each_line.map { |line| JSON.parse(line) }
+  abort 'Expected 500 English typing cases' unless rows.size == 500 &&
+    rows.map { |row| row['id'] }.uniq.size == rows.size &&
+    rows.all? { |row| row['id'].match?(/\Aeng\d{3}\z/) && row['typed'].match?(/\A[a-z]+\z/) && row['separator'] == ' ' }
+else
+  items = File.readlines(File.join(__dir__, '../items.pt-BR.v3.jsonl')).map { |line| JSON.parse(line) }
+  prefix = language == 'en-US' ? 'e' : 's'
+  eligible = items.select do |item|
+    item['split'] == 'test' && item['id'].start_with?(prefix) &&
+      item['separator'] == ' ' && item['typed'].match?(/\A[a-z]+\z/)
+  end
+  limit = { 'smoke' => 2, 'sample' => 20, 'all' => eligible.size }.fetch(size)
+  rows = eligible.group_by { |item| item['set'] }.values.flat_map do |group|
+    group.sort_by { |item| Digest::SHA256.hexdigest(item['id']) }.take(limit)
+  end.sort_by { |item| Digest::SHA256.hexdigest("order/#{item['id']}") }
 end
-limit = { 'smoke' => 2, 'sample' => 20, 'all' => eligible.size }.fetch(size)
-rows = eligible.group_by { |item| item['set'] }.values.flat_map do |group|
-  group.sort_by { |item| Digest::SHA256.hexdigest(item['id']) }.take(limit)
-end.sort_by { |item| Digest::SHA256.hexdigest("order/#{item['id']}") }
 File.write(File.join(dir, 'items.json'), JSON.generate(rows))
 puts "#{language} #{rows.group_by { |r| r['set'] }.transform_values(&:size)}"
 project = Xcodeproj::Project.new(File.join(dir, 'Comparison.xcodeproj'))
@@ -49,7 +58,7 @@ sources = %w[native/keyboard/TypingAssistant.swift modules/clarify-core/ios/Typi
   modules/clarify-core/ios/Localization.swift modules/clarify-core/ios/LexiconRanker.swift
   benchmarks/autocorrect/BenchmarkField.swift benchmarks/autocorrect/iphone/Host.swift]
 sources.each { |path| app.source_build_phase.add_file_reference(copy(project, dir, File.join(root, path))) }
-%w[pt_br_50k.txt en_50k.txt PortugueseContext.tsv NOTICE.md LICENSE].each do |name|
+%w[pt_br_50k.txt en_50k.txt PortugueseContext.tsv NextWords-pt.tsv NextWords-en.tsv NOTICE.md LICENSE].each do |name|
   app.resources_build_phase.add_file_reference(copy(project, dir, File.join(root, 'third-party/FrequencyWords', name)))
 end
 tests.source_build_phase.add_file_reference(copy(project, dir, File.join(__dir__, 'ComparisonTests.swift')))

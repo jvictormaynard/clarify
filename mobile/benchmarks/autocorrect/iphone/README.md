@@ -44,6 +44,20 @@ Replace `smoke` with `sample` for 20 typos and 20 correct words per language.
 Use `all` for all eligible words. Choose the size before comparing results.
 The smaller runs overlap the larger runs. Do not combine their counts.
 
+To test English typing, use Python 3.12 and the same English Tatoeba export
+as the [prediction model](../README.md). The generator verifies the file hash.
+
+```sh
+python3.12 ../english_typing.py /path/to/eng_sentences_detailed.tsv.bz2 | ruby prepare.rb en-US typing
+```
+
+This set has 370 typing errors and 130 correct words. It includes 100 short
+informal prompts. The other cases use the held-out partition and three new
+prompts to avoid duplicate inputs from v3. The test deliberately includes
+112 errors where both taps on a repeated letter hit the same nearby key.
+Report those separately. The overall rate depends on this mix of errors.
+Keep the original `I wamma` example outside the score.
+
 The runner prints the log path and scores one complete run. Keep the log
 and its adjacent items.json together outside the repository. To score it again,
 run `node score-run.cjs /path/to/items.json /path/to/run.log`. If a key,

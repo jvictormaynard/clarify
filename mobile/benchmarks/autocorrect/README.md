@@ -37,13 +37,25 @@ The lists are the keyboard's bundled FrequencyWords files in
 [`third-party/FrequencyWords`](../../third-party/FrequencyWords/NOTICE.md)
 (OpenSubtitles 2018, CC BY-SA 4.0).
 
-The ranker scores each candidate as log10 frequency minus an error cost. It
-reaches candidates through one edit of the word without accents, so one lookup
+The ranker starts with log10 frequency minus an error cost. It normally
+finds candidates through one edit of the word without accents, so one lookup
 covers an accent error and a key error together. It replaces a word only when the
-best candidate has a lead of 1.0 (10 times more probable) over the typed word.
+best candidate leads the typed word by at least 1.0 point.
 Words of 3 letters or fewer need a lead of 2.0. A closer candidate goes to the bar
 only. A word that no list holds but the primary system dictionary accepts keeps a
 higher score. The recent words can make the second list primary.
+
+For an unknown English word, the ranker checks up to 32 likely continuations
+of the previous word and the previous two words. A match adds 2 or 2.5 points.
+The ranker reduces this bonus if the candidate needs a more costly edit than
+the leading spelling. The prediction bar still uses the first three options.
+Short conversational cues can also favor informal words such as `wanna`.
+
+When both taps on a repeated letter hit the same adjacent key, the ranker
+checks just the neighbors of that key. For example, `I wamma` becomes
+`I wanna` at the space. If only one tap arrived, as in `I wama`, the ranker
+requires a matching informal phrase and an exact match outside the pair.
+Both checks skip words in either list and words the primary dictionary accepts.
 
 When Portuguese is primary, the ranker also checks the words before a
 lowercase, unaccented word. A matching rule can promote an accent variant
@@ -183,3 +195,33 @@ up, but more correct words changed (`então → entro`).
   1,220 changed words still allows a true rate up to 0.3%.
 - An item checks one word with a fresh assistant. Undo, a rejected correction
   and the double-space shortcut are out of scope.
+
+## Word completion and next-word suggestions
+
+Use the Portuguese sentence export and the English detailed export linked in
+[the data notice](../../third-party/FrequencyWords/NOTICE.md). Keep both
+compressed files outside the checkout. The training script checks their hashes,
+writes the two tables and prints the English contributor list for the notice.
+
+```bash
+cd mobile
+out=$(mktemp -d)
+python3.12 benchmarks/autocorrect/train_predictions.py "$PT_EXPORT" pt
+python3.12 benchmarks/autocorrect/train_predictions.py "$EN_EXPORT" en > "$out/authors.txt"
+for lang in pt en; do
+  source_file=$PT_EXPORT
+  if [ "$lang" = en ]; then source_file=$EN_EXPORT; fi
+  python3.12 benchmarks/autocorrect/evaluate_predictions.py "$source_file" > "$out/$lang.jsonl"
+  node scripts/benchmark-autocorrect.cjs --config lexicon --language "$lang" --split test \
+    --prediction-items "$out/$lang.jsonl" --out "$out/$lang"
+  python3.12 benchmarks/autocorrect/evaluate_predictions.py "$out/$lang.jsonl" "$out/$lang/lexicon.suggestions.jsonl"
+done
+```
+
+The evaluation uses the held-out hash partition. Each language contributes
+2,000 next-word contexts and 1,000 three-letter prefixes from that partition.
+The prefix targets have at least five letters. The samples can share sentences.
+The score counts exact matches across all cases, including empty rows. The
+keyboard offers up to three predictions after a space and two alternatives
+while typing. The benchmark excludes the typed word in either position and
+uses no personal history.

@@ -82,7 +82,11 @@ if options["ranker"]?.first == "lexicon" {
     lexicons = try (options["list"] ?? []).map { entry -> FrequencyLexicon in
       let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
       guard parts.count == 2 else { fail("Invalid --list \(entry)") }
-      return FrequencyLexicon(language: parts[0], text: try String(contentsOfFile: parts[1], encoding: .utf8), context: context)
+      return FrequencyLexicon(language: parts[0], text: try String(contentsOfFile: parts[1], encoding: .utf8), context: context,
+        predictions: try options["predictions"]?.first.map { directory in
+          try String(contentsOf: URL(fileURLWithPath: directory)
+            .appendingPathComponent(parts[0] == "pt_BR" ? "NextWords-pt.tsv" : "NextWords-en.tsv"), encoding: .utf8)
+        })
     }
     guard !lexicons.isEmpty else { fail("The lexicon ranker needs at least one --list.") }
     for pair in (options["settings"]?.first ?? "").split(separator: ",") {
@@ -126,7 +130,7 @@ if positional[0] == "items" {
     // A fresh assistant has no undo, rejected word or double-space state.
     let assistant = makeAssistant()
     let start = DispatchTime.now().uptimeNanoseconds
-    let suggestions = assistant.suggestions(field).filter { !$0.undo }.dropFirst().map(\.value)
+    let suggestions = assistant.suggestions(field).filter { !$0.undo && !$0.original }.map(\.value)
     assistant.insert(item.separator, into: field)
     let elapsed = milliseconds(since: start)
     var output: String?

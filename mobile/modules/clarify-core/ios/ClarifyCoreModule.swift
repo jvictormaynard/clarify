@@ -86,6 +86,13 @@ public class ClarifyCoreModule: Module {
       guard let store = SharedState() else { throw ClarifyError(L("Não foi possível acessar os dados do teclado.")) }
       try store.setKeyboardAutocorrectEnabled(enabled)
     }.runOnQueue(.main)
+    AsyncFunction("getKeyboardLearningEnabled") { () -> Bool in
+      SharedState()?.learningToken() != nil
+    }
+    AsyncFunction("resetKeyboardLearning") { (enabled: Bool) in
+      guard let store = SharedState() else { throw ClarifyError(L("Não foi possível acessar os dados do teclado.")) }
+      try store.resetLearning(enabled: enabled)
+    }
     AsyncFunction("getOutputPreferences") { () -> [String: String] in
       (SharedState()?.outputPreferences() ?? OutputPreferences()).snapshot
     }.runOnQueue(.main)

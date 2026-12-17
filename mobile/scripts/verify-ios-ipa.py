@@ -65,6 +65,8 @@ KEYBOARD_THIRD_PARTY = {
     "KeyboardHostBundleID.LICENSE": "third-party/KeyboardHostBundleID/LICENSE",
     "FrequencyWords-pt_BR.txt": "third-party/FrequencyWords/pt_br_50k.txt",
     "FrequencyWords-en.txt": "third-party/FrequencyWords/en_50k.txt",
+    "NextWords-pt.tsv": "third-party/FrequencyWords/NextWords-pt.tsv",
+    "NextWords-en.tsv": "third-party/FrequencyWords/NextWords-en.tsv",
     "PortugueseContext.tsv": "third-party/FrequencyWords/PortugueseContext.tsv",
     "FrequencyWords.NOTICE.md": "third-party/FrequencyWords/NOTICE.md",
     "FrequencyWords.LICENSE": "third-party/FrequencyWords/LICENSE",

@@ -79,7 +79,7 @@ function main() {
   run('xcrun', ['simctl', 'bootstatus', device.udid, '-b']);
   const listArgs = language.lists.flatMap(list => ['--list', `${list}=${path.join(root, 'third-party/FrequencyWords', LISTS[list])}`]);
 
-  listArgs.push('--context', path.join(root, 'third-party/FrequencyWords/PortugueseContext.tsv'));
+  listArgs.push('--predictions', path.join(root, 'third-party/FrequencyWords'), '--context', path.join(root, 'third-party/FrequencyWords/PortugueseContext.tsv'));
 
   // NSArgumentDomain sets the process language without changing the simulator.
   const harness = (mode, input, output, config) => {
@@ -89,11 +89,15 @@ function main() {
     return JSON.parse(text.trim().split('\n').pop());
   };
 
+  const predictionItems = option('--prediction-items');
   const results = {};
   let report = `# Autocorrect benchmark ${VERSION}${split ? ` (${split} split)` : ''}, keyboard language ${language.apple}\n\nDevice: ${device.name}\n`;
   for (const config of configs) {
     const predictions = path.join(out, `${config}.predictions.jsonl`);
     const timings = path.join(out, `${config}.typing.json`);
+    if (predictionItems) {
+      harness('items', path.resolve(predictionItems), path.join(out, `${config}.suggestions.jsonl`), config);
+    }
     const meta = harness('items', items, predictions, config);
     const typingMeta = harness('typing', typing, timings, config);
     const summary = score(readJsonl(items), readJsonl(predictions), { split });

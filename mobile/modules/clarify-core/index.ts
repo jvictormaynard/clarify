@@ -98,6 +98,8 @@ export default requireNativeModule<{
   computerCommand(action: 'computer' | 'hosted' | 'scan' | 'refresh' | 'refresh-internet' | 'disconnect'): Promise<AccountSnapshot>;
   processText(action: 'rewrite' | 'translate', text: string, language: string, context: string): Promise<string>;
   processTextAction(actionID: string, actionRevision: string, text: string, language: string, context: string): Promise<string>;
+  getKeyboardLearningEnabled(): Promise<boolean>;
+  resetKeyboardLearning(enabled: boolean): Promise<void>;
   getKeyboardAutocorrectEnabled(): Promise<boolean>;
   setKeyboardAutocorrectEnabled(enabled: boolean): Promise<void>;
   getOutputPreferences(): Promise<OutputPreferences>;
