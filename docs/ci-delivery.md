@@ -5,6 +5,10 @@ tasks and their consumers. Exact merged PR evidence can satisfy selected compone
 under the rules below. Daily runs at 03:17 UTC and default manual runs validate
 every component, including the disposable installer lifecycle. Manual `scope`
 can select complete `desktop` or `mobile` validation without publishing.
+A merge queue run also validates every component. When `main` has a merge queue
+rule, a pull request leaves the native desktop, package, installer and iOS tasks
+to the queue, and its plan names them. Without that rule, or when the rules cannot
+be read, the pull request runs them itself.
 Contribution-branch pushes do not start a duplicate run. Validation does not
 publish a desktop or mobile release. Fork PRs need no signing or provider keys.
 
@@ -63,9 +67,14 @@ fallback reason; reuse diagnostics report a bounded error class without private 
 Set repository variable `CLARIFY_IOS_RUNNER=bitrise` to use the existing
 `bitrise-runner-clarify-ios-validation` pool for canonical main pushes, same-repo
 PRs and manual iOS runs. Fork PRs and unrecognized events use GitHub-hosted
-runners. Removing the variable restores the GitHub-hosted defaults. The unsigned
-iOS build uses `macos-26-intel`. The iOS tests and signed release use
-`macos-26`.
+runners. Removing the variable restores the GitHub-hosted defaults. All iOS jobs
+use `macos-26`. The unsigned build compiles the `arm64` and `x86_64` simulator
+architectures there.
+
+The unsigned build and the containing-app tests keep Xcode's compilation cache
+between runs. Only `main` and manual runs write this cache. Pull requests read it.
+The daily run does not read it: it compiles everything again, then writes a new
+copy. A build that passes only because of the cache fails there.
 
 The Bitrise pool uses Xcode 26.6 at
 `/Applications/Xcode-26.6.0.app/Contents/Developer`; GitHub uses
@@ -89,12 +98,12 @@ Component runners own collection and assertions.
 
 | Task | Checks |
 | --- | --- |
-| `policy` | Always required: skills, parsed workflow contracts and Python policies |
+| `policy` | Skills, parsed workflow contracts and Python policies |
 | `static` | Ruff lint and format for maintained Python, targeted mypy, compilation |
+| `settings_unit` | UI design policy, shared-color synchronization, types and headless units; no controller or browser |
 | `python` | Unit, contract and integration suites; two shards on Linux and Windows |
 | `qt` | Qt/QML, DPI and retained GUI compatibility on both platforms; Windows contracts on Windows |
-| `settings_unit` | UI design policy, shared-color synchronization, types and headless units; no controller or browser |
-| `settings_browser` | Production build and boot, browser behavior, isolated Python bridge |
+| `settings_browser` | Production build and boot, browser behavior, isolated Python bridge; three shards |
 | `desktop_shell` | Windows Electron host tests, actual package build and native smoke with isolated Python fixture |
 | `package` | Electron shell, inventory, Windows EXE, embedded payload, startup, update recovery |
 | `installer` | Disposable Windows install, upgrade, repair, rollback and removal |
@@ -102,6 +111,10 @@ Component runners own collection and assertions.
 | `mobile` | Types, lint, contracts, locale synchronization, iOS JavaScript bundle |
 | `ios` | Swift library, keyboard simulator, installed keyboard typing/activation, containing-app UI, unsigned app/extension build |
 | `audit` | Locked Python and JavaScript dependency audits |
+
+The job `Repository and delivery policy` runs `policy`, `static` and `settings_unit`
+for every change. Each group runs after a failure in another one, so one run lists
+every failure.
 
 The full standard set includes every task except `installer`. An affected
 installer change requires that task on its PR. Required native Windows and iOS
@@ -210,7 +223,10 @@ Native builds use `scripts/build-desktop.ps1 -Python <path> -SkipInstall` after
 The portable build embeds that directory through `-DesktopShellDirectory`.
 The Settings browser job runs on Linux. When CI selects Windows packaging, it
 also runs the Windows browser and startup checks in parallel with the package
-job. The browser action does not repeat the independent Settings unit lane. The package
+job. Three shards split the browser tests on each platform, and a workflow
+contract fails when a shard is missing. The tests use one development bundle,
+which keeps the React warnings. The Vite dev server is too slow for parallel
+pages. The browser action does not repeat the independent Settings unit lane. The package
 job does not repeat the Electron suite from the required shell lane.
 Release candidates run native packaged smoke after building their shell.
 Electron downloads are cached by exact runtime version, platform and
@@ -259,7 +275,8 @@ python scripts/ci.py --task python --shard 1/2
 
 Use `--quick` for routine local feedback. It checks changed Python files, focused
 unit/policy cases, affected headless frontend checks and applicable instruction or
-workflow contracts. It runs commands serially and starts no browser, Qt shell,
+workflow contracts. It installs missing packages, then runs the checks in parallel.
+It starts no browser, Qt shell,
 packaging, service or mobile export. It includes committed and dirty changes.
 Its report uses `scope=quick`, leaves `ci_status=unverified` and lists complete
 `ci_required` obligations. Exit 0 proves only the quick scope. Focused reproduction
@@ -289,7 +306,21 @@ browser task as unexecuted. Headless Settings units do not need the Python super
 Set `CLARIFY_TEST_DURATIONS_JSON` for Python timings and
 `CLARIFY_TEST_DURATIONS_UNIT=test|file` for granularity. CI retains each lane's
 reports through `CLARIFY_CI_DURATIONS_DIR`. Use measurements to balance shards.
-Caches hold tool downloads only. Passing tests are not cached.
+Each shard also reports the tests that it collected and the tests that it ran.
+`CI required` fails if a test ran in no shard or in two shards.
+
+`ci/budgets.json` gives each job a time limit without the wait for a runner.
+`CI required` fails if a job exceeds its limit or has none. Find the cause before
+you increase a limit.
+
+Record each test failure that you fix in the [test failure log](test-failures.md).
+
+Caches hold packages and tools: `.deb` files, Chromium, CocoaPods and the
+installed `mobile/node_modules`. Each key is the exact lock and runner version, so
+a changed lock installs again. Passing tests are not cached. A pull request can
+read the caches of `main`, but not those of another pull request. The
+`Seed CI caches` workflow fills them from `main` when a lock changes, and daily.
+Python packages have no cache, because `uv` downloads them as fast as a cache does.
 
 Compare queue, setup, build, test and publication times separately, including
 failed/canceled attempts. Track delivery intervals, repeated checks and escaped

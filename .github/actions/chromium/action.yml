@@ -1,0 +1,32 @@
+name: Pinned Chromium
+description: Restore the Chromium build that the installed Playwright version pins.
+runs:
+  using: composite
+  steps:
+    - name: Resolve pinned Chromium cache
+      id: version
+      shell: pwsh
+      working-directory: desktop
+      run: |
+        $browser = node -e "const fs = require('node:fs'); const path = require('node:path'); const root = path.dirname(require.resolve('playwright-core/package.json')); const registry = JSON.parse(fs.readFileSync(path.join(root, 'browsers.json'), 'utf8')); const browser = registry.browsers.find(item => item.name === 'chromium'); console.log(browser.browserVersion + '-' + browser.revision);"
+        if ($LASTEXITCODE -ne 0 -or -not $browser) { throw 'Cannot resolve pinned Chromium.' }
+        $cachePath = Join-Path $env:RUNNER_TEMP 'clarify-playwright-browsers'
+        "version=$browser" >> $env:GITHUB_OUTPUT
+        "path=$cachePath" >> $env:GITHUB_OUTPUT
+        "PLAYWRIGHT_BROWSERS_PATH=$cachePath" >> $env:GITHUB_ENV
+    - name: Restore Chromium downloads
+      id: cache
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ steps.version.outputs.path }}
+        key: playwright-chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.version }}-${{ hashFiles('desktop/package-lock.json') }}
+    - name: Install missing browser downloads
+      shell: pwsh
+      working-directory: desktop
+      run: npx --no-install playwright install chromium
+    - name: Save Chromium downloads from main
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ steps.version.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}

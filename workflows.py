@@ -702,6 +702,17 @@ class WorkflowService:
             self._clock.sleep(0.01)
         return not self._clipboard.alt_pressed()
 
+    def _selection_failure_key(self) -> str:
+        # A denied text-reading permission is not the same as an empty
+        # selection: only the permission change can fix it.
+        try:
+            missing = getattr(self._clipboard, "selection_access_missing", None)
+            if missing is not None and missing():
+                return "accessibility_required"
+        except Exception:
+            pass
+        return "no_selection"
+
     def _target_is_current(self, session: _Session) -> bool:
         return session.target is not None and self._clipboard.is_target_current(
             session.target
@@ -1345,7 +1356,9 @@ class WorkflowService:
         try:
             if not self._wait_for_alt_release(session):
                 self._transition(
-                    session, WorkflowPhase.FAILED, status_key="no_selection"
+                    session,
+                    WorkflowPhase.FAILED,
+                    status_key=self._selection_failure_key(),
                 )
                 return
             with self._lock:
@@ -1356,13 +1369,15 @@ class WorkflowService:
                 self._transition(
                     session,
                     WorkflowPhase.FAILED,
-                    status_key="no_selection",
+                    status_key=self._selection_failure_key(),
                 )
                 return
             capture = self._clipboard.capture_selection(target)
             if capture is None or not capture.text.strip():
                 self._transition(
-                    session, WorkflowPhase.FAILED, status_key="no_selection"
+                    session,
+                    WorkflowPhase.FAILED,
+                    status_key=self._selection_failure_key(),
                 )
                 return
             if not self._is_current(session.operation_id):
@@ -1371,7 +1386,7 @@ class WorkflowService:
                 self._transition(
                     session,
                     WorkflowPhase.FAILED,
-                    status_key="no_selection",
+                    status_key=self._selection_failure_key(),
                 )
                 return
             # Restore outside the service lock.  The capture remains owned by
@@ -1468,7 +1483,9 @@ class WorkflowService:
                 or not self._clipboard.is_target_current(session.target)
             ):
                 self._transition(
-                    session, WorkflowPhase.FAILED, status_key="no_selection"
+                    session,
+                    WorkflowPhase.FAILED,
+                    status_key=self._selection_failure_key(),
                 )
                 return
             with self._lock:
@@ -1477,13 +1494,17 @@ class WorkflowService:
                 target = session.target
             if target is None or not self._clipboard.is_target_current(target):
                 self._transition(
-                    session, WorkflowPhase.FAILED, status_key="no_selection"
+                    session,
+                    WorkflowPhase.FAILED,
+                    status_key=self._selection_failure_key(),
                 )
                 return
             capture = self._clipboard.capture_selection(target)
             if capture is None or not capture.text.strip():
                 self._transition(
-                    session, WorkflowPhase.FAILED, status_key="no_selection"
+                    session,
+                    WorkflowPhase.FAILED,
+                    status_key=self._selection_failure_key(),
                 )
                 return
             if not self._is_current(session.operation_id):
@@ -1492,7 +1513,7 @@ class WorkflowService:
                 self._transition(
                     session,
                     WorkflowPhase.FAILED,
-                    status_key="no_selection",
+                    status_key=self._selection_failure_key(),
                 )
                 return
             self._clipboard.restore(capture)

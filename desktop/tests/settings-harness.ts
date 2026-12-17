@@ -2,6 +2,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Settings } from "../src/settings/bridge";
+import { startupAccountRefresh } from "./startup-refresh";
 
 type FixtureSession = { rpc: (method: string, ...args: unknown[]) => Promise<Settings> };
 
@@ -53,6 +54,7 @@ async function startFixture(page: Page, language: string, signedIn: boolean) {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: language === "en" ? "History" : language === "es" ? "Historial" : "Histórico", exact: true })).toBeVisible({ timeout: 30000 });
   await expect(page.locator("main .page-content")).toBeVisible();
+  if (signedIn) await startupAccountRefresh(() => rpc("snapshot"));
   return {
     rpc,
     close: async () => {

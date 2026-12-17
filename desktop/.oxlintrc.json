@@ -1,10 +1,28 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "eslint",
+    "typescript",
+    "unicorn",
+    "oxc",
+    "react",
+    "react-perf",
+    "jsx-a11y",
+    "import",
+    "promise",
+    "node",
+    "vitest"
+  ],
   "jsPlugins": [
     "@shadcn/lint"
   ],
   "categories": {
-    "correctness": "off"
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "pedantic": "error",
+    "restriction": "error",
+    "style": "error",
+    "nursery": "error"
   },
   "settings": {
     "shadcn": {
@@ -16,128 +34,310 @@
     }
   },
   "rules": {
-    "shadcn/no-restyle": [
-      "error",
-      {
-        "allow": [
-          "layout"
-        ],
-        "contracts": [
-          {
-            "pattern": "^(Button|InlineButton)$",
-            "allow": [
-              "layout",
-              "google-sign-in",
-              "auth-guest-button",
-              "page-search-trigger",
-              "shortcut",
-              "shortcut-control",
-              "history-retry-action",
-              "history-delete",
-              "history-read-more",
-              "library-refresh",
-              "guide-info-button",
-              "guide-step-arrow",
-              "guide-step-previous",
-              "guide-step-next"
-            ]
-          },
-          {
-            "pattern": "^(Input|Textarea|TextArea)$",
-            "allow": [
-              "layout",
-              "prompt"
-            ]
-          },
-          {
-            "pattern": "^Section$",
-            "allow": [
-              "layout",
-              "account-card"
-            ]
-          },
-          {
-            "pattern": "^SettingsDisclosure$",
-            "allow": [
-              "layout",
-              "account-server",
-              "danger-zone"
-            ]
-          },
-          {
-            "pattern": "^DialogPopup$",
-            "allow": [
-              "layout",
-              "settings-dialog",
-              "profile-editor",
-              "text-action-editor",
-              "feature-guide-dialog",
-              "history-full-dialog"
-            ]
-          },
-          {
-            "pattern": "^(Collapsible|CollapsibleTrigger|CollapsiblePanel|DialogTitle|DialogDescription|DialogHeader|DialogFooter|Tooltip.*)$",
-            "allow": [
-              "layout",
-              "spacing",
-              "color",
-              "typography",
-              "shape",
-              "effects",
-              "motion",
-              "settings-disclosure",
-              "history-row",
-              "history-with-audio",
-              "history-summary",
-              "history-detail-panel",
-              "library-editor-title",
-              "library-editor-description",
-              "guide-tooltip",
-              "guide-tooltip-positioner"
-            ]
-          }
-        ]
-      }
-    ],
-    "shadcn/no-raw-colors": [
-      "error",
-      {
-        "allow": [
-          "text-button",
-          "text-action-editor",
-          "text-action-editor-content",
-          "text-action-preview",
-          "text-action-controls",
-          "text-action-row",
-          "text-action-summary"
-        ]
-      }
-    ],
-    "shadcn/no-arbitrary-values": [
-      "error",
-      {
-        "allow": [
-          "layout"
-        ]
-      }
-    ],
-    "no-restricted-imports": [
-      "error",
-      {
-        "patterns": [
-          {
-            "group": [
-              "@base-ui/react",
-              "@base-ui/react/*"
-            ],
-            "message": "Keep Base UI behavior in components/primitives; compose its exports in features."
-          }
-        ]
-      }
-    ],
-    "shadcn/no-inline-styles": "error"
+    "capitalized-comments": "off",
+    "class-methods-use-this": "off",
+    "complexity": "off",
+    "curly": "off",
+    "default-case": "off",
+    "eqeqeq": "off",
+    "func-style": "off",
+    "id-length": "off",
+    "import/consistent-type-specifier-style": "off",
+    "import/exports-last": "off",
+    "import/first": "off",
+    "import/group-exports": "off",
+    "import/max-dependencies": "off",
+    "import/newline-after-import": "off",
+    "import/no-commonjs": "off",
+    "import/no-default-export": "off",
+    "import/no-duplicates": "off",
+    "import/no-mutable-exports": "off",
+    "import/no-named-export": "off",
+    "import/no-namespace": "off",
+    "import/no-nodejs-modules": "off",
+    "import/no-relative-parent-imports": "off",
+    "import/no-unassigned-import": "off",
+    "import/prefer-default-export": "off",
+    "import/unambiguous": "off",
+    "init-declarations": "off",
+    "max-classes-per-file": "off",
+    "max-depth": "off",
+    "max-lines": "off",
+    "max-lines-per-function": "off",
+    "max-params": "off",
+    "max-statements": "off",
+    "no-await-in-loop": "off",
+    "no-bitwise": "off",
+    "no-console": "off",
+    "no-continue": "off",
+    "no-duplicate-imports": "off",
+    "no-empty": "off",
+    "no-empty-function": "off",
+    "no-eq-null": "off",
+    "no-implicit-coercion": "off",
+    "no-inline-comments": "off",
+    "no-loop-func": "off",
+    "no-magic-numbers": "off",
+    "no-multi-assign": "off",
+    "no-negated-condition": "off",
+    "no-nested-ternary": "off",
+    "no-param-reassign": "off",
+    "no-plusplus": "off",
+    "no-promise-executor-return": "off",
+    "no-return-assign": "off",
+    "no-ternary": "off",
+    "no-undef": "off",
+    "no-undefined": "off",
+    "no-underscore-dangle": "off",
+    "no-use-before-define": "off",
+    "no-useless-assignment": "off",
+    "no-void": "off",
+    "node/global-require": "off",
+    "node/no-process-env": "off",
+    "node/no-sync": "off",
+    "node/no-top-level-await": "off",
+    "one-var": "off",
+    "oxc/no-async-await": "off",
+    "oxc/no-map-spread": "off",
+    "oxc/no-optional-chaining": "off",
+    "oxc/no-rest-spread-properties": "off",
+    "prefer-arrow-callback": "off",
+    "prefer-const": "off",
+    "prefer-destructuring": "off",
+    "prefer-named-capture-group": "off",
+    "prefer-template": "off",
+    "promise/avoid-new": "off",
+    "promise/catch-or-return": "off",
+    "promise/no-nesting": "off",
+    "promise/param-names": "off",
+    "promise/prefer-await-to-callbacks": "off",
+    "promise/prefer-await-to-then": "off",
+    "react-hooks/rules-of-hooks": "off",
+    "react-perf/jsx-no-jsx-as-prop": "off",
+    "react-perf/jsx-no-new-array-as-prop": "off",
+    "react-perf/jsx-no-new-function-as-prop": "off",
+    "react-perf/jsx-no-new-object-as-prop": "off",
+    "react/button-has-type": "off",
+    "react/forbid-component-props": "off",
+    "react/hook-use-state": "off",
+    "react/jsx-boolean-value": "off",
+    "react/jsx-filename-extension": "off",
+    "react/jsx-handler-names": "off",
+    "react/jsx-max-depth": "off",
+    "react/jsx-no-literals": "off",
+    "react/jsx-no-useless-fragment": "off",
+    "react/jsx-props-no-spreading": "off",
+    "react/no-array-index-key": "off",
+    "react/no-multi-comp": "off",
+    "react/only-export-components": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/todo": "off",
+    "require-await": "off",
+    "require-unicode-regexp": "off",
+    "sort-imports": "off",
+    "sort-keys": "off",
+    "sort-vars": "off",
+    "typescript/array-type": "off",
+    "typescript/consistent-type-definitions": "off",
+    "typescript/consistent-type-imports": "off",
+    "typescript/explicit-function-return-type": "off",
+    "typescript/explicit-member-accessibility": "off",
+    "typescript/explicit-module-boundary-types": "off",
+    "typescript/method-signature-style": "off",
+    "typescript/no-dynamic-delete": "off",
+    "typescript/no-explicit-any": "off",
+    "typescript/no-import-type-side-effects": "off",
+    "typescript/no-invalid-void-type": "off",
+    "typescript/no-non-null-assertion": "off",
+    "typescript/no-require-imports": "off",
+    "typescript/no-var-requires": "off",
+    "typescript/parameter-properties": "off",
+    "unicorn/catch-error-name": "off",
+    "unicorn/consistent-existence-index-check": "off",
+    "unicorn/custom-error-definition": "off",
+    "unicorn/error-message": "off",
+    "unicorn/escape-case": "off",
+    "unicorn/explicit-length-check": "off",
+    "unicorn/import-style": "off",
+    "unicorn/max-nested-calls": "off",
+    "unicorn/new-for-builtins": "off",
+    "unicorn/no-array-callback-reference": "off",
+    "unicorn/no-array-for-each": "off",
+    "unicorn/no-array-reduce": "off",
+    "unicorn/no-await-expression-member": "off",
+    "unicorn/no-lonely-if": "off",
+    "unicorn/no-negated-condition": "off",
+    "unicorn/no-nested-ternary": "off",
+    "unicorn/no-null": "off",
+    "unicorn/no-process-exit": "off",
+    "unicorn/no-useless-undefined": "off",
+    "unicorn/number-literal-case": "off",
+    "unicorn/numeric-separators-style": "off",
+    "unicorn/prefer-array-find": "off",
+    "unicorn/prefer-at": "off",
+    "unicorn/prefer-code-point": "off",
+    "unicorn/prefer-dom-node-dataset": "off",
+    "unicorn/prefer-dom-node-text-content": "off",
+    "unicorn/prefer-event-target": "off",
+    "unicorn/prefer-export-from": "off",
+    "unicorn/prefer-global-this": "off",
+    "unicorn/prefer-import-meta-properties": "off",
+    "unicorn/prefer-native-coercion-functions": "off",
+    "unicorn/prefer-number-coercion": "off",
+    "unicorn/prefer-number-properties": "off",
+    "unicorn/prefer-query-selector": "off",
+    "unicorn/prefer-set-has": "off",
+    "unicorn/prefer-spread": "off",
+    "unicorn/prefer-string-raw": "off",
+    "unicorn/prefer-string-replace-all": "off",
+    "unicorn/prefer-ternary": "off",
+    "unicorn/prefer-top-level-await": "off",
+    "unicorn/relative-url-style": "off",
+    "unicorn/require-array-join-separator": "off",
+    "unicorn/switch-case-braces": "off",
+    "unicorn/throw-new-error": "off",
+    "vitest/consistent-test-filename": "off",
+    "vitest/no-conditional-in-test": "off",
+    "vitest/no-hooks": "off",
+    "vitest/no-importing-vitest-globals": "off",
+    "vitest/prefer-each": "off",
+    "vitest/prefer-expect-assertions": "off",
+    "vitest/prefer-expect-resolves": "off",
+    "vitest/prefer-import-in-mock": "off",
+    "vitest/prefer-strict-equal": "off",
+    "vitest/prefer-to-be-truthy": "off",
+    "vitest/require-hook": "off",
+    "vitest/require-test-timeout": "off",
+    "vitest/require-top-level-describe": "off"
   },
   "overrides": [
+    {
+      "files": [
+        "src/**"
+      ],
+      "rules": {
+        "shadcn/no-restyle": [
+          "error",
+          {
+            "allow": [
+              "layout"
+            ],
+            "contracts": [
+              {
+                "pattern": "^(Button|InlineButton)$",
+                "allow": [
+                  "layout",
+                  "google-sign-in",
+                  "auth-guest-button",
+                  "page-search-trigger",
+                  "shortcut",
+                  "shortcut-control",
+                  "history-retry-action",
+                  "history-delete",
+                  "history-read-more",
+                  "library-refresh",
+                  "guide-info-button",
+                  "guide-step-arrow",
+                  "guide-step-previous",
+                  "guide-step-next"
+                ]
+              },
+              {
+                "pattern": "^(Input|Textarea|TextArea)$",
+                "allow": [
+                  "layout",
+                  "prompt"
+                ]
+              },
+              {
+                "pattern": "^Section$",
+                "allow": [
+                  "layout",
+                  "account-card"
+                ]
+              },
+              {
+                "pattern": "^SettingsDisclosure$",
+                "allow": [
+                  "layout",
+                  "account-server",
+                  "danger-zone"
+                ]
+              },
+              {
+                "pattern": "^DialogPopup$",
+                "allow": [
+                  "layout",
+                  "settings-dialog",
+                  "profile-editor",
+                  "text-action-editor",
+                  "feature-guide-dialog",
+                  "history-full-dialog"
+                ]
+              },
+              {
+                "pattern": "^(Collapsible|CollapsibleTrigger|CollapsiblePanel|DialogTitle|DialogDescription|DialogHeader|DialogFooter|Tooltip.*)$",
+                "allow": [
+                  "layout",
+                  "spacing",
+                  "color",
+                  "typography",
+                  "shape",
+                  "effects",
+                  "motion",
+                  "settings-disclosure",
+                  "history-row",
+                  "history-with-audio",
+                  "history-summary",
+                  "history-detail-panel",
+                  "library-editor-title",
+                  "library-editor-description",
+                  "guide-tooltip",
+                  "guide-tooltip-positioner"
+                ]
+              }
+            ]
+          }
+        ],
+        "shadcn/no-raw-colors": [
+          "error",
+          {
+            "allow": [
+              "text-button",
+              "text-action-editor",
+              "text-action-editor-content",
+              "text-action-preview",
+              "text-action-controls",
+              "text-action-row",
+              "text-action-summary"
+            ]
+          }
+        ],
+        "shadcn/no-arbitrary-values": [
+          "error",
+          {
+            "allow": [
+              "layout"
+            ]
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@base-ui/react",
+                  "@base-ui/react/*"
+                ],
+                "message": "Keep Base UI behavior in components/primitives; compose its exports in features."
+              }
+            ]
+          }
+        ],
+        "shadcn/no-inline-styles": "error"
+      }
+    },
     {
       "files": [
         "src/components/primitives/**",
@@ -182,12 +382,18 @@
       }
     },
     {
-      "files": ["src/pages/meetings-page.tsx", "src/meetings/assistant.tsx", "src/meetings/prompts-editor.tsx"],
+      "files": [
+        "src/pages/meetings-page.tsx",
+        "src/meetings/assistant.tsx",
+        "src/meetings/prompts-editor.tsx"
+      ],
       "rules": {
         "shadcn/no-restyle": [
           "error",
           {
-            "allow": ["layout"],
+            "allow": [
+              "layout"
+            ],
             "contracts": [
               {
                 "pattern": "^Button$",
@@ -200,24 +406,62 @@
                   "meeting-speaker-name"
                 ]
               },
-              { "pattern": "^Input$", "allow": ["layout", "meeting-title-field"] },
-              { "pattern": "^TextArea$", "allow": ["layout", "meeting-assistant-field", "meeting-markdown", "meeting-notes"] }
+              {
+                "pattern": "^Input$",
+                "allow": [
+                  "layout",
+                  "meeting-title-field"
+                ]
+              },
+              {
+                "pattern": "^TextArea$",
+                "allow": [
+                  "layout",
+                  "meeting-assistant-field",
+                  "meeting-markdown",
+                  "meeting-notes"
+                ]
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/pages/onboarding-page.tsx"],
+      "files": [
+        "src/pages/onboarding-page.tsx"
+      ],
       "rules": {
         "shadcn/no-restyle": [
           "error",
           {
-            "allow": ["layout"],
+            "allow": [
+              "layout"
+            ],
             "contracts": [
-              { "pattern": "^Button$", "allow": ["layout", "setup-provider-action", "setup-more"] },
-              { "pattern": "^SettingsDisclosure$", "allow": ["layout", "setup-model-options", "setup-endpoint"] },
-              { "pattern": "^DialogPopup$", "allow": ["layout", "setup-dialog"] }
+              {
+                "pattern": "^Button$",
+                "allow": [
+                  "layout",
+                  "setup-provider-action",
+                  "setup-more"
+                ]
+              },
+              {
+                "pattern": "^SettingsDisclosure$",
+                "allow": [
+                  "layout",
+                  "setup-model-options",
+                  "setup-endpoint"
+                ]
+              },
+              {
+                "pattern": "^DialogPopup$",
+                "allow": [
+                  "layout",
+                  "setup-dialog"
+                ]
+              }
             ]
           }
         ]
@@ -290,16 +534,33 @@
       }
     },
     {
-      "files": ["src/meetings/**"],
+      "files": [
+        "src/meetings/**"
+      ],
       "rules": {
-        "no-restricted-imports": ["error", {
-          "patterns": [{"group": ["@base-ui/react", "@base-ui/react/*"], "message": "Keep Base UI behavior in components/primitives; compose its exports in features."}],
-          "paths": [{
-            "name": "lucide-react",
-            "importNames": ["Sparkles"],
-            "message": "Chat and assistant surfaces show no decorative mark: no AI sparkle, no Clarify logo. See docs/desktop-design-system.md."
-          }]
-        }]
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@base-ui/react",
+                  "@base-ui/react/*"
+                ],
+                "message": "Keep Base UI behavior in components/primitives; compose its exports in features."
+              }
+            ],
+            "paths": [
+              {
+                "name": "lucide-react",
+                "importNames": [
+                  "Sparkles"
+                ],
+                "message": "Chat and assistant surfaces show no decorative mark: no AI sparkle, no Clarify logo. See docs/desktop-design-system.md."
+              }
+            ]
+          }
+        ]
       }
     }
   ]

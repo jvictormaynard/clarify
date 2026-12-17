@@ -37,7 +37,10 @@ def signaling_server(address, control):
                 )
             except Exception:
                 status, value = 403, {"error": "signaling_rejected"}
-            self._send_json(status, value)
+            try:
+                self._send_json(status, value)
+            except ConnectionError:
+                pass  # The caller stopped waiting for this reply.
 
         def do_GET(self):
             if self.path == "/health":
@@ -62,7 +65,8 @@ def signaling_server(address, control):
         def __init__(self, *args):
             import threading
 
-            self.slots = threading.BoundedSemaphore(32)
+            # Each online computer holds one slot while it waits for a phone.
+            self.slots = threading.BoundedSemaphore(256)
             super().__init__(*args)
 
         def get_request(self):

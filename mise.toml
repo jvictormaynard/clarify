@@ -1,0 +1,6 @@
+# Tools for the local Git hooks. Run `npm run setup-hooks` once in each clone.
+# Keep Ruff at the version in requirements-lock-*.txt; a policy test compares them.
+[tools]
+hk = "2.16.0"
+ruff = "0.16.9"
+uv = "0.13.15"

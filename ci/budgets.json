@@ -1,0 +1,22 @@
+{
+  "Select validation tasks": 60,
+  "Repository and delivery policy": 120,
+  "python (linux": 120,
+  "python (windows": 240,
+  "qt (linux)": 150,
+  "qt (windows)": 240,
+  "Settings browser, bridge and production boot (linux": 240,
+  "Settings browser, bridge and production boot (windows": 420,
+  "Windows Electron package and native smoke": 300,
+  "Package Windows executable": 900,
+  "Windows installer lifecycle": 240,
+  "Mobile checks": 180,
+  "audit validation / Python audit": 150,
+  "audit validation / JavaScript audit": 150,
+  "server validation / Windows hashed dependency resolution": 150,
+  "server validation / Server tests and container": 300,
+  "ios validation / Native keyboard and library tests": 2700,
+  "ios validation / Unsigned app and extensions build": 4500,
+  "ios validation / Containing app UI tests": 4500,
+  "ios validation / Native tests and unsigned build": 60
+}

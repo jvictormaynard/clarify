@@ -175,7 +175,7 @@ private struct ActivationLink: View {
 class KeyboardViewController: UIInputViewController {
   var store = SharedState()
   private let mic = RecordControl()
-  // All three toolbar controls draw at 40 points inside 44-point tap targets.
+  // Every toolbar control draws at 40 points inside a 44-point tap target.
   private static let toolbarInset: CGFloat = 2
   private static func recordingButton(symbol: String, pointSize: CGFloat) -> UIButton.Configuration {
     var configuration = UIButton.Configuration.filled()
@@ -189,6 +189,25 @@ class KeyboardViewController: UIInputViewController {
       top: toolbarInset, leading: toolbarInset, bottom: toolbarInset, trailing: toolbarInset)
     return configuration
   }
+  // The toolbar label matches the output capsule. The panel label matches Cancel and Retry.
+  private static func insertButton(inToolbar: Bool) -> UIButton.Configuration {
+    var configuration = UIButton.Configuration.filled()
+    configuration.title = L("Inserir")
+    configuration.titleLineBreakMode = .byTruncatingTail
+    configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+    configuration.baseForegroundColor = .systemBackground
+    configuration.baseBackgroundColor = .label
+    configuration.cornerStyle = .capsule
+    let inset = inToolbar ? toolbarInset : 0
+    configuration.background.backgroundInsets = NSDirectionalEdgeInsets(top: inset, leading: 0, bottom: inset, trailing: 0)
+    configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+      var result = attributes
+      result.font = UIFontMetrics(forTextStyle: inToolbar ? .subheadline : .callout)
+        .scaledFont(for: .systemFont(ofSize: inToolbar ? 15 : 16, weight: .semibold), maximumPointSize: 20)
+      return result
+    }
+    return configuration
+  }
 
   private let insert = UIButton(type: .system)
   private let cancel = UIButton(type: .system)
@@ -197,6 +216,7 @@ class KeyboardViewController: UIInputViewController {
   private let recordingPanel = UIView()
   private let waveform = RecordingWaveform()
   private let recordingStatus = UILabel()
+  private let insertPreview = UILabel()
   private let elapsed = UILabel()
   private let clock = UIStackView()
   private let actions = UIStackView()
@@ -298,7 +318,7 @@ class KeyboardViewController: UIInputViewController {
     mic.accessibilityLabel = L("Gravar")
     mic.accessibilityHint = L("Toque para começar o ditado.")
     mic.onAction = { [weak self] action in self?.send(action) }
-    insert.setTitle(L("Inserir"), for: .normal)
+    insert.accessibilityIdentifier = "clarify.keyboard.insert"
     insert.addTarget(self, action: #selector(insertResult), for: .touchUpInside)
     keys.previewContainer = view
     keys.onKeyPress = { [weak self] in self?.feedback.pressKey() }
@@ -603,17 +623,30 @@ class KeyboardViewController: UIInputViewController {
     globe.accessibilityLabel = L("Próximo teclado")
     globe.addTarget(self, action: #selector(nextRecordingKeyboard(_:event:)), for: .allTouchEvents)
 
-    let content = UIStackView(arrangedSubviews: [waveform, processingSpinner, recordingStatus])
+    insertPreview.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15), maximumPointSize: 18)
+    insertPreview.adjustsFontForContentSizeCategory = true
+    insertPreview.textColor = .secondaryLabel
+    insertPreview.textAlignment = .center
+    insertPreview.numberOfLines = 2
+    insertPreview.isHidden = true
+    insertPreview.accessibilityIdentifier = "clarify.keyboard.insert-preview"
+    // The complete error comes first when both labels cannot fit.
+    insertPreview.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+
+    let content = UIStackView(arrangedSubviews: [waveform, processingSpinner, recordingStatus, insertPreview])
     content.axis = .vertical
     content.alignment = .center
     content.spacing = 12
     actions.spacing = 10
     actions.distribution = .fillEqually
+    insert.configuration = Self.insertButton(inToolbar: true)
     for button in [cancel, retryRecordingButton, insert] {
-      button.layer.cornerRadius = 22
-      button.backgroundColor = button === cancel ? .secondarySystemFill : .label
-      button.setTitleColor(button === cancel ? .label : .systemBackground, for: .normal)
-      button.titleLabel?.font = UIFontMetrics(forTextStyle: .callout).scaledFont(for: .systemFont(ofSize: 16, weight: .semibold), maximumPointSize: 20)
+      if button !== insert {
+        button.layer.cornerRadius = 22
+        button.backgroundColor = button === cancel ? .secondarySystemFill : .label
+        button.setTitleColor(button === cancel ? .label : .systemBackground, for: .normal)
+        button.titleLabel?.font = UIFontMetrics(forTextStyle: .callout).scaledFont(for: .systemFont(ofSize: 16, weight: .semibold), maximumPointSize: 20)
+      }
       button.titleLabel?.adjustsFontSizeToFitWidth = true
       button.titleLabel?.minimumScaleFactor = 0.65
       button.titleLabel?.lineBreakMode = .byTruncatingTail
@@ -669,7 +702,7 @@ class KeyboardViewController: UIInputViewController {
   private func updateRecordingPanel() {
     let pending = recordingRequest.action
     // An interruption from an expired session must never cover the keys.
-    let sessionError = state.isLive && state.phase == .error && dismissedError != errorIdentity ? state.message : nil
+    let sessionError = state.isLive && state.phase == .error && !errorDismissed ? state.message : nil
     let error = pending == nil ? outputPreferenceError ?? recordingError ?? sessionError : nil
     let visible = hasFullAccess && ((state.isLive && (state.phase.busy || pending != nil)) || error != nil)
     insert.isHidden = (visible && error == nil) || !canInsertResult
@@ -696,6 +729,7 @@ class KeyboardViewController: UIInputViewController {
       recordingPanelVisible = visible
       NSLayoutConstraint.deactivate(visible ? toolbarPlacement : panelPlacement)
       NSLayoutConstraint.activate(visible ? panelPlacement : toolbarPlacement)
+      insert.configuration = Self.insertButton(inToolbar: !visible)
     }
     globe.isHidden = !needsInputModeSwitchKey
     globeClearance?.isActive = visible && !globe.isHidden
@@ -729,6 +763,14 @@ class KeyboardViewController: UIInputViewController {
     recordingStatus.lineBreakMode = partial == nil ? .byTruncatingTail : .byTruncatingHead
     recordingStatus.accessibilityLabel = partial.map { L("Transcrição ao vivo") + ": " + $0 }
     recordingStatus.numberOfLines = dismiss ? 0 : 2
+    // An error can appear while an earlier result still waits. Show the text that Insert will add.
+    let kept = dismiss && !insert.isHidden ? state.text : nil
+    let excerpt = kept.map { "“" + $0.prefix(240).split(whereSeparator: \.isWhitespace).joined(separator: " ") + "”" }
+    if insertPreview.text != excerpt {
+      insertPreview.text = excerpt
+      insertPreview.accessibilityLabel = excerpt.map { L("Texto a inserir") + ": " + $0 }
+    }
+    insertPreview.isHidden = excerpt == nil
     if visible, partial == nil, recordingStatus.text != caption, UIAccessibility.isVoiceOverRunning {
       UIAccessibility.post(notification: .announcement, argument: caption)
     }
@@ -762,7 +804,7 @@ class KeyboardViewController: UIInputViewController {
     let proxy = textDocumentProxy, replaced = textDocumentProxy.selectedText ?? ""
     typing.reset(); dictationEdit = nil; proxy.insertText(text)
     dictationEdit = DictationEdit(text: text, replaced: replaced, proxy: proxy)
-    if state.phase == .error { dismissedError = errorIdentity }
+    if state.phase == .error { dismissError() }
     updateRecordingPanel()
     updateCapitalization(); updateSuggestions()
   }
@@ -896,7 +938,7 @@ class KeyboardViewController: UIInputViewController {
       !state.isLive ? -82 : insert.isHidden ? -8 : -94
     // The recording panel shows complete errors without changing the
     // keyboard's fixed height.
-    let showingError = hasFullAccess && state.isLive && state.phase == .error
+    let showingError = hasFullAccess && state.isLive && state.phase == .error && !errorDismissed
     // Correction is local, so it does not wait for a live app session.
     // Recording, Insert, dictation undo and errors keep the row.
     let emptyField = (proxy.documentContextBeforeInput ?? "").isEmpty && (proxy.documentContextAfterInput ?? "").isEmpty
@@ -1094,10 +1136,16 @@ class KeyboardViewController: UIInputViewController {
     updateToolbar(forceDictionaryRefresh: true)
   }
   private var errorIdentity: String { (state.operationID ?? "") + "|" + (state.message ?? "") }
+  // The local value keeps the panel closed if the shared write fails.
+  private var errorDismissed: Bool { dismissedError == errorIdentity || store?.dismissedError() == errorIdentity }
+  private func dismissError() {
+    dismissedError = errorIdentity
+    try? store?.dismissError(errorIdentity)
+  }
   @objc private func cancelRecording() {
     if recordingError != nil { recordingError = nil; updateRecordingPanel(); return }
     if outputPreferenceError != nil { outputPreferenceError = nil; updateRecordingPanel(); return }
-    if state.phase == .error, recordingRequest.action == nil { dismissedError = errorIdentity; updateRecordingPanel(); return }
+    if state.phase == .error, recordingRequest.action == nil { dismissError(); updateRecordingPanel(); return }
     send("cancel")
   }
 }

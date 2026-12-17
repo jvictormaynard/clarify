@@ -1,0 +1,4 @@
+[test]
+root = "unit-tests"
+environment = "jsdom"
+preload = ["./unit-tests/support/setup.ts"]

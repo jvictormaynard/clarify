@@ -1,8 +1,9 @@
-const { withAppDelegate, withInfoPlist } = require('expo/config-plugins');
+const { withAppDelegate } = require('expo/config-plugins');
 
 // External system-camera URLs must not put a QR bootstrap token in Router,
 // Linking events or React Native's initial launch options. In-app AVCapture is
 // the pairing entrypoint. Fail closed when the pinned native template changes.
+// SceneDelegate.swift applies the same rule to links that arrive at the scene.
 function protectComputerLinks(source) {
   if (source.includes('// clarify-computer-link-privacy')) return source;
   const launch = /(didFinishLaunchingWithOptions launchOptions: \[UIApplication\.LaunchOptionsKey: Any\]\? = nil\s*\) -> Bool \{)([\s\S]*?)(\n  \/\/ Linking API)/;
@@ -26,12 +27,6 @@ function protectComputerLinks(source) {
 }
 
 module.exports = function withComputerLinkPrivacy(config) {
-  config = withInfoPlist(config, mod => {
-    if (mod.modResults.UIApplicationSceneManifest) {
-      throw new Error('Computer link privacy requires a reviewed scene delegate before enabling the scene lifecycle');
-    }
-    return mod;
-  });
   return withAppDelegate(config, mod => {
     if (mod.modResults.language !== 'swift') throw new Error('Computer link privacy requires the pinned Swift AppDelegate');
     mod.modResults.contents = protectComputerLinks(mod.modResults.contents);

@@ -9,11 +9,11 @@ from pathlib import Path
 import shutil
 import sys
 
+# One job runs these small checks for every change and lists all failures.
+CHECKS = ("policy", "static", "settings_unit")
 JOBS = (
-    "static",
     "python",
     "qt",
-    "settings_unit",
     "settings_browser",
     "desktop_shell",
     "package",
@@ -24,17 +24,18 @@ JOBS = (
     "audit",
 )
 STANDARD = set(JOBS) - {"installer"}
+# A merge queue runs every task before a change reaches main. Only then can a pull
+# request leave these slow native tasks to the queue.
+QUEUE_ONLY = {"desktop_shell", "package", "installer", "ios"}
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def release_jobs(component: str) -> set[str]:
-    """Return full release coverage; policy is a separate mandatory gate."""
+    """Return full release coverage; the small checks are a separate mandatory gate."""
     if component == "desktop":
         return {
-            "static",
             "python",
             "qt",
-            "settings_unit",
             "settings_browser",
             "desktop_shell",
             "package",
@@ -45,7 +46,9 @@ def release_jobs(component: str) -> set[str]:
     raise ValueError(f"Unknown release component: {component}")
 
 
-def commands(task, repo=ROOT):
+def commands(task, repo=ROOT, shard=None):
+    if shard and task not in {"python", "settings_browser"}:
+        raise ValueError("--shard requires --task python or settings_browser")
     repo = Path(repo).resolve()
     python = sys.executable
     checks = []
@@ -66,10 +69,11 @@ def commands(task, repo=ROOT):
                 "scripts/run_tests.py",
                 *[arg for suite in suites for arg in ("--suite", suite)],
                 "-v",
+                *(["--shard", shard] if shard else []),
             ],
         )
 
-    def npm(script, directory):
+    def npm(script, directory, shard=None):
         # npm.cmd cannot be executed directly by CreateProcess on Windows.
         # Use the installed npm CLI through Node; all arguments are fixed here.
         node = shutil.which("node") or "node"
@@ -85,6 +89,8 @@ def commands(task, repo=ROOT):
         if os.name == "nt" and not cli.is_file():
             gate(f"{directory}-{script}", "Node and its npm CLI must be installed.")
         else:
+            if shard:
+                argv.extend(["--", f"--shard={shard}"])
             run(f"{directory}-{script}", argv, directory)
 
     if task == "policy":
@@ -131,7 +137,7 @@ def commands(task, repo=ROOT):
             return checks
         npm("build", "desktop")
         npm("test:boot", "desktop")
-        npm("test:browser", "desktop")
+        npm("test:browser", "desktop", shard)
     elif task == "desktop_shell":
         if sys.platform != "win32":
             gate(

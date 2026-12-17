@@ -13,27 +13,19 @@ runs:
     - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
       with:
         python-version: "3.12"
-        cache: pip
-        cache-dependency-path: requirements-lock-${{ inputs.platform }}.txt
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      with:
+        version: "0.13.15"
+        enable-cache: false
     - name: Install audio library
       if: runner.os == 'Linux'
-      shell: bash
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libportaudio2
-    - name: Install Qt runtime libraries
-      if: runner.os == 'Linux' && inputs.qt == 'true'
-      shell: bash
-      run: sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libxkbcommon0 fonts-dejavu-core
-    - name: Install pinned bootstrap tools
-      shell: pwsh
-      run: python scripts/install_bootstrap_tools.py --lock-file requirements-lock-${{ inputs.platform }}.txt
+      uses: ./.github/actions/apt-packages
+      with:
+        packages: libportaudio2 ${{ inputs.qt == 'true' && 'libegl1 libopengl0 libxkbcommon0 fonts-dejavu-core' || '' }}
     - name: Install locked lane dependencies
-      shell: pwsh
+      shell: bash
       env:
-        LOCK_PLATFORM: ${{ inputs.platform }}
-        INSTALL_QT: ${{ inputs.qt }}
-      run: |
-        $requirements = if ($env:INSTALL_QT -eq 'true') { 'requirements-dev.txt' } else { 'ci/requirements-core.txt' }
-        python -m pip install --disable-pip-version-check -r $requirements -c "requirements-lock-$env:LOCK_PLATFORM.txt"
-        if ($LASTEXITCODE -ne 0) { throw 'Locked dependency installation failed.' }
+        LOCK: requirements-lock-${{ inputs.platform }}.txt
+        REQUIREMENTS: ${{ inputs.qt == 'true' && 'requirements-dev.txt' || 'ci/requirements-core.txt' }}
+      # The lock also pins pip, setuptools and pip-tools for the lock check.
+      run: uv pip install --system pip setuptools pip-tools -r "$REQUIREMENTS" -c "$LOCK"

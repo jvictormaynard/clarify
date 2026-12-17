@@ -3,7 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = await realpath(fileURLToPath(new URL("../dist", import.meta.url)));
+const root = await realpath(resolve(fileURLToPath(new URL("..", import.meta.url)), process.argv[2] ?? "dist"));
 await stat(resolve(root, "index.html"));
 const port = Number(process.env.CLARIFY_TEST_PORT);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Set CLARIFY_TEST_PORT to a TCP port.");

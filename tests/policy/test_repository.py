@@ -3,6 +3,7 @@ import io
 import json
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -194,18 +195,21 @@ class RepositorySafetyTests(unittest.TestCase):
         self.assertIn('"requirements-lock-windows.txt"', content)
         self.assertIn('"Could not install the pinned bootstrap tools."', content)
 
-    def test_pre_commit_hook_formats_only_staged_python_files(self):
-        hook = (ROOT / ".githooks" / "pre-commit").read_text(encoding="utf-8")
-        formatter = (ROOT / "scripts" / "format_staged.py").read_text(encoding="utf-8")
-        package = (ROOT / "package.json").read_text(encoding="utf-8")
-        setup = (ROOT / "scripts" / "setup.ps1").read_text(encoding="utf-8")
-        self.assertIn("scripts/format_staged.py", hook)
-        self.assertIn('"--cached"', formatter)
-        self.assertIn('"--diff-filter=ACMR"', formatter)
-        self.assertIn('"format", "--force-exclude"', formatter)
-        self.assertIn('"add", "--"', formatter)
-        self.assertIn('"setup-hooks": "git config core.hooksPath .githooks"', package)
-        self.assertIn('"config", "core.hooksPath", ".githooks"', setup)
+    def test_builds_do_not_install_the_hooks_of_contributors(self):
+        for name in ("build.ps1", "deploy.ps1"):
+            content = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+            calls = [line for line in content.splitlines() if "setup.ps1" in line]
+            self.assertTrue(calls)
+            for call in calls:
+                self.assertTrue(call.endswith(" -SkipGitHooks"), call)
+
+    def test_hooks_use_the_same_ruff_version_as_ci(self):
+        tools = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tools"]
+        for platform in ("linux", "macos", "windows"):
+            lock = (ROOT / f"requirements-lock-{platform}.txt").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(f"\nruff=={tools['ruff']}\n", lock)
 
     def test_signature_verification_requires_independent_rfc3161_check(self):
         content = (ROOT / "scripts" / "verify-signature.ps1").read_text(
