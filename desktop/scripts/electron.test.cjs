@@ -1026,6 +1026,11 @@ for (const platform of ['darwin', 'win32']) {
       assert.ok(win.messages.some(m => m.topic === 'clarify:windows-hidden' && m.value));
     }
     control(windows.meeting, 'meetingDraft', true);
+    if (platform === 'darwin') {
+      e.app.emit('before-quit', {preventDefault() {}});
+      assert.ok(!sent.some(message => message.event === 'quit'));
+      assert.ok(!windows.meeting.messages.some(message => message.value === 'meetings-before-quit'));
+    }
     for (let i = 0; i < 50; i++) {
       control(windows.pill, 'assistantFocus', true);
       send({event: 'meetings', state: {}});
@@ -1051,6 +1056,15 @@ for (const platform of ['darwin', 'win32']) {
     assert.deepEqual(sent.at(-1), {event: 'windows-hidden', hidden: false});
     for (const win of e.created) assert.equal(win.opacity, 1);
     assert.ok(windows.pill.isVisible() && windows.settings.isVisible() && windows.meeting.isVisible());
+    if (platform === 'darwin') {
+      assert.equal(windows.meeting.messages.at(-1).value, 'meetings-before-quit');
+      control(windows.meeting, 'meetingQuitCancelled');
+      control(windows.meeting, 'meetingDraft', false);
+      menu.find(item => item.label === 'Hide windows for screen sharing').click();
+      e.app.emit('before-quit', {preventDefault() {}});
+      assert.deepEqual(sent.at(-1), {event: 'quit'});
+      assert.ok(e.created.every(win => !win.isVisible()));
+    }
   });
 }
 
@@ -1102,6 +1116,8 @@ test('macOS meeting menu preference survives restart and retains access to hidde
   assert.equal(first.option().checked, false);
   assert.equal(first.app.activationPolicy, 'regular');
   first.option().click({checked:true});
+  assert.ok(first.menu(), 'keep the tray alive until its click handler returns');
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(first.menu(), undefined);
   assert.equal(first.app.activationPolicy, 'accessory');
   assert.ok(first.windows.pill.isVisible() && first.windows.settings.isVisible());
@@ -1109,6 +1125,7 @@ test('macOS meeting menu preference survives restart and retains access to hidde
   assert.equal(next.option().checked, true);
   for (const status of ['starting', 'recording', 'paused', 'recording', 'finalizing']) {
     next.status(status);
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(next.menu(), undefined);
     assert.equal(next.app.activationPolicy, 'accessory');
   }
@@ -1118,6 +1135,7 @@ test('macOS meeting menu preference survives restart and retains access to hidde
   next.status('recording');
   assert.ok(next.menu().some(item => item.label === 'Stop meeting'));
   next.menu().find(item => item.label === 'Show Clarify windows').click();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(next.menu(), undefined);
   next.status(null);
   next.option().click({checked:false});

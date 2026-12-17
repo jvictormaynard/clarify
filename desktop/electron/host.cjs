@@ -301,9 +301,12 @@ async function startHost(
       syncPill();
     }
   };
+  let quitOnRestore = false;
   const requestQuit = () => {
-    if (windowsHidden || stopping || quitPending) return;
+    if (stopping || quitPending) return;
     if (!meetingDraft) { bridge.send({event: 'quit'}); return; }
+    // Keep unsaved notes private until the user explicitly restores the windows.
+    if (windowsHidden) { quitOnRestore = true; return; }
     quitPending = true;
     if (separateMeeting) showMeeting(meetingTarget);
     else applyWindow('settings-show');
@@ -525,6 +528,10 @@ async function startHost(
       for (const surface of ['settings', 'meeting']) {
         if (wantsVisible[surface]) showUserWindow(surface);
       }
+      if (quitOnRestore) {
+        quitOnRestore = false;
+        requestQuit();
+      }
     }
     refreshTray();
   };
@@ -532,8 +539,12 @@ async function startHost(
     if (!Tray || !Menu || stopping) return;
     syncActivationPolicy();
     if (meetingMenuHidden()) {
-      tray?.destroy();
-      tray = trayState = undefined;
+      // Let the native menu finish handling its click before removing the icon.
+      if (tray) setImmediate(() => {
+        if (stopping || !tray || !meetingMenuHidden()) return;
+        tray.destroy();
+        tray = trayState = undefined;
+      });
       return;
     }
     const command = method => { void bridge.call('workflow', method, []).catch(error => process.stderr.write(String(error) + '\n')); };
