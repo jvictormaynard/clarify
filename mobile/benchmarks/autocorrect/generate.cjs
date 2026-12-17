@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const VERSION = 'v3';
 const SEED = 20261215;
-const here = __dirname;
+const here = path.dirname(module.filename);
 const SOURCES = [['s', 'sentences.pt-BR.txt', 'pt'], ['e', 'sentences.en.txt', 'en']];
 const itemsPath = path.join(here, `items.pt-BR.${VERSION}.jsonl`);
 

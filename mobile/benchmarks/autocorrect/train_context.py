@@ -17,13 +17,20 @@ EXCLUDED = "61066107d51b9f2029b83eed35f9293ac05b91380073524fcc1f3b2485ba6a03"
 
 @lru_cache(maxsize=65536)
 def plain(word):
-    return "".join(c for c in unicodedata.normalize("NFD", word) if not unicodedata.combining(c))
+    return "".join(
+        c for c in unicodedata.normalize("NFD", word) if not unicodedata.combining(c)
+    )
 
 
 def train(source):
     if hashlib.sha256(source.read_bytes()).hexdigest() != EXPORT:
-        raise ValueError("Unexpected export. Check attribution and test overlap before changing snapshots.")
-    words = {line.split()[0] for line in (DATA / "pt_br_50k.txt").read_text(encoding="utf-8").splitlines()}
+        raise ValueError(
+            "Unexpected export. Check attribution and test overlap before changing snapshots."
+        )
+    words = {
+        line.split()[0]
+        for line in (DATA / "pt_br_50k.txt").read_text(encoding="utf-8").splitlines()
+    }
     bases = {plain(w) for w in words if len(w) >= 2 and w != plain(w)}
     seen = set()
     counts = defaultdict(Counter)
@@ -40,7 +47,12 @@ def train(source):
                 tokens = clause.split()
                 for pos, word in enumerate(tokens[1:], 1):
                     base = plain(word)
-                    if base not in bases or not word.isalpha() or not word.islower() or not base.isascii():
+                    if (
+                        base not in bases
+                        or not word.isalpha()
+                        or not word.islower()
+                        or not base.isascii()
+                    ):
                         continue
                     for size in range(1, min(pos, 2) + 1):
                         prefix = " ".join(tokens[pos - size : pos]).lower()
@@ -50,7 +62,12 @@ def train(source):
         winner, count = variants.most_common(1)[0]
         base = key.split()[-1]
         minimum = 12 if len(base) <= 3 else 5
-        if winner in words and winner != base and count >= minimum and count >= 0.97 * sum(variants.values()):
+        if (
+            winner in words
+            and winner != base
+            and count >= minimum
+            and count >= 0.97 * sum(variants.values())
+        ):
             yield f"{key}\t{winner}\n"
 
 
