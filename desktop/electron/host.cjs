@@ -271,9 +271,16 @@ async function startHost(
     deliverMeetingTarget();
     acknowledgeMeetingInterruption(meetingTarget);
   };
+  let initialPillExpanded = false;
   const applyWindow = (action) => {
-    if (windowsHidden && action !== 'settings-hide') return;
     if (action === 'settings-show' || action === 'meetings-show') {
+      // Python replays open windows when the desktop helper restarts. Keep
+      // those requests without creating a meeting editor until restoration.
+      if (windowsHidden) {
+        if (action === 'settings-show') wantsVisible.settings = true;
+        else meetingOpenPending = true;
+        return;
+      }
       if (action === 'meetings-show') {
         meetingOpenPending = true;
         if (!loaded.has(windows.settings)) return;
@@ -296,6 +303,10 @@ async function startHost(
       // Only a user-confirmed close sends settings-hidden and permits updates.
       hideUserWindow('settings');
     } else if (['pill-show', 'pill-hide', 'pill-toggle'].includes(action)) {
+      if (!loaded.has(windows.pill)) {
+        initialPillExpanded = action === 'pill-toggle' ? !initialPillExpanded : action === 'pill-show';
+        return;
+      }
       const presentation = {'pill-show': 'dock-expand', 'pill-hide': 'dock-collapse', 'pill-toggle': 'dock-toggle'};
       emit(windows.pill, 'clarify:window-event', presentation[action]);
       syncPill();
@@ -528,6 +539,8 @@ async function startHost(
       for (const surface of ['settings', 'meeting']) {
         if (wantsVisible[surface]) showUserWindow(surface);
       }
+      if (wantsVisible.settings) emit(windows.settings, 'clarify:window-event', 'reopen');
+      if (meetingOpenPending) applyWindow('meetings-show');
       if (quitOnRestore) {
         quitOnRestore = false;
         requestQuit();
@@ -593,7 +606,7 @@ async function startHost(
         label: meetingMenuOption, type: 'checkbox', checked: hideMeetingMenu,
         click: item => {
           try {
-            if (item.checked) writeFileSync(menuPreference, '', {flag: 'wx', mode: 0o600});
+            if (item.checked) writeFileSync(menuPreference, '', {flag: 'a', mode: 0o600});
             else rmSync(menuPreference, {force: true});
             hideMeetingMenu = item.checked;
           } catch (error) {
@@ -703,7 +716,11 @@ async function startHost(
       deliverMeetingTarget();
     }
     else if (wantsVisible[surface]) applyWindow(surface + '-show');
-    if (surface === 'pill') syncPill();
+    if (surface === 'pill') {
+      if (initialPillExpanded) emit(win, 'clarify:window-event', 'dock-expand');
+      initialPillExpanded = false;
+      syncPill();
+    }
     if (loaded.has(windows.settings) && loaded.has(windows.pill) && !ready) { ready = true; bridge.send({event: 'ready'}); }
   });
   ipcMain.handle('clarify:window', (event, method, value) => {

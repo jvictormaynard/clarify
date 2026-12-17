@@ -372,8 +372,9 @@ menu. After you stop sharing, select **Show Clarify windows**.
 
 Clarify does not detect when a share starts. When you hide all windows,
 the menu icon stays visible so you can restore them.
-If the icon disappears after a desktop failure, open Clarify again to
-retry startup. If you quit with unsaved meeting notes while the windows
+If the desktop helper fails, recording can stop. If the icon disappears
+and does not return, open Clarify again to retry startup and check the
+meeting. If you quit with unsaved meeting notes while the windows
 are hidden, restore the windows to review the notes.
 If you quit and reopen Clarify, select the hide command again.
 

@@ -988,19 +988,25 @@ test('brief signaling failures keep an established computer peer, and lasting on
 });
 
 const event = win => ({sender: win.webContents, senderFrame: win.webContents.mainFrame});
+function installTestTray(e, profile) {
+  let menu;
+  e.app.getPath = () => profile;
+  e.Tray = class extends EventEmitter {
+    setToolTip() {}
+    setContextMenu(items) { menu = items; }
+    destroy() { menu = undefined; }
+  };
+  e.Menu = {buildFromTemplate: items => items};
+  e.nativeImage = {createFromPath: () => ({resize: () => ({})})};
+  return () => menu;
+}
+
 for (const platform of ['darwin', 'win32']) {
   test(platform + ' keeps windows hidden through late loads, focus changes and display events', async t => {
     const e = fakeElectron(), input = new PassThrough(), output = new PassThrough();
-    let menu;
     const profile = mkdtempSync(join(tmpdir(), 'clarify-hidden-'));
     t.after(() => rmSync(profile, {recursive: true, force: true}));
-    e.app.getPath = () => profile;
-    e.Tray = class extends EventEmitter {
-      setToolTip() {}
-      setContextMenu(items) { menu = items; }
-    };
-    e.Menu = {buildFromTemplate: items => items};
-    e.nativeImage = {createFromPath: () => ({resize: () => ({})})};
+    const menu = installTestTray(e, profile);
     const sent = [];
     output.on('data', frame => sent.push(JSON.parse(frame)));
     const {windows, bridge} = await startHost(e, input, output, e.passiveWindow, platform, null, null);
@@ -1014,7 +1020,7 @@ for (const platform of ['darwin', 'win32']) {
     send({event: 'meetings', state: {active: {id: 'm', status: 'recording'}}});
     send({window: 'meetings-show'});
     assert.ok(windows.settings.isVisible() && windows.pill.isVisible());
-    menu.find(item => item.label === 'Hide windows for screen sharing').click();
+    menu().find(item => item.label === 'Hide windows for screen sharing').click();
     assert.deepEqual(sent.at(-1), {event: 'windows-hidden', hidden: true});
     for (const win of e.created) {
       assert.equal(win.isVisible(), false);
@@ -1045,14 +1051,14 @@ for (const platform of ['darwin', 'win32']) {
     }
     assert.equal(e.created.length, 3);
     if (platform === 'darwin') assert.equal(e.app.activationPolicy, 'accessory');
-    const stop = menu.find(item => item.label === 'Stop meeting');
+    const stop = menu().find(item => item.label === 'Stop meeting');
     stop.click();
     assert.ok(windows.meeting.messages.some(message => message.value === 'meeting-stop'));
     send({event: 'meetings', state: {active: {id: 'next', status: 'recording'}}});
     stop.click();
     assert.equal(windows.meeting.messages.filter(message => message.value === 'meeting-stop').length, 1);
     for (const win of e.created) for (const key of ['show', 'showInactive', 'restore', 'focus']) delete win[key];
-    menu.find(item => item.label === 'Show Clarify windows').click();
+    menu().find(item => item.label === 'Show Clarify windows').click();
     assert.deepEqual(sent.at(-1), {event: 'windows-hidden', hidden: false});
     for (const win of e.created) assert.equal(win.opacity, 1);
     assert.ok(windows.pill.isVisible() && windows.settings.isVisible() && windows.meeting.isVisible());
@@ -1060,7 +1066,7 @@ for (const platform of ['darwin', 'win32']) {
       assert.equal(windows.meeting.messages.at(-1).value, 'meetings-before-quit');
       control(windows.meeting, 'meetingQuitCancelled');
       control(windows.meeting, 'meetingDraft', false);
-      menu.find(item => item.label === 'Hide windows for screen sharing').click();
+      menu().find(item => item.label === 'Hide windows for screen sharing').click();
       e.app.emit('before-quit', {preventDefault() {}});
       assert.deepEqual(sent.at(-1), {event: 'quit'});
       assert.ok(e.created.every(win => !win.isVisible()));
@@ -1070,18 +1076,35 @@ for (const platform of ['darwin', 'win32']) {
 
 test('a replacement desktop starts blank before its first renderer is ready', async t => {
   const e = fakeElectron(), input = new PassThrough(), output = new PassThrough();
+  const profile = mkdtempSync(join(tmpdir(), 'clarify-recovery-'));
+  t.after(() => rmSync(profile, {recursive: true, force: true}));
+  const menu = installTestTray(e, profile);
   const previous = process.env.CLARIFY_WINDOWS_HIDDEN;
   process.env.CLARIFY_WINDOWS_HIDDEN = '1';
   try {
     const {windows, bridge} = await startHost(e, input, output, null, 'darwin', null, null);
     t.after(() => bridge.end());
-    input.write('{"window":"settings-show"}\n');
+    input.write('{"window":"settings-show"}\n{"window":"pill-hide"}\n{"window":"pill-toggle"}\n');
     for (const win of Object.values(windows)) {
       assert.equal(win.opacity, 0);
       e.handlers['clarify:renderer-ready'](event(win));
       assert.equal(win.isVisible(), false);
       assert.ok(win.messages.some(m => m.topic === 'clarify:windows-hidden' && m.value));
     }
+    assert.ok(windows.pill.messages.some(m => m.value === 'dock-expand'));
+    input.write('{"window":"pill-toggle"}\n');
+    assert.equal(windows.pill.isVisible(), false);
+    menu().find(item => item.label === 'Show Clarify windows').click();
+    assert.ok(windows.settings.isVisible());
+    assert.ok(windows.pill.messages.some(m => m.value === 'dock-toggle'));
+    menu().find(item => item.label === 'Hide windows for screen sharing').click();
+    input.write('{"window":"settings-show"}\n{"window":"settings-hide"}\n');
+    input.write('{"event":"meetings","state":{"active":{"id":"m","status":"recording"}}}\n{"window":"meetings-show"}\n');
+    assert.equal(windows.meeting, undefined);
+    menu().find(item => item.label === 'Show Clarify windows').click();
+    e.handlers['clarify:renderer-ready'](event(windows.meeting));
+    assert.ok(windows.meeting.isVisible());
+    assert.equal(windows.settings.isVisible(), false);
   } finally {
     if (previous === undefined) delete process.env.CLARIFY_WINDOWS_HIDDEN;
     else process.env.CLARIFY_WINDOWS_HIDDEN = previous;
@@ -1093,21 +1116,13 @@ test('macOS meeting menu preference survives restart and retains access to hidde
   t.after(() => rmSync(profile, {recursive: true, force: true}));
   const launch = async () => {
     const e = fakeElectron(), input = new PassThrough();
-    e.app.getPath = () => profile;
-    let menu;
-    e.Tray = class extends EventEmitter {
-      setToolTip() {}
-      setContextMenu(items) { menu = items; }
-      destroy() { menu = undefined; }
-    };
-    e.Menu = {buildFromTemplate: items => items};
-    e.nativeImage = {createFromPath: () => ({resize: () => ({})})};
+    const menu = installTestTray(e, profile);
     const {windows, bridge} = await startHost(e, input, new PassThrough(), null, 'darwin', null, null);
     t.after(() => bridge.end());
     for (const win of Object.values(windows)) e.handlers['clarify:renderer-ready'](event(win));
     input.write('{"window":"settings-show"}\n');
     return {
-      app: e.app, windows, menu: () => menu, option: () => menu.find(item => item.type === 'checkbox'),
+      app: e.app, windows, menu, option: () => menu().find(item => item.type === 'checkbox'),
       status: status => input.write(JSON.stringify({event: 'meetings', state: {active: status && {id:'m', status}}}) + '\n'),
     };
   };
