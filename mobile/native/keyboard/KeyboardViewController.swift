@@ -234,6 +234,7 @@ class KeyboardViewController: UIInputViewController {
   var keySizing: KeyboardKeySizing { .current }
   private lazy var keys = KeyGridView(frame: .zero, sizing: keySizing)
   private var requestedNumbersAndPunctuation = false
+  private var inputDocument: UUID?
   private var learningToken: UUID?
   private static let learningQueue = DispatchQueue(label: "clarify.keyboard.learning", qos: .utility)
   private lazy var typing = TypingAssistant(autocorrectionEnabled: false, spelling: makeSpelling())
@@ -455,6 +456,12 @@ class KeyboardViewController: UIInputViewController {
     updateSuggestions()
   }
   private func updateInputTraits() {
+    // UIKit can send one last change with a nil identifier as the field
+    // resigns. Read the public property before Swift bridges it to a UUID.
+    let document = (textDocumentProxy as? NSObject)?
+      .value(forKey: #keyPath(UITextDocumentProxy.documentIdentifier)) as? UUID
+    if let inputDocument, inputDocument != document { keys.cancelAllPresses() }
+    inputDocument = document
     let numeric = textDocumentProxy.keyboardType == .numbersAndPunctuation
     if requestedNumbersAndPunctuation != numeric {
       requestedNumbersAndPunctuation = numeric

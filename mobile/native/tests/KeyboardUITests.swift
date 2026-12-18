@@ -357,11 +357,9 @@ final class KeyboardUITests: XCTestCase {
     enabledCapture.name = "keyboard-auto-return-enabled"; enabledCapture.lifetime = .keepAlways; add(enabledCapture)
     try returnButton().sendActions(for: .touchUpInside); XCTAssertEqual(keyboard.field.before, "q\n")
     let delete = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == L("Apagar") })
-    let beginDelete = try XCTUnwrap(delete.actions(forTarget: grid, forControlEvent: .touchDown)?.first)
-    let endDelete = try XCTUnwrap(delete.actions(forTarget: grid, forControlEvent: .touchUpInside)?.first)
-    // Unhosted UIKit tests have no UIApplication to dispatch target actions.
+    let deletePoint = center(delete)
     for expected in ["q", ""] {
-      _ = grid.perform(NSSelectorFromString(beginDelete)); _ = grid.perform(NSSelectorFromString(endDelete))
+      grid.beginPress("delete", at: deletePoint); grid.endPress("delete", at: deletePoint)
       XCTAssertEqual(keyboard.field.before, expected)
     }
     XCTAssertEqual(keyboard.field.before, ""); XCTAssertFalse(try returnButton().isEnabled)
@@ -460,6 +458,92 @@ final class KeyboardUITests: XCTestCase {
       }
     }
   }
+  @MainActor
+  func testFastTypingRetainsPressOrderPreviewsAndFeedback() throws {
+    let grid = KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight))
+    grid.previewContainer = grid
+    grid.layoutIfNeeded()
+    func point(_ title: String) throws -> CGPoint {
+      let button = try XCTUnwrap(descendants(grid).compactMap { $0 as? UIButton }.first { $0.currentTitle == title })
+      return button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: grid)
+    }
+    var text = "", feedback = 0
+    grid.onInsert = { text += $0 }
+    grid.onKeyPress = { feedback += 1 }
+    let h = try point("H"), i = try point("I")
+    let original = grid.hitTest(h, with: nil)
+    grid.beginPress(1, at: h); grid.beginPress(2, at: i)
+    grid.endPress(2, at: i); grid.endPress(1, at: h)
+    XCTAssertEqual(text, "Hi")
+    XCTAssertTrue(grid.hitTest(h, with: nil) === original, "Casing alone must keep UIKit touch receivers attached")
+    grid.beginPress(3, at: h); grid.beginPress(4, at: i)
+    grid.endPress(3, at: h)
+    let preview = grid.subviews.compactMap { $0 as? KeyPreview }.first
+    XCTAssertEqual(preview?.subviews.compactMap { $0 as? UILabel }.first?.text, "i")
+    grid.endPress(4, at: i)
+    grid.beginPress(5, at: i); grid.beginPress(6, at: i)
+    grid.endPress(5, at: i); grid.endPress(6, at: i)
+    XCTAssertEqual(text, "Hihiii")
+    XCTAssertEqual(feedback, 6)
+    grid.beginPress(7, at: h); grid.beginPress(8, at: i)
+    grid.endPress(8, at: i); grid.cancelPress(7)
+    XCTAssertEqual(text, "Hihiiii")
+
+    text = ""
+    let space = CGPoint(x: grid.bounds.midX, y: grid.bounds.maxY - 20)
+    grid.beginPress(1, at: space); grid.beginPress(2, at: h)
+    grid.endPress(2, at: h); grid.endPress(1, at: space)
+    XCTAssertEqual(text, " h", "A quick space must precede the next word")
+    grid.beginPress(3, at: h); grid.beginPress(4, at: i)
+    grid.endPress(4, at: i); grid.cancelAllPresses()
+    grid.endPress(3, at: h)
+    XCTAssertEqual(text, " h", "A dismissed keyboard must discard pending input")
+  }
+
+  @MainActor
+  func testHeldLetterDoesNotBlockTypingOrCarryInputToAnotherField() async throws {
+    let keyboard = SelectionKeyboard()
+    keyboard.loadViewIfNeeded()
+    keyboard.view.frame = CGRect(x: 0, y: 0, width: 393, height: keyboard.keySizing.contentHeight)
+    keyboard.field.autocapitalizationType = .none
+    keyboard.textDidChange(nil); keyboard.view.layoutIfNeeded()
+    let grid = try XCTUnwrap(descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+    let q = CGPoint(x: 20, y: 20), w = CGPoint(x: 60, y: 20)
+    grid.beginPress(1, at: q); grid.beginPress(2, at: w); grid.endPress(2, at: w)
+    try await Task.sleep(nanoseconds: 150_000_000)
+    XCTAssertEqual(keyboard.field.before, "w", "A resting thumb must not block a completed tap")
+    grid.cancelPress(1)
+    grid.beginPress(3, at: q); grid.beginPress(4, at: w); grid.endPress(4, at: w)
+    keyboard.field.documentIdentifier = UUID(); keyboard.field.before = ""
+    keyboard.textDidChange(nil)
+    grid.endPress(3, at: q)
+    XCTAssertEqual(keyboard.field.before, "")
+  }
+
+  @MainActor
+  func testFingerDriftAndSlidesDoNotTriggerExtraActions() throws {
+    let grid = KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight))
+    grid.layoutIfNeeded()
+    let buttons = descendants(grid).compactMap { $0 as? UIButton }
+    let m = try XCTUnwrap(buttons.first { $0.currentTitle == "M" })
+    let rect = m.convert(m.bounds, to: grid)
+    let delete = try XCTUnwrap(buttons.first { $0.accessibilityLabel == L("Apagar") })
+    let erase = delete.convert(CGPoint(x: delete.bounds.midX, y: delete.bounds.midY), to: grid)
+    var text = "", feedback = 0, deletes = 0
+    grid.onInsert = { text += $0 }; grid.onKeyPress = { feedback += 1 }; grid.onDelete = { deletes += 1 }
+    let start = CGPoint(x: rect.maxX + 6, y: rect.midY)
+    grid.beginPress(1, at: start)
+    grid.endPress(1, at: CGPoint(x: start.x + 3, y: start.y))
+    XCTAssertEqual(text, "M")
+    grid.beginPress(2, at: start); grid.movePress(2, to: erase); grid.endPress(2, at: start)
+    XCTAssertEqual(text, "Mm")
+    XCTAssertEqual(deletes, 0)
+    XCTAssertEqual(feedback, 2)
+    grid.beginPress(3, at: erase); grid.endPress(3, at: start)
+    XCTAssertEqual(deletes, 1)
+    XCTAssertEqual(text, "Mm")
+  }
+
   func testSlidingReleaseOverlapsAndCancelledTouchesDoNotLoseOrDuplicateLetters() async throws {
     try await MainActor.run {
       let grid = KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight)); grid.layoutIfNeeded()
@@ -907,26 +991,23 @@ final class KeyboardUITests: XCTestCase {
       let lateDelete = expectation(description: "Cancelled hold must not delete again")
       lateDelete.isInverted = true
       let grid = await MainActor.run { KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight)) }
-      let cancelAction = try await MainActor.run {
+      try await MainActor.run {
         grid.layoutIfNeeded()
         let key = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == L("Apagar") })
-        let begin = try XCTUnwrap(key.actions(forTarget: grid, forControlEvent: .touchDown)?.first)
-        let cancel = try XCTUnwrap(key.actions(forTarget: grid, forControlEvent: .touchCancel)?.first)
+        let point = key.convert(CGPoint(x: key.bounds.midX, y: key.bounds.midY), to: grid)
         var deletions = 0
         grid.onDelete = { [weak grid] in
           deletions += 1
           if deletions == cancelOnDelete {
-            _ = grid?.perform(NSSelectorFromString(cancel)); cancelled.fulfill()
+            grid?.cancelPress("delete"); cancelled.fulfill()
           } else if deletions > cancelOnDelete { lateDelete.fulfill() }
         }
-        // Unhosted UIKit tests have no UIApplication to dispatch target actions.
-        _ = grid.perform(NSSelectorFromString(begin))
+        grid.beginPress("delete", at: point)
         XCTAssertEqual(deletions, 1, "Delete must begin before observing repeat cancellation")
-        return cancel
       }
       await fulfillment(of: [cancelled], timeout: 2)
       await fulfillment(of: [lateDelete], timeout: 0.55)
-      await MainActor.run { _ = grid.perform(NSSelectorFromString(cancelAction)); grid.onDelete = nil }
+      await MainActor.run { grid.cancelAllPresses(); grid.onDelete = nil }
     }
   }
   func testCustomVocabularyIsNotReplacedAndQuotedWordsStillCorrect() async {
@@ -1413,12 +1494,12 @@ final class KeyboardUITests: XCTestCase {
         override var keySizing: KeyboardKeySizing { fixtureSizing }
       }
       var widths: [CGFloat] = [393, 402]
-      if #available(iOS 26.0, *) { widths += [430] }
+      if #available(iOS 26.0, *) { widths += [430, 440] }
       for width in widths {
         let keyboard = ProfileKeyboard()
         keyboard.fixtureSizing = KeyboardKeySizing.portrait(width: width)
         let expectedHeight: CGFloat
-        if #available(iOS 26.0, *) { expectedHeight = width == 430 ? 276 : 266 }
+        if #available(iOS 26.0, *) { expectedHeight = width >= 430 ? 276 : 266 }
         else { expectedHeight = 274 }
         XCTAssertFalse(keyboard.isViewLoaded)
         XCTAssertEqual(keyboard.preferredContentSize.height, expectedHeight,
@@ -1446,10 +1527,10 @@ final class KeyboardUITests: XCTestCase {
         if #available(iOS 26.0, *) {
           let q = buttons.first { $0.currentTitle?.lowercased() == "q" }!
           let a = buttons.first { $0.currentTitle?.lowercased() == "a" }!
-          XCTAssertEqual(q.bounds.height, width == 430 ? 45 : 43, accuracy: 0.01)
+          XCTAssertEqual(q.bounds.height, width >= 430 ? 45 : 43, accuracy: 0.01)
           let qFrame = q.convert(q.bounds, to: grid), aFrame = a.convert(a.bounds, to: grid)
           XCTAssertEqual(qFrame.minY, 4)
-          XCTAssertEqual(aFrame.minY - qFrame.minY, width == 430 ? 56 : 54, accuracy: 0.01)
+          XCTAssertEqual(aFrame.minY - qFrame.minY, width >= 430 ? 56 : 54, accuracy: 0.01)
           // UIStackView aligns horizontal frames to the display's pixel grid.
           let pixel = 1 / max(UIScreen.main.scale, 1)
           XCTAssertEqual(qFrame.minX, 6.5, accuracy: pixel)
@@ -1892,20 +1973,20 @@ final class KeyboardUITests: XCTestCase {
   }
   func testKeyPressRequestsFeedbackOncePerPress() async {
     await MainActor.run {
-      let grid = KeyGridView()
-      func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
-      let button = descendants(grid).compactMap { $0 as? UIButton }.first { $0.title(for: .normal) == "A" }!
+      let grid = KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight))
+      grid.layoutIfNeeded()
+      let point = CGPoint(x: 20, y: 20)
       var pulses = 0, clicks = 0
       let feedback = HapticFeedback(inputClick: { clicks += 1 })
       grid.onKeyPress = { pulses += 1; feedback.pressKey() }
-      button.isHighlighted = true
-      button.isHighlighted = true
+      grid.beginPress(1, at: point)
+      grid.beginPress(1, at: point)
       XCTAssertEqual(pulses, 1)
       XCTAssertEqual(clicks, 1)
-      button.isHighlighted = false
+      grid.endPress(1, at: point)
       XCTAssertEqual(pulses, 1)
       XCTAssertEqual(clicks, 1)
-      button.isHighlighted = true
+      grid.beginPress(2, at: point)
       XCTAssertEqual(pulses, 2)
       XCTAssertEqual(clicks, 2)
     }
