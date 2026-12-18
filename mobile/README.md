@@ -704,20 +704,24 @@ email, numeric and secure fields. System lexicon terms are protected locally.
 Names and technical identifiers can still require choosing the original spelling.
 Apple's proprietary predictive keyboard, emoji panel and swipe typing are not embedded.
 Character keys show an opaque enlarged press preview within the keyboard bounds.
-Touch areas include the gaps between keys and the grid margins. Initial touches
-route to the closest visible key rectangle; the same area applies during button
-tracking and release. Accent choices retain their own touch handling. The
-extension background is clear and nonopaque so it does not cover the system
-keyboard material. iOS still controls the underlying blur and bottom bar.
+Touch areas include the gaps between keys and the grid margins. A tap starts on
+the nearest key in its row. The key stays selected through 6 points of finger
+movement. Slide farther to select another character. Delete starts only when
+you press it directly. Moving off Delete stops repeat.
+
+If two fingers lift in reverse order, the keyboard waits up to 60 milliseconds
+for the first tap to finish. A key held for 150 milliseconds or more does not
+block the next tap. Changing fields or closing the keyboard clears pending taps.
+Accent choices retain their own touch handling. The clear extension background
+lets the system keyboard material show through. iOS controls the blur and bottom bar.
 Only show a language-switch key when `needsInputModeSwitchKey` requires it.
 `hasDictationKey = true` disables Apple's dictation action; iOS controls the
 bottom bar and can still show its icon. The icon remained visible in the iOS 26
 simulator. No public API removes that system UI.
-Start, upward lock and finish use retained, prepared standard medium-impact
-generators. Typing uses a lighter impact. Generators do not depend
-on the extension's remote window and do not scale the standard pulse intensity.
-Each new key highlight also requests the standard system keyboard click through
-`UIDevice.playInputClick()`. UIKit controls playback from the keyboard-sound
+Start, upward lock and finish use a standard medium impact. Each key press
+requests one light impact. The generators do not depend on the extension's
+remote window. Each press also calls `UIDevice.playInputClick()` once.
+UIKit controls playback from the keyboard-sound
 setting and input-view visibility. Non-key typing feedback and recording actions
 do not request this click. Audible output and click timing need physical-device
 acceptance.
@@ -728,10 +732,9 @@ The start cue is excluded from captured audio. Haptic intensity and cue volume
 need physical-device acceptance.
 While the microphone is held, two upward chevron tips appear inside its button.
 The icon shrinks and shifts smoothly; Reduce Motion disables that transition.
-The hint disappears after lock or release. Initial layout reports a fixed
-278-point input height to UIKit and a fixed 220-point key grid. This addresses
-the transient stretched keyboard seen in the supplied screen recording; the
-actual host-app opening transition still requires device acceptance.
+The hint disappears after lock or release. The keyboard reports its height
+before UIKit displays it. On iOS 26 and later, the 430- and 440-point portrait
+layouts use 45-point keys. The standard layout uses 43-point keys.
 
 A local ActivityKit/WidgetKit extension shows the Clarify logo and microphone
 state in the Dynamic Island and on the Lock Screen while the session is active.

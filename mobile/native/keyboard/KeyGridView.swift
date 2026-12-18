@@ -6,6 +6,8 @@ private final class KeyButton: UIButton {
   var onHighlight: ((KeyButton, Bool) -> Void)?
   var acceptsPoint: ((CGPoint) -> Bool)?
   weak var grid: KeyGridView?
+  var isCharacter = false
+  var isDelete = false
   var isGlobe = false
   var isShift = false
   var isSpace = false
@@ -51,9 +53,11 @@ struct KeyboardKeySizing {
     return KeyboardKeySizing(gridHeight: 220, bottomInset: 3)
   }()
   static func portrait(width: CGFloat) -> KeyboardKeySizing {
-    // The measured 430-point portrait viewport uses 45-point keys, rather
-    // than the 43-point keys of the existing smaller-phone reference.
-    abs(width - 430) < 0.5 ? KeyboardKeySizing(gridHeight: 222, bottomInset: 5) : .standard
+    // Both large portrait references use 45-point keys on a 56-point pitch.
+    if abs(width - 430) < 0.5 || abs(width - 440) < 0.5 {
+      return KeyboardKeySizing(gridHeight: 222, bottomInset: 5)
+    }
+    return .standard
   }
   static let current: KeyboardKeySizing = {
     if #available(iOS 26.0, *) {
@@ -90,7 +94,22 @@ final class KeyGridView: UIView {
   private var suppressKey = false
   private let preview = KeyPreview()
   private var touchRows: [(view: UIView, keys: [KeyButton])] = []
-  private var presses: [AnyHashable: KeyButton] = [:]
+  private struct Press {
+    let key: KeyButton
+    let anchor: CGPoint
+  }
+  private var presses: [AnyHashable: Press] = [:]
+  private enum Tap {
+    case tracking(AnyHashable, started: TimeInterval)
+    case released(KeyButton)
+    var isReleased: Bool {
+      if case .released = self { return true }
+      return false
+    }
+  }
+  private var taps: [Tap] = []
+  private var overlapTimer: Timer?
+  private weak var previewKey: KeyButton?
   private var numberSlide: (id: AnyHashable, key: KeyButton, row: UIStackView)?
   private var shiftSlide: (id: AnyHashable, key: KeyButton, used: Bool)?
   private struct SpacePress {
@@ -107,6 +126,7 @@ final class KeyGridView: UIView {
   private var spaceTimer: Timer?
   private var rebuildPending = false
   private var layoutSignature = ""
+  private var displayedShift: KeyboardState.Shift?
   private var usesModernKeyAppearance: Bool {
     if #available(iOS 26.0, *) { return true }
     return false
@@ -133,25 +153,32 @@ final class KeyGridView: UIView {
       numberSlide = (id, key, bottom)
       model.page = .numbers; rebuild()
     }
-    presses[id] = key; key.isHighlighted = true
-    guard presses[id] === key else { return }
+    presses[id] = Press(key: key, anchor: point)
+    if key.isCharacter || key.isSpace {
+      taps.append(.tracking(id, started: event?.timestamp ?? cursorUptime()))
+    }
+    key.isHighlighted = true
+    onKeyPress?()
+    guard presses[id]?.key === key else { return }
     if key.isShift, model.page == .letters, model.shift == .off, presses.count == 1 {
       shiftSlide = (id, key, false); refreshLetterCasing()
     }
     if startsCursor {
       let press = SpacePress(id: id, key: key, started: cursorUptime(), x: point.x)
       spacePress = press
-      let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self] _ in
-        guard self?.spacePress?.token == press.token else { return }
+      let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self, token = press.token] _ in
+        guard self?.spacePress?.token == token else { return }
         self?.updateSpaceHold()
       }
       spaceTimer = timer; RunLoop.main.add(timer, forMode: .common)
       onPrepareCursor?()
     }
-    if key.isGlobe { onNextKeyboard?(key, event) } else { key.sendActions(for: .touchDown) }
+    if key.isGlobe { onNextKeyboard?(key, event) }
+    if key.isDelete { beginDelete() }
   }
   func movePress(_ id: AnyHashable, to point: CGPoint, event: UIEvent? = nil) {
-    guard let previous = presses[id], accentBar == nil else { return }
+    guard let press = presses[id], accentBar == nil else { return }
+    let previous = press.key
     if var space = spacePress, space.id == id {
       guard point.x.isFinite else { return }
       if space.active {
@@ -167,28 +194,44 @@ final class KeyGridView: UIView {
       else { finishSpacePress() }
     }
     if previous.isGlobe { onNextKeyboard?(previous, event); return }
-    // A small release margin tolerates finger motion at the outer keyboard edge.
-    guard let next = releaseKey(at: point), next !== previous else { return }
-    presses[id] = next
-    if !presses.values.contains(where: { $0 === previous }) { previous.isHighlighted = false }
-    previous.sendActions(for: .touchDragExit)
+    // Keep a tap near a boundary on its original key through small lift-off
+    // movements. Compare with the anchor, so a slow deliberate slide still works.
+    if hypot(point.x - press.anchor.x, point.y - press.anchor.y) <= 6 { return }
+    let next = releaseKey(at: point)
+    if previous.isDelete {
+      // Delete already acted on touch-down. Leaving it stops repeat and must
+      // never insert a second character or restart deletion on re-entry.
+      if next !== previous { cancelPress(id) }
+      return
+    }
+    guard let next, next !== previous else { return }
+    // Sliding from a character can correct the character, but must never
+    // erase text, switch keyboards, change pages or send the message.
+    if previous.isCharacter && !next.isCharacter { return }
+    guard !next.isDelete, !next.isGlobe else { return }
+    presses[id] = Press(key: next, anchor: point)
+    releaseHighlight(previous)
     next.isHighlighted = true
-    if !next.isGlobe { next.sendActions(for: .touchDown) }
   }
   func endPress(_ id: AnyHashable, at point: CGPoint, event: UIEvent? = nil) {
     movePress(id, to: point, event: event)
-    guard let key = presses.removeValue(forKey: id) else { return }
+    guard let key = presses.removeValue(forKey: id)?.key else { return }
     if spacePress?.id == id {
       let consumed = spacePress?.active == true
       finishSpacePress()
-      if consumed { key.isHighlighted = false; key.sendActions(for: .touchCancel); finishPresses(); return }
+      if consumed {
+        finishTap(id, releasing: nil)
+        key.isHighlighted = false; key.sendActions(for: .touchCancel); finishPresses(); return
+      }
     }
     let slide = numberSlide
     let ownsSlide = slide?.id == id
     let shift = shiftSlide
     let ownsShift = shift?.id == id
     let inside = releaseKey(at: point) != nil && accentBar == nil
-    if !presses.values.contains(where: { $0 === key }) { key.isHighlighted = false }
+    releaseHighlight(key)
+    if key.isDelete { stopDelete(); finishPresses(); return }
+    if finishTap(id, releasing: inside ? key : nil, event: event) { finishPresses(); return }
     if ownsSlide, key === slide?.key { key.sendActions(for: .touchCancel) }
     else if ownsShift, key === shift?.key,
             (!inside || shift?.used == true || model.page != .letters) { key.sendActions(for: .touchCancel) }
@@ -204,18 +247,63 @@ final class KeyGridView: UIView {
     finishPresses()
   }
   func cancelPress(_ id: AnyHashable) {
-    guard let key = presses.removeValue(forKey: id) else { return }
+    guard let key = presses.removeValue(forKey: id)?.key else { return }
     if spacePress?.id == id { finishSpacePress() }
-    if !presses.values.contains(where: { $0 === key }) { key.isHighlighted = false }
+    releaseHighlight(key)
+    if key.isDelete { stopDelete() }
+    finishTap(id, releasing: nil)
     key.sendActions(for: .touchCancel)
     if shiftSlide?.id == id { shiftSlide = nil; refreshLetterCasing() }
     if numberSlide?.id == id { numberSlide = nil; model.page = .letters; layoutSignature = ""; rebuild() }
     finishPresses()
   }
+  private func releaseHighlight(_ key: KeyButton) {
+    if !presses.values.contains(where: { $0.key === key }) { key.isHighlighted = false }
+  }
+
+  // A fast second thumb can lift first. Keep its final key until the earlier
+  // tap ends or cancels. Remove each entry before calling into the document.
+  @discardableResult
+  private func finishTap(_ id: AnyHashable, releasing key: KeyButton?, event: UIEvent? = nil) -> Bool {
+    guard let index = taps.firstIndex(where: { tap in
+      if case .tracking(let owner, _) = tap { return owner == id }
+      return false
+    }) else { return false }
+    if let key { taps[index] = .released(key) } else { taps.remove(at: index) }
+    flushTaps(at: event?.timestamp ?? cursorUptime())
+    return true
+  }
+
+  private func flushTaps(at time: TimeInterval) {
+    // Wait only for reversed releases. A resting thumb must not block other
+    // keys. After the grace period the held key can still finish normally.
+    while let first = taps.first, taps.contains(where: \.isReleased) {
+      switch first {
+      case .released(let button):
+        taps.removeFirst()
+        button.sendActions(for: .touchUpInside)
+      case .tracking(_, let started):
+        if time - started >= 0.15 {
+          taps.removeFirst()
+          continue
+        }
+        if overlapTimer == nil {
+          let timer = Timer(timeInterval: 0.06, repeats: false) { [weak self] fired in
+            guard let self, self.overlapTimer === fired else { return }
+            self.overlapTimer = nil; self.flushTaps(at: .infinity)
+          }
+          overlapTimer = timer; RunLoop.main.add(timer, forMode: .common)
+        }
+        return
+      }
+    }
+    overlapTimer?.invalidate(); overlapTimer = nil
+  }
+
   // Both the timer and controlled native tests use this elapsed-time boundary.
   func updateSpaceHold() {
     guard let space = spacePress, !space.active, presses.count == 1,
-          presses[space.id] === space.key, cursorUptime() - space.started >= 0.45 else { return }
+          presses[space.id]?.key === space.key, cursorUptime() - space.started >= 0.45 else { return }
     spaceTimer?.invalidate(); spaceTimer = nil
     spacePress?.active = true
     space.key.isHighlighted = false; preview.removeFromSuperview()
@@ -227,12 +315,14 @@ final class KeyGridView: UIView {
     }
   }
   private func finishSpacePress() {
-    guard spacePress != nil else { return }
+    guard let space = spacePress else { return }
     spaceTimer?.invalidate(); spaceTimer = nil; spacePress = nil
-    setCursorTitlesHidden(false)
+    if space.active { setCursorTitlesHidden(false) }
     onEndCursor?()
   }
   func cancelAllPresses() {
+    overlapTimer?.invalidate(); overlapTimer = nil
+    taps.removeAll()
     clearAccentPicker()
     for id in Array(presses.keys) { cancelPress(id) }
     finishPresses()
@@ -273,10 +363,11 @@ final class KeyGridView: UIView {
        bar.frame.contains(point), let hit = bar.hitTest(bar.convert(point, from: self), with: event) {
       return hit
     }
-    let hit = super.hitTest(point, with: event)
-    // Keep ordinary keys inside UIKit's hidden/disabled/outside rules.
-    guard hit != nil, accentBar == nil else { return hit }
-    return nearestKey(at: point) ?? hit
+    // Avoid walking every button and repeating the full grid search in
+    // point(inside:) for each candidate on every touch.
+    guard !isHidden, isUserInteractionEnabled, alpha > 0.01, bounds.contains(point) else { return nil }
+    if accentBar == nil, let key = nearestKey(at: point) { return key }
+    return super.hitTest(point, with: event)
   }
 
   override convenience init(frame: CGRect) {
@@ -303,13 +394,18 @@ final class KeyGridView: UIView {
     if window == nil { cancelAllPresses(); stopDelete(); preview.removeFromSuperview() }
   }
   override var isHidden: Bool { didSet { if isHidden { cancelAllPresses() } } }
-  deinit { repeatTimer?.invalidate(); spaceTimer?.invalidate() }
+  deinit { repeatTimer?.invalidate(); spaceTimer?.invalidate(); overlapTimer?.invalidate() }
 
   func rebuild() {
-    guard accentBar == nil, presses.isEmpty else { rebuildPending = true; return }
-    let signature = "\(model.page):\(model.shift):\(needsGlobe):\(returnType.rawValue)"
-    guard layoutSignature != signature else { return }
+    guard accentBar == nil, spacePress?.active != true else { rebuildPending = true; return }
+    let signature = "\(model.page):\(needsGlobe):\(returnType.rawValue)"
+    if layoutSignature == signature {
+      if model.page == .letters, displayedShift != model.shift { refreshLetterCasing() }
+      return
+    }
+    guard presses.isEmpty else { rebuildPending = true; return }
     layoutSignature = signature
+    displayedShift = model.shift
     preview.removeFromSuperview()
     stopDelete()
     // UIKit must keep the view that received touchesBegan attached while the
@@ -338,9 +434,11 @@ final class KeyGridView: UIView {
             (self.model.shift == .off && self.shiftSlide == nil ? text.lowercased() : text.uppercased()) : text
           self.insert(value)
         }
+        button.isCharacter = true
         if !KeyboardState.accents(for: text).isEmpty {
           let long = UILongPressGestureRecognizer(target: self, action: #selector(accent(_:)))
-          long.minimumPressDuration = 0.35; button.addGestureRecognizer(long)
+          long.minimumPressDuration = 0.35; long.delaysTouchesEnded = false
+          button.addGestureRecognizer(long)
           // VoiceOver exposes accents without requiring a drag.
           configureAccentActions(button, title: text)
         }
@@ -352,8 +450,7 @@ final class KeyGridView: UIView {
         delete.accessibleAction = { [weak self] in
           guard let self, self.spacePress?.active != true else { return }; self.onDelete?()
         }
-        delete.addTarget(self, action: #selector(beginDelete), for: .touchDown)
-        delete.addTarget(self, action: #selector(stopDelete), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+        delete.isDelete = true
         row.addArrangedSubview(delete)
       }
       if index == 2, model.page == .letters || usesModernKeyAppearance {
@@ -404,6 +501,10 @@ final class KeyGridView: UIView {
         self.model.page = self.model.page == .letters ? .numbers : .letters; self.rebuild()
       }
       mode.startsNumberSlide = model.page == .letters
+      if usesModernKeyAppearance {
+        mode.titleLabel?.font = .systemFont(ofSize: 18)
+        mode.titleLabel?.adjustsFontSizeToFitWidth = true
+      }
       bottom.addArrangedSubview(mode)
       let wideBottomControls = usesModernKeyAppearance && !needsGlobe
       // With the system globe below the grid, the side controls each occupy a
@@ -433,7 +534,6 @@ final class KeyGridView: UIView {
       if usesModernKeyAppearance && returnType == .default {
         enter.setTitle("", for: .normal)
         enter.setImage(UIImage(systemName: "return"), for: .normal)
-        enter.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 22, weight: .regular), forImageIn: .normal)
       }
       if returnType != .default {
         enter.restingColor = .systemBlue; enter.backgroundColor = .systemBlue; enter.setTitleColor(.white, for: .normal)
@@ -465,6 +565,9 @@ final class KeyGridView: UIView {
     let button = KeyButton(type: .custom)
     let modern = usesModernKeyAppearance
     button.grid = self; button.isMultipleTouchEnabled = true
+    if modern && special {
+      button.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 19, weight: .regular), forImageIn: .normal)
+    }
     button.restingColor = UIColor { traits in
       // Lift the system material below each dark key instead of covering it
       // with a fixed gray that can match the host application's background.
@@ -495,12 +598,14 @@ final class KeyGridView: UIView {
     button.onHighlight = { [weak self] key, highlighted in
       guard let self = self else { return }
       if highlighted {
-        self.onKeyPress?()
         let currentTitle = key.title(for: .normal) ?? title
         if currentTitle.count == 1, self.showsPressPreview(for: key), self.accentBar == nil, let container = self.previewContainer {
+          self.previewKey = key
           self.preview.show(currentTitle, key: key.convert(key.bounds, to: container), in: container, color: key.restingColor)
         }
-      } else { self.preview.removeFromSuperview() }
+      } else if self.previewKey === key {
+        self.previewKey = nil; self.preview.removeFromSuperview()
+      }
     }
     button.addAction(UIAction { [weak self] _ in
       guard let self, self.spacePress?.active != true else { return }; action()
@@ -510,7 +615,7 @@ final class KeyGridView: UIView {
   private func showsPressPreview(for key: KeyButton) -> Bool {
     // A Shift slide changes casing without the popup used by a direct tap.
     guard usesModernKeyAppearance, let slide = shiftSlide else { return true }
-    return presses[slide.id] !== key
+    return presses[slide.id]?.key !== key
   }
   private func configureTitle(_ button: KeyButton, title: String) {
     button.setTitle(title, for: .normal); button.accessibilityLabel = title
@@ -523,8 +628,14 @@ final class KeyGridView: UIView {
     let asteriskGlyph = title == "*"
     let singleGlyphSize: CGFloat = modern && strokeGlyph ? 20 :
       (modern && compactGlyph ? 21 : (modern && (bracketGlyph || sentenceMark) ? 22.5 : 25))
-    button.titleLabel?.font = .systemFont(ofSize: modern && asteriskGlyph ? 34 :
-      (title.count > 1 ? 16 : singleGlyphSize))
+    if #available(iOS 27.0, *), uppercaseLetter {
+      // The iOS 27 reference has taller capitals and narrower round glyphs.
+      let width: UIFont.Width = "CGOQ".contains(title) ? .init(rawValue: -0.1) : .standard
+      button.titleLabel?.font = .systemFont(ofSize: 21.75, weight: .init(rawValue: 0.08), width: width)
+    } else {
+      button.titleLabel?.font = .systemFont(ofSize: modern && asteriskGlyph ? 34 :
+        (title.count > 1 ? 16 : singleGlyphSize))
+    }
     button.titleVerticalOffset = 0
     // The iOS 26 references use distinct glyph sizes and positions in these groups.
     // Offset titles only; keep key bounds and touch ownership unchanged.
@@ -553,16 +664,18 @@ final class KeyGridView: UIView {
   }
   private func refreshLetterCasing() {
     // Keep UIKit's touch receivers attached while Shift changes their titles.
+    displayedShift = model.shift
     let upper = shiftSlide != nil || model.shift != .off
     for button in touchRows.flatMap({ $0.keys }) {
       if button.isShift {
         button.setImage(UIImage(systemName: model.shift == .caps ? "capslock.fill" : (upper ? "shift.fill" : "shift")), for: .normal)
+        button.accessibilityLabel = model.shift == .caps ? L("Desativar maiúsculas") : L("Maiúsculas")
         button.accessibilityTraits = upper ? [.keyboardKey, .selected] : .keyboardKey
       } else if let title = button.title(for: .normal), title.count == 1, title.allSatisfy(\.isLetter) {
         let next = upper ? title.uppercased() : title.lowercased()
         if next != title {
           configureTitle(button, title: next); configureAccentActions(button, title: next)
-          if button.isHighlighted, showsPressPreview(for: button), accentBar == nil, let container = previewContainer {
+          if button === previewKey, button.isHighlighted, showsPressPreview(for: button), accentBar == nil, let container = previewContainer {
             preview.show(next, key: button.convert(button.bounds, to: container), in: container, color: button.restingColor)
           }
         }
@@ -581,7 +694,7 @@ final class KeyGridView: UIView {
     rebuild()
   }
   @objc private func nextKeyboard(_ button: UIButton, event: UIEvent?) { onNextKeyboard?(button, event) }
-  @objc private func beginDelete() {
+  private func beginDelete() {
     guard spacePress?.active != true else { return }
     stopDelete()
     let delay = Timer(timeInterval: 0.4, repeats: false) { [weak self] fired in
@@ -596,7 +709,7 @@ final class KeyGridView: UIView {
     repeatTimer = delay; RunLoop.main.add(delay, forMode: .common)
     onDelete?()
   }
-  @objc private func stopDelete() { repeatTimer?.invalidate(); repeatTimer = nil }
+  private func stopDelete() { repeatTimer?.invalidate(); repeatTimer = nil }
   private func clearAccentPicker() {
     accentBar?.removeFromSuperview(); accentBar = nil; accentKeys = []
     activeAccentGesture = nil; selectedAccent = nil; suppressKey = false
