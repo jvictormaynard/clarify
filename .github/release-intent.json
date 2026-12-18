@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.18.0",
-  "base_sha": "99666dfe41ea619fb6ba42d3706f8cdc4b7e9055",
-  "notes": "Internal TestFlight build for Clarify Interno. Test the redesigned iPhone app, settings, keyboard and Live Activity. Verify language selection, the 40 pt recording controls and finishing dictation from the Lock Screen on a physical iPhone. No App Store submission or public release.",
+  "base_sha": "d96b34384f92e48cf8d3106bacc262e11e50be56",
+  "notes": "Internal TestFlight build for Clarify Interno. Check fast two-thumb typing, repeated letters, spaces, taps near Delete and key spacing on an iPhone. Compare sound, vibration and key previews with the Apple keyboard. This build is for device testing only.",
   "evidence": {
-    "build": "104",
-    "highest_build": "103",
+    "build": "112",
+    "highest_build": "111",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-14T08:53:41Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/49248475896",
+    "checked_at": "2026-12-18T11:44:59Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/50288392510",
     "internal_testing": true
   }
 }
