@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.18.0",
-  "base_sha": "d96b34384f92e48cf8d3106bacc262e11e50be56",
-  "notes": "Internal TestFlight build for Clarify Interno. Check fast two-thumb typing, repeated letters, spaces, taps near Delete and key spacing on an iPhone. Compare sound, vibration and key previews with the Apple keyboard. This build is for device testing only.",
+  "base_sha": "b74d0f30dcb9fa7be0d51a52ede984e4142ffa43",
+  "notes": "Internal TestFlight build for Clarify Interno. It includes the keyboard repair of #451. Check fast two-thumb typing, taps between keys, missing accents, contractions, Return after a corrected word, a dictation followed by closing the field, and the cursor drag on Space. Compare sound, vibration and key previews with the Apple keyboard. This build is for device testing only.",
   "evidence": {
-    "build": "112",
-    "highest_build": "111",
+    "build": "113",
+    "highest_build": "112",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-18T11:44:59Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/50288392510",
+    "checked_at": "2026-12-25T19:09:14Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/51834147315",
     "internal_testing": true
   }
 }
