@@ -188,11 +188,9 @@ test('native iOS validation includes app, keyboard, library and unsigned compila
     'Installed fixture must remain available for explicit acceptance');
   assert.ok(ios.jobs.build.steps.some(step => step.run?.includes('CODE_SIGNING_ALLOWED=NO')));
   assert.ok(ios.jobs.app.steps.some(step => step.run === 'node scripts/test-app-ui.cjs'));
-  assert.deepEqual(ios.jobs.app.strategy?.matrix.profile, ['regular', 'compact']);
-  assert.equal(ios.jobs.app.strategy['fail-fast'], false);
-  assert.equal(ios.jobs.app.env.CLARIFY_APP_UI_PROFILE, '$' + '{{ matrix.profile }}');
-  const appEvidence = ios.jobs.app.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
-  assert.ok(appEvidence.with.name.includes('$' + '{{ matrix.profile }}'));
+  // One job builds the app once and runs the regular and compact profiles.
+  assert.equal(ios.jobs.app.strategy, undefined);
+  assert.equal(ios.jobs.app.env.CLARIFY_APP_UI_PROFILE, 'all');
   assert.deepEqual(ios.permissions, { contents: 'read' });
   assert.deepEqual(new Set(ios.jobs.validate.needs), new Set(['native', 'build', 'app']));
   const fixtureSetup = './.github/actions/ios-fixture-toolchain';
