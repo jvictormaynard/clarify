@@ -437,3 +437,27 @@ test('PR and main proof upload is last and authentication has read-only access',
   assert.equal(upload.with.name, 'ci-proof-$' + '{{ github.run_id }}-$' + '{{ github.run_attempt }}');
   assert.equal(upload.with['if-no-files-found'], 'error');
 });
+
+test('only a first run whose failed jobs all got no runner is retried', () => {
+  const { on, permissions, jobs: { retry } } = workflows.get('retry-starved-ci.yml');
+  assert.deepEqual(on, { workflow_run: { workflows: [ci.name], types: ['completed'] } });
+  assert.deepEqual([permissions, retry.permissions], [{}, { actions: 'write' }]);
+  assert.ok(retry.steps.every(step => !step.uses), 'This job has a write token and must not load code');
+  const runs = change => runInNewContext(retry.if, { github: { repository: 'jvictormaynard/clarify', event: { workflow_run: {
+    conclusion: 'failure', run_attempt: 1, event: 'pull_request',
+    head_repository: { full_name: 'jvictormaynard/clarify' }, ...change } } } });
+  assert.equal(runs({}), true);
+  for (const change of [{ conclusion: 'cancelled' }, { run_attempt: 2 }, { event: 'push' }, { head_repository: { full_name: 'fork/clarify' } }]) {
+    assert.equal(runs(change), false, JSON.stringify(change));
+  }
+  const starved = { name: 'ios validation / A', conclusion: 'cancelled', runner_id: 0, steps: [] };
+  const failed = { name: 'python (linux 1/2)', conclusion: 'failure', runner_id: 7, steps: [{}] };
+  const gate = { ...failed, name: 'CI required' };
+  const passed = { ...failed, conclusion: 'success' };
+  const decide = jobs => JSON.parse(execFileSync('jq', [retry.steps[0].env.STARVED],
+    { input: JSON.stringify({ total_count: jobs.length, jobs }) }));
+  assert.equal(decide([starved, gate, passed]), true);
+  assert.equal(decide([starved, failed, gate]), false);
+  assert.equal(decide([{ ...starved, runner_id: 7, steps: [{}] }, gate]), false);
+  assert.equal(decide([gate]), false);
+});

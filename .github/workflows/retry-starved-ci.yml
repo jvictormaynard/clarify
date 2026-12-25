@@ -1,0 +1,44 @@
+name: Retry starved CI
+# A hosted runner request that gets no runner ends after 15 minutes with no steps.
+# Run those jobs again once. A job that got a runner is a real result: never retry it.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions: {}
+jobs:
+  retry:
+    name: Retry jobs that got no runner
+    # Pushes to main stay manual, because their result can start release promotion.
+    if: >-
+      github.repository == 'jvictormaynard/clarify' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'schedule')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      # This job checks out no code. It reads job metadata of the failed run only.
+      - name: Run the failed jobs again if none of them got a runner
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          # Aggregate jobs fail because of the others, so they do not count.
+          STARVED: >-
+            [.jobs[]
+            | select(.name != "CI required" and (.name | endswith("/ Native tests and unsigned build") | not))
+            | select(.conclusion != "success" and .conclusion != "skipped")] as $failed
+            | .total_count <= 100 and ($failed | length) > 0
+            and all($failed[]; .conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0)
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "$RUN/attempts/1/jobs?per_page=100" | jq "$STARVED")" == true ]]; then
+            gh api --method POST "$RUN/rerun-failed-jobs"
+            echo "Started attempt 2: every failed job got no runner." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No retry: at least one job failed on a runner." >> "$GITHUB_STEP_SUMMARY"
+          fi

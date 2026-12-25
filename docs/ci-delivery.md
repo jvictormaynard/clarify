@@ -157,6 +157,10 @@ environment failure. Credential, archive and Apple upload failures require their
 own signing or Apple evidence. Passing one layer does not clear another layer's
 failure. An uncertain upload requires Apple reconciliation before another upload.
 
+A job that gets no hosted runner ends after about 15 minutes with no steps.
+`retry-starved-ci.yml` runs such jobs again once, on pull requests and the daily run.
+It does nothing if any job failed on a runner, and it does not retry a push to `main`.
+
 For a recurring failure, record its first failed step, evidence, owner and next
 hypothesis in the existing issue. A bounded unchanged-source rerun needs evidence
 for a transient cause. Trace job, process, test and helper budgets together before
