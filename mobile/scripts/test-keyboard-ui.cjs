@@ -173,11 +173,16 @@ function main() {
       console.log(JSON.stringify(evidence.simulator));
       return selected;
     });
-    measure('simulator-boot', () => command('xcrun', ['simctl', 'bootstatus', device.udid, '-b']));
+    // The boot takes minutes on a hosted Mac and the build needs the simulator only
+    // as a destination. Start the boot, build, then wait for the rest of the boot.
+    // This command fails if the simulator is already on; bootstatus is the real check.
+    spawnSync('xcrun', ['simctl', 'boot', device.udid], { stdio: 'ignore' });
     const derivedArgs = evidence.derivedDataPath ? ['-derivedDataPath', evidence.derivedDataPath] : [];
-    measure('xcodebuild-test', () => command('xcodebuild', ['test', '-scheme', 'KeyboardUI',
-      '-destination', `platform=iOS Simulator,id=${device.udid}`, '-parallel-testing-enabled', 'NO',
-      ...derivedArgs, '-showBuildTimingSummary', '-resultBundlePath', resultPath, 'CODE_SIGNING_ALLOWED=NO'], { cwd: fixture }));
+    const xcode = (action, args) => command('xcodebuild', [action, '-scheme', 'KeyboardUI',
+      '-destination', `platform=iOS Simulator,id=${device.udid}`, ...derivedArgs, ...args, 'CODE_SIGNING_ALLOWED=NO'], { cwd: fixture });
+    measure('xcodebuild-build', () => xcode('build-for-testing', ['-showBuildTimingSummary']));
+    measure('simulator-boot', () => command('xcrun', ['simctl', 'bootstatus', device.udid, '-b']));
+    measure('xcodebuild-test', () => xcode('test-without-building', ['-parallel-testing-enabled', 'NO', '-resultBundlePath', resultPath]));
   } catch (error) {
     evidence.exitCode = code(error);
     console.error(error.message);
