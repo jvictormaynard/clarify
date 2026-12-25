@@ -32,12 +32,19 @@ struct TextSelectionOwner: Equatable {
   let after: String?
 }
 
+private extension Substring {
+  func dropLast(while matches: (Character) -> Bool) -> Substring {
+    self[..<(lastIndex { !matches($0) }.map { index(after: $0) } ?? startIndex)]
+  }
+}
+
 // Pure keyboard state. Typed text stays in the document proxy, never in storage.
 struct KeyboardState {
   enum Page { case letters, numbers, symbols }
   enum Shift { case off, once, caps }
   var page: Page = .letters
   var shift: Shift = .once
+  // A tap on Shift wins over the automatic casing until the text changes.
   private(set) var shiftIsManual = false
   var rows: [[String]] {
     switch page {
@@ -55,31 +62,45 @@ struct KeyboardState {
     shiftIsManual = true
     shift = caps ? .caps : (shift == .off ? .once : .off)
   }
+  // A slide or a chord from 123 gives the letters back as they were, although
+  // the sign that it typed can change the automatic casing.
+  mutating func keepShift(_ value: Shift) {
+    guard shift != value else { return }
+    shift = value; shiftIsManual = true
+  }
+  mutating func didChangeText() { if shift != .caps { shiftIsManual = false } }
   mutating func didInsert(_ text: String) {
-    if text.contains(where: { $0.isLetter }), shift != .caps {
-      if shift == .once { shift = .off }
-      shiftIsManual = false
-    }
-    if text == " " || text == "\n" { page = .letters }
+    didChangeText()
+    if shift == .once, text.contains(where: { $0.isLetter }) { shift = .off }
+    // An apostrophe is part of a word, so the letters return after it too.
+    if text == " " || text == "\n" || text == "'" { page = .letters }
   }
+  // Short forms that the system keyboard does not read as the end of a sentence.
+  // The titles of its Portuguese list are not here, because a name follows them.
+  private static let shortForms: Set = ["etc.", "vs.", "jr.", "i.e.", "e.g.", "a.m.", "p.m.", "inc.", "u.s.", "pág.", "tel.", "seg."]
+  // The rule of the iOS 27 system keyboard. A sentence starts at the beginning of
+  // a line, or after a space that follows ".", "!" or "?". So "gmail.com" and
+  // "2 pizzas" keep their small letters.
   static func startsSentence(after context: String) -> Bool {
-    if context.isEmpty { return true }
-    // An integer prefix leaves the first letter of a line capitalized.
-    // Keep decimal and word contexts on the existing punctuation path.
-    let line = context.reversed().prefix(while: { !$0.isNewline })
-    if line.allSatisfy({ $0.isWhitespace || "0123456789".contains($0) }) { return true }
-    // Closing quotes/brackets and any number of spaces may follow punctuation.
-    // A newline starts a new sentence even after an unfinished previous line.
-    for character in context.reversed() {
-      if character.isNewline { return true }
-      if character.isWhitespace || "\"'”’»)]}".contains(character) { continue }
-      return ".?!…".contains(character)
-    }
-    return true
+    // Quotes or a bracket can open the new sentence.
+    let opened = context[...].dropLast { "\"“‘'(¡¿".contains($0) }
+    let text = opened.dropLast { $0.isWhitespace && !$0.isNewline }
+    guard let last = text.last, !last.isNewline else { return true }
+    guard text.endIndex < opened.endIndex else { return false }
+    // Quotes can close the old one.
+    let sentence = text.dropLast { "\"”’'".contains($0) }
+    if sentence.last == "!" || sentence.last == "?" { return true }
+    guard sentence.last == ".", let word = sentence.split(whereSeparator: \.isWhitespace).last else { return false }
+    return !word.hasSuffix("..") && !shortForms.contains(word.lowercased())
   }
+  // The variants of the Brazilian Portuguese system keyboard. The key itself is
+  // first. The others keep their order from left to right.
   static func accents(for key: String) -> [String] {
     let values: [String: String] = ["a": "aáãàâäåæª", "e": "eéêèęėēë", "i": "iīįïìîí",
-      "o": "oºōøœöòõóô", "u": "uūûùüú", "c": "cç", "n": "nñ"]
+      "o": "oºōøœöòõóô", "u": "uūûùüú", "c": "cç", "n": "nñ",
+      "0": "0°", "-": "-–—•", "/": "/\\", "$": "$¢₽₩¥£€", "&": "&§", "\"": "\"«»„“”",
+      ".": ".…", "?": "?¿", "!": "!¡", "'": "'`‘’", "%": "%‰", "=": "=≈≠"]
+    if key.count == 1, "123456789".contains(key) { return [key, key + "º", key + "ª"] }
     guard let value = values[key.lowercased()] else { return [] }
     return value.map { key == key.uppercased() ? String($0).uppercased() : String($0) }
   }

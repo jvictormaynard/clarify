@@ -3,16 +3,6 @@ import XCTest
 @testable import KeyboardUI
 import KeyboardHostSupport
 
-private final class AccentGesture: UILongPressGestureRecognizer {
-  var sampleState: UIGestureRecognizer.State = .possible
-  var samplePoint = CGPoint.zero
-  override var state: UIGestureRecognizer.State {
-    get { sampleState }
-    set { sampleState = newValue }
-  }
-  override func location(in view: UIView?) -> CGPoint { samplePoint }
-}
-
 private final class SourceProcessState: NSObject {
   var pid: Int32 = 5127
   var source: Any? = "com.clarify.fixture.host"
@@ -31,7 +21,17 @@ private final class UnexpectedSourceProcessState: NSObject {
 
 @MainActor
 private class Field: NSObject, UITextDocumentProxy {
-  var documentIdentifier = UUID()
+  // UIKit has no identifier for a field that closes. The protocol promises one,
+  // so a direct read stops the process.
+  var closed = false
+  private var identifier = UUID()
+  var documentIdentifier: UUID {
+    get { XCTAssertFalse(closed, "A closing field has no identifier"); return identifier }
+    set { identifier = newValue }
+  }
+  override func value(forKey key: String) -> Any? {
+    closed && key == #keyPath(UITextDocumentProxy.documentIdentifier) ? nil : super.value(forKey: key)
+  }
   var before = ""
   var after = ""
   var contextAvailable = true
@@ -40,8 +40,10 @@ private class Field: NSObject, UITextDocumentProxy {
   var deferCaretContext = false
   var retainedCaretContext: (before: String, after: String)?
   func flushCaretContext() { retainedCaretContext = nil }
-  var documentContextBeforeInput: String? { contextAvailable ? String((retainedCaretContext?.before ?? before).suffix(contextLimit)) : nil }
-  var documentContextAfterInput: String? { contextAvailable ? String((retainedCaretContext?.after ?? after).prefix(afterContextLimit ?? contextLimit)) : nil }
+  // Like iOS, this reports nil when there is no text on that side of the cursor.
+  private func context(_ text: Substring) -> String? { contextAvailable && !text.isEmpty ? String(text) : nil }
+  var documentContextBeforeInput: String? { context((retainedCaretContext?.before ?? before).suffix(contextLimit)) }
+  var documentContextAfterInput: String? { context((retainedCaretContext?.after ?? after).prefix(afterContextLimit ?? contextLimit)) }
   var documentInputMode: UITextInputMode? { nil }
   var selectedText: String?
   var hasText: Bool { !before.isEmpty || !after.isEmpty }
@@ -61,6 +63,7 @@ private class Field: NSObject, UITextDocumentProxy {
   func deleteBackward() { if !before.isEmpty { before.removeLast() } }
   func adjustTextPosition(byCharacterOffset offset: Int) {
     if deferCaretContext, retainedCaretContext == nil { retainedCaretContext = (before, after) }
+    if let selected = selectedText { before += selected; selectedText = nil }
     let text = before + after
     let position = min(text.utf16.count, max(0, before.utf16.count + offset))
     let index16 = text.utf16.index(text.utf16.startIndex, offsetBy: position)
@@ -107,6 +110,33 @@ private final class InputField: UITextField {
   override var inputViewController: UIInputViewController? { keyboard }
 }
 
+// A key grid on a clock that moves only when the test moves it.
+@MainActor
+private final class GridTyping {
+  let grid = KeyGridView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardKeySizing.standard.gridHeight))
+  var clock: TimeInterval = 100
+  var text = ""
+  init() {
+    grid.uptime = { [weak self] in self?.clock ?? 0 }
+    grid.onInsert = { [weak self] in self?.text += $0 }
+    grid.model.shift = .off; grid.rebuild(); grid.layoutIfNeeded()
+  }
+  private func keys(_ view: UIView) -> [KeyButton] { view.subviews.flatMap { ($0 as? KeyButton).map { [$0] } ?? keys($0) } }
+  func key(_ label: String) throws -> KeyButton { try XCTUnwrap(keys(grid).first { $0.accessibilityLabel == label }, label) }
+  func center(_ label: String) throws -> CGPoint {
+    let key = try key(label)
+    return key.convert(CGPoint(x: key.bounds.midX, y: key.bounds.midY), to: grid)
+  }
+  func tap(_ label: String) throws { let point = try center(label); grid.beginPress(label, at: point); grid.endPress(label, at: point) }
+  func hold(_ label: String) throws { grid.beginPress("hold", at: try center(label)); clock += 0.6; grid.updateHold() }
+  func release(_ label: String) throws { grid.endPress("hold", at: try center(label)) }
+  var picker: AccentPicker? { grid.subviews.compactMap { $0 as? AccentPicker }.first }
+  func point(of choice: String) throws -> CGPoint {
+    let picker = try XCTUnwrap(picker), label = try XCTUnwrap(picker.subviews.compactMap { $0 as? UILabel }.first { $0.text == choice })
+    return picker.convert(label.center, to: grid)
+  }
+}
+
 @MainActor
 private final class ImpactFeedbackSpy: UIImpactFeedbackGenerator {
   var pulses = 0
@@ -130,7 +160,8 @@ final class KeyboardUITests: XCTestCase {
       assistant.insert(" ", into: field)
       XCTAssertEqual(field.before, "I would say helllo ")
       let row = try XCTUnwrap(self.descendants(keyboard.view).first { $0.accessibilityIdentifier == "clarify.keyboard.suggestions" } as? UIStackView)
-      let slots = row.arrangedSubviews.compactMap { $0 as? UIButton }
+      let slots = row.arrangedSubviews.compactMap { $0 as? SuggestionButton }
+      let lines = row.subviews.filter { !($0 is UIButton) }
       let titles = { slots.map { $0.title(for: .normal) } }
       let capsule = try self.outputCapsule(keyboard)
       let mic = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? RecordControl }.first)
@@ -151,9 +182,11 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(keyboard.field.before, "I would say helllo")
       XCTAssertFalse(row.isHidden); XCTAssertTrue(capsule.isHidden); XCTAssertTrue(mic.isHidden)
       XCTAssertEqual(titles(), ["“helllo”", "hello", "hell"])
+      XCTAssertEqual(slots.map(\.isMarked), [false, true, false], "A box marks the word that Space inserts")
+      XCTAssertEqual(lines.map(\.isHidden), [true, true], "No line touches the box")
       for width in [CGFloat(320), 393, 430] {
         keyboard.view.frame.size.width = width; keyboard.view.layoutIfNeeded()
-        XCTAssertEqual(row.frame.minX, 6, accuracy: 1); XCTAssertEqual(row.frame.maxX, width - 6, accuracy: 1)
+        XCTAssertEqual(row.frame.minX, 0, accuracy: 1); XCTAssertEqual(row.frame.maxX, width, accuracy: 1)
         XCTAssertEqual(slots[0].frame.width, slots[2].frame.width, accuracy: 1)
       }
       keyboard.view.frame.size.width = 393; keyboard.view.layoutIfNeeded()
@@ -164,6 +197,7 @@ final class KeyboardUITests: XCTestCase {
       grid.onInsert?(" ")
       XCTAssertEqual(keyboard.field.before, "I would say hello ")
       XCTAssertEqual(titles(), ["helllo", nil, nil])
+      XCTAssertFalse(slots.contains(where: \.isMarked))
       XCTAssertNotNil(slots[0].image(for: .normal)); XCTAssertNil(slots[1].image(for: .normal))
       time += TypingBarMode.idle + 0.1; keyboard.refreshFromStore()
       XCTAssertFalse(row.isHidden, "The undo chip holds the row briefly")
@@ -313,8 +347,8 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(grid.returnType, returnType)
       XCTAssertEqual(keyboard.field.before, "Q", "Applying input traits must not modify the draft")
       if let title = [UIReturnKeyType.google: "Google", .yahoo: "Yahoo"][returnType] {
-        let enter = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.title(for: .normal) == title })
-        XCTAssertEqual(enter.accessibilityLabel, title); XCTAssertTrue(enter.isEnabled)
+        let enter = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == title })
+        XCTAssertTrue(enter.isEnabled)
         XCTAssertTrue(keyboard.view.bounds.contains(enter.convert(enter.bounds, to: keyboard.view)))
         let capture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: keyboard.view.bounds).image { keyboard.view.layer.render(in: $0.cgContext) })
         capture.name = returnType == .google ? "keyboard-google-return" : "keyboard-yahoo-return"
@@ -322,8 +356,8 @@ final class KeyboardUITests: XCTestCase {
       }
       if returnType == .continue {
         let title = L("Continuar").lowercased()
-        let enter = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.title(for: .normal) == title })
-        XCTAssertEqual(enter.accessibilityLabel, title); XCTAssertTrue(enter.isEnabled)
+        let enter = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == title })
+        XCTAssertTrue(enter.isEnabled)
         XCTAssertTrue(keyboard.view.bounds.contains(enter.convert(enter.bounds, to: keyboard.view)))
         let capture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: keyboard.view.bounds).image { keyboard.view.layer.render(in: $0.cgContext) })
         capture.name = "keyboard-continue-return"; capture.lifetime = .keepAlways; add(capture)
@@ -347,7 +381,8 @@ final class KeyboardUITests: XCTestCase {
     let space = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == L("espaço") })
     grid.beginPress("space-to-disabled-return", at: center(space))
     grid.endPress("space-to-disabled-return", at: returnPoint)
-    XCTAssertEqual(keyboard.field.before, "", "A disabled Return must not redirect the release to Space")
+    XCTAssertEqual(keyboard.field.before, " ", "A slide never reaches Return, so the finger still types its space")
+    keyboard.field.before = ""; keyboard.textDidChange(nil)
     let disabledCapture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: keyboard.view.bounds).image { keyboard.view.layer.render(in: $0.cgContext) })
     disabledCapture.name = "keyboard-auto-return-disabled"; disabledCapture.lifetime = .keepAlways; add(disabledCapture)
     let letter = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.title(for: .normal) == "q" })
@@ -386,7 +421,7 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertEqual(keyboard.field.before, "Olá" + punctuation + " Q")
       }
       let cases: [(UITextAutocapitalizationType, String, KeyboardState.Shift)] = [
-        (.sentences, "", .once), (.sentences, "word ", .off), (.words, "", .off),
+        (.sentences, "", .off), (.sentences, "word ", .off), (.words, "", .off),
         (.none, "", .off), (.allCharacters, "", .caps)
       ]
       for (type, prefix, expected) in cases {
@@ -405,6 +440,27 @@ final class KeyboardUITests: XCTestCase {
         })
       }
     }
+  }
+  @MainActor
+  func testShiftChoiceEndsWithTheNextTextChange() throws {
+    let keyboard = SelectionKeyboard(); keyboard.loadViewIfNeeded()
+    keyboard.view.frame = CGRect(x: 0, y: 0, width: 393, height: keyboard.keySizing.contentHeight); keyboard.view.layoutIfNeeded()
+    let grid = try XCTUnwrap(descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+    func center(_ label: String) throws -> CGPoint {
+      let key = try XCTUnwrap(descendants(grid).first { $0.accessibilityLabel == label }, label)
+      return key.convert(CGPoint(x: key.bounds.midX, y: key.bounds.midY), to: grid)
+    }
+    func tap(_ label: String) throws { let point = try center(label); grid.beginPress(label, at: point); grid.endPress(label, at: point) }
+    keyboard.textDidChange(nil); XCTAssertEqual(grid.model.shift, .once)
+    grid.beginPress("slide", at: try center("123")); grid.endPress("slide", at: try center("1"))
+    XCTAssertEqual(keyboard.field.before, "1")
+    XCTAssertEqual(grid.model.shift, .once, "A number that is typed with a slide must give the letters back as they were")
+    try tap(L("espaço")); XCTAssertEqual(grid.model.shift, .off, "The space must end the capitals that the slide kept")
+    try tap(L("Maiúsculas")); keyboard.textDidChange(nil)
+    XCTAssertEqual(grid.model.shift, .once, "A late host message must not undo a tap on Shift")
+    try tap(L("Apagar")); XCTAssertEqual(grid.model.shift, .off)
+    keyboard.field.before = ""; keyboard.field.after = "tail"; keyboard.textDidChange(nil)
+    XCTAssertEqual(grid.model.shift, .once, "The start of a text that is not empty also starts a sentence")
   }
   func testUnchangedLayoutKeepsTheKeysThatMayStillBeTrackingAnotherFinger() async throws {
     try await MainActor.run {
@@ -471,11 +527,10 @@ final class KeyboardUITests: XCTestCase {
     grid.onInsert = { text += $0 }
     grid.onKeyPress = { feedback += 1 }
     let h = try point("H"), i = try point("I")
-    let original = grid.hitTest(h, with: nil)
     grid.beginPress(1, at: h); grid.beginPress(2, at: i)
+    XCTAssertEqual(text, "H", "The next finger proves that the first tap was complete")
     grid.endPress(2, at: i); grid.endPress(1, at: h)
     XCTAssertEqual(text, "Hi")
-    XCTAssertTrue(grid.hitTest(h, with: nil) === original, "Casing alone must keep UIKit touch receivers attached")
     grid.beginPress(3, at: h); grid.beginPress(4, at: i)
     grid.endPress(3, at: h)
     let preview = grid.subviews.compactMap { $0 as? KeyPreview }.first
@@ -487,37 +542,48 @@ final class KeyboardUITests: XCTestCase {
     XCTAssertEqual(feedback, 6)
     grid.beginPress(7, at: h); grid.beginPress(8, at: i)
     grid.endPress(8, at: i); grid.cancelPress(7)
-    XCTAssertEqual(text, "Hihiiii")
+    XCTAssertEqual(text, "Hihiiihi", "A late cancellation must not lose a letter that the next tap completed")
 
     text = ""
     let space = CGPoint(x: grid.bounds.midX, y: grid.bounds.maxY - 20)
     grid.beginPress(1, at: space); grid.beginPress(2, at: h)
     grid.endPress(2, at: h); grid.endPress(1, at: space)
     XCTAssertEqual(text, " h", "A quick space must precede the next word")
-    grid.beginPress(3, at: h); grid.beginPress(4, at: i)
-    grid.endPress(4, at: i); grid.cancelAllPresses()
-    grid.endPress(3, at: h)
+    grid.beginPress(3, at: i); grid.cancelAllPresses(); grid.endPress(3, at: i)
     XCTAssertEqual(text, " h", "A dismissed keyboard must discard pending input")
   }
 
   @MainActor
-  func testHeldLetterDoesNotBlockTypingOrCarryInputToAnotherField() async throws {
+  func testHeldLetterDoesNotBlockTypingOrCarryInputToAnotherField() throws {
     let keyboard = SelectionKeyboard()
     keyboard.loadViewIfNeeded()
     keyboard.view.frame = CGRect(x: 0, y: 0, width: 393, height: keyboard.keySizing.contentHeight)
     keyboard.field.autocapitalizationType = .none
     keyboard.textDidChange(nil); keyboard.view.layoutIfNeeded()
     let grid = try XCTUnwrap(descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+    var clock: TimeInterval = 100
+    grid.uptime = { clock }
+    func moveFocus() {
+      keyboard.field.documentIdentifier = UUID(); keyboard.field.before = ""; keyboard.textDidChange(nil)
+    }
     let q = CGPoint(x: 20, y: 20), w = CGPoint(x: 60, y: 20)
     grid.beginPress(1, at: q); grid.beginPress(2, at: w); grid.endPress(2, at: w)
-    try await Task.sleep(nanoseconds: 150_000_000)
-    XCTAssertEqual(keyboard.field.before, "w", "A resting thumb must not block a completed tap")
-    grid.cancelPress(1)
-    grid.beginPress(3, at: q); grid.beginPress(4, at: w); grid.endPress(4, at: w)
-    keyboard.field.documentIdentifier = UUID(); keyboard.field.before = ""
-    keyboard.textDidChange(nil)
-    grid.endPress(3, at: q)
-    XCTAssertEqual(keyboard.field.before, "")
+    XCTAssertEqual(keyboard.field.before, "qw", "A resting thumb must not block a completed tap")
+    grid.endPress(1, at: q); clock += 1
+    grid.beginPress(3, at: q); moveFocus(); grid.endPress(3, at: q)
+    XCTAssertEqual(keyboard.field.before, "", "A key that is down when the user changes fields must type nothing")
+    grid.beginPress(4, at: q); grid.beginPress(5, at: w); moveFocus(); grid.endPress(5, at: w)
+    XCTAssertEqual(keyboard.field.before, "w", "Code fields move on after each character, often below the next finger")
+  }
+
+  @MainActor
+  func testQuickShiftTapsLockAndThenUnlockCapitals() throws {
+    let typing = GridTyping(), shift = try typing.center(L("Maiúsculas"))
+    for expected in [KeyboardState.Shift.once, .caps, .off, .caps] {
+      typing.clock += 0.2
+      typing.grid.beginPress("shift", at: shift); typing.grid.endPress("shift", at: shift)
+      XCTAssertEqual(typing.grid.model.shift, expected)
+    }
   }
 
   @MainActor
@@ -593,16 +659,15 @@ final class KeyboardUITests: XCTestCase {
         grid.beginPress("aborted-slide", at: center(try key("123")))
         let point = center(try key("1")); grid.movePress("aborted-slide", to: point)
         if cancel { grid.cancelPress("aborted-slide") }
-        else { grid.endPress("aborted-slide", at: CGPoint(x: -30, y: -30)) }
+        else { grid.endPress("aborted-slide", at: CGPoint(x: -30, y: -60)) }
         grid.endPress("aborted-slide", at: point)
         XCTAssertEqual(text, letters + "1", "Cancelled or outside slides must not insert")
         XCTAssertEqual(grid.model.page, .letters)
       }
       grid.beginPress("number-owner", at: center(try key("123")))
-      let held = try key("1"), heldPoint = center(held), two = center(try key("2"))
+      let heldPoint = center(try key("1")), two = center(try key("2"))
       grid.beginPress("held-digit", at: heldPoint)
       grid.movePress("number-owner", to: two); grid.endPress("number-owner", at: two)
-      XCTAssertTrue(held.isDescendant(of: grid), "Defer the return to letters until the other finger finishes")
       grid.endPress("held-digit", at: heldPoint)
       XCTAssertEqual(text, letters + "121", "Changing the page must not lose another finger's digit")
       XCTAssertEqual(grid.model.page, .letters)
@@ -645,7 +710,7 @@ final class KeyboardUITests: XCTestCase {
       for cancel in [true, false] {
         grid.beginPress("aborted-shift", at: center(try shiftKey()))
         if cancel { grid.cancelPress("aborted-shift") }
-        else { grid.endPress("aborted-shift", at: CGPoint(x: -30, y: -30)) }
+        else { grid.endPress("aborted-shift", at: CGPoint(x: -30, y: -60)) }
         grid.endPress("aborted-shift", at: letterPoint)
         XCTAssertEqual(text, beforeShift + "Q")
         XCTAssertEqual(grid.model.shift, .off)
@@ -682,308 +747,217 @@ final class KeyboardUITests: XCTestCase {
       grid.endPress("page-mode", at: pageMode); grid.endPress("page-shift", at: pageShift)
       XCTAssertEqual(grid.model.page, .numbers, "A late Shift release must not toggle another finger's page choice")
       XCTAssertEqual(text, beforeShift + "QQWqQ")
-      grid.model.page = .letters; grid.model.shift = .off; grid.rebuild(); grid.layoutIfNeeded()
-      @MainActor func emit(_ gesture: AccentGesture, _ phase: UIGestureRecognizer.State, at point: CGPoint = .zero) {
-        gesture.sampleState = phase; gesture.samplePoint = point
-        _ = grid.perform(NSSelectorFromString("accent:"), with: gesture)
-      }
-      @MainActor func startAccent(_ title: String = "e") throws -> AccentGesture {
-        let letter = try key(title), gesture = AccentGesture()
-        letter.addGestureRecognizer(gesture)
-        grid.beginPress("accent", at: center(letter)); emit(gesture, .began)
-        // UIKit cancels the key's original touch when its recognizer accepts.
-        grid.cancelPress("accent"); grid.layoutIfNeeded()
-        return gesture
-      }
-      @MainActor func accentPoint(_ title: String) throws -> CGPoint {
-        let picker = try XCTUnwrap(grid.subviews.compactMap { $0 as? UIStackView }.first {
-          $0.arrangedSubviews.contains { ($0 as? UIButton)?.title(for: .normal) == title }
-        })
-        picker.layoutIfNeeded()
-        let choice = try XCTUnwrap(picker.arrangedSubviews.compactMap { $0 as? UIButton }.first {
-          $0.title(for: .normal) == title
-        })
-        return choice.convert(CGPoint(x: choice.bounds.midX, y: choice.bounds.midY), to: picker)
-      }
-      let beforeAccent = text, stationary = try startAccent(), otherChoice = try accentPoint("è")
-      emit(stationary, .ended, at: otherChoice); emit(stationary, .ended, at: otherChoice)
-      XCTAssertEqual(text, beforeAccent + "e", "Release must commit the displayed base letter exactly once")
-      let nextPoint = center(try key("q"))
-      grid.beginPress("after-accent", at: nextPoint); grid.endPress("after-accent", at: nextPoint)
-      XCTAssertEqual(text, beforeAccent + "eq", "Accent recognition must not suppress the next tap")
-      let dragged = try startAccent(), foreign = AccentGesture()
-      let picker = try XCTUnwrap(grid.subviews.compactMap { $0 as? UIStackView }.first {
-        $0.arrangedSubviews.contains { ($0 as? UIButton)?.title(for: .normal) == "è" }
-      })
-      let choices = picker.arrangedSubviews.compactMap { $0 as? UIButton }
-      XCTAssertEqual(choices.filter { $0.accessibilityTraits.contains(.selected) }.compactMap { $0.title(for: .normal) }, ["e"])
-      XCTAssertTrue(choices.allSatisfy { $0.accessibilityTraits.contains(.keyboardKey) })
-      try key("a").addGestureRecognizer(foreign)
-      emit(foreign, .began); emit(foreign, .ended)
-      XCTAssertEqual(text, beforeAccent + "eq", "Another recognizer must not consume the active picker")
-      emit(dragged, .changed, at: try accentPoint("è"))
-      XCTAssertEqual(choices.filter { $0.accessibilityTraits.contains(.selected) }.compactMap { $0.title(for: .normal) }, ["è"])
-      XCTAssertTrue(choices.allSatisfy { $0.accessibilityTraits.contains(.keyboardKey) })
-      emit(dragged, .ended)
-      emit(dragged, .ended)
-      XCTAssertEqual(text, beforeAccent + "eqè", "Release must keep the last highlighted drag choice")
-      for phase in [UIGestureRecognizer.State.cancelled, .failed] {
-        let cancelled = try startAccent()
-        emit(cancelled, .changed, at: try accentPoint("é")); emit(cancelled, phase)
-        emit(cancelled, .ended)
-        XCTAssertEqual(text, beforeAccent + "eqè", "Cancelled and stale callbacks must not insert")
-      }
-      let reentrant = try startAccent(), beforeCallback = text
-      grid.onInsert = { value in
-        text += value
-        if value == "e" {
-          guard let next = try? key("q") else { XCTFail("Missing next key during insertion"); return }
-          let point = center(next)
-          grid.beginPress("reentrant-next", at: point); grid.endPress("reentrant-next", at: point)
-        }
-      }
-      emit(reentrant, .ended)
-      XCTAssertEqual(text, beforeCallback + "eq", "Insertion callbacks must see the completed accent's suppression cleared")
-      grid.onInsert = { text += $0 }
-      let pickerHost = UIView(frame: CGRect(x: 0, y: 0, width: grid.bounds.width, height: grid.bounds.height + 54))
-      let toolbarCover = UIView(frame: CGRect(x: 0, y: 7, width: grid.bounds.width, height: 44))
-      grid.frame.origin.y = 54
-      pickerHost.addSubview(grid); pickerHost.addSubview(toolbarCover)
-      for (title, width) in [("e", CGFloat(393)), ("u", 393), ("e", 320), ("e", 402),
-                             ("i", 320), ("i", 393), ("i", 430), ("u", 320), ("u", 430),
-                             ("a", 320), ("a", 393), ("a", 430),
-                             ("i", 402), ("u", 402), ("n", 402),
-                             ("o", 320), ("o", 393), ("o", 402), ("o", 430)] {
-        pickerHost.frame.size.width = width; toolbarCover.frame.size.width = width
-        grid.frame.size.width = width; grid.layoutIfNeeded()
-        let captureWindow: UIWindow? = title == "i" && width == 430 ? UIWindow(frame: pickerHost.bounds) : nil
-        if let captureWindow {
-          let controller = UIViewController(); controller.view = pickerHost
-          captureWindow.rootViewController = controller; captureWindow.isHidden = false
-        }
-        let letter = try key(title), beforeJitter = text, held = try startAccent(title)
-        let picker = try XCTUnwrap(grid.subviews.compactMap { $0 as? UIStackView }.first {
-          $0.arrangedSubviews.contains { ($0 as? UIButton)?.title(for: .normal) == title }
-        })
-        if #available(iOS 26.0, *), title == "i" || title == "u" || title == "n" {
-          let expectedIndex = title == "n" ? 1 : (title == "i" ? (width == 320 ? 5 : 6) : (width == 320 ? 4 : 5))
-          XCTAssertEqual(picker.arrangedSubviews.compactMap { ($0 as? UIButton)?.title(for: .normal) }.firstIndex(of: title),
-                         expectedIndex, "Prefer the rightmost aligned base slot, retaining alignment on compact widths")
-        }
-        let basePoint = try accentPoint(title)
-        let sourcePoint = letter.convert(CGPoint(x: letter.bounds.midX, y: letter.bounds.midY), to: picker)
-        XCTAssertEqual(basePoint.x, sourcePoint.x, accuracy: 0.5, "The base choice must align with the held key")
-        XCTAssertGreaterThanOrEqual(picker.convert(picker.bounds, to: pickerHost).minY, 0)
-        XCTAssertLessThanOrEqual(picker.frame.maxY, letter.convert(letter.bounds, to: grid).minY)
-        XCTAssertGreaterThanOrEqual(picker.frame.minX, 6); XCTAssertLessThanOrEqual(picker.frame.maxX, grid.bounds.width - 6)
-        XCTAssertTrue(pickerHost.subviews.last === grid, "Sibling toolbars must not cover the picker above the held key")
-        let pickerPoint = picker.convert(basePoint, to: pickerHost)
-        let receiver = try XCTUnwrap(pickerHost.hitTest(pickerPoint, with: nil))
-        XCTAssertTrue(receiver === picker || receiver.isDescendant(of: picker), "A second finger on the picker must not reach toolbar actions")
-        grid.isUserInteractionEnabled = false
-        if title == "a" || title == "n" {
-          XCTAssertFalse(toolbarCover.frame.contains(pickerPoint))
-          XCTAssertTrue(pickerHost.hitTest(pickerPoint, with: nil) === pickerHost)
-        } else {
-          XCTAssertTrue(pickerHost.hitTest(pickerPoint, with: nil) === toolbarCover)
-        }
-        grid.isUserInteractionEnabled = true
-        let foreignPoint = picker.convert(basePoint, to: grid)
-        grid.beginPress("picker-foreign", at: foreignPoint); grid.endPress("picker-foreign", at: foreignPoint)
-        XCTAssertEqual(text, beforeJitter, "Only the held accent gesture may insert a choice")
-        if title == "i" || title == "u" || title == "a" || title == "o" || title == "n" {
-          let capture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: pickerHost.bounds).image { pickerHost.layer.render(in: $0.cgContext) })
-          capture.name = "accent-\(title)-\(Int(width))-reference"; capture.lifetime = .keepAlways; self.add(capture)
-          if title == "i", width == 430 {
-            let appearance = pickerHost.overrideUserInterfaceStyle
-            pickerHost.overrideUserInterfaceStyle = .dark; pickerHost.layoutIfNeeded()
-            let darkCapture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: pickerHost.bounds).image { pickerHost.layer.render(in: $0.cgContext) })
-            darkCapture.name = "accent-i-430-dark-reference"; darkCapture.lifetime = .keepAlways; self.add(darkCapture)
-            pickerHost.overrideUserInterfaceStyle = appearance
-          }
-        }
-        if #available(iOS 26.0, *), title == "e", width == 402 {
-          let r = try key("r")
-          let column = r.convert(CGPoint(x: r.bounds.midX, y: r.bounds.midY), to: picker)
-          emit(held, .changed, at: CGPoint(x: column.x, y: basePoint.y))
-          let acute = try XCTUnwrap(picker.arrangedSubviews.compactMap { $0 as? UIButton }.first {
-            $0.title(for: .normal) == "é"
-          })
-          XCTAssertTrue(acute.accessibilityTraits.contains(.selected), "The installed E-to-R drag must select the acute accent")
-        }
-        emit(held, .changed, at: CGPoint(x: sourcePoint.x + 1, y: sourcePoint.y))
-        emit(held, .ended)
-        XCTAssertEqual(text, beforeJitter + title, "Small finger movement must retain the displayed base choice")
-        captureWindow?.isHidden = true; captureWindow?.rootViewController = nil
-      }
-      for (title, choice) in [("e", "ę"), ("e", "ė"), ("e", "ē"), ("i", "ī"), ("i", "į"), ("u", "ū"),
-                              ("a", "å"), ("a", "æ"), ("o", "ō"), ("o", "ø"), ("o", "œ"),
-                              ("a", "ª"), ("o", "º"), ("n", "ñ")] {
-        let letter = try key(title), beforeChoice = text
-        XCTAssertTrue(letter.accessibilityCustomActions?.contains { $0.name == choice } == true)
-        let held = try startAccent(title)
-        emit(held, .changed, at: try accentPoint(choice)); emit(held, .ended); emit(held, .ended)
-        XCTAssertEqual(text, beforeChoice + choice, "A newly offered accent must commit exactly once")
-      }
-      let cancellationWindow = UIWindow(frame: pickerHost.bounds)
-      cancellationWindow.addSubview(pickerHost)
-      defer { withExtendedLifetime(cancellationWindow) { pickerHost.removeFromSuperview() } }
-      @MainActor func eAction() throws -> UIAccessibilityCustomAction {
-        try XCTUnwrap(try key("e").accessibilityCustomActions?.first { $0.name == "é" })
-      }
-      @MainActor func activateAccent(_ action: UIAccessibilityCustomAction) throws -> Bool {
-        try XCTUnwrap(action.actionHandler)(action)
-      }
-      let blockedAction = try eAction(), beforeAccessibility = text
-      for unavailable in ["hidden-grid", "disabled-grid", "disabled-key"] {
-        let letter = try key("e")
-        switch unavailable {
-        case "hidden-grid": grid.isHidden = true
-        case "disabled-grid": grid.isUserInteractionEnabled = false
-        default: letter.isEnabled = false
-        }
-        XCTAssertFalse(try activateAccent(blockedAction), "An unavailable key must reject its accent action")
-        XCTAssertEqual(text, beforeAccessibility)
-        grid.isHidden = false; grid.isUserInteractionEnabled = true; letter.isEnabled = true
-      }
-      let accessibilityOverlap = try startAccent()
-      XCTAssertFalse(try activateAccent(blockedAction), "A custom action must not consume a held accent picker")
-      XCTAssertEqual(text, beforeAccessibility)
-      emit(accessibilityOverlap, .ended)
-      XCTAssertEqual(text, beforeAccessibility + "e", "The held picker must keep its selected base letter")
-      let lowerAction = try eAction(), casingKey = try key("e")
-      grid.beginPress("accessibility-shift", at: center(try shiftKey()))
-      XCTAssertEqual(casingKey.title(for: .normal), "E")
-      XCTAssertFalse(try activateAccent(lowerAction), "A retained lowercase action must reject changed key casing")
-      grid.cancelPress("accessibility-shift")
-      XCTAssertEqual(text, beforeAccessibility + "e")
-      let detachedAction = try eAction()
-      grid.returnType = .done; grid.rebuild()
-      XCTAssertFalse(try activateAccent(detachedAction), "A rebuilt key must reject its old accent action")
-      XCTAssertEqual(text, beforeAccessibility + "e")
-      let currentAction = try eAction()
-      XCTAssertTrue(try activateAccent(currentAction)); XCTAssertTrue(try activateAccent(currentAction))
-      XCTAssertEqual(text, beforeAccessibility + "eéé", "A current accent action must remain repeatable")
-      let beforeDetachment = text
-      grid.removeFromSuperview(); XCTAssertNil(grid.window)
-      XCTAssertFalse(try activateAccent(currentAction), "A detached grid must reject its retained accent action")
-      XCTAssertEqual(text, beforeDetachment)
-      pickerHost.addSubview(grid); XCTAssertNotNil(grid.window)
-      XCTAssertTrue(try activateAccent(try eAction()))
-      XCTAssertEqual(text, beforeDetachment + "é", "Reattachment must restore the current accent action")
-      @MainActor func deleteKey() throws -> UIButton {
-        try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == L("Apagar") })
-      }
-      var accessibleDeletes = 0
-      grid.onDelete = { accessibleDeletes += 1 }
-      let primaryKey = try deleteKey()
-      XCTAssertTrue(primaryKey.accessibilityActivate()); XCTAssertTrue(primaryKey.accessibilityActivate())
-      XCTAssertEqual(accessibleDeletes, 2, "A current primary key must remain repeatable")
-      for unavailable in ["hidden-grid", "disabled-grid", "transparent-grid", "disabled-key", "hidden-key", "noninteractive-key", "transparent-key"] {
-        switch unavailable {
-        case "hidden-grid": grid.isHidden = true
-        case "disabled-grid": grid.isUserInteractionEnabled = false
-        case "transparent-grid": grid.alpha = 0
-        case "disabled-key": primaryKey.isEnabled = false
-        case "hidden-key": primaryKey.isHidden = true
-        case "noninteractive-key": primaryKey.isUserInteractionEnabled = false
-        default: primaryKey.alpha = 0
-        }
-        XCTAssertFalse(primaryKey.accessibilityActivate(), "An unavailable primary key must reject activation: \(unavailable)")
-        XCTAssertEqual(accessibleDeletes, 2)
-        grid.isHidden = false; grid.isUserInteractionEnabled = true; grid.alpha = 1
-        primaryKey.isEnabled = true; primaryKey.isHidden = false; primaryKey.isUserInteractionEnabled = true; primaryKey.alpha = 1
-      }
-      grid.removeFromSuperview()
-      XCTAssertFalse(primaryKey.accessibilityActivate()); XCTAssertEqual(accessibleDeletes, 2)
-      pickerHost.addSubview(grid)
-      XCTAssertTrue(primaryKey.accessibilityActivate()); XCTAssertEqual(accessibleDeletes, 3)
-      grid.returnType = .send; grid.rebuild()
-      XCTAssertFalse(primaryKey.accessibilityActivate(), "A rebuilt primary key must reject its retained action")
-      XCTAssertEqual(accessibleDeletes, 3)
-      XCTAssertTrue(try deleteKey().accessibilityActivate()); XCTAssertEqual(accessibleDeletes, 4)
-      let primaryOverlap = try startAccent()
-      XCTAssertFalse(try deleteKey().accessibilityActivate(), "Primary activation must not interrupt a held accent picker")
-      XCTAssertEqual(accessibleDeletes, 4)
-      emit(primaryOverlap, .cancelled)
-      for cancellation in ["all", "hide", "detach"] {
-        XCTAssertNotNil(grid.window)
-        let beforeCancellation = text, held = try startAccent()
-        emit(held, .changed, at: try accentPoint("é"))
-        let picker = try XCTUnwrap(grid.subviews.compactMap { $0 as? UIStackView }.first {
-          $0.arrangedSubviews.contains { ($0 as? UIButton)?.title(for: .normal) == "é" }
-        })
-        grid.model.shift = .caps; grid.rebuild()
-        switch cancellation {
-        case "hide": grid.isHidden = true
-        case "detach": grid.removeFromSuperview()
-        default: grid.cancelAllPresses()
-        }
-        XCTAssertNil(picker.superview, "Cancelling the keyboard must remove its accent picker: \(cancellation)")
-        emit(held, .changed); emit(held, .ended)
-        XCTAssertEqual(text, beforeCancellation, "A cancelled accent must reject late callbacks: \(cancellation)")
-        _ = try key("Q")
-        grid.isHidden = false
-        if grid.superview == nil { pickerHost.addSubview(grid) }
-        grid.model.shift = .off; grid.rebuild(); grid.layoutIfNeeded()
-        let restarted = try startAccent()
-        emit(held, .ended); emit(restarted, .ended)
-        let next = center(try key("q"))
-        grid.beginPress("after-cancellation", at: next); grid.endPress("after-cancellation", at: next)
-        XCTAssertEqual(text, beforeCancellation + "eq", "A stale owner must not consume a new picker or tap")
-      }
-      var clock: TimeInterval = 100, offsets: [Int] = [], finishes = 0
-      grid.cursorUptime = { clock }; grid.onMoveCursor = { offsets.append($0); return true }
-      grid.onEndCursor = { finishes += 1 }
-      @MainActor func spacePoint() throws -> CGPoint {
-        center(try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == L("espaço") }))
-      }
-      let cursorPoint = try spacePoint(), beforeCursor = text
-      grid.beginPress("cursor", at: cursorPoint); clock += 0.1; grid.updateSpaceHold()
-      grid.endPress("cursor", at: cursorPoint)
-      XCTAssertEqual(text, beforeCursor + " ", "A short Space press still inserts")
-      let afterTap = text
-      grid.beginPress("cursor", at: try spacePoint()); clock += 1; grid.updateSpaceHold()
-      XCTAssertFalse(try activateAccent(try eAction()), "Cursor mode must reject an accent action without claiming success")
-      XCTAssertFalse(try deleteKey().accessibilityActivate(), "Cursor mode must reject primary key activation without claiming success")
-      XCTAssertEqual(accessibleDeletes, 4)
-      XCTAssertEqual(text, afterTap)
-      let heldSpace = try XCTUnwrap(self.descendants(grid).compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == L("espaço") })
-      grid.model.shift = .once; grid.rebuild()
-      XCTAssertTrue(heldSpace.isDescendant(of: grid), "Cursor mode must keep the original UIKit receiver attached")
-      let other = center(try key("q"))
-      grid.beginPress("foreign", at: other); grid.cancelPress("foreign"); grid.endPress("foreign", at: other)
-      grid.movePress("cursor", to: cursorPoint.applying(CGAffineTransform(translationX: -12, y: -100)))
-      grid.movePress("cursor", to: cursorPoint)
-      grid.endPress("cursor", at: cursorPoint); grid.endPress("cursor", at: other)
-      XCTAssertEqual(offsets, [-2, 2]); XCTAssertEqual(text, afterTap, "Held release and a second finger must not insert")
-      XCTAssertEqual(grid.model.shift, .once)
-      for cancelled in [true, false] {
-        let point = try spacePoint()
-        grid.beginPress("cancel-cursor", at: point); clock += 1; grid.updateSpaceHold()
-        if cancelled { grid.cancelPress("cancel-cursor") } else { grid.isHidden = true; grid.isHidden = false }
-        grid.movePress("cancel-cursor", to: other); grid.endPress("cancel-cursor", at: other)
-        XCTAssertEqual(text, afterTap, "Cancellation, hiding and late releases must not insert")
-      }
-      let completed = finishes
-      grid.beginPress("early", at: try spacePoint()); grid.cancelPress("early")
-      grid.beginPress("early", at: try spacePoint()); grid.updateSpaceHold()
-      grid.endPress("early", at: try spacePoint())
-      XCTAssertEqual(text, afterTap + " ", "A reused touch ID must get a new hold interval")
-      XCTAssertEqual(finishes, completed + 2)
-      grid.model.shift = .off; grid.rebuild()
-      let beforeOverlap = text, overlapSpace = try spacePoint(), overlapQ = center(try key("q"))
-      grid.beginPress("pending-space", at: overlapSpace); grid.beginPress("overlap-letter", at: overlapQ)
-      clock += 1; grid.updateSpaceHold()
-      grid.endPress("overlap-letter", at: overlapQ); grid.endPress("pending-space", at: overlapSpace)
-      XCTAssertEqual(text, beforeOverlap + "q ", "An overlapping tap must keep normal typing instead of entering cursor mode")
-      let beforeReentry = text, point = try spacePoint()
-      grid.onMoveCursor = { _ in grid.cancelPress("reentrant-cursor"); return true }
-      grid.beginPress("reentrant-cursor", at: point); clock += 1; grid.updateSpaceHold()
-      grid.movePress("reentrant-cursor", to: CGPoint(x: point.x - 20, y: point.y))
-      grid.endPress("reentrant-cursor", at: other)
-      XCTAssertEqual(text, beforeReentry, "Movement callbacks must not revive a cancelled owner")
     }
+  }
+  @MainActor
+  func testHeldLetterOpensItsAccentsAndTypesOneChoice() throws {
+    let typing = GridTyping(), grid = typing.grid
+    try typing.hold("e")
+    let first = try XCTUnwrap(typing.picker)
+    XCTAssertEqual(first.value, "e")
+    try typing.release("e"); try typing.release("e")
+    XCTAssertNil(typing.picker)
+    try typing.tap("q")
+    XCTAssertEqual(typing.text, "eq", "Release must commit the displayed base letter exactly once and free the next tap")
+    try typing.hold("e")
+    let dragged = try XCTUnwrap(typing.picker), grave = try typing.point(of: "è")
+    grid.movePress("hold", to: grave)
+    XCTAssertEqual(dragged.value, "è")
+    grid.endPress("hold", at: grave); grid.endPress("hold", at: grave)
+    XCTAssertEqual(typing.text, "eqè", "Release must keep the last highlighted drag choice")
+    // The next touch proves that the held letter was complete.
+    try typing.hold("e"); try typing.tap("q"); try typing.release("e")
+    XCTAssertEqual(typing.text, "eqèeq")
+    try typing.hold("e")
+    grid.movePress("hold", to: try typing.point(of: "é")); grid.cancelPress("hold"); try typing.release("e")
+    XCTAssertNil(typing.picker)
+    XCTAssertEqual(typing.text, "eqèeq", "Cancelled and stale callbacks must not insert")
+    try typing.hold("e")
+    typing.text = ""
+    grid.onInsert = { value in
+      typing.text += value
+      if value == "e" { try? typing.tap("q") }
+    }
+    try typing.release("e")
+    XCTAssertEqual(typing.text, "eq", "An insertion callback must see the completed accent")
+  }
+  @MainActor
+  func testAccentRowStaysAlignedInsideTheKeyboardAndAboveTheToolbar() throws {
+    let typing = GridTyping(), grid = typing.grid
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 393, height: grid.bounds.height + KeyboardKeySizing.standard.toolbarHeight))
+    let toolbar = UIView(frame: CGRect(x: 0, y: 7, width: 393, height: 44))
+    grid.frame.origin.y = KeyboardKeySizing.standard.toolbarHeight
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 440, height: 956)); window.isHidden = false
+    defer { window.isHidden = true }
+    window.addSubview(host)
+    for title in ["a", "e", "i", "n", "o", "u"] {
+      for width in [CGFloat(320), 393, 402, 430] {
+        host.addSubview(grid); host.addSubview(toolbar)
+        host.frame.size.width = width; toolbar.frame.size.width = width
+        grid.frame.size.width = width; grid.layoutIfNeeded()
+        let place = "\(title) at \(width)", key = try typing.key(title), before = typing.text
+        try typing.hold(title)
+        let picker = try XCTUnwrap(typing.picker), base = try typing.point(of: title)
+        if #available(iOS 26.0, *), let slots = ["n": 1, "i": 6, "u": 5][title] {
+          // The iOS 26 cells are wider, so the smallest width leaves one slot free.
+          let narrow = width == 320 && !KeyPreview.floats && title != "n"
+          XCTAssertEqual(picker.choices.firstIndex(of: title), narrow ? slots - 1 : slots,
+                         "Prefer the rightmost aligned base slot: \(place)")
+        }
+        // On iOS 27 the ten forms of o fill the width, so the row stops at the screen edge.
+        let fills = KeyPreview.floats && title == "o", margin: CGFloat = fills ? 0 : 6
+        XCTAssertEqual(base.x, try typing.center(title).x, accuracy: fills ? key.bounds.width / 2 : 0.5, "The base choice must align with the held key: \(place)")
+        XCTAssertGreaterThanOrEqual(picker.convert(picker.bounds, to: host).minY, 0, place)
+        XCTAssertLessThanOrEqual(picker.frame.maxY, key.convert(key.bounds, to: grid).minY, place)
+        XCTAssertGreaterThanOrEqual(picker.frame.minX, margin, place); XCTAssertLessThanOrEqual(picker.frame.maxX, width - margin, place)
+        XCTAssertTrue(host.subviews.last === grid, "Sibling toolbars must not cover the picker above the held key")
+        XCTAssertTrue(host.hitTest(grid.convert(base, to: host), with: nil) === grid,
+                      "A second finger on the picker must not reach toolbar actions: \(place)")
+        if width == 430 {
+          for style in [UIUserInterfaceStyle.light, .dark] {
+            host.overrideUserInterfaceStyle = style; host.layoutIfNeeded()
+            let capture = XCTAttachment(image: UIGraphicsImageRenderer(bounds: host.bounds).image { host.layer.render(in: $0.cgContext) })
+            capture.name = "accent-\(title)-430-\(style == .dark ? "dark" : "light")"; capture.lifetime = .keepAlways; add(capture)
+          }
+          host.overrideUserInterfaceStyle = .unspecified
+        }
+        if title == "e", width == 402 {
+          grid.movePress("hold", to: CGPoint(x: try typing.center("r").x, y: base.y))
+          XCTAssertEqual(picker.value, "é", "The installed E-to-R drag must select the acute accent")
+          grid.movePress("hold", to: base)
+        }
+        let rest = try typing.center(title)
+        grid.endPress("hold", at: CGPoint(x: rest.x + 1, y: rest.y))
+        XCTAssertEqual(typing.text, before + title, "Small finger movement must retain the displayed base choice")
+      }
+    }
+    for (title, choice) in [("e", "ę"), ("e", "ė"), ("e", "ē"), ("i", "ī"), ("i", "į"), ("u", "ū"),
+                            ("a", "å"), ("a", "æ"), ("o", "ō"), ("o", "ø"), ("o", "œ"),
+                            ("a", "ª"), ("o", "º"), ("n", "ñ")] {
+      let before = typing.text
+      XCTAssertTrue(try typing.key(title).accessibilityCustomActions?.contains { $0.name == choice } == true)
+      try typing.hold(title); grid.endPress("hold", at: try typing.point(of: choice))
+      XCTAssertEqual(typing.text, before + choice, "An offered accent must commit exactly once")
+    }
+  }
+  @MainActor
+  func testAssistiveActivationNeedsAnAvailableCurrentKey() throws {
+    let typing = GridTyping(), grid = typing.grid
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852)); window.isHidden = false
+    defer { window.isHidden = true }
+    window.addSubview(grid)
+    func acute() throws -> UIAccessibilityCustomAction {
+      try XCTUnwrap(try typing.key("e").accessibilityCustomActions?.first { $0.name == "é" })
+    }
+    func activate(_ action: UIAccessibilityCustomAction) throws -> Bool { try XCTUnwrap(action.actionHandler)(action) }
+    var deletes = 0
+    grid.onDelete = { deletes += 1 }
+    let action = try acute(), letter = try typing.key("e"), delete = try typing.key(L("Apagar"))
+    XCTAssertTrue(try activate(action)); XCTAssertTrue(try activate(action))
+    XCTAssertTrue(delete.accessibilityActivate()); XCTAssertTrue(delete.accessibilityActivate())
+    XCTAssertEqual(typing.text, "éé", "A current accent action must remain repeatable"); XCTAssertEqual(deletes, 2)
+
+    func reject(_ reason: String, _ change: () throws -> Void, _ restore: () throws -> Void) rethrows {
+      try change()
+      XCTAssertFalse(try activate(action), reason); XCTAssertFalse(delete.accessibilityActivate(), reason)
+      XCTAssertEqual(typing.text, "éé", reason); XCTAssertEqual(deletes, 2, reason)
+      try restore()
+    }
+    try reject("hidden grid", { grid.isHidden = true }, { grid.isHidden = false })
+    try reject("disabled grid", { grid.isUserInteractionEnabled = false }, { grid.isUserInteractionEnabled = true })
+    try reject("transparent grid", { grid.alpha = 0 }, { grid.alpha = 1 })
+    try reject("disabled key", { letter.isEnabled = false; delete.isEnabled = false }, { letter.isEnabled = true; delete.isEnabled = true })
+    try reject("hidden key", { letter.isHidden = true; delete.isHidden = true }, { letter.isHidden = false; delete.isHidden = false })
+    try reject("another page", { grid.model.page = .numbers; grid.rebuild() }, { grid.model.page = .letters; grid.rebuild() })
+    try reject("detached grid", { grid.removeFromSuperview() }, { window.addSubview(grid) })
+    try reject("open accent row", { try typing.hold("e") }, { grid.cancelPress("hold") })
+    try reject("cursor mode", { try typing.hold(L("espaço")) }, { grid.cancelPress("hold") })
+    grid.beginPress("shift", at: try typing.center(L("Maiúsculas")))
+    XCTAssertEqual(letter.title(for: .normal), "E")
+    XCTAssertFalse(try activate(action), "A retained lowercase action must reject changed key casing")
+    grid.cancelPress("shift")
+    XCTAssertTrue(try activate(try acute())); XCTAssertTrue(delete.accessibilityActivate())
+    XCTAssertEqual(typing.text, "ééé"); XCTAssertEqual(deletes, 3)
+  }
+  @MainActor
+  func testClosingTheKeyboardDropsAnOpenAccentRow() throws {
+    let typing = GridTyping(), grid = typing.grid
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852)); window.isHidden = false
+    defer { window.isHidden = true }
+    let closings: [(String, () -> Void)] = [("cancel", { grid.cancelAllPresses() }), ("hide", { grid.isHidden = true }),
+                                            ("detach", { grid.removeFromSuperview() })]
+    for (name, close) in closings {
+      window.addSubview(grid); grid.isHidden = false; typing.text = ""
+      try typing.hold("e")
+      let picker = try XCTUnwrap(typing.picker)
+      grid.movePress("hold", to: try typing.point(of: "é"))
+      close()
+      XCTAssertNil(picker.superview, name)
+      try typing.release("e")
+      XCTAssertEqual(typing.text, "", "A cancelled accent must reject late callbacks: \(name)")
+      grid.isHidden = false
+      try typing.hold("e"); try typing.release("e"); try typing.tap("q")
+      XCTAssertEqual(typing.text, "eq", "A stale owner must not consume a new picker or tap: \(name)")
+    }
+  }
+  @MainActor
+  func testHeldSpaceMovesTheCursorWithoutTyping() throws {
+    let typing = GridTyping(), grid = typing.grid, space = L("espaço")
+    var offsets: [Int] = [], starts = 0, finishes = 0
+    grid.onPrepareCursor = { starts += 1 }
+    grid.onMoveCursor = { offsets.append($0); return true }
+    grid.onEndCursor = { finishes += 1 }
+    let rest = try typing.center(space), other = try typing.center("q")
+    grid.beginPress("space", at: rest); typing.clock += 0.1; grid.updateHold(); grid.endPress("space", at: rest)
+    XCTAssertEqual(typing.text, " ", "A short Space press still inserts")
+    XCTAssertEqual(starts, 0)
+
+    typing.clock += 1
+    try typing.hold(space)
+    XCTAssertEqual(starts, 1)
+    grid.model.shift = .once; grid.rebuild()
+    grid.beginPress("second", at: other); grid.endPress("second", at: other)
+    grid.movePress("hold", to: CGPoint(x: rest.x - 14, y: rest.y - 100)); grid.movePress("hold", to: rest)
+    grid.endPress("hold", at: rest); grid.endPress("hold", at: other)
+    XCTAssertEqual(offsets, [-2, 2]); XCTAssertEqual(finishes, 1)
+    XCTAssertEqual(typing.text, " ", "The held release and a second finger must not insert")
+    XCTAssertEqual(grid.model.shift, .once)
+    grid.model.shift = .off; grid.rebuild()
+    for hide in [true, false] {
+      try typing.hold(space)
+      if hide { grid.isHidden = true; grid.isHidden = false } else { grid.cancelPress("hold") }
+      grid.movePress("hold", to: other); grid.endPress("hold", at: other)
+      XCTAssertEqual(typing.text, " ", "Cancellation, hiding and late releases must not insert")
+    }
+    grid.beginPress("again", at: rest); grid.cancelPress("again")
+    grid.beginPress("again", at: rest); grid.updateHold(); grid.endPress("again", at: rest)
+    XCTAssertEqual(typing.text, "  ", "A reused touch ID must get a new hold interval")
+    XCTAssertEqual(finishes, 3)
+    func travel(step: CGFloat) throws -> Int {
+      offsets = []; try typing.hold(space)
+      for x in stride(from: step, through: 60, by: step) {
+        typing.clock += 1.0 / 60; grid.movePress("hold", to: CGPoint(x: rest.x + x, y: rest.y))
+      }
+      grid.endPress("hold", at: CGPoint(x: rest.x + 60, y: rest.y))
+      return offsets.reduce(0, +)
+    }
+    XCTAssertEqual(try travel(step: 1), 8, "A slow drag must move the cursor as far as the finger")
+    XCTAssertEqual(try travel(step: 20), 22, "A quick drag must move it farther")
+
+    // Space right after a letter waits longer, because it is part of the typing.
+    typing.text = ""; try typing.tap("q")
+    grid.beginPress("space", at: rest); typing.clock += 0.5; grid.updateHold(); grid.endPress("space", at: rest)
+    XCTAssertEqual(typing.text, "q ")
+    typing.text = ""
+    grid.beginPress("space", at: rest); grid.beginPress("letter", at: other)
+    typing.clock += 1; grid.updateHold()
+    grid.endPress("letter", at: other); grid.endPress("space", at: rest)
+    XCTAssertEqual(typing.text, " q", "An overlapping tap must keep normal typing instead of entering cursor mode")
+    grid.onMoveCursor = { _ in grid.cancelPress("hold"); return true }
+    typing.clock += 1; typing.text = ""
+    try typing.hold(space)
+    grid.movePress("hold", to: CGPoint(x: rest.x - 20, y: rest.y)); grid.endPress("hold", at: other)
+    XCTAssertEqual(typing.text, "", "Movement callbacks must not revive a cancelled owner")
   }
   func testHeldDeleteDoesNotRestartAfterReentrantCancellation() async throws {
     for cancelOnDelete in [1, 2] {
@@ -1019,6 +993,54 @@ final class KeyboardUITests: XCTestCase {
       }
       assistant.protectVocabulary([]); field.before = "“helllo"
       assistant.insert(" ", into: field); XCTAssertEqual(field.before, "“hello ")
+    }
+  }
+  func testContactNamesAndTextShortcutsOfTheSystem() async throws {
+    try await MainActor.run {
+      // The system dictionaries accept the contacts too, but not the plural of a name.
+      let field = ChatField(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["zakroffs": [], "zakroffes": []]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "mãe 500000\nmae 5000\nvendas 40000\nzero 30000")])
+      assistant.useSystemEntries([("Zakroff", "Zakroff"), ("Vendas", "Vendas"), ("Mae", "Mae"), ("omw", "On my way!"), ("vc", "você")])
+      @MainActor func type(_ text: String) -> String {
+        assistant.reset(); field.before = ""
+        for key in text { assistant.insert(String(key), into: field) }
+        return field.before
+      }
+      XCTAssertEqual(type("oi zakroff "), "oi Zakroff ")
+      XCTAssertEqual(type("as vendas "), "as vendas ", "A contact can hold an ordinary word")
+      XCTAssertEqual(type("a mae "), "a mãe ", "A contact does not stop a correction")
+      XCTAssertEqual(type("oi zakr"), "oi zakr")
+      XCTAssertEqual(assistant.suggestions(field).map(\.value), ["zakr", "Zakroff"])
+      XCTAssertEqual(type("omw"), "omw")
+      XCTAssertEqual(assistant.suggestions(field).map(\.title), ["“omw”", "On my way!"])
+      XCTAssertEqual(assistant.suggestions(field).map(\.automatic), [false, true])
+      assistant.insert(" ", into: field)
+      XCTAssertEqual(field.before, "On my way! ")
+      assistant.choose(try XCTUnwrap(assistant.suggestions(field).first(where: \.undo)), in: field)
+      XCTAssertEqual(field.before, "omw ")
+      // The system keyboard expands a shortcut in these fields too.
+      field.textContentType = .familyName; XCTAssertEqual(type("vc zakroff "), "você zakroff ")
+      XCTAssertTrue(assistant.suggestions(field).isEmpty); XCTAssertEqual(type("mae"), "mae")
+      XCTAssertTrue(assistant.suggestions(field).isEmpty, "The system row is empty here too")
+      field.textContentType = nil
+      field.autocorrectionType = .no; XCTAssertEqual(type("vc, zakroff "), "você, zakroff ")
+      field.keyboardType = .emailAddress; XCTAssertEqual(type("omw "), "On my way! ")
+      field.isSecureTextEntry = true; XCTAssertEqual(type("omw "), "omw ")
+    }
+  }
+  func testANameOfSeveralWordsGetsItsCapitals() async throws {
+    try await MainActor.run {
+      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "são 9000000\npaulo 110000", predictions: "são\tpaulo\n")])
+      for key in "em são paulo " { assistant.insert(String(key), into: field) }
+      XCTAssertEqual(field.before, "em São Paulo ")
+      assistant.choose(try XCTUnwrap(assistant.suggestions(field).first(where: \.undo)), in: field)
+      XCTAssertEqual(field.before, "em são paulo ")
+      field.before = "em são "
+      let next = try XCTUnwrap(assistant.suggestions(field).first)
+      XCTAssertEqual(next.value, "Paulo"); XCTAssertTrue(next.prediction)
+      assistant.choose(next, in: field)
+      XCTAssertEqual(field.before, "em São Paulo ")
     }
   }
   func testWordSavedFromTheKeyboardIsProtectedBeforeTheNextSpace() async throws {
@@ -1272,6 +1294,25 @@ final class KeyboardUITests: XCTestCase {
       try self.publish("Unavailable", to: keyboard, store: store); XCTAssertTrue(edit.isHidden)
     }
   }
+  func testLastChangeOfAClosingFieldKeepsTheKeyboardRunning() async throws {
+    try await MainActor.run {
+      let (keyboard, store, window) = try self.makeDictationFixture(spelling: FixedSpelling(guesses: [:]))
+      defer {
+        keyboard.beginAppearanceTransition(false, animated: false); keyboard.endAppearanceTransition()
+        window.isHidden = true; try? FileManager.default.removeItem(at: store.root)
+      }
+      try store.setKeyboardAutocorrectEnabled(true)
+      // The keyboard checks the document for its suggestions and for this edit.
+      try self.publish("Result", to: keyboard, store: store)
+      let grid = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+      keyboard.field.before = ""; keyboard.field.closed = true
+      keyboard.textDidChange(nil); keyboard.selectionDidChange(nil); keyboard.refreshFromStore()
+      grid.onPrepareCursor?(); XCTAssertEqual(grid.onMoveCursor?(1), false)
+      let edit = try XCTUnwrap(self.descendants(keyboard.view).compactMap { $0 as? UIButton }
+        .first { $0.accessibilityIdentifier == "clarify.undo-dictation" })
+      XCTAssertTrue(edit.isHidden)
+    }
+  }
   @MainActor
   private func assertSavedTitleIsVisible(_ button: UIButton, in appearance: UIUserInterfaceStyle) throws {
     button.overrideUserInterfaceStyle = appearance; button.layoutIfNeeded()
@@ -1319,7 +1360,8 @@ final class KeyboardUITests: XCTestCase {
       keyboard.field.selectedText = "New"; keyboard.field.isSecureTextEntry = true; keyboard.selectionDidChange(nil)
       XCTAssertFalse(capsule.isHidden); XCTAssertNil(capsule.configuration?.image)
       XCTAssertFalse(self.menuElements(capsule.menu).contains { ($0 as? UIAction)?.title == L("Adicionar ao dicionário") })
-      keyboard.fullAccess = false; keyboard.selectionDidChange(nil); XCTAssertFalse(capsule.isEnabled)
+      // The user can change this setting only while the keyboard is closed.
+      keyboard.fullAccess = false; keyboard.viewWillAppear(false); XCTAssertFalse(capsule.isEnabled)
     }
   }
   func testShortSelectionOffersDictionaryActionWithoutChangingTheDocument() async {
@@ -1536,6 +1578,48 @@ final class KeyboardUITests: XCTestCase {
           XCTAssertEqual(qFrame.minX, 6.5, accuracy: pixel)
           XCTAssertEqual(qFrame.width, (width - 13 - 54) / 10, accuracy: pixel)
         }
+      }
+    }
+  }
+  // UIKit gives the host a new height only after its own measurement. Without it
+  // a keyboard that opened in landscape lost its bottom row in portrait.
+  // UIKit keeps the input view of every opening until the process ends.
+  @MainActor
+  func testAClosedKeyboardFreesItsKeys() throws {
+    weak var grid: KeyGridView?
+    try autoreleasepool {
+      let keyboard = SelectionKeyboard()
+      grid = try XCTUnwrap(descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+    }
+    XCTAssertNil(grid)
+  }
+  @MainActor
+  func testATurnOfAnOpenKeyboardPublishesTheOtherHeight() throws {
+    final class Host: UIViewController {
+      var changes = 0
+      override func systemLayoutFittingSizeDidChange(forChildContentContainer container: UIContentContainer) { changes += 1 }
+    }
+    let keyboard = SelectionKeyboard(), host = Host()
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 956, height: 956)); window.rootViewController = host; window.isHidden = false
+    defer { window.isHidden = true }
+    host.addChild(keyboard); host.view.addSubview(keyboard.view); keyboard.didMove(toParent: host)
+    let portrait = KeyboardKeySizing.portrait.contentHeight
+    keyboard.view.frame = CGRect(x: 0, y: 0, width: 402, height: portrait); keyboard.view.layoutIfNeeded()
+    let grid = try XCTUnwrap(descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+    for (size, width, height) in [(UIUserInterfaceSizeClass.compact, CGFloat(722), CGFloat(204)), (.regular, 402, portrait)] {
+      host.changes = 0
+      host.setOverrideTraitCollection(UITraitCollection(verticalSizeClass: size), forChild: keyboard)
+      keyboard.view.setNeedsLayout(); keyboard.view.layoutIfNeeded()
+      XCTAssertGreaterThan(host.changes, 0, "The host must hear about the new height")
+      XCTAssertEqual(keyboard.preferredContentSize.height, height)
+      keyboard.view.frame.size = CGSize(width: width, height: height); keyboard.view.layoutIfNeeded()
+      let caps = descendants(grid).compactMap { $0 as? KeyButton }
+      XCTAssertTrue(caps.allSatisfy { keyboard.view.bounds.contains($0.convert($0.bounds, to: keyboard.view)) }, "Every key stays inside")
+      if size == .compact {
+        // Measured on the system keyboard: 32-point keys on a 40-point pitch.
+        let q = try XCTUnwrap(caps.first { $0.text == "q" || $0.text == "Q" }), a = try XCTUnwrap(caps.first { $0.text == "a" || $0.text == "A" })
+        XCTAssertEqual(q.bounds.height, 32, accuracy: 0.01)
+        XCTAssertEqual(a.convert(a.bounds, to: grid).minY - q.convert(q.bounds, to: grid).minY, 40, accuracy: 0.01)
       }
     }
   }
@@ -1991,6 +2075,156 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(clicks, 2)
     }
   }
+  @MainActor
+  func testATapNearABorderTypesTheLikelierLetter() throws {
+    let typing = GridTyping(), grid = typing.grid
+    grid.onDelete = { typing.text += "<" }
+    func typed(_ point: CGPoint, _ odds: [Character: Float]) -> String {
+      typing.text = ""; typing.clock += 1; grid.onNextLetters = { odds }
+      defer { grid.model.shift = .off; grid.model.page = .letters; grid.rebuild() }
+      grid.beginPress("tap", at: point); grid.endPress("tap", at: point)
+      return typing.text
+    }
+    let e = try typing.center("e"), r = try typing.center("r"), f = try typing.center("f"), b = try typing.center("b")
+    let a = try typing.center("a"), l = try typing.center("l"), space = try typing.center(L("espaço"))
+    let besideE = CGPoint(x: (e.x + r.x) / 2 + 4, y: e.y), belowR = CGPoint(x: r.x, y: (r.y + f.y) / 2 + 6)
+    let belowB = CGPoint(x: b.x, y: (b.y + space.y) / 2 + 4)
+    XCTAssertEqual([typed(besideE, [:]), typed(belowB, [:])], ["r", " "], "The nearest key wins without a likely word")
+    XCTAssertTrue(["d", "f"].contains(typed(belowR, [:])))
+    XCTAssertEqual(typed(besideE, ["e": 0, "r": -3]), "e")
+    XCTAssertEqual(typed(besideE, ["e": -3, "r": 0]), "r")
+    XCTAssertEqual(typed(belowR, ["r": 0, "d": -3, "f": -3]), "r")
+    XCTAssertEqual(typed(belowB, ["b": 0, " ": -3]), "b")
+    // Delete gives way to a likely letter, but not while the user erases.
+    let delete = try typing.center(L("Apagar")), belowL = CGPoint(x: l.x, y: (l.y + delete.y) / 2 + 7)
+    XCTAssertEqual(typed(belowL, ["l": -3]), "<")
+    XCTAssertEqual(typed(a, ["a": 0]) + typed(belowL, ["l": 0]), "al")
+    XCTAssertEqual(typed(delete, ["l": 0]) + typed(belowL, ["l": 0]), "<<")
+    // A return can send half a message, so a low M inside a word stays M. A low Z does not open 123.
+    let m = try typing.center("m"), z = try typing.center("z"), row = KeyboardKeySizing.standard.gridHeight / 4
+    let belowM = CGPoint(x: m.x, y: m.y + row * 0.6), belowZ = CGPoint(x: z.x, y: z.y + row * 0.55)
+    XCTAssertEqual(typed(belowM, ["m": 0, " ": -3]), "m")
+    XCTAssertEqual(typed(CGPoint(x: m.x, y: m.y + row), ["m": 0, " ": -3]), "\n")
+    XCTAssertEqual(typed(belowM, ["m": -3, " ": 0]), "\n", "The word is complete")
+    XCTAssertEqual(typed(belowZ, ["z": 0]), "z")
+    XCTAssertEqual(typed(CGPoint(x: z.x, y: z.y + row), ["z": 0]), "")
+    // The cap of Shift is always Shift.
+    let shift = try typing.key(L("Maiúsculas")), cap = shift.convert(shift.bounds, to: grid)
+    XCTAssertEqual(typed(CGPoint(x: a.x, y: cap.minY - 2), ["a": 0]), "a")
+    XCTAssertEqual(typed(CGPoint(x: a.x, y: cap.minY + 4), ["a": 0]), "")
+    // A clear tap always types its own letter, also in a word that no list has.
+    let letters = "qwertyuiopasdfghjklzxcvbnm"
+    for letter in letters {
+      let odds = Dictionary(uniqueKeysWithValues: letters.map { ($0, Float($0 == letter ? -3 : 0)) }), center = try typing.center(String(letter))
+      for x in [CGFloat(-5), 0, 5] {
+        for y in [CGFloat(-10), 0, 10] {
+          XCTAssertEqual(typed(CGPoint(x: center.x + x, y: center.y + y), odds), String(letter))
+        }
+      }
+      if "qa".contains(letter) { XCTAssertEqual(typed(CGPoint(x: 1, y: center.y), odds), String(letter)) }
+      if "pl".contains(letter) { XCTAssertEqual(typed(CGPoint(x: grid.bounds.maxX - 1, y: center.y), odds), String(letter)) }
+    }
+  }
+  @MainActor
+  func testTheTopRowReachesHigherRightAfterATouch() throws {
+    let typing = GridTyping(), grid = typing.grid, top = KeyboardKeySizing.standard.toolbarHeight
+    let input = KeyboardInputView(frame: CGRect(x: 0, y: 0, width: 393, height: 400), inputViewStyle: .keyboard)
+    let slots = UIView(frame: CGRect(x: 100, y: 0, width: 200, height: top - 3)), menu = UIButton(frame: CGRect(x: 0, y: 0, width: 60, height: top - 3))
+    grid.frame.origin.y = top; input.keys = grid; input.suggestions = slots
+    for view in [slots, menu, grid] { input.addSubview(view) }
+    func hit(_ x: CGFloat, _ height: CGFloat) -> UIView? { input.hitTest(CGPoint(x: x, y: top - height), with: nil) }
+    XCTAssertTrue(hit(200, 2) === grid); XCTAssertTrue(hit(200, 6) === slots); XCTAssertTrue(hit(30, 6) === menu)
+    try typing.tap("h"); typing.clock += 0.15
+    XCTAssertTrue(hit(200, 28) === grid); XCTAssertTrue(hit(30, 28) === grid); XCTAssertTrue(hit(200, 32) === slots)
+    typing.clock += 0.15
+    XCTAssertTrue(hit(200, 11) === grid); XCTAssertTrue(hit(200, 15) === slots)
+    typing.clock += 0.1
+    XCTAssertTrue(hit(200, 6) === slots); XCTAssertTrue(hit(30, 6) === menu)
+    // Such a tap also lifts higher, but a finger that leaves the keys types nothing.
+    let o = try typing.center("o").x
+    for (landing, lift) in [(CGFloat(-28), CGFloat(-40)), (-28, -48), (10, -34)] {
+      grid.beginPress("high", at: CGPoint(x: o, y: landing)); grid.endPress("high", at: CGPoint(x: o, y: lift))
+    }
+    XCTAssertEqual(typing.text, "ho")
+  }
+  @MainActor
+  func testTheWordRepairsATapNearABorder() throws {
+    let typing = GridTyping(), grid = typing.grid, field = Field()
+    let assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+    assistant.useLexicons([FrequencyLexicon(language: "en", text: "go 3000000\nho 3000")])
+    grid.onInsert = { [weak grid] in assistant.insert($0, doubts: grid?.doubts ?? [:], into: field) }
+    grid.onDelete = { assistant.delete(in: field) }
+    let g = try typing.center("g"), h = try typing.center("h"), border = CGPoint(x: (g.x + h.x) / 2 + 1, y: h.y)
+    func tap(_ point: CGPoint) { grid.beginPress("tap", at: point); grid.endPress("tap", at: point); typing.clock += 1 }
+    tap(border)
+    XCTAssertEqual(field.before, "h"); XCTAssertEqual(Array(grid.doubts.keys), ["g"])
+    try typing.tap("p"); try typing.tap(L("Apagar")); try typing.tap("o"); try typing.tap(L("espaço"))
+    XCTAssertEqual(field.before, "go ", "A deleted letter takes only its own tap with it")
+    XCTAssertTrue(grid.doubts.isEmpty)
+    field.before = ""
+    tap(border); try typing.tap("o"); assistant.insert(".", into: field)
+    XCTAssertEqual(field.before, "go.", "A mark repairs the word before it too")
+    field.before = ""
+    tap(h); try typing.tap("o"); try typing.tap(L("espaço"))
+    XCTAssertEqual(field.before, "ho ")
+    // A slide shows its key before the finger lifts.
+    grid.beginPress("slide", at: g); grid.movePress("slide", to: border); grid.endPress("slide", at: CGPoint(x: h.x - 8, y: h.y))
+    XCTAssertEqual(field.before, "ho h"); XCTAssertTrue(grid.doubts.isEmpty)
+  }
+  @MainActor
+  func testSpaceAndTheLetterAboveItCanStandForEachOther() throws {
+    let typing = GridTyping(), grid = typing.grid, field = Field()
+    let assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["horavde": []]))
+    assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "de 10000000\nme 3800000\nhora 900000\nmensagem 50000\nsagem 3000")])
+    var saved: [String: Int] = [:]
+    assistant.configureLearning { saved = $0 }
+    grid.onInsert = { [weak grid] in assistant.insert($0, doubts: grid?.doubts ?? [:], into: field) }
+    grid.onDelete = { assistant.delete(in: field) }
+    let space = try typing.center(L("espaço"))
+    func tap(_ letter: String, towardSpace part: CGFloat) throws {
+      var point = try typing.center(letter)
+      point.y += (space.y - point.y) * part
+      grid.beginPress("low", at: point); grid.endPress("low", at: point)
+      typing.clock += 1
+    }
+    func type(_ letters: String) throws { for letter in letters { try typing.tap(String(letter)); typing.clock += 1 } }
+    try type("me"); try tap("n", towardSpace: 0.55); try type("sagem")
+    XCTAssertEqual(field.before, "me sagem"); XCTAssertEqual(grid.doubts, [:])
+    let option = try XCTUnwrap(assistant.suggestions(field).first { $0.automatic })
+    XCTAssertEqual(option.value, "mensagem")
+    try typing.tap(L("espaço"))
+    XCTAssertEqual(field.before, "mensagem ")
+    XCTAssertNil(saved["sagem"], "The end of a word is no new word")
+    let undo = try XCTUnwrap(assistant.suggestions(field).first { $0.undo })
+    XCTAssertEqual(undo.value, "me sagem")
+    assistant.choose(undo, in: field); XCTAssertEqual(field.before, "me sagem ")
+    // The row replaces both words too.
+    field.before = ""; assistant.reset()
+    try type("me"); try tap("n", towardSpace: 0.55); try type("sagem")
+    assistant.choose(try XCTUnwrap(assistant.suggestions(field).first { $0.automatic }), in: field)
+    XCTAssertEqual(field.before, "mensagem ")
+    // A clear space stays, and a letter near Space can be one.
+    field.before = ""; assistant.reset()
+    try type("me"); try typing.tap(L("espaço")); try type("sagem"); try typing.tap(L("espaço"))
+    XCTAssertEqual(field.before, "me sagem ")
+    field.before = ""
+    try type("hora"); try tap("v", towardSpace: 0.4); try type("de"); try typing.tap(L("espaço"))
+    XCTAssertEqual(field.before, "hora de ")
+  }
+  @MainActor
+  func testAStraySpaceInsideAWordGoesAway() {
+    let assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["ape": [], "nas": []])), field = Field()
+    // The word after "e" shows that it is "é", and this same space cuts "apenas".
+    assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "a 14000000\né 8000000\nvida 900000\napenas 500000\numa 5000000",
+                                            accents: "e\t=é\t50")])
+    field.before = "vida\n"
+    for character in "e ape " { assistant.insert(String(character), into: field) }
+    XCTAssertEqual(field.before, "vida\né ape ")
+    for character in "nas" { assistant.insert(String(character), into: field) }
+    XCTAssertEqual(assistant.suggestions(field).first { $0.automatic }?.value, "apenas")
+    for character in " uma" { assistant.insert(String(character), into: field) }
+    XCTAssertEqual(field.before, "vida\né apenas uma")
+  }
   func testKeyGapsRouteToNearestKeyAndAcceptTheTouch() async {
     await MainActor.run {
       let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
@@ -2005,18 +2239,14 @@ final class KeyboardUITests: XCTestCase {
       let qFrame = q.convert(q.bounds, to: grid), wFrame = w.convert(w.bounds, to: grid)
       let gap = wFrame.minX - qFrame.maxX
       XCTAssertGreaterThan(gap, 0)
-      for (fraction, expected) in [(CGFloat(0.25), q), (CGFloat(0.75), w)] {
+      var inserted: [String] = [], presses = 0
+      grid.onInsert = { inserted.append($0) }; grid.onKeyPress = { presses += 1 }
+      for (fraction, expected) in [(CGFloat(0.25), "q"), (0.75, "w")] {
         let point = CGPoint(x: qFrame.maxX + gap * fraction, y: qFrame.midY)
-        let hit = grid.hitTest(point, with: nil)
-        XCTAssertTrue(hit === expected, "Gap must select its nearest key")
-        XCTAssertTrue(expected.point(inside: expected.convert(point, from: grid), with: nil),
-                      "UIButton must accept the expanded area throughout touch tracking")
+        inserted = []
+        grid.beginPress("gap", at: point); grid.endPress("gap", at: point)
+        XCTAssertEqual(inserted.map { $0.lowercased() }, [expected], "Gap must select its nearest key")
       }
-      var inserted: [String] = []
-      grid.onInsert = { inserted.append($0) }
-      let point = CGPoint(x: qFrame.maxX + gap * 0.75, y: qFrame.midY)
-      (grid.hitTest(point, with: nil) as? UIButton)?.sendActions(for: .touchUpInside)
-      XCTAssertEqual(inserted, ["W"])
       for page in [KeyboardState.Page.letters, .numbers, .symbols] {
         grid.model.page = page; grid.rebuild()
         for width in [CGFloat(320), 393, 852] {
@@ -2036,28 +2266,28 @@ final class KeyboardUITests: XCTestCase {
             for (x, expected) in [(CGFloat(1), a), (width - 1, l)] {
               for y in [aRect.minY + 1, aRect.midY, aRect.maxY - 1] {
                 let point = CGPoint(x: x, y: y)
-                XCTAssertTrue(grid.hitTest(point, with: nil) === expected,
-                              "Row margin selected another row at \(point), width \(width)")
                 inserted = []
                 grid.beginPress("row-margin", at: point); grid.endPress("row-margin", at: point)
-                XCTAssertEqual(inserted.map { $0.lowercased() }, [expected.title(for: .normal)!.lowercased()])
+                XCTAssertEqual(inserted.map { $0.lowercased() }, [expected.title(for: .normal)!.lowercased()],
+                               "Row margin selected another row at \(point), width \(width)")
               }
             }
           }
           for y in stride(from: CGFloat(1), to: grid.bounds.height, by: 12) {
             for x in stride(from: CGFloat(1), to: width, by: 12) {
               let point = CGPoint(x: x, y: y)
-              guard let hit = grid.hitTest(point, with: nil) as? UIButton else {
-                XCTFail("Dead area at \(point), page \(page), width \(width)"); return
+              XCTAssertTrue(grid.hitTest(point, with: nil) === grid, "The grid must own the touch at \(point)")
+              // Exercise the touch owner too, because a hit test alone does
+              // not prove that a touch in a gap types anything.
+              inserted = []; presses = 0
+              grid.beginPress("gap-sweep", at: point)
+              let pressed = currentButtons.first { $0.isHighlighted }
+              grid.endPress("gap-sweep", at: point)
+              XCTAssertEqual(presses, 1, "Dead area at \(point), page \(page), width \(width)")
+              if let text = (pressed as? KeyButton)?.text, text.count == 1 {
+                XCTAssertEqual(inserted.map { $0.lowercased() }, [text.lowercased()])
               }
-              XCTAssertTrue(hit.point(inside: hit.convert(point, from: grid), with: nil))
-              // Exercise the touch owner too. Calling sendActions alone does
-              // not prove that a touch in the expanded area inserts anything.
-              if let title = hit.title(for: .normal), title.count == 1 {
-                inserted = []
-                grid.beginPress("gap-sweep", at: point); grid.endPress("gap-sweep", at: point)
-                XCTAssertEqual(inserted.map { $0.lowercased() }, [title.lowercased()])
-              }
+              grid.model.page = page; grid.rebuild()
             }
           }
         }
@@ -2078,7 +2308,9 @@ final class KeyboardUITests: XCTestCase {
       for appearance in [UIUserInterfaceStyle.light, .dark] {
         let traits = UITraitCollection(userInterfaceStyle: appearance)
         let color = keyboard.view.backgroundColor?.resolvedColor(with: traits)
-        XCTAssertEqual(color?.cgColor.alpha, 0)
+        // iOS drops the touches on a fully transparent pixel of an extension.
+        XCTAssertGreaterThan(color?.cgColor.alpha ?? 0, 0.005, "The gaps between the keys must accept touches")
+        XCTAssertLessThan(color?.cgColor.alpha ?? 1, 0.05)
       }
     }
   }
@@ -2091,22 +2323,83 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(field.before, "Vou resolver")
       assistant.insert(".", into: field)
       XCTAssertEqual(field.before, "Vou resolver.")
-      for mark in [".", ",", "?", "!", ":", ";"] {
-        assistant.reset()
-        field.before = "Vou resolvrr"
-        assistant.insert(" ", into: field)
+      @MainActor func choose() throws {
+        assistant.reset(); field.before = "Vou resolvrr"
+        assistant.choose(try XCTUnwrap(assistant.suggestions(field).last), in: field)
+        XCTAssertEqual(field.before, "Vou resolver ")
+      }
+      for mark in [".", ",", "?", "!", ":", ";", ")", "-", "/"] {
+        try choose()
         assistant.insert(mark, into: field)
         XCTAssertEqual(field.before, "Vou resolver" + mark)
         assistant.choose(try XCTUnwrap(assistant.suggestions(field).first), in: field)
         XCTAssertEqual(field.before, "Vou resolvrr" + mark)
+        // A space that the user typed stays, like on the system keyboard.
+        assistant.reset(); field.before = "Vou resolvrr"
+        assistant.insert(" ", into: field); assistant.insert(mark, into: field)
+        XCTAssertEqual(field.before, "Vou resolver " + mark)
       }
-      field.before = "Vou resolvrr"
-      assistant.choose(try XCTUnwrap(assistant.suggestions(field).last), in: field)
-      assistant.insert(",", into: field)
-      XCTAssertEqual(field.before, "Vou resolver,")
+      for text in ["(", "'", "1", "a"] {
+        try choose(); assistant.insert(text, into: field)
+        XCTAssertEqual(field.before, "Vou resolver " + text)
+      }
+      try choose(); assistant.insert(" ", into: field)
+      XCTAssertEqual(field.before, "Vou resolver ", "A typed Space takes the place of the automatic one")
       field.before = "texto "
       assistant.insert("!", into: field)
       XCTAssertEqual(field.before, "texto !")
+    }
+  }
+  // A one-line field takes a line break as Return only when it comes alone. A web form takes a Return that
+  // comes too early before the corrected word, and sends an incomplete text.
+  @MainActor
+  func testReturnWaitsUntilTheCorrectedWordIsInTheField() async throws {
+    let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["resolvrr": ["resolver"], "casaa": ["casa"]]))
+    for (typed, corrected) in [("Vou resolvrr", "Vou resolver"), ("Uma casaa", "Uma casa")] {
+      let sent = expectation(description: "Return follows the corrected word")
+      assistant.reset(); field.before = typed
+      assistant.insert("\n", into: field) { sent.fulfill() }
+      XCTAssertEqual(field.before, corrected)
+      await fulfillment(of: [sent], timeout: 5)
+      XCTAssertEqual(field.before, corrected + "\n")
+      assistant.choose(try XCTUnwrap(assistant.suggestions(field).first(where: \.undo)), in: field)
+      XCTAssertEqual(field.before, typed + "\n", "An undo puts the line break back at once")
+    }
+    // The next key never overtakes Return, and Return never goes to another field.
+    assistant.reset(); field.before = "Vou resolvrr"
+    assistant.insert("\n", into: field); assistant.insert("a", into: field)
+    XCTAssertEqual(field.before, "Vou resolver\na")
+    let dropped = expectation(description: "Another field gets no Return")
+    assistant.reset(); field.before = "Vou resolvrr"
+    assistant.insert("\n", into: field) { dropped.fulfill() }
+    field.documentIdentifier = UUID()
+    await fulfillment(of: [dropped], timeout: 5)
+    XCTAssertEqual(field.before, "Vou resolver")
+    // A word that stays needs no wait.
+    assistant.reset(); field.before = "Vou sair"
+    assistant.insert("\n", into: field)
+    XCTAssertEqual(field.before, "Vou sair\n")
+  }
+  func testTheNextWordAddsOrRemovesAnAccent() async throws {
+    try await MainActor.run {
+      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "é 9000000\ne 7600000\nestá 4000000\nainda 900000\ncasa 500000\nesta 470000\nsemana 90000\nbonita 40000",
+        accents: "e\t=é\t-50\ne\t>bonita\t200\nesta\t=está\t110\nesta\t>semana\t-200\n")])
+      @MainActor func type(_ text: String, after before: String = "") -> String {
+        if before.isEmpty { assistant.reset() }
+        field.before = before
+        for key in text { assistant.insert(String(key), into: field) }
+        return field.before
+      }
+      XCTAssertEqual(type("a casa e bonita "), "a casa é bonita ")
+      assistant.choose(try XCTUnwrap(assistant.suggestions(field).first(where: \.undo)), in: field)
+      XCTAssertEqual(field.before, "a casa e bonita ")
+      XCTAssertEqual(type("ainda esta "), "ainda está ")
+      XCTAssertEqual(type("semana ", after: field.before), "ainda esta semana ")
+      XCTAssertEqual(type("ainda está semana "), "ainda está semana ", "The user typed this accent")
+      field.before = "ainda esta"
+      assistant.choose(try XCTUnwrap(assistant.suggestions(field).first { $0.value == "está" }), in: field)
+      XCTAssertEqual(type("semana ", after: field.before), "ainda está semana ", "The user chose this accent")
     }
   }
 
@@ -2248,15 +2541,54 @@ final class KeyboardUITests: XCTestCase {
     }
   }
 
+  func testTheNextTextStartsInTheLanguageOfTheLastText() async throws {
+    try await MainActor.run {
+      let assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["quemsabe": []]))
+      var languages: [String] = []
+      assistant.onLanguageChange = { languages.append($0) }
+      assistant.useLexicons([FrequencyLexicon(language: "en", text: "you 28000000\nthe 22000000\nwant 5000000"),
+                             FrequencyLexicon(language: "pt_BR", text: "quem 900000\nsabe 500000\nvou 1000000\nchegar 90000")])
+      @MainActor func type(_ text: String, secure: Bool = false) -> String {
+        let field = Field(); field.isSecureTextEntry = secure
+        for key in text { assistant.insert(String(key), into: field) }
+        return field.before
+      }
+      XCTAssertEqual(type("quemsabe "), "quemsabe ")
+      _ = type("vou chegar vou ")
+      XCTAssertEqual(type("quemsabe "), "quem sabe ")
+      _ = type("you want the ", secure: true)
+      XCTAssertEqual(languages, ["pt_BR"])
+    }
+  }
+
+  func testTheSecondWordCanChangeTheFirstOneForItsLanguage() async throws {
+    try await MainActor.run {
+      let english = FrequencyLexicon(language: "en", text: "i 27000000\nm 4000000\ngoing 1900000\nthink 2000000")
+      let portuguese = FrequencyLexicon(language: "pt_BR", text: "o 15000000\ne 12000000\num 6000000\ncarro 200000\nacho 600000")
+      for lists in [[english, portuguese], [portuguese, english]] {
+        let assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["im": [], "LINUX": []])); assistant.useLexicons(lists)
+        for (text, taps, expected) in [
+          ("im going ", ["i": "u"], "I'm going "), ("im carro ", ["i": "u"], "um carro "), ("i think ", ["i": "o"], "I think "),
+          ("o carro ", ["o": "i"], "o carro "), ("im giing ", ["i": "o"], "I'm going "), ("LINUX e ", [:], "LINUX e ")
+        ] as [(String, [Character: Character], String)] {
+          let field = Field()
+          for key in text { assistant.insert(String(key), doubts: taps[key].map { [$0: 0.6] } ?? [:], into: field) }
+          XCTAssertEqual(field.before, expected, "on a phone in " + lists[0].language)
+        }
+      }
+    }
+  }
+
   func testSuggestionPositionsFollowTheTypedWord() async throws {
     try await MainActor.run {
       let assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
       assistant.useLexicons([FrequencyLexicon(language: "pt_BR",
-        text: "corri 4246\ncorrida 25301\ncorrigindo 513\nvocê 7800000\nvoce 12")])
+        text: "corri 4246\ncorrida 25301\ncorrigindo 513\nvocê 7800000\nvoce 12\nestá 4000000\nestava 900000\nesta 4700000")])
       let field = Field()
       field.before = "Eu corri"
       let valid = assistant.suggestions(field)
       XCTAssertEqual(valid.map(\.title), ["corrida", "corri", "corrigindo"])
+      XCTAssertFalse(valid.contains(where: \.automatic))
       assistant.choose(try XCTUnwrap(valid.first), in: field)
       XCTAssertEqual(field.before, "Eu corrida ")
       field.before = "Eu corri"
@@ -2268,6 +2600,10 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertTrue(prefix.dropFirst().contains { $0.value == "corrigindo" })
       field.before = "Como voce"
       XCTAssertEqual(assistant.suggestions(field).prefix(2).map(\.title), ["“voce”", "você"])
+      XCTAssertEqual(assistant.suggestions(field).prefix(2).map(\.automatic), [false, true])
+      // No key gives the accent, so that form comes before a longer word.
+      field.before = "Eu vi esta"
+      XCTAssertEqual(assistant.suggestions(field).map(\.title), ["está", "esta", "estava"])
       for word in ["x", "xkzpto"] {
         field.before = word
         let single = assistant.suggestions(field)
@@ -2280,11 +2616,11 @@ final class KeyboardUITests: XCTestCase {
 
   func testLongCompletionIsAvailableWithoutReplacingThePrefix() async throws {
     try await MainActor.run {
-      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+      let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: ["reun": []]))
       assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "responsabilidade 100\nreunião 45000\npreço 60000\npreciso 50000"),
                              FrequencyLexicon(language: "en", text: "run 5000000")])
       field.before = "reun"
-      XCTAssertEqual(assistant.suggestions(field).dropFirst().first?.value, "reunião")
+      XCTAssertEqual(assistant.suggestions(field).map(\.value), ["reun", "run", "reunião"], "Space inserts the word in the middle")
       field.before = "prec"
       XCTAssertEqual(assistant.suggestions(field).dropFirst().first?.value, "preciso")
       field.before = "Minha responsabil"
@@ -2339,7 +2675,9 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertEqual(assistant.suggestions(field).map(\.value), ["voce", "você"])
       assistant.insert(" ", into: field)
       XCTAssertEqual(field.before, "Oi, você ")
-      struct Abstain: CorrectionRanker { func choose(_ word: String, before: String) -> CorrectionChoice? { nil } }
+      struct Abstain: CorrectionRanker {
+        func choose(_ word: String, before: String, following: String?, doubts: [TapDoubts]) -> CorrectionChoice? { nil }
+      }
       assistant.ranker = Abstain(); field.before = "Oi, helllo"
       assistant.insert(" ", into: field)
       XCTAssertEqual(field.before, "Oi, hello ")
@@ -2373,6 +2711,8 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertEqual(field.before, text + "  ")
       }
       start(); shortcut.insert(" ", into: field); time += 1
+      shortcut.insert(" ", into: field); XCTAssertEqual(field.before, "word. ", "The system accepts a slow double tap")
+      start(); shortcut.insert(" ", into: field); time += 1.3
       shortcut.insert(" ", into: field); XCTAssertEqual(field.before, "word  ")
       start(); shortcut.insert(" ", into: field); field.documentIdentifier = UUID()
       shortcut.insert(" ", into: field); XCTAssertEqual(field.before, "word  ")
@@ -2406,90 +2746,46 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertTrue(shortcut.moveCursor(1, in: field)); shortcut.endCursor()
       shortcut.insert(" ", into: field)
       XCTAssertEqual(field.before, "word  ", "Moving away and back must invalidate the pending double-Space shortcut")
-      for change in 0..<6 {
-        start(); shortcut.prepareCursor(in: field)
-        switch change {
-        case 0: field.documentIdentifier = UUID()
-        case 1: field.selectedText = "selected"
-        case 2: field.isSecureTextEntry = true
-        case 3: field.contextAvailable = false
-        case 4: field.after = "external edit"
-        default: shortcut.reset()
-        }
-        XCTAssertFalse(shortcut.moveCursor(-1, in: field))
-        XCTAssertEqual(field.before, "word", "Changed or unavailable documents must not move")
-      }
-      start(); field.didAdjust = { shortcut.endCursor() }; shortcut.prepareCursor(in: field)
-      XCTAssertFalse(shortcut.moveCursor(-1, in: field)); field.didAdjust = nil
-      XCTAssertFalse(shortcut.moveCursor(1, in: field), "A cancelled movement callback must not rearm the cursor session")
-      for text in ["abcdef", String(repeating: "abcdefghij", count: 12)] {
-        start(text); field.deferCaretContext = true; shortcut.prepareCursor(in: field)
-        XCTAssertTrue(shortcut.moveCursor(-1, in: field))
-        field.flushCaretContext()
-        XCTAssertTrue(shortcut.moveCursor(-1, in: field), "A later proxy update must recognize the first owned movement")
-        XCTAssertTrue(shortcut.moveCursor(-1, in: field), "Further movement must work while context is delayed")
-        XCTAssertEqual(field.before, String(text.dropLast(3))); XCTAssertEqual(field.after, String(text.suffix(3)))
-        field.flushCaretContext()
-        XCTAssertTrue(shortcut.moveCursor(2, in: field))
-        field.flushCaretContext(); shortcut.endCursor()
-        XCTAssertEqual(field.before, String(text.dropLast())); XCTAssertEqual(field.after, String(text.suffix(1)))
-      }
-      start("abcdef"); field.deferCaretContext = true; shortcut.prepareCursor(in: field)
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field)); XCTAssertTrue(shortcut.moveCursor(1, in: field))
-      field.retainedCaretContext = ("abcde", "f")
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field), "An intermediate proxy update after a round trip must remain owned")
-      field.flushCaretContext()
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field)); XCTAssertEqual(field.before, "abcd"); XCTAssertEqual(field.after, "ef")
-      start("a👩🏼‍🏫e\u{301}"); shortcut.prepareCursor(in: field)
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field)); XCTAssertEqual(field.before, "a👩🏼‍🏫")
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field)); XCTAssertEqual(field.before, "a")
-      XCTAssertTrue(shortcut.moveCursor(2, in: field)); XCTAssertEqual(field.before, "a👩🏼‍🏫e\u{301}")
-      start("abcdef"); field.deferCaretContext = true; shortcut.prepareCursor(in: field)
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field)); field.flushCaretContext(); field.after = "external edit"
-      XCTAssertFalse(shortcut.moveCursor(-1, in: field)); XCTAssertEqual(field.before, "abcde")
-      for editBefore in [true, false] {
-        start("abcdef"); field.after = "ghi"; shortcut.prepareCursor(in: field)
-        if editBefore { field.before = "Xabcdef" } else { field.after = "ghij" }
-        XCTAssertFalse(shortcut.moveCursor(-1, in: field), "A baseline must reject prefix- or suffix-preserving external edits")
-        XCTAssertEqual(field.before, editBefore ? "Xabcdef" : "abcdef")
-      }
-      start("abcdef"); field.deferCaretContext = true; shortcut.prepareCursor(in: field)
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field)); field.flushCaretContext(); field.after = "foo"
-      XCTAssertFalse(shortcut.moveCursor(-1, in: field), "A left move must not permit an external extension on the right")
-      XCTAssertEqual(field.before, "abcde")
-      start("1QQQQeq. Q"); shortcut.prepareCursor(in: field)
-      XCTAssertTrue(shortcut.moveCursor(-1, in: field)); XCTAssertTrue(shortcut.moveCursor(-1, in: field))
-      field.afterContextLimit = 1
-      XCTAssertTrue(shortcut.moveCursor(-2, in: field), "A confirmed left move must tolerate a shorter following window")
-      XCTAssertTrue(shortcut.moveCursor(-2, in: field)); XCTAssertEqual(field.before, "1QQQ")
-      start("1QQQQeq.X"); field.after = " Q"; field.afterContextLimit = 1
-      shortcut.prepareCursor(in: field)
-      field.didAdjust = { field.retainedCaretContext = (field.before, "") }
-      XCTAssertTrue(shortcut.moveCursor(1, in: field)); XCTAssertEqual(field.before, "1QQQQeq.X ")
-      field.didAdjust = nil; field.flushCaretContext()
-      XCTAssertTrue(shortcut.moveCursor(1, in: field), "A confirmed right move must accept newly exposed following text")
-      XCTAssertEqual(field.before, "1QQQQeq.X Q"); XCTAssertEqual(field.after, "")
-      for change in 0..<6 {
-        start("abcdef"); field.after = "ghi"; shortcut.prepareCursor(in: field)
-        XCTAssertTrue(shortcut.moveCursor(1, in: field))
-        switch change {
-        case 0: field.documentIdentifier = UUID()
-        case 1: field.selectedText = "selected"
-        case 2: field.isSecureTextEntry = true
-        case 3: field.contextAvailable = false
-        case 4: field.after = "unrelated"
-        default: field.before = "external"
-        }
-        XCTAssertFalse(shortcut.moveCursor(1, in: field), "A window refresh must retain the other cursor guards")
-      }
-      start("abcdef"); field.after = "g"; shortcut.prepareCursor(in: field)
-      XCTAssertTrue(shortcut.moveCursor(1, in: field)); field.after = String(repeating: "h", count: 65)
-      field.afterContextLimit = 65
-      XCTAssertFalse(shortcut.moveCursor(1, in: field), "A newly exposed tail must stay within the refresh bound")
-      start("abcdef"); field.after = "g"; shortcut.prepareCursor(in: field)
-      XCTAssertTrue(shortcut.moveCursor(1, in: field)); shortcut.endCursor(); field.after = "h"
-      XCTAssertFalse(shortcut.moveCursor(1, in: field), "Refresh permission must end with the cursor gesture")
     }
+  }
+  @MainActor
+  func testSpaceDragNeedsNoMatchingText() throws {
+    let field = Field()
+    var time: TimeInterval = 10
+    let assistant = TypingAssistant(autocorrectionEnabled: false, now: { time })
+    func start(_ before: String, _ after: String = "", selected: String? = nil) {
+      field.before = before; field.after = after; field.selectedText = selected; field.contextLimit = 50
+      assistant.prepareCursor(in: field)
+    }
+    func move(_ offset: Int) -> Bool { assistant.moveCursor(offset, in: field) }
+    start("", "word")
+    XCTAssertTrue(move(1)); XCTAssertEqual(field.before, "w", "iOS reports no text at the start of a field")
+    start("\n", "word"); XCTAssertTrue(move(1)); field.contextLimit = 1
+    XCTAssertTrue(move(1)); XCTAssertEqual(field.before, "\nwo", "iOS shortens its window after a line break")
+    start("a👩🏼‍🏫e\u{301}")
+    XCTAssertTrue(move(-1)); XCTAssertEqual(field.before, "a👩🏼‍🏫")
+    XCTAssertTrue(move(-1)); XCTAssertEqual(field.before, "a")
+    XCTAssertTrue(move(2)); XCTAssertEqual(field.before, "a👩🏼‍🏫e\u{301}")
+    start("one ", " three", selected: "two")
+    XCTAssertEqual(field.before, "one "); XCTAssertEqual(field.after, "two three"); XCTAssertNil(field.selectedText)
+
+    start("one\ntwo"); XCTAssertTrue(move(-5))
+    XCTAssertEqual(field.before, "one\n", "A quick drag must stop at the start of the line")
+    time += 0.1; XCTAssertTrue(move(-1)); XCTAssertEqual(field.before, "one\n")
+    time += 0.2; XCTAssertTrue(move(-1)); XCTAssertEqual(field.before, "one", "A drag that continues must reach the other lines")
+    for proxyUpdate in [true, false] {
+      start("abcdef"); field.deferCaretContext = true
+      XCTAssertTrue(move(-1)); if proxyUpdate { field.flushCaretContext() }
+      XCTAssertTrue(move(-1)); XCTAssertEqual(field.before, "abcd", "Late context must not stop the cursor")
+      field.deferCaretContext = false; field.flushCaretContext()
+    }
+
+    start("word"); field.didAdjust = { assistant.endCursor() }
+    XCTAssertFalse(move(-1)); field.didAdjust = nil
+    XCTAssertFalse(move(-1), "A cancelled drag must not start again")
+    start("word"); field.documentIdentifier = UUID(); XCTAssertFalse(move(-1))
+    start("word"); field.isSecureTextEntry = true; XCTAssertFalse(move(-1))
+    XCTAssertEqual(field.before, "word", "Another field or a password must not move")
   }
   func testFailedRecordingOffersOneRetryWithoutStartingTheMicrophone() async throws {
     try await MainActor.run {
@@ -2842,7 +3138,7 @@ final class KeyboardUITests: XCTestCase {
       keyboard.field.isSecureTextEntry = false; keyboard.field.selectedText = String(repeating: "é", count: 8001)
       keyboard.selectionDidChange(nil); XCTAssertFalse(button.isHidden); XCTAssertNil(button.configuration?.image)
       keyboard.processSelection("rewrite", language: "pt"); XCTAssertTrue(store.commands().isEmpty)
-      keyboard.field.selectedText = "Text"; keyboard.fullAccess = false; keyboard.selectionDidChange(nil)
+      keyboard.field.selectedText = "Text"; keyboard.fullAccess = false; keyboard.viewWillAppear(false)
       XCTAssertFalse(button.isEnabled)
       keyboard.processSelection("translate", language: "en"); XCTAssertTrue(store.commands().isEmpty)
     }
@@ -3017,7 +3313,7 @@ final class KeyboardUITests: XCTestCase {
           }
         } else { XCTFail("Missing held preview shape") }
         button.isHighlighted = false
-        XCTAssertFalse(descendants(keyboard.view).contains { $0 is KeyPreview })
+        XCTAssertTrue(descendants(keyboard.view).allSatisfy { !($0 is KeyPreview) || $0.isHidden })
         // Capture keys against lighter host materials as well as the transparent
         // fixture. A fixed dark-gray fill can disappear against these surfaces.
         for background in [CGFloat(0.12), 0.28, 0.4] where appearance == .dark {

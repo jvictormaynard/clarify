@@ -1,799 +1,674 @@
 import UIKit
 
-private final class KeyButton: UIButton {
-  var restingColor = UIColor.clear
-  var accessibleAction: (() -> Void)?
-  var onHighlight: ((KeyButton, Bool) -> Void)?
-  var acceptsPoint: ((CGPoint) -> Bool)?
-  weak var grid: KeyGridView?
-  var isCharacter = false
-  var isDelete = false
-  var isGlobe = false
-  var isShift = false
-  var isSpace = false
-  var isReturn = false
-  var startsNumberSlide = false
-  var titleVerticalOffset: CGFloat = 0
-  override func titleRect(forContentRect contentRect: CGRect) -> CGRect {
-    super.titleRect(forContentRect: contentRect).offsetBy(dx: 0, dy: titleVerticalOffset)
-  }
-  // Keep the original UIKit touch identity, but let the grid transfer a press
-  // to a neighbouring key. UIButton's default tracking drops such releases.
-  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { grid?.track(touches, phase: .began, event: event) }
-  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { grid?.track(touches, phase: .moved, event: event) }
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { grid?.track(touches, phase: .ended, event: event) }
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { grid?.track(touches, phase: .cancelled, event: event) }
-  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    acceptsPoint?(point) ?? super.point(inside: point, with: event)
-  }
-  override func accessibilityActivate() -> Bool {
-    guard let grid, grid.canActivateKey(self) else { return false }
-    if let action = accessibleAction { action(); return true }
-    return super.accessibilityActivate()
-  }
-  override var isHighlighted: Bool {
-    didSet {
-      backgroundColor = isHighlighted ? .systemGray2 : restingColor
-      if oldValue != isHighlighted { onHighlight?(self, isHighlighted) }
-    }
-  }
-}
-
 // One profile is selected before the host measures or attaches the keyboard.
 @MainActor
 struct KeyboardKeySizing {
-  let gridHeight: CGFloat
-  let bottomInset: CGFloat
-  static let toolbarTop: CGFloat = 7
-  // The grid supplies the last four points of the lower margin.
-  static let toolbarHeight = toolbarTop + 44 + 3
-  var contentHeight: CGFloat { Self.toolbarHeight + gridHeight }
-  static let standard: KeyboardKeySizing = {
-    if #available(iOS 26.0, *) { return KeyboardKeySizing(gridHeight: 212, bottomInset: 3) }
-    return KeyboardKeySizing(gridHeight: 220, bottomInset: 3)
-  }()
+  var isLandscape = false
+  var toolbarTop: CGFloat = 7
+  var gridHeight: CGFloat = 212
+  var bottomInset: CGFloat = 3
+  var margin: CGFloat = 6.5
+  var gap: CGFloat = 11
+  // The 44-point controls have equal margins. The grid supplies the last four
+  // points of the lower one.
+  var toolbarHeight: CGFloat { 2 * toolbarTop + 40 }
+  var contentHeight: CGFloat { toolbarHeight + gridHeight }
+  static let standard = KeyButton.modern ? KeyboardKeySizing()
+    : KeyboardKeySizing(gridHeight: 220, bottomInset: 6, margin: 6, gap: 10)
+  // Every landscape reference uses 32-point keys on a 40-point pitch.
+  static let landscape = KeyboardKeySizing(isLandscape: true, toolbarTop: 3, gridHeight: 158, bottomInset: 2, margin: 4, gap: 8)
   static func portrait(width: CGFloat) -> KeyboardKeySizing {
     // Both large portrait references use 45-point keys on a 56-point pitch.
-    if abs(width - 430) < 0.5 || abs(width - 440) < 0.5 {
+    if KeyButton.modern, abs(width - 430) < 0.5 || abs(width - 440) < 0.5 {
       return KeyboardKeySizing(gridHeight: 222, bottomInset: 5)
     }
     return .standard
   }
-  static let current: KeyboardKeySizing = {
-    if #available(iOS 26.0, *) {
-      let size = UIScreen.main.bounds.size
-      if size.height > size.width { return portrait(width: size.width) }
-    }
-    return .standard
-  }()
+  // The process can start in landscape and open the next keyboard in portrait.
+  static let portrait = portrait(width: min(UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+  static var current: KeyboardKeySizing { screenIsLandscape ? .landscape : .portrait }
+  static var screenIsLandscape: Bool { UIScreen.main.traitCollection.verticalSizeClass == .compact }
 }
 
 // UIKit keys styled like the system keyboard. No private Apple keyboard engine.
+//
+// The grid owns every touch and the keys only draw. Each point belongs to the
+// nearest key, so no gap or margin loses a tap. A key types when its finger
+// lifts or when the next finger lands, so the text keeps the touch order. The
+// distances and times below were measured on the iOS 27 system keyboard.
 final class KeyGridView: UIView {
   var onInsert: ((String) -> Void)?
   var onDelete: (() -> Void)?
+  var onDeleteWord: (() -> Void)?
   var onNextKeyboard: ((UIButton, UIEvent?) -> Void)?
   var onKeyPress: (() -> Void)?
   var onPrepareCursor: (() -> Void)?
   var onMoveCursor: ((Int) -> Bool)?
   var onEndCursor: (() -> Void)?
-  var cursorUptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+  var onNextLetters: (() -> [Character: Float])?
+  var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   weak var previewContainer: UIView?
   var model = KeyboardState()
   var needsGlobe = false
   var returnType: UIReturnKeyType = .default
-  var returnEnabled = true { didSet { updateReturnAvailability() } }
-  private weak var returnKey: KeyButton?
-  private let stack = UIStackView()
-  private var repeatTimer: Timer?
-  private var lastShift = Date.distantPast
-  private var accentBar: UIStackView?
-  private weak var activeAccentGesture: UILongPressGestureRecognizer?
-  private var accentKeys: [UIButton] = []
-  private var selectedAccent: String?
-  private var suppressKey = false
-  private let preview = KeyPreview()
-  private var touchRows: [(view: UIView, keys: [KeyButton])] = []
+  var returnEnabled = true { didSet { if oldValue != returnEnabled { updateReturnAvailability() } } }
+  // The other letters that the tap of the last `onInsert` can mean.
+  private(set) var doubts: TapDoubts = [:]
+
+  // MARK: Presses
+
   private struct Press {
-    let key: KeyButton
-    let anchor: CGPoint
-  }
-  private var presses: [AnyHashable: Press] = [:]
-  private enum Tap {
-    case tracking(AnyHashable, started: TimeInterval)
-    case released(KeyButton)
-    var isReleased: Bool {
-      if case .released = self { return true }
-      return false
-    }
-  }
-  private var taps: [Tap] = []
-  private var overlapTimer: Timer?
-  private weak var previewKey: KeyButton?
-  private var numberSlide: (id: AnyHashable, key: KeyButton, row: UIStackView)?
-  private var shiftSlide: (id: AnyHashable, key: KeyButton, used: Bool)?
-  private struct SpacePress {
-    let token = UUID()
     let id: AnyHashable
-    let key: KeyButton
     let started: TimeInterval
+    let start: CGPoint
+    // A slide changes the key, but Shift still capitalizes and 123 still returns.
+    let origin: KeyButton
+    var key: KeyButton
+    var anchor: CGPoint
+    var point: CGPoint
+    // The key already acted, but its finger is still down.
+    var spent = false
+    // Another key typed while this Shift or page key was held.
+    var chorded = false
+    var locksCaps = false
+    var borrowed: (page: KeyboardState.Page, from: KeyboardState.Page, shift: KeyboardState.Shift)?
+  }
+  // In touch-down order.
+  private var presses: [Press] = []
+  private var lastPress = -TimeInterval.infinity
+  private var lastInsert = -TimeInterval.infinity
+  private var lastShift = -TimeInterval.infinity
+  private var hold: (id: AnyHashable, since: TimeInterval, delay: TimeInterval)?
+  private var holdTimer: Timer?
+  private var deleteTimer: Timer?
+  private var deletions = 0
+  // The last key was Delete.
+  private var erasing = false
+  private var picker: (id: AnyHashable, view: AccentPicker)?
+  private struct Cursor {
+    let id: AnyHashable
+    let since: TimeInterval
+    let delay: TimeInterval
     var x: CGFloat
+    var time: TimeInterval
     var remainder: CGFloat = 0
-    var active = false
     var movable = true
   }
-  private var spacePress: SpacePress?
-  private var spaceTimer: Timer?
-  private var rebuildPending = false
-  private var layoutSignature = ""
-  private var displayedShift: KeyboardState.Shift?
-  private var usesModernKeyAppearance: Bool {
-    if #available(iOS 26.0, *) { return true }
-    return false
-  }
+  private var cursor: Cursor?
+  private let preview = KeyPreview()
+  private weak var previewedKey: KeyButton?
+  private var lingering: (key: KeyButton, timer: Timer)?
 
-  func track(_ touches: Set<UITouch>, phase: UITouch.Phase, event: UIEvent?) {
+  // How far the top row reaches above this view. A fast tap can land high, and nobody
+  // chooses a suggestion so soon after a key. The system keyboard types its letters up
+  // to 34 points above the keys in the first 0.2 s after a touch, and 8 points after 0.35 s.
+  func reach(at time: TimeInterval) -> CGFloat { min(29.5, max(4, 29.5 - 170 * (time - lastPress - 0.2))) }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { track(touches, phase: .began, event: event) }
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { track(touches, phase: .moved, event: event) }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { track(touches, phase: .ended, event: event) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { track(touches, phase: .cancelled, event: event) }
+  private func track(_ touches: Set<UITouch>, phase: UITouch.Phase, event: UIEvent?) {
     for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
       let id = AnyHashable(ObjectIdentifier(touch)), point = touch.location(in: self)
       switch phase {
-      case .began: beginPress(id, at: point, event: event)
-      case .moved: movePress(id, to: point, event: event)
-      case .ended: endPress(id, at: point, event: event)
+      case .began: cancelPress(id); begin(id, at: point, time: touch.timestamp)
+      case .moved: movePress(id, to: point, time: touch.timestamp)
+      case .ended: end(id, at: point, time: touch.timestamp)
       default: cancelPress(id)
       }
     }
   }
-  func beginPress(_ id: AnyHashable, at point: CGPoint, event: UIEvent? = nil) {
-    guard presses[id] == nil, accentBar == nil, spacePress?.active != true,
-          let key = nearestKey(at: point) else { return }
-    if spacePress != nil { finishSpacePress() }
-    let startsCursor = key.isSpace && presses.isEmpty
-    if key.startsNumberSlide, model.page == .letters, presses.isEmpty,
-       let bottom = stack.arrangedSubviews.last as? UIStackView {
-      numberSlide = (id, key, bottom)
-      model.page = .numbers; rebuild()
-    }
-    presses[id] = Press(key: key, anchor: point)
-    if key.isCharacter || key.isSpace {
-      taps.append(.tracking(id, started: event?.timestamp ?? cursorUptime()))
-    }
-    key.isHighlighted = true
+  func beginPress(_ id: AnyHashable, at point: CGPoint) { begin(id, at: point, time: uptime()) }
+  func movePress(_ id: AnyHashable, to point: CGPoint) { movePress(id, to: point, time: uptime()) }
+  func endPress(_ id: AnyHashable, at point: CGPoint) { end(id, at: point, time: uptime()) }
+
+  private func begin(_ id: AnyHashable, at point: CGPoint, time: TimeInterval) {
+    guard !presses.contains(where: { $0.id == id }) else { return }
+    endLinger()
+    // A second finger does nothing while Space moves the cursor.
+    if let cursor, time - cursor.since >= cursor.delay { return }
+    commitHeldKeys(at: time)
+    guard let key = intendedKey(at: point), key.isEnabled else { return }
+    erasing = key.kind == .delete
+    var press = Press(id: id, started: time, start: point, origin: key, key: key, anchor: point, point: point)
+    if key.kind == .page { press.borrowed = (key.target, model.page, model.shift) }
+    press.locksCaps = key.kind == .shift && time - lastShift <= 0.32
+    presses.append(press)
+    // The tap after a caps lock starts again, so it unlocks.
+    lastPress = time; lastShift = key.kind == .shift && !press.locksCaps ? time : -.infinity
+    // The system never shades a page key, and it shades Shift only when it is
+    // held. The new arrow and capitals already answer a tap on Shift.
+    if key.kind == .shift {
+      _ = schedule(after: 0.1) { grid in
+        if grid.presses.contains(where: { $0.id == id && $0.started == time && $0.key === key && !$0.locksCaps }) { key.isHighlighted = true }
+      }
+    } else if key.kind != .page { key.isHighlighted = true }
     onKeyPress?()
-    guard presses[id]?.key === key else { return }
-    if key.isShift, model.page == .letters, model.shift == .off, presses.count == 1 {
-      shiftSlide = (id, key, false); refreshLetterCasing()
+    guard presses.contains(where: { $0.id == id }) else { return }
+    switch key.kind {
+    case .character, .space: startHold(id, since: time)
+    case .shift:
+      // The second tap locks while its finger is down.
+      if press.locksCaps { model.toggleShift(caps: true) }
+      refreshCasing()
+    case .page:
+      model.page = key.target; rebuild()
+      // The key that switches back is now below the finger. A slide starts there.
+      if let index = presses.firstIndex(where: { $0.id == id }) { presses[index].key = self.key(at: point) ?? key }
+    case .delete: startDelete()
+    case .enter, .globe: break
     }
-    if startsCursor {
-      let press = SpacePress(id: id, key: key, started: cursorUptime(), x: point.x)
-      spacePress = press
-      let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self, token = press.token] _ in
-        guard self?.spacePress?.token == token else { return }
-        self?.updateSpaceHold()
-      }
-      spaceTimer = timer; RunLoop.main.add(timer, forMode: .common)
-      onPrepareCursor?()
-    }
-    if key.isGlobe { onNextKeyboard?(key, event) }
-    if key.isDelete { beginDelete() }
   }
-  func movePress(_ id: AnyHashable, to point: CGPoint, event: UIEvent? = nil) {
-    guard let press = presses[id], accentBar == nil else { return }
-    let previous = press.key
-    if var space = spacePress, space.id == id {
-      guard point.x.isFinite else { return }
-      if space.active {
-        let distance = space.remainder + min(192, max(-192, point.x - space.x))
-        let offset = Int(distance / 6)
-        space.x = point.x; space.remainder = distance - CGFloat(offset) * 6
-        spacePress = space
-        if offset != 0, space.movable, onMoveCursor?(offset) != true,
-           spacePress?.token == space.token { spacePress?.movable = false }
-        return
-      }
-      if releaseKey(at: point) === space.key { spacePress?.x = point.x }
-      else { finishSpacePress() }
+  private func movePress(_ id: AnyHashable, to point: CGPoint, time: TimeInterval) {
+    guard let index = presses.firstIndex(where: { $0.id == id }), !presses[index].spent,
+          point.x.isFinite, point.y.isFinite else { return }
+    presses[index].point = point
+    if cursor?.id == id { moveCursor(to: point.x, at: time); return }
+    if let picker, picker.id == id { picker.view.select(at: point.x); return }
+    guard let next = slide(presses[index], to: point) else { return }
+    let previous = presses[index].key
+    if previous.kind == .delete {
+      // Delete already acted. Leaving it stops the repeat and types nothing.
+      presses[index].spent = true; release(previous); stopDelete(); return
     }
-    if previous.isGlobe { onNextKeyboard?(previous, event); return }
-    // Keep a tap near a boundary on its original key through small lift-off
-    // movements. Compare with the anchor, so a slow deliberate slide still works.
-    if hypot(point.x - press.anchor.x, point.y - press.anchor.y) <= 6 { return }
-    let next = releaseKey(at: point)
-    if previous.isDelete {
-      // Delete already acted on touch-down. Leaving it stops repeat and must
-      // never insert a second character or restart deletion on re-entry.
-      if next !== previous { cancelPress(id) }
-      return
-    }
-    guard let next, next !== previous else { return }
-    // Sliding from a character can correct the character, but must never
-    // erase text, switch keyboards, change pages or send the message.
-    if previous.isCharacter && !next.isCharacter { return }
-    guard !next.isDelete, !next.isGlobe else { return }
-    presses[id] = Press(key: next, anchor: point)
-    releaseHighlight(previous)
-    next.isHighlighted = true
+    // A slide can correct a character. It never erases, sends or switches.
+    guard next.kind == .character || next.kind == .space else { return }
+    presses[index].key = next; presses[index].anchor = point
+    release(previous); next.isHighlighted = true
+    startHold(id, since: uptime())
   }
-  func endPress(_ id: AnyHashable, at point: CGPoint, event: UIEvent? = nil) {
-    movePress(id, to: point, event: event)
-    guard let key = presses.removeValue(forKey: id)?.key else { return }
-    if spacePress?.id == id {
-      let consumed = spacePress?.active == true
-      finishSpacePress()
-      if consumed {
-        finishTap(id, releasing: nil)
-        key.isHighlighted = false; key.sendActions(for: .touchCancel); finishPresses(); return
-      }
-    }
-    let slide = numberSlide
-    let ownsSlide = slide?.id == id
-    let shift = shiftSlide
-    let ownsShift = shift?.id == id
-    let inside = releaseKey(at: point) != nil && accentBar == nil
-    releaseHighlight(key)
-    if key.isDelete { stopDelete(); finishPresses(); return }
-    if finishTap(id, releasing: inside ? key : nil, event: event) { finishPresses(); return }
-    if ownsSlide, key === slide?.key { key.sendActions(for: .touchCancel) }
-    else if ownsShift, key === shift?.key,
-            (!inside || shift?.used == true || model.page != .letters) { key.sendActions(for: .touchCancel) }
-    else if key.isGlobe { onNextKeyboard?(key, event) }
-    else { key.sendActions(for: inside ? .touchUpInside : .touchCancel) }
-    if ownsSlide {
-      numberSlide = nil
-      if key !== slide?.key || !inside { model.page = .letters }
-      // Refresh the retained row too, even if insertion already changed pages.
-      layoutSignature = ""; rebuild()
-    }
-    if ownsShift { shiftSlide = nil; refreshLetterCasing() }
-    finishPresses()
+  private func end(_ id: AnyHashable, at point: CGPoint, time: TimeInterval) {
+    movePress(id, to: point, time: time)
+    guard let index = presses.firstIndex(where: { $0.id == id }) else { return }
+    let press = presses.remove(at: index)
+    guard !press.spent else { return }
+    // A finger that leaves the keyboard types nothing. But a fast tap can land high, and lift a little higher.
+    let stays = hypot(point.x - press.start.x, point.y - press.start.y) < 16
+    let reached = picker?.id == id ? point.y < press.key.frame.maxY + 60 : stays || point.y >= -31 && point.y <= bounds.maxY + 40
+    release(press.key, lingers: reached && picker?.id != id)
+    finish(press, acts: reached, at: time)
   }
   func cancelPress(_ id: AnyHashable) {
-    guard let key = presses.removeValue(forKey: id)?.key else { return }
-    if spacePress?.id == id { finishSpacePress() }
-    releaseHighlight(key)
-    if key.isDelete { stopDelete() }
-    finishTap(id, releasing: nil)
-    key.sendActions(for: .touchCancel)
-    if shiftSlide?.id == id { shiftSlide = nil; refreshLetterCasing() }
-    if numberSlide?.id == id { numberSlide = nil; model.page = .letters; layoutSignature = ""; rebuild() }
-    finishPresses()
-  }
-  private func releaseHighlight(_ key: KeyButton) {
-    if !presses.values.contains(where: { $0.key === key }) { key.isHighlighted = false }
-  }
-
-  // A fast second thumb can lift first. Keep its final key until the earlier
-  // tap ends or cancels. Remove each entry before calling into the document.
-  @discardableResult
-  private func finishTap(_ id: AnyHashable, releasing key: KeyButton?, event: UIEvent? = nil) -> Bool {
-    guard let index = taps.firstIndex(where: { tap in
-      if case .tracking(let owner, _) = tap { return owner == id }
-      return false
-    }) else { return false }
-    if let key { taps[index] = .released(key) } else { taps.remove(at: index) }
-    flushTaps(at: event?.timestamp ?? cursorUptime())
-    return true
-  }
-
-  private func flushTaps(at time: TimeInterval) {
-    // Wait only for reversed releases. A resting thumb must not block other
-    // keys. After the grace period the held key can still finish normally.
-    while let first = taps.first, taps.contains(where: \.isReleased) {
-      switch first {
-      case .released(let button):
-        taps.removeFirst()
-        button.sendActions(for: .touchUpInside)
-      case .tracking(_, let started):
-        if time - started >= 0.15 {
-          taps.removeFirst()
-          continue
-        }
-        if overlapTimer == nil {
-          let timer = Timer(timeInterval: 0.06, repeats: false) { [weak self] fired in
-            guard let self, self.overlapTimer === fired else { return }
-            self.overlapTimer = nil; self.flushTaps(at: .infinity)
-          }
-          overlapTimer = timer; RunLoop.main.add(timer, forMode: .common)
-        }
-        return
-      }
-    }
-    overlapTimer?.invalidate(); overlapTimer = nil
-  }
-
-  // Both the timer and controlled native tests use this elapsed-time boundary.
-  func updateSpaceHold() {
-    guard let space = spacePress, !space.active, presses.count == 1,
-          presses[space.id]?.key === space.key, cursorUptime() - space.started >= 0.45 else { return }
-    spaceTimer?.invalidate(); spaceTimer = nil
-    spacePress?.active = true
-    space.key.isHighlighted = false; preview.removeFromSuperview()
-    setCursorTitlesHidden(true)
-  }
-  private func setCursorTitlesHidden(_ hidden: Bool) {
-    for key in touchRows.flatMap({ $0.keys }) {
-      key.titleLabel?.alpha = hidden ? 0 : 1; key.imageView?.alpha = hidden ? 0 : 1
-    }
-  }
-  private func finishSpacePress() {
-    guard let space = spacePress else { return }
-    spaceTimer?.invalidate(); spaceTimer = nil; spacePress = nil
-    if space.active { setCursorTitlesHidden(false) }
-    onEndCursor?()
+    guard let index = presses.firstIndex(where: { $0.id == id }) else { return }
+    let press = presses.remove(at: index)
+    guard !press.spent else { return }
+    release(press.key)
+    finish(press, acts: false, at: uptime())
   }
   func cancelAllPresses() {
-    overlapTimer?.invalidate(); overlapTimer = nil
-    taps.removeAll()
-    clearAccentPicker()
-    for id in Array(presses.keys) { cancelPress(id) }
-    finishPresses()
+    endLinger()
+    for press in presses { cancelPress(press.id) }
   }
-  private func finishPresses() {
-    if presses.isEmpty, rebuildPending { rebuildPending = false; rebuild() }
+  // The focus moved. The keys that are down belong to the old field and type
+  // nothing. But a code field moves the focus after each character, and the next
+  // finger can be down before that news arrives. That tap is for the new field.
+  func fieldDidChange() {
+    model.didChangeText()
+    let follows = uptime() - lastInsert < 0.3
+    for press in presses {
+      let tap = [.character, .space, .enter].contains(press.key.kind) && picker?.id != press.id && cursor?.id != press.id
+      if !follows || !tap { cancelPress(press.id) }
+    }
   }
-  private func releaseKey(at point: CGPoint) -> KeyButton? {
-    guard bounds.insetBy(dx: -12, dy: -12).contains(point) else { return nil }
-    return nearestKey(at: CGPoint(x: min(max(0, point.x), bounds.maxX - 0.01), y: min(max(0, point.y), bounds.maxY - 0.01)))
+  // The next touch proves that each earlier one was a complete tap. Type it
+  // now, so the lift order or a late cancellation cannot lose or move it.
+  func commitHeldKeys() { commitHeldKeys(at: uptime()) }
+  private func commitHeldKeys(at time: TimeInterval) {
+    for id in presses.map(\.id) {
+      guard let index = presses.firstIndex(where: { $0.id == id }), !presses[index].spent else { continue }
+      let press = presses[index]
+      // Shift and page keys stay held, because the next key can use them.
+      guard press.key.kind != .shift, press.key.kind != .page else { continue }
+      presses[index].spent = true
+      release(press.key)
+      finish(press, acts: true, at: time)
+    }
+  }
+  // The press is already spent or removed here, because typing calls back into the grid.
+  private func finish(_ press: Press, acts: Bool, at time: TimeInterval) {
+    if hold?.id == press.id { stopHold() }
+    var accent: String?, moved = false
+    if let picker, picker.id == press.id { accent = picker.view.value; closePicker() }
+    if let cursor, cursor.id == press.id {
+      // A busy main thread can start the cursor before it reads a quick lift.
+      moved = time - cursor.since >= cursor.delay
+      endCursor()
+    }
+    // Only a complete tap on Shift can be the first one of a caps lock.
+    if press.origin.kind == .shift, !acts || press.chorded || press.key.kind != .shift { lastShift = -.infinity }
+    switch press.key.kind {
+    case .character, .space, .enter:
+      if acts, !moved, press.key.isEnabled { insert(accent ?? press.key.text, doubts: accent == nil ? doubts(about: press) : [:]) }
+    case .delete: stopDelete()
+    case .shift: if acts, !press.chorded, !press.locksCaps, model.page == .letters { model.toggleShift() }
+    case .page, .globe: break
+    }
+    // A tap on 123 stays on its page. A slide or a chord only borrows the page.
+    if let borrowed = press.borrowed, press.chorded || !acts || press.key.kind != .page, model.page == borrowed.page {
+      model.page = borrowed.from; model.keepShift(borrowed.shift)
+    }
+    rebuild()
+  }
+  private func insert(_ text: String, doubts: TapDoubts = [:]) {
+    lastInsert = uptime(); self.doubts = doubts
+    let letter = text.contains(where: \.isLetter)
+    for index in presses.indices where presses[index].key.kind == .page || (letter && presses[index].key.kind == .shift) {
+      presses[index].chorded = true
+    }
+    model.didInsert(text); onInsert?(text); rebuild()
   }
 
-  // Choose the row before the key. A global distance search lets the wider
-  // rows steal touches in the side margins of the inset letter row.
-  private func nearestKey(at point: CGPoint) -> KeyButton? {
-    guard bounds.contains(point) else { return nil }
-    var rowKeys: [KeyButton] = []
-    var rowDistance = CGFloat.greatestFiniteMagnitude
-    for row in touchRows {
-      // A disabled Return keeps its hit region instead of redirecting to Space.
-      let available = row.keys.filter { ($0.isEnabled || $0.isReturn) && $0.isUserInteractionEnabled && !$0.isHidden && $0.alpha > 0.01 }
-      guard !available.isEmpty else { continue }
-      let rect = row.view.convert(row.view.bounds, to: self)
-      let distance = max(rect.minY - point.y, 0, point.y - rect.maxY)
-      if distance < rowDistance { rowDistance = distance; rowKeys = available }
+  // MARK: Highlight and preview
+
+  private func release(_ key: KeyButton, lingers: Bool = false) {
+    endLinger()
+    guard !presses.contains(where: { $0.key === key && !$0.spent }) else { return }
+    guard lingers, key.kind != .shift else { key.isHighlighted = false; return }
+    // A very short tap must still show its key. On screen this is the 0.05 s of
+    // the system keyboard.
+    lingering = (key, schedule(after: 0.045) { $0.endLinger() })
+  }
+  private func endLinger() {
+    guard let (key, timer) = lingering else { return }
+    lingering = nil; timer.invalidate()
+    if !presses.contains(where: { $0.key === key && !$0.spent }) { key.isHighlighted = false }
+  }
+  func highlightDidChange(_ key: KeyButton) {
+    guard key.kind == .character else { return }
+    if key.isHighlighted {
+      previewedKey = key; showPreview()
+    } else if previewedKey === key { hidePreview() }
+  }
+  private func showPreview() {
+    // A Shift slide changes casing without the popup used by a direct tap.
+    guard let key = previewedKey, picker == nil, let container = previewContainer,
+          !presses.contains(where: { $0.key === key && $0.origin.kind == .shift }) else { return }
+    preview.show(key.currentTitle ?? key.text, above: key.convert(key.bounds, to: container), in: container)
+  }
+  private func hidePreview() { previewedKey = nil; preview.isHidden = true }
+
+  // MARK: Holds
+
+  private func schedule(after delay: TimeInterval, _ action: @escaping (KeyGridView) -> Void) -> Timer {
+    let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in if let self { action(self) } }
+    RunLoop.main.add(timer, forMode: .common)
+    return timer
+  }
+  private func startHold(_ id: AnyHashable, since: TimeInterval) {
+    stopHold()
+    guard let press = presses.first(where: { $0.id == id }) else { return }
+    // Space right after a letter is part of the typing, so it waits longer.
+    if press.origin.kind == .space, press.key.kind == .space { hold = (id, since, since - lastInsert < 0.5 ? 0.55 : 0.4) }
+    else if KeyboardState.accents(for: press.key.text).count > 1 { hold = (id, since, 0.4) }
+    guard let hold else { return }
+    holdTimer = schedule(after: max(0, hold.since + hold.delay - uptime())) { $0.updateHold() }
+  }
+  private func stopHold() { holdTimer?.invalidate(); holdTimer = nil; hold = nil }
+  // Both the timer and controlled native tests use this elapsed-time boundary.
+  func updateHold() {
+    guard let hold, let press = presses.first(where: { $0.id == hold.id && !$0.spent }) else { return }
+    let remaining = hold.since + hold.delay - uptime()
+    guard remaining < 0.005 else {
+      holdTimer?.invalidate(); holdTimer = schedule(after: remaining) { $0.updateHold() }
+      return
     }
-    var result: KeyButton?
-    var shortest = CGFloat.greatestFiniteMagnitude
-    for key in rowKeys {
-      let rect = key.convert(key.bounds, to: self)
-      let distance = max(rect.minX - point.x, 0, point.x - rect.maxX)
-      if distance < shortest { shortest = distance; result = key }
+    stopHold()
+    if press.key.kind == .space {
+      cursor = Cursor(id: hold.id, since: hold.since, delay: hold.delay, x: press.point.x, time: uptime())
+      release(press.key)
+      setKeysBlank(true); onPrepareCursor?()
+    } else { openPicker(press) }
+  }
+  private func openPicker(_ press: Press) {
+    let view = AccentPicker(choices: KeyboardState.accents(for: press.key.text), key: press.key.frame,
+                            start: press.point.x, ceiling: -sizing.toolbarHeight, width: bounds.width)
+    preview.isHidden = true
+    picker = (press.id, view); addSubview(view)
+    // The picker extends above the grid into the controller's toolbar area.
+    superview?.bringSubviewToFront(self)
+  }
+  private func closePicker() { picker?.view.removeFromSuperview(); picker = nil }
+
+  private func moveCursor(to x: CGFloat, at time: TimeInterval) {
+    guard var next = cursor else { return }
+    // Like a trackpad, a quick drag moves the cursor farther than the finger. The
+    // curve is the one of the system keyboard. An average letter is 7.7 points wide.
+    let step = x - next.x, elapsed = min(time - next.time, 0.02), speed = elapsed > 0 ? abs(step) / elapsed : 0
+    let letter: CGFloat = 7.7, distance = next.remainder + step * min(2.8, max(1, 0.85 + speed / 420))
+    // Step over a letter just after its middle, so a finger that trembles there does not flicker.
+    let offset = Int(distance / letter + (distance < 0 ? -0.4 : 0.4))
+    next.x = x; next.time = time; next.remainder = distance - CGFloat(offset) * letter
+    cursor = next
+    if offset != 0, next.movable, onMoveCursor?(offset) != true, cursor?.id == next.id { cursor?.movable = false }
+  }
+  private func endCursor() { cursor = nil; setKeysBlank(false); onEndCursor?() }
+  private func setKeysBlank(_ blank: Bool) {
+    UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+      for key in self.rows.joined() { key.isBlank = blank }
     }
-    return result?.isEnabled == true ? result : nil
+  }
+
+  private func startDelete() {
+    deletions = 0; repeatDelete(after: 0.5); onDelete?()
+  }
+  private func repeatDelete(after delay: TimeInterval) {
+    deleteTimer?.invalidate()
+    deleteTimer = schedule(after: delay) { grid in
+      grid.deletions += 1
+      let word = grid.deletions > 20 && grid.onDeleteWord != nil
+      // Claim the next timer before calling out: deletion can cancel this press.
+      grid.repeatDelete(after: word ? 0.175 : 0.1)
+      grid.onKeyPress?()
+      if word { grid.onDeleteWord?() } else { grid.onDelete?() }
+    }
+  }
+  private func stopDelete() { deleteTimer?.invalidate(); deleteTimer = nil }
+
+  // MARK: Geometry
+
+  // Choose the row before the key, so each row owns its side margins.
+  private func key(at point: CGPoint) -> KeyButton? {
+    var index = 0
+    while index + 1 < rows.count, point.y >= border(below: index) { index += 1 }
+    let row = rows[index]
+    for (key, next) in zip(row, row.dropFirst()) where point.x < (key.frame.maxX + next.frame.minX) / 2 { return key }
+    return row.last
+  }
+  private func border(below index: Int) -> CGFloat {
+    (rows[index][0].frame.maxY + rows[index + 1][0].frame.minY) / 2
+  }
+  private struct Miss { let key: KeyButton, x: CGFloat, y: CGFloat }
+  private var pitch: CGSize {
+    CGSize(width: rows[0][0].frame.width + 6, height: rows[1][0].frame.minY - rows[0][0].frame.minY)
+  }
+  private func misses(at point: CGPoint) -> [Miss] {
+    let half = rows[0][0].frame.width / 2
+    return rows.flatMap { row -> [Miss] in
+      // A side margin belongs to the outer key. A wide key is as near as its
+      // nearest part with the size of a letter key.
+      let x = min(max(point.x, row[0].frame.minX + half), row[row.count - 1].frame.maxX - half)
+      return row.filter { $0.kind != .globe }.map { key in
+        Miss(key: key, x: max(0, key.frame.minX + half - x, x - key.frame.maxX + half), y: abs(point.y - key.frame.midY))
+      }
+    }
+  }
+  // Fingers miss a key by a normal distribution. This is its value in powers of ten.
+  private func fit(_ miss: Miss) -> Float {
+    -Float(pow(miss.x / (0.187 * pitch.width), 2) + pow(miss.y / 9, 2)) / 2 / log(10)
+  }
+  // Near a border the likely next letter wins, so the borders move up to 7 points
+  // between the keys of a row and 12 points between two rows. The middle of a key
+  // always acts as that key. The numbers here and in `fit` reproduce the borders
+  // of the system keyboard.
+  private func intendedKey(at point: CGPoint) -> KeyButton? {
+    guard let literal = key(at: point), model.page == .letters else { return key(at: point) }
+    let misses = misses(at: point), pitch = pitch
+    guard let own = misses.first(where: { $0.key === literal }),
+          [.shift, .page].contains(literal.kind) ? !literal.frame.contains(point) : own.x > pitch.width / 3 || own.y > pitch.height * 0.3,
+          let odds = onNextLetters?(), !odds.isEmpty else { return literal }
+    let scores = misses.map { miss -> (key: KeyButton, value: Float) in
+      let chance: Float
+      switch miss.key.kind {
+      // The next tap after Delete is often Delete.
+      case .delete: chance = erasing ? 1 : -2.5
+      case .shift: chance = -2.5
+      case .page, .globe: chance = -4.5
+      // A wrong space cuts a word, so Space needs better odds than a letter. A wrong
+      // return can also send the message, and it seldom comes inside a word.
+      case .space: chance = odds[" "].map { $0 - 0.8 } ?? -2
+      case .enter: chance = (odds[" "] ?? -3) - 3
+      default: chance = miss.key.text.lowercased().first.flatMap { odds[$0] } ?? -3
+      }
+      return (miss.key, chance + fit(miss))
+    }
+    return scores.max { $0.value < $1.value }?.key
+  }
+  // The word shows later what a tap near a border was. A slide chooses its key.
+  private func doubts(about press: Press) -> TapDoubts {
+    guard press.key === press.origin, model.page == .letters else { return [:] }
+    let misses = misses(at: press.anchor).filter { [.character, .space].contains($0.key.kind) }
+    guard let own = misses.first(where: { $0.key === press.key }) else { return [:] }
+    var doubts: TapDoubts = [:]
+    for miss in misses where miss.key !== press.key {
+      let cost = fit(own) - fit(miss)
+      if cost < 3.8, let letter = miss.key.text.lowercased().first { doubts[letter] = cost }
+    }
+    return doubts
+  }
+  // A finger rolls when it lands and lifts. A press keeps its key until the
+  // finger moves on purpose and clearly leaves the area of that key.
+  private func slide(_ press: Press, to point: CGPoint) -> KeyButton? {
+    guard hypot(point.x - press.anchor.x, point.y - press.anchor.y) >= 16 else { return nil }
+    for (index, row) in rows.enumerated() {
+      guard let column = row.firstIndex(where: { $0 === press.key }) else { continue }
+      let frame = press.key.frame
+      let left = column == 0 ? -CGFloat.infinity : (row[column - 1].frame.maxX + frame.minX) / 2 - 7
+      let right = column == row.count - 1 ? CGFloat.infinity : (frame.maxX + row[column + 1].frame.minX) / 2 + 7
+      let top = index == 0 ? -CGFloat.infinity : border(below: index - 1) - 14
+      let bottom = index == rows.count - 1 ? CGFloat.infinity : border(below: index) + 6
+      if point.x >= left, point.x <= right, point.y >= top, point.y <= bottom { return nil }
+      return key(at: point)
+    }
+    // The page changed below this finger. Its key stays valid until it lifts.
+    return nil
   }
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    if !isHidden, isUserInteractionEnabled, alpha > 0.01, let bar = accentBar,
-       bar.frame.contains(point), let hit = bar.hitTest(bar.convert(point, from: self), with: event) {
-      return hit
-    }
-    // Avoid walking every button and repeating the full grid search in
-    // point(inside:) for each candidate on every touch.
-    guard !isHidden, isUserInteractionEnabled, alpha > 0.01, bounds.contains(point) else { return nil }
-    if accentBar == nil, let key = nearestKey(at: point) { return key }
-    return super.hitTest(point, with: event)
+    guard !isHidden, isUserInteractionEnabled, alpha > 0.01 else { return nil }
+    if let picker { return picker.view.frame.contains(point) || bounds.contains(point) ? self : nil }
+    guard bounds.contains(point) else { return nil }
+    // The system input-mode menu needs the original touch on its button.
+    if needsGlobe, let globe, key(at: point) === globe { return globe }
+    return self
   }
 
-  override convenience init(frame: CGRect) {
-    self.init(frame: frame, sizing: .standard)
+  // MARK: Keys
+
+  private final class Page: UIView {
+    var rows: [[KeyButton]] = []
   }
+  // Every page keeps its keys, so a page change never creates one below a finger.
+  private var pages: [KeyboardState.Page: Page] = [:]
+  private var page: Page?
+  private var rows: [[KeyButton]] = []
+  private let mode = KeyButton(kind: .page), space = KeyButton(kind: .space), enter = KeyButton(kind: .enter)
+  private var globe: KeyButton?
+  // The keys below a finger move when the phone rotates.
+  var sizing: KeyboardKeySizing { didSet { cancelAllPresses(); setNeedsLayout() } }
+  private var shown: (page: KeyboardState.Page, globe: Bool)?
+  private var shownReturn: UIReturnKeyType?
+  private var shownCasing: (shift: KeyboardState.Shift, upper: Bool)?
+
+  override convenience init(frame: CGRect) { self.init(frame: frame, sizing: .standard) }
   init(frame: CGRect, sizing: KeyboardKeySizing) {
+    self.sizing = sizing
     super.init(frame: frame)
     isMultipleTouchEnabled = true
-    let modern = usesModernKeyAppearance
-    // Keep the row gap and toolbar area while using the selected key height.
-    stack.axis = .vertical; stack.spacing = modern ? 11 : 10; stack.distribution = .fillEqually
-    addSubview(stack); stack.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-      stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: modern ? -sizing.bottomInset : -6),
-      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: modern ? 6.5 : 6),
-      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: modern ? -6.5 : -6)
-    ])
+    space.setText(" ", title: KeyButton.modern ? "" : L("espaço")); space.accessibilityLabel = L("espaço")
+    enter.setText("\n", title: "")
+    if KeyButton.modern { mode.wordSize = 18; mode.titleLabel?.adjustsFontSizeToFitWidth = true }
+    for key in [mode, space, enter] { key.grid = self; addSubview(key) }
     rebuild()
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+  deinit { holdTimer?.invalidate(); deleteTimer?.invalidate(); lingering?.timer.invalidate() }
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window == nil { cancelAllPresses(); stopDelete(); preview.removeFromSuperview() }
+    if window == nil { cancelAllPresses() }
   }
   override var isHidden: Bool { didSet { if isHidden { cancelAllPresses() } } }
-  deinit { repeatTimer?.invalidate(); spaceTimer?.invalidate(); overlapTimer?.invalidate() }
 
+  // Shows the current model. A finger that is down keeps its key.
   func rebuild() {
-    guard accentBar == nil, spacePress?.active != true else { rebuildPending = true; return }
-    let signature = "\(model.page):\(needsGlobe):\(returnType.rawValue)"
-    if layoutSignature == signature {
-      if model.page == .letters, displayedShift != model.shift { refreshLetterCasing() }
-      return
+    if shown?.page != model.page || shown?.globe != needsGlobe {
+      let next = pages[model.page] ?? makePage(model.page)
+      pages[model.page] = next
+      if page !== next {
+        endLinger()
+        page?.removeFromSuperview(); insertSubview(next, at: 0); page = next
+      }
+      showMode(); showGlobe()
+      rows = next.rows + [[mode, needsGlobe ? globe : nil, space, enter].compactMap { $0 }]
+      shown = (model.page, needsGlobe)
+      // The next touch can arrive before the next frame, so place the keys now.
+      setNeedsLayout(); layoutIfNeeded()
     }
-    guard presses.isEmpty else { rebuildPending = true; return }
-    layoutSignature = signature
-    displayedShift = model.shift
-    preview.removeFromSuperview()
-    stopDelete()
-    // UIKit must keep the view that received touchesBegan attached while the
-    // finger slides onto the new page. Rebuild the rows around its bottom row.
-    stack.arrangedSubviews.filter { $0 !== numberSlide?.row }.forEach { $0.removeFromSuperview() }
-    let rows = model.rows
-    for (index, letters) in rows.enumerated() {
-      let row = UIStackView(); row.axis = .horizontal; row.spacing = 6
-      row.distribution = .fillEqually
-      if index == 2 {
-        let title = model.page == .letters ? "" : (model.page == .numbers ? "#+=" : "123")
-        let mode = key(title, special: true) { [weak self] in self?.changeShiftOrSymbols() }
-        if model.page == .letters {
-          mode.isShift = true
-          mode.setImage(UIImage(systemName: model.shift == .caps ? "capslock.fill" : (model.shift == .once ? "shift.fill" : "shift")), for: .normal)
-          mode.accessibilityLabel = model.shift == .caps ? L("Desativar maiúsculas") : L("Maiúsculas")
-          mode.accessibilityTraits = model.shift == .off ? .keyboardKey : [.keyboardKey, .selected]
-        }
-        row.addArrangedSubview(mode)
-      }
-      for text in letters {
-        let button = key(text) { [weak self] in
-          guard let self = self else { return }
-          if self.suppressKey { self.suppressKey = false; return }
-          let value = text.allSatisfy(\.isLetter) ?
-            (self.model.shift == .off && self.shiftSlide == nil ? text.lowercased() : text.uppercased()) : text
-          self.insert(value)
-        }
-        button.isCharacter = true
-        if !KeyboardState.accents(for: text).isEmpty {
-          let long = UILongPressGestureRecognizer(target: self, action: #selector(accent(_:)))
-          long.minimumPressDuration = 0.35; long.delaysTouchesEnded = false
-          button.addGestureRecognizer(long)
-          // VoiceOver exposes accents without requiring a drag.
-          configureAccentActions(button, title: text)
-        }
-        row.addArrangedSubview(button)
-      }
-      if index == 2 {
-        let delete = key("", special: true) {}
-        delete.setImage(UIImage(systemName: "delete.left"), for: .normal); delete.accessibilityLabel = L("Apagar")
-        delete.accessibleAction = { [weak self] in
-          guard let self, self.spacePress?.active != true else { return }; self.onDelete?()
-        }
-        delete.isDelete = true
-        row.addArrangedSubview(delete)
-      }
-      if index == 2, model.page == .letters || usesModernKeyAppearance {
-        row.distribution = .fill
-        let buttons = row.arrangedSubviews
-        // Keep wider gaps beside the side controls on every iOS 26 page.
-        let middle = UIStackView(); middle.axis = .horizontal; middle.spacing = 6
-        for button in buttons.dropFirst().dropLast() {
-          row.removeArrangedSubview(button); button.removeFromSuperview(); middle.addArrangedSubview(button)
-        }
-        row.insertArrangedSubview(middle, at: 1); row.spacing = 14
-        if model.page == .letters {
-          // The middle seven letters keep the first row's key width.
-          for button in middle.arrangedSubviews {
-            button.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.1, constant: -5.4).isActive = true
-          }
-        } else {
-          // Add one display pixel to each side control without moving punctuation.
-          let edgePixel = 1 / max(traitCollection.displayScale, 1)
-          row.spacing -= edgePixel
-          middle.distribution = .fillEqually
-          buttons.first!.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.15, constant: -13.1 + edgePixel).isActive = true
-        }
-        buttons.first!.widthAnchor.constraint(equalTo: buttons.last!.widthAnchor).isActive = true
-      }
-      let container = UIView(); container.addSubview(row); row.translatesAutoresizingMaskIntoConstraints = false
-      NSLayoutConstraint.activate([
-        row.topAnchor.constraint(equalTo: container.topAnchor), row.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-        row.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-        // Nine letters use the same key width and spacing as the ten-key row.
-        // Their centered inset is half a key pitch at every supported width.
-        row.widthAnchor.constraint(equalTo: container.widthAnchor,
-          multiplier: model.page == .letters && index == 1 ? 0.9 : 1,
-          constant: model.page == .letters && index == 1 ? -0.6 : 0)
-      ])
-      stack.insertArrangedSubview(container, at: index)
+    if shownReturn != returnType { showReturn() }
+    refreshCasing()
+  }
+  private func makePage(_ name: KeyboardState.Page) -> Page {
+    let page = Page()
+    var state = KeyboardState(); state.page = name; state.shift = .off
+    page.rows = state.rows.map { $0.map { text in let key = KeyButton(kind: .character); key.setText(text); return key } }
+    let side: KeyButton
+    if name == .letters { side = KeyButton(kind: .shift); shownCasing = nil }
+    else {
+      side = KeyButton(kind: .page)
+      side.target = name == .numbers ? .symbols : .numbers
+      if KeyButton.modern { side.wordSize = 15 }
+      side.setTitle(name == .numbers ? "#+=" : "123")
     }
-    if let slide = numberSlide {
-      let title = model.page == .letters ? "123" : "ABC"
-      slide.key.setTitle(title, for: .normal); slide.key.accessibilityLabel = title
-      slide.key.startsNumberSlide = model.page == .letters
-    } else {
-      let bottom = UIStackView(); bottom.axis = .horizontal; bottom.spacing = 6
-      // Attach the row before activating constraints against the outer stack.
-      stack.addArrangedSubview(bottom)
-      let mode = key(model.page == .letters ? "123" : "ABC", special: true) { [weak self] in
-        guard let self = self else { return }
-        self.model.page = self.model.page == .letters ? .numbers : .letters; self.rebuild()
-      }
-      mode.startsNumberSlide = model.page == .letters
-      if usesModernKeyAppearance {
-        mode.titleLabel?.font = .systemFont(ofSize: 18)
-        mode.titleLabel?.adjustsFontSizeToFitWidth = true
-      }
-      bottom.addArrangedSubview(mode)
-      let wideBottomControls = usesModernKeyAppearance && !needsGlobe
-      // With the system globe below the grid, the side controls each occupy a
-      // quarter of the row's key pitch; subtract their visible inter-key gaps.
-      mode.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: wideBottomControls ? 0.25 : 0.113,
-        constant: wideBottomControls ? -4.5 : 0).isActive = true
-      if needsGlobe {
-        let globe = key("", special: true) {}; globe.setImage(UIImage(systemName: "globe"), for: .normal)
-        globe.isGlobe = true
-        globe.accessibilityLabel = L("Próximo teclado")
-        globe.accessibleAction = { [weak self, weak globe] in
-          guard let self, self.spacePress?.active != true, let globe else { return }
-          self.onNextKeyboard?(globe, nil)
-        }
-        globe.addTarget(self, action: #selector(nextKeyboard(_:event:)), for: .allTouchEvents)
-        bottom.addArrangedSubview(globe); globe.widthAnchor.constraint(equalTo: mode.widthAnchor).isActive = true
-      }
-      let space = key(L("espaço")) { [weak self] in self?.insert(" ") }
-      space.isSpace = true
-      if usesModernKeyAppearance { space.setTitle("", for: .normal) }
-      bottom.addArrangedSubview(space)
-      let returns: [UIReturnKeyType: String] = [.go: L("ir"), .search: L("buscar"), .send: L("enviar"), .next: L("próximo"), .done: "OK", .join: L("entrar"), .route: L("rota"), .continue: L("Continuar").lowercased(), .google: "Google", .yahoo: "Yahoo"]
-      let enter = key(returns[returnType] ?? L("retorno"), special: true) { [weak self] in
-        guard let self, self.returnEnabled else { return }; self.insert("\n")
-      }
-      enter.isReturn = true
-      if usesModernKeyAppearance && returnType == .default {
-        enter.setTitle("", for: .normal)
-        enter.setImage(UIImage(systemName: "return"), for: .normal)
-      }
-      if returnType != .default {
-        enter.restingColor = .systemBlue; enter.backgroundColor = .systemBlue; enter.setTitleColor(.white, for: .normal)
-      }
-      returnKey = enter; updateReturnAvailability()
-      bottom.addArrangedSubview(enter)
-      enter.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: wideBottomControls ? 0.25 : 0.23,
-        constant: wideBottomControls ? -4.5 : 0).isActive = true
-    }
-    func buttons(in view: UIView) -> [KeyButton] {
-      view.subviews.flatMap { child in
-        if let key = child as? KeyButton { return [key] }
-        return buttons(in: child)
+    let delete = KeyButton(kind: .delete)
+    delete.setSymbol("delete.left", pressed: "delete.left.fill")
+    delete.accessibilityLabel = L("Apagar")
+    page.rows[2] = [side] + page.rows[2] + [delete]
+    for key in page.rows.joined() { key.grid = self; page.addSubview(key) }
+    return page
+  }
+  private func showMode() {
+    mode.target = model.page == .letters ? .numbers : .letters
+    mode.setTitle(model.page == .letters ? "123" : "ABC")
+  }
+  private func showGlobe() {
+    guard needsGlobe != (globe != nil) else { return }
+    globe?.removeFromSuperview(); globe = nil
+    guard needsGlobe else { return }
+    let key = KeyButton(kind: .globe)
+    key.grid = self; key.setSymbol("globe"); key.accessibilityLabel = L("Próximo teclado")
+    key.addTarget(self, action: #selector(pressGlobe), for: .touchDown)
+    key.addTarget(self, action: #selector(nextKeyboard(_:event:)), for: .allTouchEvents)
+    globe = key; addSubview(key)
+  }
+  @objc private func pressGlobe() { commitHeldKeys(); onKeyPress?() }
+  @objc private func nextKeyboard(_ button: UIButton, event: UIEvent?) { onNextKeyboard?(button, event) }
+  private func showReturn() {
+    shownReturn = returnType
+    let titles: [UIReturnKeyType: String] = [.go: L("ir"), .search: L("buscar"), .send: L("enviar"), .next: L("próximo"), .done: "OK", .join: L("entrar"), .route: L("rota"), .continue: L("Continuar").lowercased(), .google: "Google", .yahoo: "Yahoo"]
+    var symbol = KeyButton.modern && returnType == .default ? "return" : nil
+    var prominent = returnType != .default
+    // iOS 27 draws every action as a symbol and leaves Next in the key color.
+    if #available(iOS 27.0, *) {
+      switch returnType {
+      case .default: break
+      case .next, .continue: symbol = "chevron.right"; prominent = false
+      case .search, .google, .yahoo: symbol = "magnifyingglass"
+      case .send: symbol = "arrow.up"
+      case .done: symbol = "checkmark"
+      case .emergencyCall: symbol = "phone"
+      default: symbol = "arrow.right"
       }
     }
-    touchRows = stack.arrangedSubviews.map { (view: $0, keys: buttons(in: $0)) }
-    // A second tap can arrive before the next display frame. Publish the new
-    // hit regions now, rather than leaving freshly created keys at zero size.
-    if bounds.width > 0, bounds.height > 0 {
-      setNeedsLayout(); layoutIfNeeded(); stack.setNeedsLayout(); stack.layoutIfNeeded()
-    }
+    enter.setAction(symbol: symbol, title: titles[returnType] ?? L("retorno"), prominent: prominent)
+    updateReturnAvailability()
   }
   private func updateReturnAvailability() {
-    returnKey?.isEnabled = returnEnabled
-    returnKey?.alpha = returnEnabled ? 1 : 0.4
-    if !returnEnabled { returnKey?.isHighlighted = false }
+    enter.isEnabled = returnEnabled
+    if !returnEnabled { enter.isHighlighted = false }
   }
-  private func key(_ title: String, special: Bool = false, action: @escaping () -> Void) -> KeyButton {
-    let button = KeyButton(type: .custom)
-    let modern = usesModernKeyAppearance
-    button.grid = self; button.isMultipleTouchEnabled = true
-    if modern && special {
-      button.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 19, weight: .regular), forImageIn: .normal)
-    }
-    button.restingColor = UIColor { traits in
-      // Lift the system material below each dark key instead of covering it
-      // with a fixed gray that can match the host application's background.
-      if traits.userInterfaceStyle == .dark {
-        let stronger = traits.accessibilityContrast == .high
-        // The iOS 26 gray tint was measured over both black and blue materials.
-        return UIAccessibility.isReduceTransparencyEnabled
-          ? UIColor(white: stronger ? 0.6 : 0.47, alpha: 1)
-          : UIColor(white: modern && !stronger ? 0.71 : 1, alpha: stronger ? 0.36 : 0.24)
-      }
-      return special && !modern ? UIColor(white: 0.68, alpha: 1) : .white
-    }
-    button.backgroundColor = button.restingColor; button.layer.cornerRadius = modern ? 8 : 10
-    button.layer.cornerCurve = modern ? .circular : .continuous
-    button.layer.shadowColor = UIColor.black.cgColor; button.layer.shadowOpacity = modern ? 0 : 0.12
-    button.layer.shadowOffset = CGSize(width: 0, height: 1); button.layer.shadowRadius = 0
-    configureTitle(button, title: title)
-    button.setTitleColor(.label, for: .normal); button.tintColor = .label
-    button.accessibilityTraits = .keyboardKey
-    button.acceptsPoint = { [weak self, weak button] point in
-      guard let self = self, let button = button else { return false }
-      guard self.accentBar == nil, button.isDescendant(of: self.stack) else {
-        return button.bounds.contains(point)
-      }
-      // UIButton uses point(inside:) again while tracking and on release.
-      return self.nearestKey(at: button.convert(point, to: self)) === button
-    }
-    button.onHighlight = { [weak self] key, highlighted in
-      guard let self = self else { return }
-      if highlighted {
-        let currentTitle = key.title(for: .normal) ?? title
-        if currentTitle.count == 1, self.showsPressPreview(for: key), self.accentBar == nil, let container = self.previewContainer {
-          self.previewKey = key
-          self.preview.show(currentTitle, key: key.convert(key.bounds, to: container), in: container, color: key.restingColor)
-        }
-      } else if self.previewKey === key {
-        self.previewKey = nil; self.preview.removeFromSuperview()
+  private func refreshCasing() {
+    guard let letters = pages[.letters] else { return }
+    let upper = model.shift != .off || presses.contains { $0.origin.kind == .shift && !$0.spent }
+    if let shownCasing, shownCasing.shift == model.shift, shownCasing.upper == upper { return }
+    let recased = shownCasing?.upper != upper
+    shownCasing = (model.shift, upper)
+    for key in letters.rows.joined() {
+      if key.kind == .shift {
+        key.setSymbol(model.shift == .caps ? "capslock.fill" : upper ? "shift.fill" : "shift")
+        key.accessibilityLabel = model.shift == .caps ? L("Desativar maiúsculas") : L("Maiúsculas")
+        key.accessibilityTraits = upper ? [.keyboardKey, .selected] : .keyboardKey
+      } else if key.kind == .character, recased {
+        key.setText(upper ? key.text.uppercased() : key.text.lowercased())
+        // After the lift, the preview keeps the letter that was typed.
+        if key === previewedKey, lingering == nil { showPreview() }
       }
     }
-    button.addAction(UIAction { [weak self] _ in
-      guard let self, self.spacePress?.active != true else { return }; action()
-    }, for: .touchUpInside)
-    return button
   }
-  private func showsPressPreview(for key: KeyButton) -> Bool {
-    // A Shift slide changes casing without the popup used by a direct tap.
-    guard usesModernKeyAppearance, let slide = shiftSlide else { return true }
-    return presses[slide.id]?.key !== key
-  }
-  private func configureTitle(_ button: KeyButton, title: String) {
-    button.setTitle(title, for: .normal); button.accessibilityLabel = title
-    let modern = usesModernKeyAppearance
-    let uppercaseLetter = title.count == 1 && title.allSatisfy(\.isUppercase)
-    let compactGlyph = uppercaseLetter || (title.count == 1 && "0123456789".contains(title))
-    let bracketGlyph = title.count == 1 && "()[]{}".contains(title)
-    let sentenceMark = title == "?" || title == "!"
-    let strokeGlyph = title == "/" || title == "\\" || title == "|"
-    let asteriskGlyph = title == "*"
-    let singleGlyphSize: CGFloat = modern && strokeGlyph ? 20 :
-      (modern && compactGlyph ? 21 : (modern && (bracketGlyph || sentenceMark) ? 22.5 : 25))
-    if #available(iOS 27.0, *), uppercaseLetter {
-      // The iOS 27 reference has taller capitals and narrower round glyphs.
-      let width: UIFont.Width = "CGOQ".contains(title) ? .init(rawValue: -0.1) : .standard
-      button.titleLabel?.font = .systemFont(ofSize: 21.75, weight: .init(rawValue: 0.08), width: width)
-    } else {
-      button.titleLabel?.font = .systemFont(ofSize: modern && asteriskGlyph ? 34 :
-        (title.count > 1 ? 16 : singleGlyphSize))
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard let page, bounds.width > 0, bounds.height > 0 else { return }
+    page.frame = bounds
+    for key in rows.joined() { key.isCompact = sizing.isLandscape }
+    let modern = KeyButton.modern, landscape = sizing.isLandscape, margin = sizing.margin, gap = sizing.gap
+    let scale = max(traitCollection.displayScale, 1), width = bounds.width - 2 * margin
+    let height = (bounds.height - 4 - sizing.bottomInset - 3 * gap) / 4
+    func pixel(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+    func place(_ keys: [KeyButton], row: Int, from start: CGFloat = 0, widths: [CGFloat], gaps: (sides: CGFloat, keys: CGFloat) = (6, 6)) {
+      let top = pixel(4 + CGFloat(row) * (height + gap)), bottom = pixel(4 + CGFloat(row) * (height + gap) + height)
+      var x = margin + start
+      for (index, key) in keys.enumerated() {
+        let left = pixel(x), right = pixel(x + widths[index])
+        key.frame = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+        x += widths[index] + (index == 0 || index == keys.count - 2 ? gaps.sides : gaps.keys)
+      }
     }
-    button.titleVerticalOffset = 0
-    // The iOS 26 references use distinct glyph sizes and positions in these groups.
-    // Offset titles only; keep key bounds and touch ownership unchanged.
-    if modern, title.count == 1 {
-      if title.allSatisfy(\.isLowercase) { button.titleVerticalOffset = -7.0 / 3.0 }
-      else if compactGlyph { button.titleVerticalOffset = -4.0 / 3.0 }
-      else if bracketGlyph || strokeGlyph || title == "-" { button.titleVerticalOffset = -3 }
-      else if sentenceMark { button.titleVerticalOffset = -1 }
-      else if asteriskGlyph { button.titleVerticalOffset = 5 }
-      else if title == "#" { button.titleVerticalOffset = -5.0 / 3.0 }
+    // Every letter keeps the width of the ten-key row, and Z starts at the
+    // second letter of the row above it.
+    let letter = 0.1 * width - 5.4, side = landscape ? 0.13 * width - 5.2 : 0.15 * width - 13.1
+    let apart = 0.15 * width + 0.9 - side
+    for (index, row) in page.rows.enumerated() {
+      let letters = model.page == .letters
+      if index < 2 {
+        place(row, row: index, from: row.count == 9 ? 0.05 * width + 0.3 : 0, widths: row.map { _ in letter })
+      } else if letters {
+        place(row, row: 2, widths: row.map { $0.kind == .character ? letter : side }, gaps: (apart, 6))
+      } else if modern || landscape {
+        // Add one display pixel to each side control without moving punctuation.
+        let edge = landscape ? 0 : 1 / scale, middle = (0.7 * width - 25.8) / 5
+        place(row, row: 2, widths: row.map { $0.kind == .character ? middle : side + edge }, gaps: (apart - edge, 6))
+      } else {
+        place(row, row: 2, widths: row.map { _ in (width - 36) / 7 })
+      }
     }
+    // With the system globe below the grid, the side controls each occupy a
+    // quarter of the row's key pitch; subtract their visible inter-key gaps.
+    // In landscape they each cover two letters.
+    let first: CGFloat, last: CGFloat
+    if landscape { last = 2 * letter + 6; first = needsGlobe ? letter : last }
+    else if modern, !needsGlobe { first = 0.25 * width - 4.5; last = first }
+    else { first = 0.113 * width; last = 0.23 * width }
+    let globes: [CGFloat] = needsGlobe ? [first] : []
+    let middle = width - first - last - globes.reduce(0, +) - 6 * CGFloat(rows[3].count - 1)
+    place(rows[3], row: 3, widths: [first] + globes + [middle, last])
   }
-  fileprivate func canActivateKey(_ button: UIButton) -> Bool {
+
+  // MARK: Accessibility
+
+  func canActivate(_ key: KeyButton) -> Bool {
     window != nil && !isHidden && isUserInteractionEnabled && alpha > 0.01 &&
-      button.isEnabled && button.isUserInteractionEnabled && !button.isHidden && button.alpha > 0.01 &&
-      button.isDescendant(of: stack) && accentBar == nil && spacePress?.active != true
+      key.isEnabled && key.isUserInteractionEnabled && !key.isHidden && key.alpha > 0.01 &&
+      key.isDescendant(of: self) && picker == nil && cursor == nil
   }
-  private func configureAccentActions(_ button: KeyButton, title: String) {
-    button.accessibilityCustomActions = KeyboardState.accents(for: title).dropFirst().map { value in
-      UIAccessibilityCustomAction(name: value) { [weak self, weak button] _ in
-        guard let self, let button, self.canActivateKey(button),
-              button.title(for: .normal) == title else { return false }
+  // VoiceOver and other assistive input act on a key without a touch.
+  func activate(_ key: KeyButton) {
+    guard cursor == nil, key.isEnabled else { return }
+    switch key.kind {
+    case .character, .space, .enter: insert(key.text)
+    case .delete: onDelete?()
+    case .shift:
+      let time = uptime(), locks = time - lastShift <= 0.32
+      model.toggleShift(caps: locks); lastShift = locks ? -.infinity : time; rebuild()
+    case .page: model.page = key.target; rebuild()
+    // The globe reports its own control events.
+    case .globe: break
+    }
+  }
+  func accentActions(for key: KeyButton) -> [UIAccessibilityCustomAction] {
+    let title = key.text
+    return KeyboardState.accents(for: title).dropFirst().map { value in
+      UIAccessibilityCustomAction(name: value) { [weak self, weak key] _ in
+        guard let self, let key, self.canActivate(key), key.text == title else { return false }
         self.insert(value); return true
       }
-    }
-  }
-  private func refreshLetterCasing() {
-    // Keep UIKit's touch receivers attached while Shift changes their titles.
-    displayedShift = model.shift
-    let upper = shiftSlide != nil || model.shift != .off
-    for button in touchRows.flatMap({ $0.keys }) {
-      if button.isShift {
-        button.setImage(UIImage(systemName: model.shift == .caps ? "capslock.fill" : (upper ? "shift.fill" : "shift")), for: .normal)
-        button.accessibilityLabel = model.shift == .caps ? L("Desativar maiúsculas") : L("Maiúsculas")
-        button.accessibilityTraits = upper ? [.keyboardKey, .selected] : .keyboardKey
-      } else if let title = button.title(for: .normal), title.count == 1, title.allSatisfy(\.isLetter) {
-        let next = upper ? title.uppercased() : title.lowercased()
-        if next != title {
-          configureTitle(button, title: next); configureAccentActions(button, title: next)
-          if button === previewKey, button.isHighlighted, showsPressPreview(for: button), accentBar == nil, let container = previewContainer {
-            preview.show(next, key: button.convert(button.bounds, to: container), in: container, color: button.restingColor)
-          }
-        }
-      }
-    }
-  }
-  private func insert(_ text: String) {
-    guard spacePress?.active != true else { return }
-    if text.contains(where: \.isLetter) { shiftSlide?.used = true }
-    model.didInsert(text); onInsert?(text); rebuild()
-  }
-  private func changeShiftOrSymbols() {
-    if model.page == .letters {
-      let now = Date(); model.toggleShift(caps: now.timeIntervalSince(lastShift) < 0.3); lastShift = now
-    } else { model.page = model.page == .numbers ? .symbols : .numbers }
-    rebuild()
-  }
-  @objc private func nextKeyboard(_ button: UIButton, event: UIEvent?) { onNextKeyboard?(button, event) }
-  private func beginDelete() {
-    guard spacePress?.active != true else { return }
-    stopDelete()
-    let delay = Timer(timeInterval: 0.4, repeats: false) { [weak self] fired in
-      guard let self, self.repeatTimer === fired else { return }
-      let repeating = Timer(timeInterval: 0.08, repeats: true) { [weak self] fired in
-        guard let self, self.repeatTimer === fired else { return }; self.onDelete?()
-      }
-      // Claim the next timer before calling out: deletion can cancel this press.
-      self.repeatTimer = repeating; RunLoop.main.add(repeating, forMode: .common)
-      self.onDelete?()
-    }
-    repeatTimer = delay; RunLoop.main.add(delay, forMode: .common)
-    onDelete?()
-  }
-  private func stopDelete() { repeatTimer?.invalidate(); repeatTimer = nil }
-  private func clearAccentPicker() {
-    accentBar?.removeFromSuperview(); accentBar = nil; accentKeys = []
-    activeAccentGesture = nil; selectedAccent = nil; suppressKey = false
-  }
-  @objc private func accent(_ gesture: UILongPressGestureRecognizer) {
-    guard let button = gesture.view as? UIButton, let title = button.title(for: .normal) else { return }
-    if gesture.state == .began {
-      guard accentBar == nil, spacePress?.active != true else { return }
-      preview.removeFromSuperview()
-      suppressKey = true
-      var choices = KeyboardState.accents(for: title)
-      let bar = UIStackView(); bar.axis = .horizontal; bar.distribution = .fillEqually
-      let modern = usesModernKeyAppearance
-      let center = button.convert(CGPoint(x: button.bounds.midX, y: 0), to: self)
-      // Keep the entire picker inside the keyboard above the first row.
-      let room = KeyboardKeySizing.toolbarHeight + center.y
-      let lift = min(modern ? 73 : 52, room)
-      let height = min(modern ? 68 : 46, lift - 2)
-      bar.spacing = modern ? 0 : 2
-      let padding: CGFloat = modern ? 11 : 0
-      if modern {
-        bar.isLayoutMarginsRelativeArrangement = true
-        let inset = max(0, (height - 48) / 2)
-        bar.layoutMargins = UIEdgeInsets(top: inset, left: padding, bottom: inset, right: padding)
-      }
-      // Keep extended rows at their existing pitch so a drag toward R still selects é.
-      let cellWidth: CGFloat = modern ? (choices.count > 7 ? 37 : 40) : 42
-      // Extended rows need room to keep the held key over its base choice.
-      let fittedCellWidth = choices.count > 7 ? min(cellWidth, (bounds.width - 2 * padding) / CGFloat(choices.count + 2)) : cellWidth
-      let preferredWidth = CGFloat(choices.count) * fittedCellWidth + (modern ? CGFloat(choices.count - 1) * bar.spacing + 2 * padding : 0)
-      let width = min(bounds.width - 12, preferredWidth)
-      let cell = (width - 2 * padding - CGFloat(choices.count - 1) * bar.spacing) / CGFloat(choices.count)
-      var baseIndex = 0, origin: CGFloat = 6, distance = CGFloat.greatestFiniteMagnitude
-      // Keep the base aligned; prefer the rightmost equally aligned slot for right-half keys.
-      for offset in choices.indices {
-        let index = center.x > bounds.midX ? choices.count - 1 - offset : offset
-        let relativeCenter = padding + cell / 2 + CGFloat(index) * (cell + bar.spacing)
-        let proposed = center.x - relativeCenter
-        let candidate = min(max(6, proposed), bounds.width - width - 6)
-        let gap = abs(candidate - proposed)
-        if gap < distance { baseIndex = index; origin = candidate; distance = gap }
-      }
-      let base = choices.removeFirst(); choices.insert(base, at: baseIndex)
-      bar.frame = CGRect(x: origin, y: center.y - lift, width: width, height: height)
-      bar.backgroundColor = modern ? UIColor { traits in
-        // Keep the measured gray opaque so toolbar buttons cannot show through.
-        if traits.userInterfaceStyle == .dark {
-          return traits.accessibilityContrast == .high ? UIColor(white: 0.36, alpha: 1) :
-            UIColor(red: 68.0 / 255, green: 73.0 / 255, blue: 78.0 / 255, alpha: 1)
-        }
-        return .white
-      } : .secondarySystemBackground
-      bar.layer.cornerRadius = modern ? 10 : 8
-      accentKeys = choices.map { value in
-        let key = key(value) {}
-        if modern {
-          key.titleLabel?.font = .systemFont(ofSize: 22)
-          key.titleVerticalOffset = 0
-          key.layer.cornerRadius = 10
-        }
-        bar.addArrangedSubview(key); return key
-      }
-      accentBar = bar; activeAccentGesture = gesture; addSubview(bar); selectedAccent = title
-      // The picker extends above the grid into the controller's toolbar area.
-      superview?.bringSubviewToFront(self)
-    }
-    guard activeAccentGesture === gesture, let bar = accentBar else { return }
-    if gesture.state == .began || gesture.state == .changed {
-      let point = gesture.location(in: bar)
-      bar.layoutIfNeeded()
-      let index = gesture.state == .began ? (accentKeys.firstIndex { $0.title(for: .normal) == title } ?? 0) :
-        (accentKeys.indices.min { abs(accentKeys[$0].frame.midX - point.x) < abs(accentKeys[$1].frame.midX - point.x) } ?? 0)
-      for (i, key) in accentKeys.enumerated() {
-        key.backgroundColor = i == index ? .systemBlue : .clear; key.setTitleColor(i == index ? .white : .label, for: .normal)
-        key.accessibilityTraits = i == index ? [.keyboardKey, .selected] : .keyboardKey
-      }
-      selectedAccent = accentKeys[index].title(for: .normal)
-    }
-    if [.ended, .cancelled, .failed].contains(gesture.state) {
-      let selection = selectedAccent
-      // Finish this press before insertion calls back into the grid.
-      clearAccentPicker()
-      if gesture.state == .ended, let selection = selection { insert(selection) }
-      finishPresses()
     }
   }
 }

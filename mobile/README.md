@@ -259,7 +259,9 @@ or require another app or manual confirmation. Practice text is not persisted.
 
 Hold the keyboard Space bar, then drag left or right to move the text cursor.
 Release your finger at the position where you want to type. A held Space bar
-does not insert a space. Vertical movement across wrapped lines is not supported.
+does not insert a space. A quick drag moves the cursor farther than the finger.
+The cursor stops at the start or the end of a line. Continue the drag to go to the
+next line. Vertical movement across wrapped lines is not supported.
 
 Tap the keyboard microphone once to start continuous recording. There is no hold
 or upward lock gesture. A panel within the same keyboard height provides separate
@@ -694,26 +696,49 @@ to Groq. Local suggestions and correction undo are cleared when the keyboard clo
 The app sends directly to `api.groq.com`: `whisper-large-v3-turbo` for audio and
 `openai/gpt-oss-20b` for rewriting. Groq's retention policies apply to cloud data.
 
-The UIKit keyboard has a compact microphone bar above letters, numbers, symbols
-and Portuguese accent variants (hold a letter, then move to the accent).
-It follows the system keyboard appearance with public APIs. A local `UITextChecker`
-adapter supplies Portuguese/English spelling suggestions. It corrects eligible
-words on a separator, offers explicit suggestions, and lets Backspace undo the
-last correction. It respects fields that disable correction and excludes URL,
-email, numeric and secure fields. System lexicon terms are protected locally.
-Names and technical identifiers can still require choosing the original spelling.
-Apple's proprietary predictive keyboard, emoji panel and swipe typing are not embedded.
+The UIKit keyboard has a compact microphone bar above letters, numbers, symbols and
+Portuguese accent variants (hold a letter, then move to the accent). It follows the
+system keyboard appearance with public APIs. A local `UITextChecker` adapter
+supplies Portuguese/English spelling suggestions. It corrects eligible words on a
+separator and offers explicit suggestions. After a correction, the bar shows the
+typed word, and a tap restores it. If the user deletes a correction and types the
+word again, the word stays as typed. The next word can add or remove the accent of a
+word such as `esta`, or the apostrophe of `its`. The second word of a text can also
+change the first one, because it shows the language. After a correction, Return waits
+30 milliseconds: a one-line field takes a line break as Return only when it comes alone,
+and a web form can take it before the corrected word. The keyboard respects fields that
+disable correction and excludes URL, email, numeric and secure fields. Contact names
+from iOS get their capital letters, and the text shortcuts of the user expand at the
+next space or punctuation mark. Both stay in the keyboard's memory. As on the system
+keyboard, a shortcut also expands with autocorrect off and in email and URL fields,
+but never in a secure field. Other names and technical identifiers can still require
+choosing the original spelling. The keyboard saves the language of the last text
+(`pt_BR` or `en`), but none of its words. The next text then starts in that
+language. Apple's proprietary predictive keyboard, emoji panel and swipe typing are
+not embedded.
 Character keys show an opaque enlarged press preview within the keyboard bounds.
-Touch areas include the gaps between keys and the grid margins. A tap starts on
-the nearest key in its row. The key stays selected through 6 points of finger
-movement. Slide farther to select another character. Delete starts only when
-you press it directly. Moving off Delete stops repeat.
+`KeyGridView` owns every touch, and the keys only draw. Each point belongs to the
+nearest key in its row, including the gaps between the keys and the grid margins.
+Near a border, the likely next letter wins. The bundled Portuguese and English word
+lists and the words before the tap give the probabilities, also while autocorrect is
+off. The borders move up to 7 points between the keys of a row and 12 points between
+two rows. A tap in the middle of a key always types that key. Inside a word, Return
+and 123 also give way to a likely letter above them. In the first 0.2 seconds after a
+key, the top row reaches 30 points into the toolbar, because a fast finger can land
+high. After 0.35 seconds it reaches 4 points. With autocorrect on, the next space or
+mark can still repair a tap near a border: the keyboard keeps in memory which other
+keys were near each finger of the last two words. So `me sagem` becomes `mensagem` if
+the space was a low N. A key types when its finger lifts or when the next finger
+lands, so quick taps that overlap keep their order. The key stays selected through 16
+points of finger movement. Slide farther to select another character.
+Delete starts only when you press it directly. It repeats while you hold it, and
+then deletes whole words. Moving off Delete stops the repeat. The distances, times
+and colors come from measurements of the iOS 27 system keyboard.
 
-If two fingers lift in reverse order, the keyboard waits up to 60 milliseconds
-for the first tap to finish. A key held for 150 milliseconds or more does not
-block the next tap. Changing fields or closing the keyboard clears pending taps.
-Accent choices retain their own touch handling. The clear extension background
-lets the system keyboard material show through. iOS controls the blur and bottom bar.
+Changing fields or closing the keyboard clears the keys that are down. The
+background lets the system keyboard material show through, but it is not clear. iOS
+drops each touch on a fully transparent pixel of an extension, so an invisible
+tint of 2 percent covers the keyboard. iOS controls the blur and bottom bar.
 Only show a language-switch key when `needsInputModeSwitchKey` requires it.
 `hasDictationKey = true` disables Apple's dictation action; iOS controls the
 bottom bar and can still show its icon. The icon remained visible in the iOS 26
@@ -734,7 +759,8 @@ While the microphone is held, two upward chevron tips appear inside its button.
 The icon shrinks and shifts smoothly; Reduce Motion disables that transition.
 The hint disappears after lock or release. The keyboard reports its height
 before UIKit displays it. On iOS 26 and later, the 430- and 440-point portrait
-layouts use 45-point keys. The standard layout uses 43-point keys.
+layouts use 45-point keys. The standard layout uses 43-point keys. The landscape
+layout uses 32-point keys. An open keyboard changes its height when the phone turns.
 
 A local ActivityKit/WidgetKit extension shows the Clarify logo and microphone
 state in the Dynamic Island and on the Lock Screen while the session is active.

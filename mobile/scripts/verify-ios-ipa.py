@@ -68,6 +68,8 @@ KEYBOARD_THIRD_PARTY = {
     "NextWords-pt.tsv": "third-party/FrequencyWords/NextWords-pt.tsv",
     "NextWords-en.tsv": "third-party/FrequencyWords/NextWords-en.tsv",
     "PortugueseContext.tsv": "third-party/FrequencyWords/PortugueseContext.tsv",
+    "AccentWeights-pt.tsv": "third-party/FrequencyWords/AccentWeights-pt.tsv",
+    "AccentWeights-en.tsv": "third-party/FrequencyWords/AccentWeights-en.tsv",
     "FrequencyWords.NOTICE.md": "third-party/FrequencyWords/NOTICE.md",
     "FrequencyWords.LICENSE": "third-party/FrequencyWords/LICENSE",
 }

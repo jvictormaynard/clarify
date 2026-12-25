@@ -27,7 +27,7 @@ function contains(parent, child) {
 function fixtureFiles(root, testRoot = root) {
   const files = new Map();
   const copy = (source, destination, sourceRoot = root) => files.set(destination, fs.readFileSync(path.join(sourceRoot, source)));
-  for (const name of ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift']) {
+  for (const name of ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyButton.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift']) {
     copy(`native/keyboard/${name}`, `Sources/KeyboardUI/${name}`);
   }
   for (const name of ['KeyboardState.swift', 'SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'LocalLibrary.swift', 'Snippets.swift', 'MicrophoneFailure.swift', 'AudioClipWriter.swift', 'Localization.swift', 'KeyboardOpeningDiagnostic.swift']) {

@@ -29,7 +29,7 @@ container.source_build_phase.add_file_reference(project.main_group.new_file(File
 container_bridge = File.join(fixture, 'Container-Bridging-Header.h')
 File.write(container_bridge, "#import #{File.join(root, 'modules/clarify-core/ios/ClarifyReturnBridge.h').inspect}\nNSDictionary *ClarifyReturnDiagnostics(void);\n")
 tests.source_build_phase.add_file_reference(project.main_group.new_file(File.join(root, 'native/tests/KeyboardExtensionTests.swift')))
-%w[KeyboardViewController.swift DictationEdit.swift KeyGridView.swift KeyPreview.swift TypingAssistant.swift HostActivation.swift KBHostArbiterHook.m KeyboardHeightSync.m].each do |name|
+%w[KeyboardViewController.swift DictationEdit.swift KeyGridView.swift KeyButton.swift KeyPreview.swift TypingAssistant.swift HostActivation.swift KBHostArbiterHook.m KeyboardHeightSync.m].each do |name|
   source = File.join(root, 'native/keyboard', name)
   if name == 'KeyboardViewController.swift'
     original = File.read(source)
@@ -74,6 +74,7 @@ bridge = File.join(root, 'native/keyboard/ClarifyKeyboard-Bridging-Header.h')
 end
 { 'NextWords-pt.tsv' => 'NextWords-pt.tsv', 'NextWords-en.tsv' => 'NextWords-en.tsv',
   'PortugueseContext.tsv' => 'PortugueseContext.tsv',
+  'AccentWeights-pt.tsv' => 'AccentWeights-pt.tsv', 'AccentWeights-en.tsv' => 'AccentWeights-en.tsv',
   'pt_br_50k.txt' => 'FrequencyWords-pt_BR.txt', 'en_50k.txt' => 'FrequencyWords-en.txt' }.each do |source, name|
   copy = File.join(fixture, name); File.binwrite(copy, File.binread(File.join(root, 'third-party/FrequencyWords', source)))
   keyboard.resources_build_phase.add_file_reference(project.main_group.new_file(copy))

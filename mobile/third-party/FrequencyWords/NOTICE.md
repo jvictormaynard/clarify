@@ -10,8 +10,9 @@ CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) by Hermit Dave.
 The project code is under the MIT license in LICENSE.
 
 The keyboard extension bundles both lists and this notice. Its typing assistant
-uses them to rank local spelling corrections for Portuguese and English. The
-lists are not changed, and any changed copy must keep CC BY-SA 4.0.
+uses them to rank local spelling corrections for Portuguese and English and to
+find the intended key near a border. The lists are not changed, and any changed
+copy must keep CC BY-SA 4.0.
 
 SHA-256:
 a61d6f2ede97c5daad5fb3907b72a228f0aff12668be6d24da590d20804fa611  pt_br_50k.txt
@@ -181,6 +182,19 @@ xallace, yansook, yantarik, yasminbililin001, yinp, yurtkz, z000, zWreXczV7J, za
 zinet, zvaigzne, zvzuibqx
 ```
 
+## Accent weights
+
+AccentWeights-pt.tsv contains the weights that choose between two words such as
+"e" and "é". AccentWeights-en.tsv does the same for "its" and "it's". We calculated
+them from the first part of the Brazilian Portuguese and English subtitles in the
+[OpenSubtitles 2018 corpus](https://opus.nlpl.eu/OpenSubtitles2018.php) of OPUS.
+The tables have single words, pairs of words and numbers, but no sentences. They
+are available under CC BY-SA 4.0.
+
+The subtitles come from https://www.opensubtitles.org/. The corpus is described in
+P. Lison and J. Tiedemann, 2016, "OpenSubtitles2016: Extracting Large Parallel
+Corpora from Movie and TV Subtitles", LREC 2016.
+
 ## Next-word predictions
 
 NextWords-pt.tsv and NextWords-en.tsv contain ranked continuations for one or
@@ -189,7 +203,9 @@ sentences outside the validation partition. We used the Portuguese export
 and authors above, the [English detailed export](https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2)
 and the frequency lists above. Tatoeba sentences are available under
 [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/) or CC0.
-The generated tables are available under CC BY-SA 4.0.
+We then added words from the same OpenSubtitles parts as in "Accent weights": more
+continuations at the end of the Portuguese rows, and the usual first words of a
+sentence in both tables. The generated tables are available under CC BY-SA 4.0.
 
 English export contributors with a listed account name
 

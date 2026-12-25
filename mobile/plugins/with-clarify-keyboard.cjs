@@ -6,7 +6,9 @@ const targetName = 'ClarifyKeyboard';
 // Frequency lists for Portuguese and English corrections, with their notice.
 const frequencyResources = [['pt_br_50k.txt', 'FrequencyWords-pt_BR.txt'], ['en_50k.txt', 'FrequencyWords-en.txt'],
   ['NextWords-pt.tsv', 'NextWords-pt.tsv'], ['NextWords-en.tsv', 'NextWords-en.tsv'],
-  ['PortugueseContext.tsv', 'PortugueseContext.tsv'], ['NOTICE.md', 'FrequencyWords.NOTICE.md'], ['LICENSE', 'FrequencyWords.LICENSE']];
+  ['PortugueseContext.tsv', 'PortugueseContext.tsv'],
+  ['AccentWeights-pt.tsv', 'AccentWeights-pt.tsv'], ['AccentWeights-en.tsv', 'AccentWeights-en.tsv'],
+  ['NOTICE.md', 'FrequencyWords.NOTICE.md'], ['LICENSE', 'FrequencyWords.LICENSE']];
 
 module.exports = function withClarifyKeyboard(config) {
   const bundle = config.ios.bundleIdentifier;
@@ -24,7 +26,7 @@ module.exports = function withClarifyKeyboard(config) {
     fs.mkdirSync(out, { recursive: true });
     fs.copyFileSync(path.join(root, 'third-party/KeyboardHostBundleID/LICENSE'), path.join(out, 'KeyboardHostBundleID.LICENSE'));
     for (const [source, name] of frequencyResources) fs.copyFileSync(path.join(root, 'third-party/FrequencyWords', source), path.join(out, name));
-    for (const name of ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift', 'KBHostArbiterHook.m', 'KBHostArbiterHook.h', 'KeyboardHeightSync.m', 'KeyboardHeightSync.h', 'ClarifyKeyboard-Bridging-Header.h']) {
+    for (const name of ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyButton.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift', 'KBHostArbiterHook.m', 'KBHostArbiterHook.h', 'KeyboardHeightSync.m', 'KeyboardHeightSync.h', 'ClarifyKeyboard-Bridging-Header.h']) {
       fs.copyFileSync(path.join(root, 'native/keyboard', name), path.join(out, name));
     }
     for (const name of ['SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'KeyboardState.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'Localization.swift']) {
@@ -35,6 +37,8 @@ module.exports = function withClarifyKeyboard(config) {
       CFBundleExecutable: '$(EXECUTABLE_NAME)', CFBundlePackageType: 'XPC!',
       CFBundleShortVersionString: config.version, CFBundleVersion: '$(CURRENT_PROJECT_VERSION)',
       ClarifyAppGroup: group,
+      // Without this key, the keyboard draws at 60 Hz on a 120 Hz display.
+      CADisableMinimumFrameDurationOnPhone: true,
       NSExtension: { NSExtensionPointIdentifier: 'com.apple.keyboard-service',
         NSExtensionPrincipalClass: '$(PRODUCT_MODULE_NAME).KeyboardViewController',
         NSExtensionAttributes: { IsASCIICapable: true, PrimaryLanguage: 'pt-BR', RequestsOpenAccess: true, PrefersRightToLeft: false } },
@@ -48,7 +52,7 @@ module.exports = function withClarifyKeyboard(config) {
     const project = mod.modResults;
     if (project.pbxTargetByName(targetName)) return mod;
     const target = project.addTarget(targetName, 'app_extension', targetName, `${bundle}.keyboard`);
-    const files = ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift', 'KBHostArbiterHook.m', 'KeyboardHeightSync.m', 'SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'KeyboardState.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'Localization.swift'];
+    const files = ['KeyboardViewController.swift', 'DictationEdit.swift', 'KeyGridView.swift', 'KeyButton.swift', 'KeyPreview.swift', 'TypingAssistant.swift', 'HostActivation.swift', 'KBHostArbiterHook.m', 'KeyboardHeightSync.m', 'SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'KeyboardState.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'Localization.swift'];
     const sources = files.map(name => `${targetName}/${name}`);
     // Use the same project-relative paths in the group and phase. Xcode
     // requires separate references for copied files that share a basename.
