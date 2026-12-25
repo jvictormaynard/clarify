@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
+const { lockSimulator } = require('./simulator-lock.cjs');
 
 if (process.platform !== 'darwin' || !(process.env.CLARIFY_NATIVE_TESTS === '1' || ['simulator', 'production'].includes(process.env.EAS_BUILD_PROFILE))) {
   console.log('UIKit simulator tests require macOS and CLARIFY_NATIVE_TESTS=1 or an EAS iOS build profile.');
@@ -163,6 +164,7 @@ function main() {
       synchronizeFixture(directory, fixtureFiles(sourceRoot ?? root, testRoot ?? root));
       return directory;
     });
+    measure('simulator-lock', () => lockSimulator());
     const device = measure('simulator-selection', () => {
       command('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'NO']);
       const devices = command('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { encoding: 'utf8', stdio: 'pipe' });

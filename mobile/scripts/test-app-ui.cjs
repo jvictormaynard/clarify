@@ -6,6 +6,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const readline = require('node:readline');
+const { lockSimulator } = require('./simulator-lock.cjs');
 
 function appUIProfiles(env = process.env) {
   const compactOnly = env.CLARIFY_APP_UI_COMPACT_ONLY === 'true';
@@ -73,6 +74,7 @@ async function runXcode(args, method) {
 async function main() {
   if (process.platform !== 'darwin') throw new Error('App UI acceptance requires macOS and an iPhone simulator.');
   const profiles = appUIProfiles();
+  lockSimulator();
   const root = process.cwd();
   const output = path.join(root, 'test-results/app-ui');
   if (fs.existsSync(output) && fs.readdirSync(output).length) throw new Error('App UI output must be empty; preserve the previous run separately.');
