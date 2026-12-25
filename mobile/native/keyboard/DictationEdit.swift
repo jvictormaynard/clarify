@@ -10,10 +10,10 @@ struct DictationEdit {
     let after: String
     let hasText: Bool
     init?(_ proxy: UITextDocumentProxy) {
-      guard proxy.isSecureTextEntry != true, proxy.selectedText?.isEmpty != false else { return nil }
+      guard let document = proxy.openDocument, proxy.isSecureTextEntry != true, proxy.selectedText?.isEmpty != false else { return nil }
       let before = proxy.documentContextBeforeInput ?? "", after = proxy.documentContextAfterInput ?? ""
       guard !before.isEmpty || !after.isEmpty || !proxy.hasText else { return nil }
-      self.document = proxy.documentIdentifier
+      self.document = document
       self.before = before; self.after = after; self.hasText = proxy.hasText
     }
   }

@@ -1,17 +1,40 @@
 import UIKit
 import NaturalLanguage
 
+extension UITextDocumentProxy {
+  // UIKit reports no identifier while a field closes, although the protocol
+  // promises one. A direct read bridges that nil to a UUID and stops the process.
+  var openDocument: UUID? {
+    (self as? NSObject)?.value(forKey: #keyPath(UITextDocumentProxy.documentIdentifier)) as? UUID
+  }
+  // iOS reports nil at the start of a text, and also when it cannot read the text.
+  // Only an empty field or something after the cursor proves that it is the start.
+  var textBeforeCursor: String? {
+    if let before = documentContextBeforeInput { return before }
+    return !hasText || documentContextAfterInput != nil || selectedText != nil ? "" : nil
+  }
+}
+
 // Spelling data the assistant reads. The keyboard uses the system dictionaries.
 protocol SpellingDictionary {
   var languages: [String] { get }
+  // Loads the next dictionary. The result is false after the last one.
+  func prepare() -> Bool
   func isWord(_ word: String, language: String) -> Bool
   func guesses(forWordRange range: NSRange, in text: String, language: String) -> [String]
 }
+extension SpellingDictionary { func prepare() -> Bool { false } }
 
 // UITextChecker supplies the local dictionaries. This adapter never does I/O.
 final class SystemSpelling: SpellingDictionary {
-  private let checker = UITextChecker()
-  let languages: [String] = {
+  // The first wrong word loads a whole dictionary, which takes a few frames. The keyboard calls
+  // prepare() when it is on the screen, so neither its opening nor the first word waits.
+  private lazy var checker = UITextChecker()
+  private var prepared = 0
+  private static let wrong = "xkzpto"
+  // A dictionary that the phone does not have accepts every word.
+  private lazy var hasBritish = !accepts(Self.wrong, language: "en_GB")
+  private(set) lazy var languages: [String] = {
     let available = UITextChecker.availableLanguages
     return [available.first { $0 == "pt_BR" } ?? available.first { $0.hasPrefix("pt") },
       available.first { $0 == "en_US" } ?? available.first { $0.hasPrefix("en") },
@@ -19,7 +42,15 @@ final class SystemSpelling: SpellingDictionary {
         $0.hasPrefix(ClarifyLocale.language) && !$1.hasPrefix(ClarifyLocale.language)
       }
   }()
+  func prepare() -> Bool {
+    let all = languages + ["en_GB"]
+    if prepared < all.count { _ = accepts(Self.wrong, language: all[prepared]); prepared += 1 }
+    return prepared < all.count
+  }
   func isWord(_ word: String, language: String) -> Bool {
+    (language != "en_GB" || hasBritish) && accepts(word, language: language)
+  }
+  private func accepts(_ word: String, language: String) -> Bool {
     let range = NSRange(word.startIndex..<word.endIndex, in: word)
     return checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language).location == NSNotFound
   }
@@ -36,6 +67,10 @@ final class TypingAssistant {
     var undo = false
     var prediction = false
     var original = false
+    // Space inserts this word instead of the typed one.
+    var automatic = false
+    var shortcut = false
+    var joins: String?
   }
   var autocorrectionEnabled: Bool {
     didSet { if oldValue != autocorrectionEnabled { reset() } }
@@ -47,31 +82,76 @@ final class TypingAssistant {
   }
   // Nil uses the system dictionaries. The keyboard sets frequency lists once they load.
   var ranker: CorrectionRanker?
+  // Until then a word stays as typed. The system guesses are slow and often worse.
+  var awaitsLexicons = false
+  func prepare() -> Bool { spelling.prepare() }
   func useLexicons(_ lexicons: [FrequencyLexicon], settings: LexiconRankerSettings = .init()) {
-    guard let primary = lexicons.first else { ranker = nil; return }
-    // The primary list's system dictionary keeps an unlisted word that it accepts.
+    awaitsLexicons = false
+    guard !lexicons.isEmpty else { ranker = nil; return }
     let spelling = self.spelling
-    let validate = languages.first { $0.hasPrefix(primary.language.prefix(2)) }
-      .map { code in { (word: String) in spelling.isWord(word, language: code) } }
-    ranker = LexiconRanker(lexicons: lexicons, settings: settings, validate: validate)
+    var model = LexiconRanker(lexicons: lexicons, settings: settings) { word, language in
+      spelling.isWord(word, language: spelling.languages.first { $0.hasPrefix(language) } ?? language)
+    }
+    model.start(in: language)
+    ranker = model
+  }
+  // The language of the last text. The next text starts in it, because the first words of a text
+  // often do not show its language. Only the name of the language is kept.
+  var language: String?
+  var onLanguageChange: ((String) -> Void)?
+  private func rememberLanguage(of text: String) {
+    guard var model = ranker as? LexiconRanker, let found = model.language(of: String(text.suffix(200))), found != language else { return }
+    language = found; model.start(in: found); ranker = model
+    onLanguageChange?(found)
   }
   private let now: () -> TimeInterval
-  private var pendingSpace: (context: TypingContext, time: TimeInterval)?
-  private struct CursorSnapshot {
-    var context: TypingContext
-    var offset = 0
-    var lastMovement = 0
-  }
-  private var cursorSnapshots: [CursorSnapshot] = []
+  // The last space, if this keyboard inserted it. Only the space after a word that the
+  // user chose in the row is automatic.
+  private var pendingSpace: (context: TypingContext, time: TimeInterval, automatic: Bool)?
   private var inputGeneration: UInt = 0
   private let spelling: SpellingDictionary
   private var correction = TypingCorrection()
-  private var protectedWords = Set<String>()
+  // Names in the contacts, by their small letters, and the text shortcuts of the user.
+  private var names: [String: String] = [:]
+  private var sortedNames: [String] = []
+  private var ordinaryNames: [String: Bool] = [:]
+  private var shortcuts: [String: String] = [:]
   private var vocabularyWords = Set<String>()
   private var languages: [String] { spelling.languages }
 
-  func protect(_ lexicon: UILexicon) {
-    protectedWords = Set(lexicon.entries.flatMap { [$0.documentText.lowercased(), $0.userInput.lowercased()] })
+  // iOS gives these entries to every keyboard. They stay in memory only.
+  func useSystemEntries(_ entries: [(input: String, text: String)]) {
+    names = [:]; ordinaryNames = [:]; shortcuts = [:]
+    for (input, text) in entries {
+      let key = input.lowercased()
+      if key != text.lowercased() { shortcuts[key] = text }
+      else if key.count > 1, key.allSatisfy(\.isLetter) { names[key] = text }
+    }
+    sortedNames = names.keys.sorted()
+  }
+  private func isListed(_ word: String, above prior: Float = -1) -> Bool {
+    (ranker as? LexiconRanker)?.lexicons.contains { ($0.priors[word] ?? -1) > prior } == true
+  }
+  // Contacts also hold job titles and streets. An ordinary word keeps its small letters.
+  private func contactName(_ typed: String) -> String? {
+    guard let name = names[typed], typed.count > 3 || !isListed(typed), !isListed(typed, above: 4) else { return nil }
+    let ordinary = ordinaryNames[typed] ?? hasPlural(typed)
+    ordinaryNames[typed] = ordinary
+    return ordinary ? nil : name
+  }
+  // iOS adds the contacts to its dictionaries, so these accept "zakroff". But they
+  // accept another form of the word, such as "bells", only for an ordinary word.
+  private func hasPlural(_ word: String) -> Bool {
+    let endings = [("", "s"), ("", "es"), ("s", ""), ("ão", "ões"), ("ões", "ão"), ("m", "ns"), ("ns", "m"),
+                   ("l", "is"), ("is", "l"), ("y", "ies"), ("ies", "y")]
+    return endings.contains { end, other in
+      word.hasSuffix(end) && languages.contains { spelling.isWord(word.dropLast(end.count) + other, language: $0) }
+    }
+  }
+  private func shortcut(in context: TypingContext) -> (token: String, text: String)? {
+    guard !shortcuts.isEmpty, let token = TypingCorrection.token(in: context),
+          let text = shortcuts[token.lowercased()], text != token else { return nil }
+    return (token, token.first?.isUppercase == true ? text.prefix(1).uppercased() + text.dropFirst() : text)
   }
   func protectVocabulary(_ words: [String]) {
     vocabularyWords = Set(words.flatMap { $0.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init) })
@@ -113,7 +193,7 @@ final class TypingAssistant {
   // a phrase from the host, a paste, a selection or a field with a content type.
   private func learn(_ text: String, before: TypingContext?, proxy: UITextDocumentProxy) {
     guard let saveLearning, let before, !before.hasSelection, before.after.isEmpty,
-          enabled(proxy), proxy.textContentType == nil, let model = ranker as? LexiconRanker,
+          enabled(proxy), let model = ranker as? LexiconRanker,
           text.count == 1, let character = text.first else { learningRun = nil; return }
     var run = learningRun
     if let current = run {
@@ -130,11 +210,15 @@ final class TypingAssistant {
     }
     let word = fragment.lowercased()
     guard text == " ", fragment.count > 1, fragment.dropFirst().allSatisfy(\.isLowercase),
-          !protectedWords.contains(word), !vocabularyWords.contains(word),
+          names[word] == nil, shortcuts[word] == nil, !vocabularyWords.contains(word),
           model.lexicons.contains(where: { $0.priors[word] != nil }),
           let after = context(proxy), after.document == before.document,
-          after.before.hasSuffix(fragment + " ") else { return }
-    for key in [word, previous.map { $0.lowercased() + " " + word }].compactMap({ $0 }) {
+          // Space can write "Maria" for "maria".
+          case let written = after.before.suffix(fragment.count + 1), written.lowercased() == word + " ",
+          after.before.dropLast(written.count).last?.isWhitespace ?? true else { return }
+    // Space can also add an accent to the word before this one.
+    let pair = previous.map { _ in after.before.split(separator: " ").suffix(2).joined(separator: " ").lowercased() }
+    for key in [word, pair].compactMap({ $0 }) {
       if learned[key] == nil, learned.count >= 384, let least = learned.min(by: { $0.value < $1.value }) {
         learned.removeValue(forKey: least.key)
         updateFavorite(least.key)
@@ -143,76 +227,40 @@ final class TypingAssistant {
       updateFavorite(key)
     }
     saveLearning(learned)
-    learningRun = (before.document, fragment, "")
+    learningRun = (before.document, String(written.dropLast()), "")
   }
-  private func invalidateSpace() { inputGeneration &+= 1; pendingSpace = nil; cursorSnapshots = [] }
+  private func invalidateSpace() { inputGeneration &+= 1; pendingSpace = nil }
+
+  // A drag on Space only moves the cursor. It cannot damage text, so it needs no
+  // proof that the text around the cursor is the expected one.
+  private var cursor: (document: UUID, edge: TimeInterval?)?
   func prepareCursor(in proxy: UITextDocumentProxy) {
-    endCursor()
-    let generation = inputGeneration
-    let captured = proxy.isSecureTextEntry != true ? context(proxy) : nil
-    if generation == inputGeneration, let captured, !captured.hasSelection {
-      cursorSnapshots = [CursorSnapshot(context: captured)]
+    sendLineBreak()
+    cursor = proxy.isSecureTextEntry == true ? nil : proxy.openDocument.map { ($0, nil) }
+    // The system drops a selection and continues from its start. The proxy counts from its end.
+    if cursor != nil, let selected = proxy.selectedText, !selected.isEmpty {
+      reset(); proxy.adjustTextPosition(byCharacterOffset: -selected.utf16.count)
     }
   }
-  func endCursor() { inputGeneration &+= 1; cursorSnapshots = [] }
-  private func cursorMatches(_ actual: TypingContext, _ snapshot: CursorSnapshot) -> Bool {
-    let expected = snapshot.context
-    guard actual.document == expected.document, !actual.hasSelection else { return false }
-    // Preparation is exact. Only an owned move permits a bounded window refresh.
-    let before = actual.before == expected.before || (!actual.before.isEmpty && !expected.before.isEmpty &&
-      ((snapshot.offset < 0 && actual.before.hasSuffix(expected.before)) ||
-       (snapshot.offset > 0 && expected.before.hasSuffix(actual.before))))
-    let after = actual.after == expected.after || (!actual.after.isEmpty && !expected.after.isEmpty &&
-      ((snapshot.offset > 0 && actual.after.hasPrefix(expected.after)) ||
-       (snapshot.offset < 0 && expected.after.hasPrefix(actual.after))))
-    // UIKit can replace its optimistic following context between drag events.
-    // Require the exact preceding anchor, including the character we moved over.
-    // A newly exposed tail can be indistinguishable from an external tail edit.
-    let refreshedAfter = !actual.before.isEmpty && actual.before == expected.before &&
-      actual.after.utf16.count <= 64 &&
-      ((snapshot.lastMovement > 0 && actual.after.hasPrefix(expected.after)) ||
-       (snapshot.lastMovement < 0 && !actual.after.isEmpty && expected.after.hasPrefix(actual.after)))
-    return before && (after || refreshedAfter)
-  }
+  func endCursor() { cursor = nil }
   func moveCursor(_ offset: Int, in proxy: UITextDocumentProxy) -> Bool {
-    let preparedGeneration = inputGeneration
-    guard offset != 0, (-32...32).contains(offset), proxy.isSecureTextEntry != true,
-          var target = cursorSnapshots.last, let observed = context(proxy),
-          let confirmed = cursorSnapshots.firstIndex(where: { cursorMatches(observed, $0) }),
-          inputGeneration == preparedGeneration else {
-      endCursor(); return false
-    }
-    var snapshots = Array(cursorSnapshots[confirmed...])
-    if snapshots.count == 1 {
-      target = CursorSnapshot(context: observed, lastMovement: target.lastMovement); snapshots = [target]
-    }
-    let moved = offset < 0 ? String(target.context.before.suffix(-offset)) : String(target.context.after.prefix(offset))
-    if moved.isEmpty { return true }
-    let adjustment = (offset < 0 ? -1 : 1) * moved.utf16.count
-    target.offset += adjustment
-    target.lastMovement = adjustment
-    if offset < 0 {
-      target.context.before = String(target.context.before.dropLast(moved.count)); target.context.after = moved + target.context.after
-    } else {
-      target.context.before += moved; target.context.after = String(target.context.after.dropFirst(moved.count))
-    }
-    // A repeated position does not confirm a round trip while context is delayed.
-    // Keep the earliest matching position and every unconfirmed movement after it.
-    // Retain only this bounded session's positions and anchored window refreshes.
-    guard snapshots.count < 64 else { endCursor(); return false }
-    snapshots.append(target)
-    invalidateSpace(); correction.reset(); learningRun = nil
-    let generation = inputGeneration
-    // The proxy offset uses UTF-16 units; the drag steps over whole characters.
-    proxy.adjustTextPosition(byCharacterOffset: adjustment)
-    guard let current = context(proxy), proxy.isSecureTextEntry != true,
-          let confirmed = snapshots.firstIndex(where: { cursorMatches(current, $0) }),
-          inputGeneration == generation else { return false }
-    cursorSnapshots = Array(snapshots[confirmed...])
-    if cursorSnapshots.count == 1 {
-      cursorSnapshots = [CursorSnapshot(context: current, lastMovement: target.lastMovement)]
-    }
-    return true
+    guard cursor != nil, cursor?.document == proxy.openDocument, proxy.isSecureTextEntry != true else { cursor = nil; return false }
+    reset()
+    let steps = abs(offset)
+    let next = offset < 0 ? Array((proxy.documentContextBeforeInput ?? "").suffix(steps).reversed())
+      : Array((proxy.documentContextAfterInput ?? "").prefix(steps))
+    let line = next.prefix { !$0.isNewline }
+    // The proxy counts UTF-16 units, but the finger moves over whole characters.
+    var units = line.reduce(0) { $0 + $1.utf16.count }
+    if line.count == steps { cursor?.edge = nil }
+    // Like the system cursor, this one stops at the edge of a line. The proxy has
+    // no way to move up or down, so a drag that continues goes on to the next line.
+    else if let edge = cursor?.edge, now() - edge >= 0.25 {
+      cursor?.edge = nil
+      units += next.dropFirst(line.count).first?.utf16.count ?? 1
+    } else if cursor?.edge == nil { cursor?.edge = now() }
+    if units > 0 { proxy.adjustTextPosition(byCharacterOffset: offset < 0 ? -units : units) }
+    return cursor != nil
   }
   private func matches(_ actual: TypingContext?, _ expected: TypingContext) -> Bool {
     guard let actual, actual.document == expected.document, actual.after == expected.after,
@@ -221,24 +269,93 @@ final class TypingAssistant {
     return actual.before.hasSuffix(expected.before) || expected.before.hasSuffix(actual.before)
   }
   private func context(_ proxy: UITextDocumentProxy) -> TypingContext? {
-    guard let before = proxy.documentContextBeforeInput else { return nil }
-    return TypingContext(document: proxy.documentIdentifier, before: before,
+    guard let document = proxy.openDocument, let before = proxy.textBeforeCursor else { return nil }
+    return TypingContext(document: document, before: before,
       after: proxy.documentContextAfterInput ?? "", hasSelection: proxy.selectedText?.isEmpty == false)
   }
   private func enabled(_ proxy: UITextDocumentProxy) -> Bool {
+    // Like the system keyboard, change nothing in a field for a name, an address or an email.
+    // UIKit exposes an optional getter of an optional value, and either can be nil.
     guard autocorrectionEnabled, proxy.autocorrectionType != .no, proxy.spellCheckingType != .no,
-          proxy.isSecureTextEntry != true else { return false }
+          proxy.isSecureTextEntry != true, (proxy.textContentType ?? nil)?.rawValue.isEmpty ?? true else { return false }
     return [.default, .alphabet, .twitter].contains(proxy.keyboardType ?? .default)
   }
-  private func choice(_ word: String, context: TypingContext) -> CorrectionChoice {
-    guard !protectedWords.contains(word.lowercased()), !vocabularyWords.contains(word.lowercased()) else {
-      return CorrectionChoice(candidates: [], automatic: false)
+  // A finger can land between two keys. This helps the grid to choose one, and it
+  // never changes a letter that is already in the text. So it does not depend on
+  // the autocorrection setting. The middle of a word gives no useful answer.
+  func nextLetters(_ proxy: UITextDocumentProxy) -> [Character: Float] {
+    guard let model = ranker as? LexiconRanker, proxy.isSecureTextEntry != true,
+          [.default, .alphabet, .twitter].contains(proxy.keyboardType ?? .default),
+          let before = proxy.textBeforeCursor?.suffix(200), proxy.documentContextAfterInput?.first?.isLetter != true else { return [:] }
+    let start = before.reversed().prefix(while: \.isLetter).count
+    return model.nextLetters(after: String(before.suffix(start)), before: String(before.dropLast(start)))
+  }
+  // The characters since the last space, and for each tap the other letters that it can mean.
+  private struct Taps {
+    typealias Word = (typed: String, written: String, doubts: [TapDoubts], space: TapDoubts)
+    private var text = ""
+    private var doubts: [TapDoubts] = []
+    // The word before the last space, as typed and as written, and what this space can mean.
+    private var earlier: Word?
+    mutating func add(_ character: String, _ others: TapDoubts, after before: String) {
+      let start = String(before.reversed().prefix { !$0.isWhitespace }.reversed())
+      if start != text { text = start; doubts = start.map { _ in [:] }; earlier = nil }
+      text += character; doubts.append(others)
     }
-    if var ranked = ranker?.choose(word, before: String(context.before.dropLast(word.count).suffix(200))) {
+    // `after` is the text with the corrections of the space.
+    mutating func space(_ others: TapDoubts, before: String, after: String) {
+      defer { text = ""; doubts = [] }
+      earlier = nil
+      guard !text.isEmpty, before.hasSuffix(text), after.last == " " else { return }
+      // The space can also change marks in the text before this word, but not its letters.
+      let letters = { (text: Substring) in FrequencyLexicon.plain(String(text.suffix(40))).lowercased().filter(\.isLetter).suffix(16) }
+      let start = letters(before.dropLast(text.count)), words = after.suffix(80).split(whereSeparator: \.isWhitespace)
+      // It can write two words for this one.
+      for count in 1...2 where words.count >= count && earlier == nil {
+        let written = words.suffix(count).joined(separator: " ")
+        if letters(after.dropLast(written.count + 1)) == start { earlier = (text, written, doubts, others) }
+      }
+    }
+    func wordBeforeSpace(_ word: String, in before: String) -> Word? {
+      earlier.flatMap { text == word && before.hasSuffix($0.written + " " + word) ? $0 : nil }
+    }
+    mutating func delete(from before: String) {
+      if !text.isEmpty, before.hasSuffix(text) { text.removeLast(); doubts.removeLast() }
+    }
+    func earlierDoubts(of word: String) -> [TapDoubts] { earlier.flatMap { $0.typed == word ? $0.doubts : nil } ?? [] }
+    func doubts(of word: String) -> [TapDoubts] { text.hasSuffix(word) ? Array(doubts.suffix(word.count)) : [] }
+  }
+  private var taps = Taps()
+  private func choice(_ word: String, context: TypingContext, following: String? = nil) -> CorrectionChoice {
+    let typed = word.lowercased(), before = String(context.before.dropLast(word.count).suffix(200))
+    let none = CorrectionChoice(candidates: [], automatic: false)
+    guard !awaitsLexicons, !vocabularyWords.contains(typed) else { return none }
+    if let saved = names[typed] {
+      // The list has no better word for a name that it does not know.
+      if !isListed(typed) { return contactName(typed).map { CorrectionChoice(candidates: $0 == word ? [] : [$0], automatic: true) } ?? none }
+      if saved == word, !LexiconRanker.startsSentence(after: before) { return none }
+    }
+    if var ranked = ranker?.choose(word, before: before, following: following, doubts: taps.doubts(of: word)) {
+      if !ranked.automatic, let name = contactName(typed), name != word {
+        ranked = CorrectionChoice(candidates: [name] + ranked.candidates, automatic: true)
+      }
       ranked.candidates = Array(ranked.candidates.filter { $0 != word }.prefix(2))
       return ranked
     }
-    return CorrectionChoice(candidates: guesses(word, context: context), automatic: true)
+    // The system dictionaries have no useful answer for one letter.
+    return CorrectionChoice(candidates: word.count > 1 ? guesses(word, context: context) : [], automatic: true)
+  }
+  // The space before this word was a mistake: "me sagem" is "mensagem".
+  private func joined(_ word: String, context: TypingContext) -> CorrectionChoice? {
+    guard let model = ranker as? LexiconRanker, !correction.isRefused(word),
+          let earlier = taps.wordBeforeSpace(word, in: context.before),
+          ![word, earlier.typed].contains(where: { vocabularyWords.contains($0.lowercased()) || names[$0.lowercased()] != nil }) else {
+      return nil
+    }
+    let before = context.before.dropLast(earlier.written.count + 1 + word.count).suffix(200)
+    var choice = model.joined(earlier.typed, word, doubts: (earlier.doubts, earlier.space, taps.doubts(of: word)), before: String(before))
+    choice?.joins = earlier.written
+    return choice
   }
   private func guesses(_ word: String, context: TypingContext) -> [String] {
     guard !languages.isEmpty else { return [] }
@@ -260,11 +377,7 @@ final class TypingAssistant {
   }
   func suggestions(_ proxy: UITextDocumentProxy) -> [Suggestion] {
     guard enabled(proxy), let context = context(proxy) else { return [] }
-    // UIKit exposes an optional getter returning an optional value. Both
-    // a missing getter and a getter returning nil describe ordinary text.
-    let contentType = proxy.textContentType ?? nil
-    let plainText = contentType?.rawValue.isEmpty ?? true
-    let model = plainText ? ranker as? LexiconRanker : nil
+    let model = ranker as? LexiconRanker
     var items: [Suggestion] = []
     if let original = correction.original(in: context) {
       items.append(Suggestion(title: original, value: original, context: context, undo: true))
@@ -278,44 +391,123 @@ final class TypingAssistant {
       }
       return items
     }
-    guard let word = TypingCorrection.word(in: context, allowSingleLetter: true) else { return [] }
+    if let (token, text) = shortcut(in: context) {
+      var trial = correction
+      let automatic = trial.expansion(in: context, text: text, separator: " ", automatic: true) != nil
+      let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+      return [Suggestion(title: "“\(token)”", value: token, context: context, original: true),
+              Suggestion(title: line.count > 24 ? line.prefix(23) + "…" : line, value: text, context: context,
+                         automatic: automatic, shortcut: true)]
+    }
+    guard let word = TypingCorrection.word(in: context) ?? TypingCorrection.compound(in: context) else { return [] }
     let typed = word.lowercased()
     var original = Suggestion(title: "“\(word)”", value: word, context: context, original: true)
-    let fallback = plainText ? [original] : []
     let single = word.count == 1
-    guard !protectedWords.contains(typed), !vocabularyWords.contains(typed) else { return fallback }
-    let plan = single ? CorrectionChoice(candidates: [], automatic: false) : choice(word, context: context)
+    guard !vocabularyWords.contains(typed) else { return [original] }
+    let plan = joined(word, context: context) ?? choice(word, context: context)
+    // Only a copy asks, because the real answer replaces the word that undo restores.
+    var trial = correction
+    let automatic = automaticEdit(plan, for: word, separator: " ", in: context, with: &trial) == nil ? nil : plan.candidates.first
     var values = plan.candidates
     if let model {
       let prefix = String(context.before.dropLast(word.count).suffix(200))
       let preferred = personal(after: prefix) + (favorites[""] ?? [])
-      let completions = model.completions(word, before: prefix, learned: preferred)
-      // A prefix can have a high-scoring correction in another language.
-      // Keep that option visible without displacing a literal completion.
+      var completions = model.completions(word, before: prefix, learned: preferred)
+      if typed.count > 2, completions.count < 2,
+         let name = sortedNames.lazy.filter({ $0.hasPrefix(typed) && $0 != typed }).compactMap(contactName).first {
+        completions.append(name)
+      }
       if !completions.isEmpty {
-        let correction = plan.automatic ? Array(values.prefix(1)) : []
-        let literal = completions[0].hasPrefix(word)
-        let accent = correction.first.map { FrequencyLexicon.plain($0) == word } ?? false
-        let first = literal && !accent ? [completions[0]] : []
+        // The word that Space inserts takes the middle slot, like on the system
+        // keyboard. "Já", "I" and "don't" only add marks to the typed letters. No
+        // key gives them, so they also come before a longer word.
+        let marks = values.filter { FrequencyLexicon.plain($0).lowercased().filter(\.isLetter) == typed }
         values = []
-        for value in first + correction + completions + plan.candidates where !values.contains(value) {
+        for value in (automatic.map { [$0] } ?? marks) + completions + plan.candidates where !values.contains(value) {
           values.append(value)
           if values.count == 2 { break }
         }
       }
     }
-    guard !values.isEmpty else { return fallback }
-    var options = values.map { Suggestion(title: $0, value: $0, context: context) }
-    let recognized = model?.lexicons.contains { $0.priors[typed] != nil } == true
-    let centerOriginal = single || (recognized && !plan.automatic)
+    guard !values.isEmpty else { return [original] }
+    var options = values.map {
+      Suggestion(title: $0, value: $0, context: context, automatic: $0 == automatic, joins: $0 == automatic ? plan.joins : nil)
+    }
+    let recognized = isListed(typed)
+    let centerOriginal = !plan.automatic && (single || recognized)
     if centerOriginal { original.title = word }
     options.insert(original, at: centerOriginal ? 1 : 0)
     return options
   }
-  func insert(_ text: String, into proxy: UITextDocumentProxy) {
+  private func automaticEdit(_ plan: CorrectionChoice, for word: String, separator: String, in context: TypingContext,
+                             with correction: inout TypingCorrection,
+                             earlier: (written: String, word: String)? = nil) -> TypingEdit? {
+    correction.replacement(in: context, candidate: plan.automatic ? plan.candidates.first ?? word : word,
+                           separator: separator, automatic: true, contextualAccent: plan.contextualAccent,
+                           fromTaps: plan.fromTaps, joins: plan.joins, earlier: earlier)
+  }
+  // This word can change the marks of the word before it: "a casa é bonita", "ainda esta semana", "its own". The
+  // second word of a text also shows the language of the first one: "um carro", "I'm going".
+  private func earlierWord(following next: String, in context: TypingContext) -> (written: String, word: String)? {
+    guard let (typed, written, before) = correction.waitingWord(in: context),
+          let choice = ranker?.choose(typed, before: String(before.suffix(200)), following: next, doubts: taps.earlierDoubts(of: typed)),
+          !choice.waits else { return nil }
+    let word = choice.automatic ? choice.candidates.first ?? typed : typed
+    guard word != written, word == typed || TypingCorrection.canAutomaticallyReplace(
+      typed, with: word, contextualAccent: choice.contextualAccent, fromTaps: choice.fromTaps) else { return nil }
+    return (written, word)
+  }
+  private func automaticEdit(separator: String, in proxy: UITextDocumentProxy) -> TypingEdit? {
+    guard proxy.isSecureTextEntry != true, let context = context(proxy) else { return nil }
+    // The system keyboard also expands a shortcut in an email or web address, and
+    // in a field without corrections.
+    if [.default, .alphabet, .twitter, .emailAddress, .URL, .webSearch].contains(proxy.keyboardType ?? .default),
+       let (_, text) = shortcut(in: context) {
+      return correction.expansion(in: context, text: text, separator: separator, automatic: true)
+    }
+    guard enabled(proxy), let token = TypingCorrection.token(in: context) else { return nil }
+    let word = TypingCorrection.word(in: context) ?? TypingCorrection.compound(in: context)
+    if let word, let plan = joined(word, context: context) {
+      correction.wait(in: nil)
+      return automaticEdit(plan, for: word, separator: separator, in: context, with: &correction)
+    }
+    let choose = { [self] (context: TypingContext) in
+      word.map { choice($0, context: context, following: separator == " " ? nil : separator) }
+        ?? CorrectionChoice(candidates: [], automatic: false)
+    }
+    var plan = choose(context)
+    let earlier = earlierWord(following: plan.automatic ? plan.candidates.first ?? token : token, in: context)
+    if let earlier {
+      var corrected = context
+      corrected.before = context.before.dropLast(earlier.written.count + 1 + token.count) + earlier.word + " " + token
+      plan = choose(corrected)
+    }
+    let edit = automaticEdit(plan, for: token, separator: separator, in: context, with: &correction, earlier: earlier)
+    var after = context
+    after.before = String(context.before.dropLast(edit?.deleteCount ?? 0)) + (edit?.text ?? separator)
+    correction.wait(in: plan.waits && separator == " " ? after : nil)
+    return edit
+  }
+  // iOS joins changes that come together, and a one-line field takes a line break as Return only when it comes
+  // alone. A web form even takes Return before the corrected word, and sends an incomplete text. So Return
+  // follows a correction 30 ms later.
+  private var lineBreak: (() -> Void)?
+  private func sendLineBreak() { let send = lineBreak; lineBreak = nil; send?() }
+  // `done` runs when the whole text is in the field.
+  func insert(_ text: String, doubts: TapDoubts = [:], into proxy: UITextDocumentProxy, done: @escaping () -> Void = {}) {
+    sendLineBreak()
+    type(text, doubts: doubts, into: proxy)
+    guard let send = lineBreak else { return done() }
+    lineBreak = { send(); done() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { self.sendLineBreak() }
+  }
+  private func type(_ text: String, doubts: TapDoubts, into proxy: UITextDocumentProxy) {
     let previousSpace = pendingSpace; invalidateSpace()
     let generation = inputGeneration, time = now(), before = context(proxy)
     defer {
+      // A mark first corrects the word before it, which needs the taps of that word.
+      if let before, text.count == 1, text.first?.isWhitespace == false { taps.add(text, doubts, after: before.before) }
+      else if let before, text == " ", let after = context(proxy) { taps.space(doubts, before: before.before, after: after.before) }
       if saveLearning != nil {
         if generation == inputGeneration { learn(text, before: before, proxy: proxy) }
         else { learningRun = nil }
@@ -324,69 +516,88 @@ final class TypingAssistant {
     let permitsShortcut = proxy.isSecureTextEntry != true &&
       [.default, .alphabet, .twitter].contains(proxy.keyboardType ?? .default)
     // Only consume a space we inserted in this exact field and cursor position.
-    if permitsShortcut, let before, !before.hasSelection, let previousSpace, previousSpace.context == before,
-       (text == " " && (0...0.3).contains(time - previousSpace.time)) ||
-       (enabled(proxy) && [".", ",", "!", "?", ":", ";"].contains(text)) {
-      if text == " " { correction.reset() }
-      else { correction.replaceSpace(in: before, with: text) }
-      var expected = before; expected.before.removeLast()
-      proxy.deleteBackward()
-      guard inputGeneration == generation, matches(context(proxy), expected) else { return }
-      proxy.insertText(text == " " ? ". " : text); return
+    if permitsShortcut, let before, !before.hasSelection, let previousSpace, previousSpace.context == before {
+      // A typed space takes the place of the automatic one, and these marks remove
+      // it. A space that the user typed before a mark stays.
+      if previousSpace.automatic, text == " " { pendingSpace = (before, time, false); return }
+      if previousSpace.automatic ? [".", ",", "!", "?", ":", ";", ")", "-", "/"].contains(text)
+        : text == " " && (0...1.2).contains(time - previousSpace.time) {
+        if text != " " { correction.replaceSpace(in: before, with: text) }
+        var expected = before; expected.before.removeLast()
+        proxy.deleteBackward()
+        guard inputGeneration == generation, matches(context(proxy), expected) else { return }
+        proxy.insertText(text == " " ? ". " : text); return
+      }
     }
     var expected = before
     expected?.before += text
-    if enabled(proxy), [" ", "\n", ".", ",", "!", "?", ";", ":"].contains(text),
-       let context = context(proxy), let word = TypingCorrection.word(in: context),
-       case let planned = choice(word, context: context), planned.automatic, let guess = planned.candidates.first,
-       let edit = correction.replacement(in: context, candidate: guess, separator: text,
-                                         automatic: true, contextualAccent: planned.contextualAccent,
-                                         missedTap: planned.missedTap) {
+    if [" ", "\n", ".", ",", "!", "?", ";", ":", ")", "\""].contains(text), var edit = automaticEdit(separator: text, in: proxy),
+       let context = context(proxy) {
       expected?.before = String(context.before.dropLast(edit.deleteCount)) + edit.text
-      apply(edit, to: proxy)
+      if text == "\n" {
+        let document = proxy.openDocument
+        lineBreak = { if proxy.openDocument == document { proxy.insertText(text) } }
+        edit.text.removeLast()
+      }
+      apply(edit, after: context.before, to: proxy)
     } else { proxy.insertText(text) }
     if text == " ", permitsShortcut, generation == inputGeneration,
        let before, !before.hasSelection, let expected, let after = context(proxy),
        matches(after, expected), after.before.last == " ",
        let character = after.before.dropLast().last, character.isLetter || character.isNumber {
-      pendingSpace = (after, time)
+      pendingSpace = (after, time, false)
+      rememberLanguage(of: after.before)
     }
   }
   func delete(in proxy: UITextDocumentProxy) {
-    invalidateSpace()
+    sendLineBreak(); invalidateSpace()
     learningRun = nil
+    if let context = context(proxy) { correction.delete(in: context); taps.delete(from: context.before) }
     // Backspace removes one character. Only the explicit undo action restores spelling.
     proxy.deleteBackward()
   }
+  // A long press on Delete continues with whole words.
+  func deleteWord(in proxy: UITextDocumentProxy) {
+    sendLineBreak()
+    let before = proxy.selectedText?.isEmpty == false ? "" : proxy.documentContextBeforeInput ?? ""
+    let gap = before.reversed().prefix { !$0.isLetter && !$0.isNumber }.count
+    let word = before.dropLast(gap).reversed().prefix { $0.isLetter || $0.isNumber }.count
+    for _ in 0..<max(1, gap + word) { delete(in: proxy) }
+  }
   func choose(_ suggestion: Suggestion, in proxy: UITextDocumentProxy) {
-    invalidateSpace()
+    sendLineBreak(); invalidateSpace()
     guard enabled(proxy), context(proxy) == suggestion.context else { return }
     let generation = inputGeneration
-    let edit: TypingEdit?
+    let edit: TypingEdit?, earlier = earlierWord(following: suggestion.value, in: suggestion.context)
     learningRun = nil
     if suggestion.prediction {
       guard suggestion.context.before.last == " ", !suggestion.context.hasSelection else { return }
-      correction.reset()
-      edit = TypingEdit(deleteCount: 0, text: suggestion.value + " ")
+      let start = earlier.map { $0.word + " " } ?? TypingCorrection.nameStart(suggestion.context.before[...], end: suggestion.value)
+      edit = TypingEdit(deleteCount: earlier.map { $0.written.count + 1 } ?? start.count, text: start + suggestion.value + " ")
     } else if suggestion.undo {
       edit = correction.revert(in: suggestion.context, keepSeparator: true)
     } else if suggestion.original {
       edit = correction.keepOriginal(in: suggestion.context)
+    } else if suggestion.shortcut {
+      edit = correction.expansion(in: suggestion.context, text: suggestion.value, separator: " ", automatic: false)
     } else {
-      edit = correction.replacement(in: suggestion.context, candidate: suggestion.value, separator: " ", automatic: false)
+      edit = correction.replacement(in: suggestion.context, candidate: suggestion.value, separator: " ", automatic: false,
+                                    joins: suggestion.joins, earlier: earlier)
     }
     guard let edit else { return }
-    apply(edit, to: proxy)
+    apply(edit, after: suggestion.context.before, to: proxy)
     var expected = suggestion.context
     expected.before = String(expected.before.dropLast(edit.deleteCount)) + edit.text
     if edit.text.last == " ", generation == inputGeneration,
        let after = context(proxy), matches(after, expected) {
-      pendingSpace = (after, now())
+      pendingSpace = (after, now(), true)
     }
   }
-  private func apply(_ edit: TypingEdit, to proxy: UITextDocumentProxy) {
-    for _ in 0..<edit.deleteCount { proxy.deleteBackward() }
-    proxy.insertText(edit.text)
+  // A web page shows every change, so the letters that stay are not written again.
+  private func apply(_ edit: TypingEdit, after before: String, to proxy: UITextDocumentProxy) {
+    let same = zip(before.suffix(edit.deleteCount), edit.text).prefix { $0 == $1 }.count
+    for _ in same..<edit.deleteCount { proxy.deleteBackward() }
+    if edit.text.count > same { proxy.insertText(String(edit.text.dropFirst(same))) }
   }
 }
 

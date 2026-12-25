@@ -58,7 +58,8 @@ sources = %w[native/keyboard/TypingAssistant.swift modules/clarify-core/ios/Typi
   modules/clarify-core/ios/Localization.swift modules/clarify-core/ios/LexiconRanker.swift
   benchmarks/autocorrect/BenchmarkField.swift benchmarks/autocorrect/iphone/Host.swift]
 sources.each { |path| app.source_build_phase.add_file_reference(copy(project, dir, File.join(root, path))) }
-%w[pt_br_50k.txt en_50k.txt PortugueseContext.tsv NextWords-pt.tsv NextWords-en.tsv NOTICE.md LICENSE].each do |name|
+%w[pt_br_50k.txt en_50k.txt PortugueseContext.tsv AccentWeights-pt.tsv AccentWeights-en.tsv NextWords-pt.tsv NextWords-en.tsv
+   NOTICE.md LICENSE].each do |name|
   app.resources_build_phase.add_file_reference(copy(project, dir, File.join(root, 'third-party/FrequencyWords', name)))
 end
 tests.source_build_phase.add_file_reference(copy(project, dir, File.join(__dir__, 'ComparisonTests.swift')))

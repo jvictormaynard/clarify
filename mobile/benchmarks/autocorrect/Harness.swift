@@ -79,14 +79,15 @@ if options["ranker"]?.first == "lexicon" {
   let start = DispatchTime.now().uptimeNanoseconds
   do {
     let context = try options["context"]?.first.map { try String(contentsOfFile: $0, encoding: .utf8) }
+    let table = { (name: String) in
+      try options["predictions"]?.first.map { try String(contentsOf: URL(fileURLWithPath: $0).appendingPathComponent(name), encoding: .utf8) }
+    }
     lexicons = try (options["list"] ?? []).map { entry -> FrequencyLexicon in
       let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
       guard parts.count == 2 else { fail("Invalid --list \(entry)") }
+      let code = parts[0] == "pt_BR" ? "pt" : "en"
       return FrequencyLexicon(language: parts[0], text: try String(contentsOfFile: parts[1], encoding: .utf8), context: context,
-        predictions: try options["predictions"]?.first.map { directory in
-          try String(contentsOf: URL(fileURLWithPath: directory)
-            .appendingPathComponent(parts[0] == "pt_BR" ? "NextWords-pt.tsv" : "NextWords-en.tsv"), encoding: .utf8)
-        })
+        predictions: try table("NextWords-\(code).tsv"), accents: try table("AccentWeights-\(code).tsv") ?? "")
     }
     guard !lexicons.isEmpty else { fail("The lexicon ranker needs at least one --list.") }
     for pair in (options["settings"]?.first ?? "").split(separator: ",") {
@@ -95,11 +96,16 @@ if options["ranker"]?.first == "lexicon" {
       switch parts[0] {
       case "accentDrop": settings.accentDrop = value
       case "margin": settings.margin = value
+      case "accentMargin": settings.accentMargin = value
       case "shortMargin": settings.shortMargin = value
       case "unknownFloor": settings.unknownFloor = value
       case "validFloor": settings.validFloor = value
       case "secondaryLanguage": settings.secondaryLanguage = value
       case "offerRange": settings.offerRange = value
+      case "longer": settings.longer = value
+      case "errorRatio": settings.errorRatio = value
+      case "missedSpace": settings.missedSpace = value
+      case "spaceNeighbour": settings.spaceNeighbour = value
       default: fail("Unknown setting \(parts[0])")
       }
     }
@@ -151,6 +157,8 @@ if positional[0] == "items" {
   var insert: [String: [Double]] = [:], suggest: [String: [Double]] = [:], keystroke: [Double] = []
   var first: [Double] = []
   let assistant = makeAssistant()
+  // The keyboard does this when it is on the screen, before the first key.
+  while assistant.prepare() {}
   for message in input.split(separator: "\n") where !message.isEmpty {
     let field = BenchmarkField()
     assistant.reset()

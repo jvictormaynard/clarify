@@ -77,11 +77,12 @@ struct Probe: UIViewRepresentable {
           guard let url = Bundle.main.url(forResource: name, withExtension: "txt") else {
             throw CocoaError(.fileNoSuchFile)
           }
-          let context = key == "pt_BR" ? try String(contentsOf: Bundle.main.bundleURL
-            .appendingPathComponent("PortugueseContext.tsv"), encoding: .utf8) : nil
-          return FrequencyLexicon(language: key, text: try String(contentsOf: url, encoding: .utf8), context: context,
-            predictions: try String(contentsOf: Bundle.main.bundleURL
-              .appendingPathComponent(key == "pt_BR" ? "NextWords-pt.tsv" : "NextWords-en.tsv"), encoding: .utf8))
+          let table = { try String(contentsOf: Bundle.main.bundleURL.appendingPathComponent($0), encoding: .utf8) }
+          let text = try String(contentsOf: url, encoding: .utf8)
+          return key == "pt_BR"
+            ? FrequencyLexicon(language: key, text: text, context: try table("PortugueseContext.tsv"),
+                               predictions: try table("NextWords-pt.tsv"), accents: try table("AccentWeights-pt.tsv"))
+            : FrequencyLexicon(language: key, text: text, predictions: try table("NextWords-en.tsv"), accents: try table("AccentWeights-en.tsv"))
         })
         let proxy = BenchmarkField()
         proxy.before = prefix + word

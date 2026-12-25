@@ -3,10 +3,11 @@ import XCTest
 
 final class TypingCorrectionTests: XCTestCase {
   func testSentenceStartsAfterTerminalPunctuationQuotesAndWhitespace() {
-    for text in ["", "1", "123 ", "Olá\n42", "Olá.", "Olá! ", "Olá?  ", "Olá!\u{00a0}", "“Olá.” ", "Olá\n", "Olá\n  "] {
+    for text in ["", "Olá. ", "Olá! ", "Olá?  ", "Olá!\u{00a0}", "“Olá.” ", "Olá\n", "Olá\n  ", "1. ", "a. ", "(", "Olá\n¿", "Olá. “"] {
       XCTAssertTrue(KeyboardState.startsSentence(after: text), text)
     }
-    for text in ["Olá", "Olá, ", "word1", "word 1", "12.3", "Olá\n12.3", "https://example.com"] {
+    for text in ["Olá", "Olá.", "Olá.”", "Olá, ", "Olá… ", "Olá... ", "Olá.) ", "Olá “", "( ", "pão etc. ", "Pág. ", "1", "2 ", "Olá\n42",
+                 "word 1", "12.3", "Olá\n12.3 ", "gmail.", "https://example.com"] {
       XCTAssertFalse(KeyboardState.startsSentence(after: text), text)
     }
     var state = KeyboardState(); state.didInsert(" "); XCTAssertEqual(state.shift, .once)
@@ -63,11 +64,98 @@ final class TypingCorrectionTests: XCTestCase {
     XCTAssertEqual(TypingCorrection.rankedCandidates(for: "obrigaddo", guesses: ["obrigando", "obrigado"]).first, "obrigado")
     XCTAssertEqual(TypingCorrection.rankedCandidates(for: "teh", guesses: ["the", "ter"]).first, "the")
   }
+  func testOneLetterAndAMissingApostropheCanBeCorrected() {
+    var engine = TypingCorrection()
+    XCTAssertEqual(engine.replacement(in: context("ele e"), candidate: "é", separator: " ", automatic: true),
+      TypingEdit(deleteCount: 1, text: "é "))
+    XCTAssertEqual(engine.replacement(in: context("I dont"), candidate: "don't", separator: " ", automatic: true),
+      TypingEdit(deleteCount: 4, text: "don't "))
+  }
+  func testTheLastWordOfANameCorrectsTheWordsBeforeIt() {
+    var engine = TypingCorrection()
+    var field = context("em são paulo")
+    XCTAssertEqual(engine.replacement(in: field, candidate: "Paulo", separator: " ", automatic: true),
+      TypingEdit(deleteCount: 9, text: "São Paulo "))
+    field.before = "em São Paulo "
+    XCTAssertEqual(engine.revert(in: field), TypingEdit(deleteCount: 10, text: "são paulo"))
+    field.before = "em são paulo"
+    XCTAssertNil(engine.replacement(in: field, candidate: "Paulo", separator: " ", automatic: true))
+    engine.reset()
+    XCTAssertEqual(engine.replacement(in: context("em São paulo"), candidate: "Paulo", separator: " ", automatic: true),
+      TypingEdit(deleteCount: 5, text: "Paulo "))
+  }
+  func testATextShortcutCanStandForAnyTextAndCanBeRejected() {
+    var engine = TypingCorrection()
+    var field = context("Oi (omw")
+    XCTAssertEqual(engine.expansion(in: field, text: "On my way!", separator: " ", automatic: true),
+      TypingEdit(deleteCount: 3, text: "On my way! "))
+    field.before = "Oi (On my way! "
+    XCTAssertEqual(engine.original(in: field), "omw")
+    XCTAssertEqual(engine.revert(in: field), TypingEdit(deleteCount: 11, text: "omw"))
+    field.before = "Oi (omw"
+    XCTAssertNil(engine.expansion(in: field, text: "On my way!", separator: " ", automatic: true))
+    XCTAssertNotNil(engine.expansion(in: field, text: "On my way!", separator: " ", automatic: false), "A tap still expands it")
+    for text in ["", "omw ", "("] {
+      XCTAssertNil(engine.expansion(in: context(text), text: "On my way!", separator: " ", automatic: true), text)
+    }
+  }
   func testChoosingTheOriginalKeepsItAfterDeletingAndRetypingTheSpace() {
     var engine = TypingCorrection()
     let field = context("voce")
     XCTAssertEqual(engine.keepOriginal(in: field), TypingEdit(deleteCount: 0, text: " "))
     XCTAssertNil(engine.replacement(in: field, candidate: "você", separator: " ", automatic: true))
+  }
+  func testDeletingACorrectionAndTypingTheWordAgainKeepsItAsTyped() {
+    for (typed, candidate) in [("teh", "the"), ("naose", "não se")] {
+      var engine = TypingCorrection()
+      var field = context("a " + typed)
+      XCTAssertNotNil(engine.replacement(in: field, candidate: candidate, separator: " ", automatic: true))
+      field.before = "a " + candidate + " "
+      while field.before != "a " { engine.delete(in: field); field.before.removeLast() }
+      field.before = "a " + typed
+      XCTAssertNil(engine.replacement(in: field, candidate: candidate, separator: " ", automatic: true))
+      // The next word ends this.
+      field.before += " b"
+      XCTAssertNil(engine.replacement(in: field, candidate: "b", separator: " ", automatic: true))
+      field.before = "a " + typed
+      XCTAssertNotNil(engine.replacement(in: field, candidate: candidate, separator: " ", automatic: true))
+    }
+  }
+  func testTheNextWordChangesOnlyAWordThatWaitsAtThatPlace() {
+    var engine = TypingCorrection()
+    var field = context("a casa e")
+    XCTAssertNil(engine.replacement(in: field, candidate: "e", separator: " ", automatic: true))
+    field.before += " "; engine.wait(in: field)
+    field.before += "bonita"
+    XCTAssertEqual(engine.waitingWord(in: field)?.typed, "e")
+    XCTAssertEqual(engine.waitingWord(in: field)?.before, "a casa ")
+    XCTAssertEqual(engine.replacement(in: field, candidate: "bonita", separator: " ", automatic: true, earlier: ("e", "é")),
+      TypingEdit(deleteCount: 8, text: "é bonita "))
+    field.before = "a casa é bonita "
+    XCTAssertEqual(engine.revert(in: field), TypingEdit(deleteCount: 9, text: "e bonita"))
+    // An accent that came too early shows what the user typed.
+    field.before = "ainda esta"
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "está", separator: " ", automatic: true))
+    field.before = "ainda está "; engine.wait(in: field)
+    field.before += "semana"
+    XCTAssertEqual(engine.waitingWord(in: field)?.typed, "esta")
+    XCTAssertEqual(engine.waitingWord(in: field)?.written, "está")
+    // An apostrophe changes the length.
+    field.before = "its"
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "it's", separator: " ", automatic: true))
+    field.before = "it's "; engine.wait(in: field)
+    field.before += "own"
+    XCTAssertEqual(engine.waitingWord(in: field)?.typed, "its")
+    XCTAssertEqual(engine.replacement(in: field, candidate: "own", separator: " ", automatic: true, earlier: ("it's", "its")),
+      TypingEdit(deleteCount: 8, text: "its own "))
+    field.before = "ainda esta"
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "está", separator: " ", automatic: true))
+    field.before = "ainda está "; engine.wait(in: field)
+    field.before += "semana"
+    var other = field; other.after = " fim"
+    XCTAssertNil(engine.waitingWord(in: other))
+    other = field; other.before = "ainda está, semana"
+    XCTAssertNil(engine.waitingWord(in: other))
   }
   func testCorrectionUndoSurvivesTheDocumentProxyContextLimit() {
     var engine = TypingCorrection()

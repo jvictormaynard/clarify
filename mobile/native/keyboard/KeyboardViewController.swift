@@ -6,8 +6,24 @@ import KeyboardHostSupport
 
 final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
   static var contentHeight: CGFloat { KeyboardKeySizing.current.contentHeight }
-  private let layoutHeight: CGFloat
+  // Measured behind the keys of the iOS 27 system keyboard.
+  static let material = UIColor {
+    $0.userInterfaceStyle == .dark ? UIColor(white: 32.0 / 255, alpha: 1)
+      : UIColor(red: 226.0 / 255, green: 227.0 / 255, blue: 232.0 / 255, alpha: 1)
+  }
+  // It changes only when the phone turns. UIKit sends the new height to the host
+  // when it differs from the last size that UIKit measured without our overrides.
+  var layoutHeight: CGFloat {
+    didSet {
+      guard oldValue != layoutHeight else { return }
+      _ = super.systemLayoutSizeFitting(bounds.size, withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel)
+      heightConstraint.constant = layoutHeight; invalidateIntrinsicContentSize()
+    }
+  }
+  private lazy var heightConstraint = heightAnchor.constraint(equalToConstant: layoutHeight)
   var enableInputClicksWhenVisible: Bool { true }
+  weak var keys: KeyGridView?
+  weak var suggestions: UIView?
   override convenience init(frame: CGRect, inputViewStyle: UIInputView.Style) {
     self.init(frame: frame, inputViewStyle: inputViewStyle, layoutHeight: Self.contentHeight)
   }
@@ -18,7 +34,7 @@ final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
     // The host can resize its width without changing the keyboard's height.
     autoresizingMask = [.flexibleWidth]
     allowsSelfSizing = true
-    heightAnchor.constraint(equalToConstant: layoutHeight).isActive = true
+    heightConstraint.isActive = true
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
   override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: layoutHeight) }
@@ -31,6 +47,22 @@ final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
   override func systemLayoutSizeFitting(_ targetSize: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority,
                                       verticalFittingPriority vertical: UILayoutPriority) -> CGSize {
     systemLayoutSizeFitting(targetSize)
+  }
+  // Right after a key, the reach of the top row also crosses the toolbar.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    guard let hit, let keys, !keys.isHidden else { return hit }
+    let reach = keys.reach(at: event?.timestamp ?? keys.uptime())
+    guard (keys.frame.minY - reach..<keys.frame.minY).contains(point.y) else { return hit }
+    // UIKit has its own views behind the controls, and these would take the touch.
+    let isTool = hit is UIControl && suggestions.map { hit.isDescendant(of: $0) } != true
+    return isTool && reach <= 4 ? hit : keys
+  }
+  // The window can hold back touches near the screen edges for the system
+  // gestures. That delay makes the outer keys feel late.
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
   }
 }
 
@@ -56,6 +88,46 @@ final class RecordControl: UIButton {
   override func accessibilityActivate() -> Bool {
     guard isEnabled, !isHidden else { return false }
     startRecording(); return true
+  }
+}
+
+// One word of the suggestion row. A box marks the word that Space inserts and a
+// word below a finger. The look was measured on the iOS 27 system keyboard.
+final class SuggestionButton: UIButton {
+  static let lineColor = tint(light: 0.066, dark: 0.08)
+  private static func tint(light: CGFloat, dark: CGFloat) -> UIColor {
+    UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: dark) : UIColor(white: 0, alpha: light) }
+  }
+  private let box = UIView()
+  var onMark: (() -> Void)?
+  var isPending = false { didSet { if oldValue != isPending { showMark() } } }
+  override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { showMark() } } }
+  var isMarked: Bool { !box.isHidden }
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17), maximumPointSize: 24)
+    titleLabel?.adjustsFontSizeToFitWidth = true
+    titleLabel?.minimumScaleFactor = 0.8
+    // The end tells long forms of a word apart.
+    titleLabel?.lineBreakMode = .byTruncatingHead
+    contentEdgeInsets = UIEdgeInsets(top: 0, left: 4, bottom: 0.7, right: 4)
+    box.backgroundColor = UIColor { UIColor(white: 1, alpha: $0.userInterfaceStyle == .dark ? 0.37 : 0.34) }
+    box.layer.cornerRadius = 19; box.layer.cornerCurve = .continuous; box.layer.zPosition = -1
+    box.isUserInteractionEnabled = false
+    addSubview(box)
+    showMark()
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    box.frame = CGRect(x: 0, y: bounds.midY - 19, width: bounds.width, height: 38)
+  }
+  private func showMark() {
+    box.isHidden = !isPending && !isHighlighted
+    let color = isMarked ? Self.tint(light: 0.82, dark: 1) : Self.tint(light: 0.67, dark: 0.58)
+    setTitleColor(color, for: .normal); setTitleColor(color, for: .highlighted)
+    accessibilityTraits = isPending ? [.button, .selected] : .button
+    onMark?()
   }
 }
 
@@ -221,6 +293,7 @@ class KeyboardViewController: UIInputViewController {
   private let insertPreview = UILabel()
   private let elapsed = UILabel()
   private let clock = UIStackView()
+  private let recordingContent = UIStackView()
   private let actions = UIStackView()
   private var toolbarPlacement: [NSLayoutConstraint] = []
   private var panelPlacement: [NSLayoutConstraint] = []
@@ -231,8 +304,14 @@ class KeyboardViewController: UIInputViewController {
   private var recordingRequest = RecordingRequest()
   private var recordingPanelVisible = false
   private var recordingError: String?
-  var keySizing: KeyboardKeySizing { .current }
+  // Only the screen knows the orientation before the view loads, and only the
+  // traits follow a rotation of an open keyboard.
+  private lazy var landscape = KeyboardKeySizing.screenIsLandscape
+  var keySizing: KeyboardKeySizing { landscape ? .landscape : .portrait }
   private lazy var keys = KeyGridView(frame: .zero, sizing: keySizing)
+  private var sized: [NSLayoutConstraint] = []
+  private lazy var keysTrailing = keys.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+  private var turning = false
   private var requestedNumbersAndPunctuation = false
   private var inputDocument: UUID?
   private var learningToken: UUID?
@@ -244,6 +323,7 @@ class KeyboardViewController: UIInputViewController {
   private var typingVocabularyRevision = -1
   private var typingVocabularyCheckedAt = Date.distantPast
   private let suggestions = UIStackView()
+  private var suggestionSlots: [SuggestionButton] { suggestions.arrangedSubviews.compactMap { $0 as? SuggestionButton } }
   private let suggestionSeparators = [UIView(), UIView()]
   private var barMode = TypingBarMode()
   private var barOptions = false
@@ -296,6 +376,10 @@ class KeyboardViewController: UIInputViewController {
   private var textOperationID: String?
   private var textSelection: TextSelectionOwner?
   private var attached = false
+  // Every read of hasFullAccess waits for another process, so typing uses this
+  // copy. The setting can change only while the keyboard is off the screen.
+  private var fullAccess = false
+  private var accessChecks = 0
   private var state = DictationSnapshot()
 
   // The remote input host can ask before loadView, and can propose another size
@@ -307,10 +391,74 @@ class KeyboardViewController: UIInputViewController {
 
   override func loadView() {
     let input = KeyboardInputView(frame: CGRect(x: 0, y: 0, width: 0, height: keySizing.contentHeight), inputViewStyle: .keyboard, layoutHeight: keySizing.contentHeight)
+    input.keys = keys; input.suggestions = suggestions
     inputView = input
     // Let the system keyboard material remain visible behind the extension.
-    view.backgroundColor = .clear
+    // iOS drops every touch on a fully transparent pixel of an extension, so an
+    // invisible tint makes the gaps between the keys accept touches.
+    view.backgroundColor = KeyboardInputView.material.withAlphaComponent(0.02)
     view.isOpaque = false
+  }
+
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    let size = traitCollection.verticalSizeClass
+    guard size != .unspecified, landscape != (size == .compact) else { return }
+    landscape.toggle()
+    if !sized.isEmpty { applySizing() }
+  }
+  // During a turn to landscape the view is wider than at the end, and iOS cuts
+  // its right side. The last landscape width puts the keys in place at once.
+  private static var landscapeWidth: CGFloat {
+    get { UserDefaults.standard.double(forKey: "landscapeWidth") }
+    set { UserDefaults.standard.set(newValue, forKey: "landscapeWidth") }
+  }
+  override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+    super.viewWillTransition(to: size, with: coordinator)
+    turning = true
+    // iOS forgets until the end of the turn that the field asked for dark keys.
+    view.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
+    coordinator.animate(alongsideTransition: { [weak self] _ in self?.hideTurnBorders() }) { [weak self] _ in
+      // The final size arrives a moment after the turn.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        guard let self else { return }
+        self.turning = false; self.view.setNeedsLayout()
+        self.view.overrideUserInterfaceStyle = .unspecified
+        if self.landscape { Self.landscapeWidth = self.view.bounds.width }
+      }
+    }
+  }
+  // UIKit puts black views around the window while it turns. In portrait the
+  // host shows the lower one until this view gets its new height.
+  private func hideTurnBorders() {
+    var inner: UIView = view
+    while let outer = inner.superview {
+      for other in outer.subviews where other !== inner && other.subviews.contains(where: { $0.backgroundColor == .black }) {
+        other.isHidden = true
+      }
+      inner = outer
+    }
+  }
+  override func viewWillLayoutSubviews() {
+    super.viewWillLayoutSubviews()
+    let known = turning && landscape ? Self.landscapeWidth : 0
+    keysTrailing.constant = known > 0 ? min(0, known - view.bounds.width) : 0
+  }
+  private func applySizing() {
+    let sizing = keySizing
+    (view as? KeyboardInputView)?.layoutHeight = sizing.contentHeight
+    keys.sizing = sizing
+    NSLayoutConstraint.deactivate(sized)
+    sized = [
+      mic.topAnchor.constraint(equalTo: view.topAnchor, constant: sizing.toolbarTop),
+      keys.topAnchor.constraint(equalTo: view.topAnchor, constant: sizing.toolbarHeight),
+      keys.heightAnchor.constraint(equalToConstant: sizing.gridHeight),
+      recordingPanel.heightAnchor.constraint(equalToConstant: sizing.contentHeight),
+      // The landscape panel is wide, so its content can use the height beside the clock.
+      recordingContent.centerYAnchor.constraint(equalTo: recordingPanel.centerYAnchor, constant: sizing.isLandscape ? -29 : 0),
+      recordingContent.topAnchor.constraint(greaterThanOrEqualTo: recordingPanel.topAnchor, constant: sizing.isLandscape ? 4 : 60)
+    ]
+    NSLayoutConstraint.activate(sized)
   }
 
   override func viewDidLoad() {
@@ -336,19 +484,27 @@ class KeyboardViewController: UIInputViewController {
       guard let self, self.attached, !self.keys.isHidden else { return false }
       self.dictationEdit = nil; self.barMode.touch(at: self.barClock())
       let accepted = self.typing.moveCursor(offset, in: self.textDocumentProxy)
-      self.updateCapitalization(); self.updateSuggestions()
+      self.updateCapitalization(edited: true); self.updateSuggestions()
       return accepted
     }
     keys.onEndCursor = { [weak self] in self?.typing.endCursor() }
+    keys.onNextLetters = { [weak self] in self.map { $0.typing.nextLetters($0.textDocumentProxy) } ?? [:] }
     keys.onInsert = { [weak self] text in
       guard let self = self else { return }
       self.dictationEdit = nil; self.barMode.key(text, at: self.barClock())
-      self.typing.insert(text, into: self.textDocumentProxy); self.updateCapitalization(); self.updateSuggestions()
+      self.typing.insert(text, doubts: self.keys.doubts, into: self.textDocumentProxy) { [weak self] in
+        self?.updateCapitalization(edited: true); self?.updateSuggestions()
+      }
     }
     keys.onDelete = { [weak self] in
       guard let self = self else { return }
       self.dictationEdit = nil; self.barMode.touch(at: self.barClock())
-      self.typing.delete(in: self.textDocumentProxy); self.updateCapitalization(); self.updateSuggestions()
+      self.typing.delete(in: self.textDocumentProxy); self.updateCapitalization(edited: true); self.updateSuggestions()
+    }
+    keys.onDeleteWord = { [weak self] in
+      guard let self = self else { return }
+      self.dictationEdit = nil; self.barMode.touch(at: self.barClock())
+      self.typing.deleteWord(in: self.textDocumentProxy); self.updateCapitalization(edited: true); self.updateSuggestions()
     }
     keys.onNextKeyboard = { [weak self] button, event in
       if let event = event { self?.handleInputModeList(from: button, with: event) }
@@ -358,27 +514,24 @@ class KeyboardViewController: UIInputViewController {
     suggestions.clipsToBounds = true
     for _ in 0..<3 {
       // System buttons cross-fade every title change, even between rapid keystrokes.
-      let slot = UIButton(type: .custom)
-      slot.setTitleColor(.secondaryLabel, for: .highlighted)
+      let slot = SuggestionButton(type: .custom)
       // The undo symbol is quieter than the word that it restores.
-      slot.tintColor = .secondaryLabel; slot.setTitleColor(.label, for: .normal)
+      slot.tintColor = .secondaryLabel
       slot.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(textStyle: .subheadline), forImageIn: .normal)
-      slot.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 18), maximumPointSize: 24)
-      slot.titleLabel?.adjustsFontSizeToFitWidth = true
-      slot.titleLabel?.minimumScaleFactor = 0.8
-      slot.titleLabel?.lineBreakMode = .byTruncatingMiddle
-      slot.contentEdgeInsets = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+      slot.onMark = { [weak self] in self?.updateSeparators() }
+      // A letter that is still held belongs to the word that this slot replaces.
+      slot.addAction(UIAction { [weak self] _ in self?.keys.commitHeldKeys() }, for: .touchDown)
       suggestions.addArrangedSubview(slot)
     }
     for (line, slot) in zip(suggestionSeparators, suggestions.arrangedSubviews) {
-      line.backgroundColor = .separator; line.isUserInteractionEnabled = false
+      line.backgroundColor = SuggestionButton.lineColor; line.isUserInteractionEnabled = false
       line.translatesAutoresizingMaskIntoConstraints = false
       suggestions.addSubview(line)
       NSLayoutConstraint.activate([
-        line.centerXAnchor.constraint(equalTo: slot.trailingAnchor),
+        line.trailingAnchor.constraint(equalTo: slot.trailingAnchor),
         line.centerYAnchor.constraint(equalTo: suggestions.centerYAnchor),
-        line.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
-        line.heightAnchor.constraint(equalTo: suggestions.heightAnchor, multiplier: 0.5)
+        line.widthAnchor.constraint(equalToConstant: 1),
+        line.heightAnchor.constraint(equalToConstant: 24)
       ])
     }
     suggestions.accessibilityIdentifier = "clarify.keyboard.suggestions"
@@ -394,13 +547,12 @@ class KeyboardViewController: UIInputViewController {
       element.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(element)
     }
     NSLayoutConstraint.activate([
-      mic.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardKeySizing.toolbarTop), mic.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+      mic.trailingAnchor.constraint(equalTo: keys.trailingAnchor, constant: -10),
       mic.widthAnchor.constraint(equalToConstant: 44), mic.heightAnchor.constraint(equalToConstant: 44),
-      keys.topAnchor.constraint(equalTo: view.topAnchor, constant: KeyboardKeySizing.toolbarHeight), keys.heightAnchor.constraint(equalToConstant: keySizing.gridHeight),
-      keys.leadingAnchor.constraint(equalTo: view.leadingAnchor), keys.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      keys.leadingAnchor.constraint(equalTo: view.leadingAnchor), keysTrailing,
       // While typing, the corrections use the whole row.
-      suggestions.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
-      suggestions.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+      suggestions.leadingAnchor.constraint(equalTo: keys.leadingAnchor),
+      suggestions.trailingAnchor.constraint(equalTo: keys.trailingAnchor),
       suggestions.topAnchor.constraint(equalTo: mic.topAnchor),
       suggestions.heightAnchor.constraint(equalToConstant: 44)
     ])
@@ -430,23 +582,32 @@ class KeyboardViewController: UIInputViewController {
     matchingCapsuleWidth = match
     activation = host
     configureRecordingPanel()
+    applySizing()
     requestSupplementaryLexicon { [weak self] lexicon in
       DispatchQueue.main.async { [weak self] in
-        self?.typing.protect(lexicon); self?.updateSuggestions()
+        self?.typing.useSystemEntries(lexicon.entries.map { ($0.userInput, $0.documentText) }); self?.updateSuggestions()
       }
     }
   }
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     ClarifyKeyboardHeightDidLayout(self)
-    if keys.needsGlobe != needsInputModeSwitchKey {
-      UIView.performWithoutAnimation { keys.needsGlobe = needsInputModeSwitchKey; keys.rebuild(); keys.layoutIfNeeded() }
+    let needsGlobe = needsInputModeSwitchKey
+    if keys.needsGlobe != needsGlobe {
+      UIView.performWithoutAnimation { keys.needsGlobe = needsGlobe; keys.rebuild(); keys.layoutIfNeeded() }
     }
   }
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     updateInputTraits()
+    prepareTyping()
     ClarifyKeyboardHeightDidAppear(self)
+  }
+  // One dictionary at a time, so a key press never waits for all of them.
+  private func prepareTyping() {
+    DispatchQueue.main.async { [weak self] in
+      if let self, self.typing.autocorrectionEnabled, self.typing.prepare() { self.prepareTyping() }
+    }
   }
   override func textDidChange(_ textInput: UITextInput?) {
     super.textDidChange(textInput)
@@ -456,11 +617,8 @@ class KeyboardViewController: UIInputViewController {
     updateSuggestions()
   }
   private func updateInputTraits() {
-    // UIKit can send one last change with a nil identifier as the field
-    // resigns. Read the public property before Swift bridges it to a UUID.
-    let document = (textDocumentProxy as? NSObject)?
-      .value(forKey: #keyPath(UITextDocumentProxy.documentIdentifier)) as? UUID
-    if let inputDocument, inputDocument != document { keys.cancelAllPresses() }
+    let document = textDocumentProxy.openDocument
+    if let inputDocument, inputDocument != document { keys.fieldDidChange() }
     inputDocument = document
     let numeric = textDocumentProxy.keyboardType == .numbersAndPunctuation
     if requestedNumbersAndPunctuation != numeric {
@@ -478,7 +636,10 @@ class KeyboardViewController: UIInputViewController {
   private func updateReturnAvailability() {
     keys.returnEnabled = textDocumentProxy.enablesReturnKeyAutomatically != true || textDocumentProxy.hasText
   }
-  private func updateCapitalization() {
+  // An edit by this keyboard ends a tap on Shift. A late message from the host
+  // does not, because the next letter still needs that Shift.
+  private func updateCapitalization(edited: Bool = false) {
+    if edited { keys.model.didChangeText() }
     let proxy = textDocumentProxy
     guard !keys.model.shiftIsManual else { return }
     let type = proxy.autocapitalizationType ?? .sentences
@@ -487,9 +648,7 @@ class KeyboardViewController: UIInputViewController {
     case .none: next = .off
     case .allCharacters: next = .caps
     default:
-      // An empty host field may expose nil context. Do not mistake unavailable
-      // context in a nonempty field for the beginning of a sentence.
-      guard let context = proxy.documentContextBeforeInput ?? (proxy.hasText ? nil : "") else { return }
+      guard let context = proxy.textBeforeCursor else { return }
       next = ((type == .sentences && KeyboardState.startsSentence(after: context)) ||
        (type == .words && (context.isEmpty || context.last?.isWhitespace == true)) ? .once : .off)
     }
@@ -502,7 +661,7 @@ class KeyboardViewController: UIInputViewController {
     updateSuggestions()
   }
   override func viewWillAppear(_ animated: Bool) {
-    super.viewWillAppear(animated); attached = true; barMode.end(); updateInputTraits(); feedback.prepare(); refreshFromStore(); updateCapitalization(); updateSuggestions(); timer?.invalidate()
+    super.viewWillAppear(animated); attached = true; fullAccess = hasFullAccess; accessChecks = 30; barMode.end(); updateInputTraits(); feedback.prepare(); refreshFromStore(); updateCapitalization(); updateSuggestions(); timer?.invalidate()
     timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.refreshFromStore() }
   }
   override func viewDidDisappear(_ animated: Bool) {
@@ -518,9 +677,14 @@ class KeyboardViewController: UIInputViewController {
     // still requires the original attached document or an explicit Insert tap.
     ClarifyKeyboardHeightDidDisappear(self)
   }
-  deinit { timer?.invalidate() }
+  deinit {
+    timer?.invalidate()
+    // UIKit never frees a UIInputView, and iOS makes a new controller in the
+    // same process for each opening. Without this, all the keys stay in memory.
+    viewIfLoaded?.subviews.forEach { $0.removeFromSuperview() }
+  }
   private func send(_ action: String) {
-    guard hasFullAccess, let store else { return }
+    guard fullAccess, let store else { return }
     // Cancel preserves intent for the operation this controller already owns.
     guard action == "cancel" || state.isLive else { return }
     let id: String
@@ -538,9 +702,10 @@ class KeyboardViewController: UIInputViewController {
     }
     guard recordingRequest.submit(action, operationID: id, now: Date().timeIntervalSince1970) else { return }
     if action == "start" || action == "retry" {
-      let ownsDocument = operationID == retryOf && documentID == textDocumentProxy.documentIdentifier
+      let document = textDocumentProxy.openDocument
+      let ownsDocument = operationID == retryOf && documentID == document
       dictationEdit = nil; recordingError = nil
-      operationID = id; documentID = action == "start" ? textDocumentProxy.documentIdentifier : ownsDocument ? documentID : nil
+      operationID = id; documentID = action == "start" ? document : ownsDocument ? documentID : nil
     }
     do { try store.send(action, operationID: id, context: state.processingContext, retryOfOperationID: retryOf); if action != "retry" { feedback.record(action) } }
     catch { recordingRequest.reset(); recordingError = L("Abra o Clarify para configurar o teclado.") }
@@ -548,14 +713,14 @@ class KeyboardViewController: UIInputViewController {
   }
   private func currentTextSelection() -> TextSelectionOwner? {
     let proxy = textDocumentProxy
-    guard proxy.isSecureTextEntry != true, let text = proxy.selectedText,
+    guard let document = proxy.openDocument, proxy.isSecureTextEntry != true, let text = proxy.selectedText,
       !text.contains("\0"), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       text.utf8.count <= (state.computerMode ? 32_768 : 16_000) else { return nil }
-    return TextSelectionOwner(document: proxy.documentIdentifier, text: text,
+    return TextSelectionOwner(document: document, text: text,
       before: proxy.documentContextBeforeInput, after: proxy.documentContextAfterInput)
   }
   func processSelection(_ action: String, language: String, savedAction: TextActionDescriptor? = nil, outputPreferences: OutputPreferences? = nil) {
-    guard attached, hasFullAccess, state.isLive, state.configured, !state.phase.busy,
+    guard attached, fullAccess, state.isLive, state.configured, !state.phase.busy,
       recordingRequest.action == nil, let store, let selection = currentTextSelection() else { return }
     let id = UUID().uuidString
     guard recordingRequest.submit("start", operationID: id, now: Date().timeIntervalSince1970) else { return }
@@ -574,12 +739,14 @@ class KeyboardViewController: UIInputViewController {
   // The lifecycle and timer share this state refresh. It does not simulate a
   // UIKit appearance transition when a snapshot or microphone meter changes.
   func refreshFromStore() {
+    // In the first moments the answer can be missing, until the host connection is ready.
+    if !fullAccess, accessChecks > 0 { accessChecks -= 1; fullAccess = hasFullAccess }
     let autocorrect = store?.keyboardAutocorrectEnabled() ?? false
     if typing.autocorrectionEnabled != autocorrect {
       typing.autocorrectionEnabled = autocorrect
       updateSuggestions()
     }
-    if autocorrect { loadFrequencyLists() }
+    loadFrequencyLists()
     let token = autocorrect ? store?.learningToken() : nil
     if token != learningToken {
       learningToken = token
@@ -607,11 +774,11 @@ class KeyboardViewController: UIInputViewController {
       // original document. The explicit Insert action remains available later.
       operationID = state.operationID; documentID = nil; recordingRequest.reset()
     }
-    let available = hasFullAccess && state.configured
+    let available = fullAccess && state.configured
     mic.isEnabled = available && state.isLive && !state.phase.busy && recordingRequest.action == nil
     updateRecordingPanel()
     if attached, state.phase == .ready, let id = operationID, state.operationID == id,
-       !isCancelled(id), documentID == textDocumentProxy.documentIdentifier,
+       !isCancelled(id), let document = textDocumentProxy.openDocument, documentID == document,
        store?.receipt() != id { insertResult() }
   }
   private func configureRecordingPanel() {
@@ -663,7 +830,8 @@ class KeyboardViewController: UIInputViewController {
     // The complete error comes first when both labels cannot fit.
     insertPreview.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
-    let content = UIStackView(arrangedSubviews: [waveform, processingSpinner, recordingStatus, insertPreview])
+    let content = recordingContent
+    for element in [waveform, processingSpinner, recordingStatus, insertPreview] { content.addArrangedSubview(element) }
     content.axis = .vertical
     content.alignment = .center
     content.spacing = 12
@@ -707,8 +875,8 @@ class KeyboardViewController: UIInputViewController {
     ]
     globeClearance = actions.leadingAnchor.constraint(greaterThanOrEqualTo: globe.trailingAnchor, constant: 4)
     NSLayoutConstraint.activate(toolbarPlacement + [
-      recordingPanel.leadingAnchor.constraint(equalTo: view.leadingAnchor), recordingPanel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      recordingPanel.topAnchor.constraint(equalTo: view.topAnchor), recordingPanel.heightAnchor.constraint(equalToConstant: keySizing.contentHeight),
+      recordingPanel.leadingAnchor.constraint(equalTo: view.leadingAnchor), recordingPanel.trailingAnchor.constraint(equalTo: keys.trailingAnchor),
+      recordingPanel.topAnchor.constraint(equalTo: view.topAnchor),
       finishRecordingButton.centerXAnchor.constraint(equalTo: mic.centerXAnchor),
       finishRecordingButton.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
       finishRecordingButton.widthAnchor.constraint(equalTo: mic.widthAnchor),
@@ -717,9 +885,7 @@ class KeyboardViewController: UIInputViewController {
       clock.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
       dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8),
       content.centerXAnchor.constraint(equalTo: recordingPanel.centerXAnchor),
-      content.centerYAnchor.constraint(equalTo: recordingPanel.centerYAnchor),
       content.widthAnchor.constraint(equalTo: recordingPanel.widthAnchor, constant: -40),
-      content.topAnchor.constraint(greaterThanOrEqualTo: recordingPanel.topAnchor, constant: 60),
       waveform.widthAnchor.constraint(equalToConstant: 132), waveform.heightAnchor.constraint(equalToConstant: 52),
       actions.heightAnchor.constraint(equalToConstant: 44),
       globe.leadingAnchor.constraint(equalTo: recordingPanel.leadingAnchor, constant: 6),
@@ -734,12 +900,12 @@ class KeyboardViewController: UIInputViewController {
     // An interruption from an expired session must never cover the keys.
     let sessionError = state.isLive && state.phase == .error && !errorDismissed ? state.message : nil
     let error = pending == nil ? outputPreferenceError ?? recordingError ?? sessionError : nil
-    let visible = hasFullAccess && ((state.isLive && (state.phase.busy || pending != nil)) || error != nil)
+    let visible = fullAccess && ((state.isLive && (state.phase.busy || pending != nil)) || error != nil)
     insert.isHidden = (visible && error == nil) || !canInsertResult
     actions.isHidden = !visible && insert.isHidden
     // updateToolbar applies these, because typing can also hide both.
     panelHidesMic = visible
-    panelHidesActivation = visible || !hasFullAccess || state.isLive
+    panelHidesActivation = visible || !fullAccess || state.isLive
     guard visible || recordingPanelVisible else { updateToolbar(); return }
 
     let recording = visible && pending == nil && error == nil && [.recording, .locked].contains(state.phase)
@@ -836,24 +1002,33 @@ class KeyboardViewController: UIInputViewController {
     dictationEdit = DictationEdit(text: text, replaced: replaced, proxy: proxy)
     if state.phase == .error { dismissError() }
     updateRecordingPanel()
-    updateCapitalization(); updateSuggestions()
+    updateCapitalization(edited: true); updateSuggestions()
   }
   private var canInsertResult: Bool {
     guard let id = state.operationID, let store, state.isLive, !state.phase.busy,
       state.text?.isEmpty == false, !isCancelled(id), store.receipt() != id else { return false }
     return !state.textOperation || (textOperationID == id && textSelection == currentTextSelection())
   }
-  // Portuguese and English rank corrections with bundled frequency lists. Parsing
-  // takes about 0.1 s, so the system dictionaries serve typing until it ends.
+  // Portuguese and English rank corrections with bundled frequency lists. The keys
+  // use the same lists near their borders, so they load without autocorrect too.
+  // Parsing takes about 0.1 s. iOS makes a new controller for each opening in the
+  // same process, so the parsed lists stay for the next one.
+  private static var frequencyLists: (language: String, lexicons: [FrequencyLexicon])?
   private func loadFrequencyLists() {
     let language = ClarifyLocale.language
     guard frequencyListLanguage != language else { return }
     frequencyListLanguage = language
-    guard FrequencyLists.languages(for: language) != nil else { typing.ranker = nil; return }
+    typing.language = UserDefaults.standard.string(forKey: "typingLanguage")
+    typing.onLanguageChange = { UserDefaults.standard.set($0, forKey: "typingLanguage") }
+    if let lists = Self.frequencyLists, lists.language == language { typing.useLexicons(lists.lexicons); return }
+    typing.ranker = nil
+    typing.awaitsLexicons = FrequencyLists.isBundled(for: language, bundle: .main)
+    guard typing.awaitsLexicons else { return }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let lexicons = FrequencyLists.load(for: language, bundle: .main)
+      let lexicons = FrequencyLists.load(for: language, bundle: .main) ?? []
       DispatchQueue.main.async {
-        guard let self, let lexicons, self.frequencyListLanguage == language else { return }
+        if !lexicons.isEmpty { Self.frequencyLists = (language, lexicons) }
+        guard let self, self.frequencyListLanguage == language else { return }
         self.typing.useLexicons(lexicons); self.updateSuggestions()
       }
     }
@@ -870,8 +1045,10 @@ class KeyboardViewController: UIInputViewController {
     barUndo = items.first?.undo == true
     barOptions = items.contains { !$0.undo && !$0.prediction && !$0.original }
     let slots = TypingAssistant.slots(items)
-    for (button, suggestion) in zip(suggestions.arrangedSubviews.compactMap { $0 as? UIButton }, slots) {
-      button.enumerateEventHandlers { action, _, event, _ in if let action { button.removeAction(action, for: event) } }
+    for (button, suggestion) in zip(suggestionSlots, slots) {
+      button.enumerateEventHandlers { action, _, event, _ in
+        if let action, event == .touchUpInside { button.removeAction(action, for: event) }
+      }
       // Replace only the label that changed. Keep the hit target live,
       // including when another keystroke interrupts the dissolve.
       let previous = button.title(for: .normal)
@@ -892,19 +1069,24 @@ class KeyboardViewController: UIInputViewController {
         button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -gap, bottom: 0, right: gap)
         button.titleEdgeInsets = UIEdgeInsets(top: 0, left: gap, bottom: 0, right: -gap)
       }
+      button.isPending = suggestion?.automatic == true
       button.isEnabled = suggestion != nil; button.isAccessibilityElement = suggestion != nil
       guard let suggestion else { button.accessibilityLabel = nil; continue }
       button.accessibilityLabel = suggestion.undo ? L("Desfazer correção: {word}", ["word": suggestion.value]) : L("Usar {word}", ["word": suggestion.value])
       button.addAction(UIAction { [weak self] _ in
         guard let self = self else { return }
         self.dictationEdit = nil; self.barMode.touch(at: self.barClock())
-        self.feedback.type(); self.typing.choose(suggestion, in: self.textDocumentProxy); self.updateCapitalization(); self.updateSuggestions()
+        self.feedback.type(); self.typing.choose(suggestion, in: self.textDocumentProxy); self.updateCapitalization(edited: true); self.updateSuggestions()
       }, for: .touchUpInside)
     }
-    for (index, line) in suggestionSeparators.enumerated() {
-      line.isHidden = slots[index + 1] == nil
-    }
+    updateSeparators()
     updateToolbar()
+  }
+  // A box replaces the lines at its sides.
+  private func updateSeparators() {
+    for (line, (left, right)) in zip(suggestionSeparators, zip(suggestionSlots, suggestionSlots.dropFirst())) {
+      line.isHidden = !right.isEnabled || left.isMarked || right.isMarked
+    }
   }
   private func updateToolbar(forceDictionaryRefresh: Bool = false) {
     if state.textOperation, state.phase.busy, let id = textOperationID, state.operationID == id,
@@ -912,7 +1094,7 @@ class KeyboardViewController: UIInputViewController {
     let proxy = textDocumentProxy
     let selection = currentTextSelection()
     let term = proxy.isSecureTextEntry == true ? nil : KeyboardSelection.term(proxy.selectedText)
-    let document = term == nil ? nil : proxy.documentIdentifier
+    let document = term == nil ? nil : proxy.openDocument
     let selectionChanged = term != selectedTerm || selectedDocument != document
     if selectionChanged { dictionaryError = nil; dictionaryCheckedAt = .distantPast }
     selectedTerm = term; selectedDocument = document
@@ -934,7 +1116,7 @@ class KeyboardViewController: UIInputViewController {
     let preferences = store?.outputPreferences() ?? OutputPreferences()
     let title = preferences.language.flag + " " + (state.toneAllowed ? preferences.style.title : L("Saída do ditado"))
     let wand = selection != nil
-    let setupTitle = !hasFullAccess ? L("Ative o Acesso Total") : !state.configured ?
+    let setupTitle = !fullAccess ? L("Ative o Acesso Total") : !state.configured ?
       (state.computerMode ? L("Conecte seu computador") : L("Entre no Clarify")) : nil
     if addToDictionary.configuration?.title != title || addToDictionary.configuration?.subtitle != setupTitle || (addToDictionary.configuration?.image != nil) != wand {
       var configuration = UIButton.Configuration.filled()
@@ -963,20 +1145,20 @@ class KeyboardViewController: UIInputViewController {
       addToDictionary.titleLabel?.minimumScaleFactor = 0.65
       addToDictionary.semanticContentAttribute = .forceLeftToRight; addToDictionary.tintColor = .label
     }
-    addToDictionary.isEnabled = hasFullAccess && store != nil
+    addToDictionary.isEnabled = fullAccess && store != nil
     addToDictionary.accessibilityLabel = L("Saída do ditado") + ": " + preferences.language.title + (state.toneAllowed ? ", " + preferences.style.title : "")
     addToDictionary.accessibilityHint = dictionaryError ?? (wand ? L("Preferências e ações para o texto selecionado.") : L("Altera o idioma e o estilo do próximo ditado."))
-    if !hasFullAccess { addToDictionary.accessibilityHint = L("Ajustes > Geral > Teclado > Clarify") }
+    if !fullAccess { addToDictionary.accessibilityHint = L("Ajustes > Geral > Teclado > Clarify") }
     else if !state.configured { addToDictionary.accessibilityHint = L("Abra o Clarify para configurar.") }
     let menuState = SelectedTextMenuState(selection: selection, context: state.processingContext,
       computerMode: state.computerMode, language: ClarifyLocale.language,
-      enabled: hasFullAccess && state.isLive && state.configured && available,
+      enabled: fullAccess && state.isLive && state.configured && available,
       preferences: preferences, catalog: state.textActions, rewriteReady: state.legacyRewriteReady, translateReady: state.legacyTranslateReady,
       dictationMode: state.dictationMode, dictationModes: state.dictationModes,
       dictationActionID: state.dictationActionID, toneAllowed: state.toneAllowed,
       preferencesSupported: state.outputPreferencesSupported,
       dictionaryTitle: !state.computerMode && term != nil && selection != nil ? (selectedTermSaved ? L("Salvo") : L("Adicionar ao dicionário")) : nil,
-      dictionaryEnabled: hasFullAccess && available && !selectedTermSaved && dictionaryContext != nil)
+      dictionaryEnabled: fullAccess && available && !selectedTermSaved && dictionaryContext != nil)
     if selectedTextMenuState != menuState {
       addToDictionary.menu = outputMenu(menuState); selectedTextMenuState = menuState
     }
@@ -986,7 +1168,7 @@ class KeyboardViewController: UIInputViewController {
       !state.isLive ? -82 : insert.isHidden ? -8 : -94
     // The recording panel shows complete errors without changing the
     // keyboard's fixed height.
-    let showingError = hasFullAccess && state.isLive && state.phase == .error && !errorDismissed
+    let showingError = fullAccess && state.isLive && state.phase == .error && !errorDismissed
     // Correction is local, so it does not wait for a live app session.
     // Recording, Insert, dictation undo and errors keep the row.
     let emptyField = (proxy.documentContextBeforeInput ?? "").isEmpty && (proxy.documentContextAfterInput ?? "").isEmpty
@@ -1020,7 +1202,7 @@ class KeyboardViewController: UIInputViewController {
     if captured.selection != nil { return selectionMenu(captured) }
     func preference(_ key: String, _ value: String, _ title: String, selected: Bool, enabled: Bool = true) -> UIAction {
       UIAction(title: title, attributes: enabled && (captured.preferencesSupported || value == "auto" || value == "default") ? [] : .disabled, state: selected ? .on : .off) { [weak self] _ in
-        guard let self, self.menuIsCurrent(captured), self.hasFullAccess, enabled, captured.preferencesSupported || value == "auto" || value == "default" else { return }
+        guard let self, self.menuIsCurrent(captured), self.fullAccess, enabled, captured.preferencesSupported || value == "auto" || value == "default" else { return }
         do {
           _ = try self.store?.setOutputPreference(key, value: value)
           self.outputPreferenceError = nil
@@ -1119,7 +1301,7 @@ class KeyboardViewController: UIInputViewController {
     func choice(_ title: String, action: String, language: String, saved: TextActionDescriptor? = nil,
       style: OutputStyle? = nil, enabled: Bool) -> UIAction {
       UIAction(title: title, attributes: enabled && captured.enabled ? [] : .disabled) { [weak self] _ in
-        guard let self, self.menuIsCurrent(captured), captured.enabled, enabled, self.hasFullAccess else { return }
+        guard let self, self.menuIsCurrent(captured), captured.enabled, enabled, self.fullAccess else { return }
         let preferences = style.map { OutputPreferences(language: .auto, style: $0) }
         self.processSelection(saved == nil ? action : "text_action", language: language, savedAction: saved, outputPreferences: preferences)
       }
@@ -1167,12 +1349,12 @@ class KeyboardViewController: UIInputViewController {
     applyingDictationEdit = true
     dictationEdit = edit.toggle(in: textDocumentProxy) ? edit : nil
     applyingDictationEdit = false
-    typing.reset(); feedback.type(); updateCapitalization(); updateSuggestions()
+    typing.reset(); feedback.type(); updateCapitalization(edited: true); updateSuggestions()
   }
   func saveSelectedTerm() {
     guard !state.computerMode else { return }
     guard let term = selectedTerm, let scope = selectedScope, let store,
-          hasFullAccess, selectedDocument == textDocumentProxy.documentIdentifier,
+          fullAccess, selectedDocument == textDocumentProxy.openDocument,
           term == KeyboardSelection.term(textDocumentProxy.selectedText), !state.phase.busy else { updateToolbar(); return }
     do {
       try store.addKeyboardTerm(term, scope: scope); dictionaryError = nil
