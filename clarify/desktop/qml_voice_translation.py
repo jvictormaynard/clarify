@@ -49,9 +49,19 @@ from workflow_config import WorkflowScope, validate_workflow_route
 from workflows import RecordingSnapshot
 
 try:
-    from .qml_runtime import QtRecordingAudioGateway, _load_sounddevice
+    from .qml_runtime import (
+        QtRecordingAudioGateway,
+        _load_sounddevice,
+        _open_audio_input,
+        _close_audio_input,
+    )
 except ImportError:  # PyInstaller analyzes the entrypoint as top-level source.
-    from qml_runtime import QtRecordingAudioGateway, _load_sounddevice
+    from qml_runtime import (
+        QtRecordingAudioGateway,
+        _load_sounddevice,
+        _open_audio_input,
+        _close_audio_input,
+    )
 
 
 def _provider_language(language: str) -> str:
@@ -443,7 +453,7 @@ class QtVoiceTranslationRecording(VoiceTranslationRecording):
                 return
             if device is not None:
                 kwargs["device"] = device
-            stream = stream_type(**kwargs)
+            stream = _open_audio_input(lambda: stream_type(**kwargs))
             if self._vad_stop.is_set():
                 return
             stream.start()
@@ -463,7 +473,7 @@ class QtVoiceTranslationRecording(VoiceTranslationRecording):
                 try:
                     stream.stop()
                 finally:
-                    stream.close()
+                    _close_audio_input(stream)
 
     def _stop_vad_monitor(self) -> None:
         with self._boundary_lock:
@@ -477,7 +487,7 @@ class QtVoiceTranslationRecording(VoiceTranslationRecording):
             try:
                 stream.stop()
             finally:
-                stream.close()
+                _close_audio_input(stream)
         if worker is not None and worker is not threading.current_thread():
             worker.join(timeout=1.0)
         with self._boundary_lock:

@@ -608,6 +608,91 @@ class QmlSettingsControllerTests(unittest.TestCase):
                 release.set()
                 controller.shutdown()
 
+    def test_refresh_discovers_hotplugged_input_without_resetting_a_live_stream(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from clarify.desktop import qml_runtime
+        from clarify.desktop.dictation_sounds import DictationCuePlayer
+
+        connected = [{"name": "Built-in", "max_input_channels": 1}]
+        listed = list(connected)
+        output = Mock()
+        active = threading.Event()
+        release = threading.Event()
+        stream = Mock(active=True)
+        stream.start.side_effect = active.set
+
+        def close_input():
+            release.wait(3)
+            active.clear()
+
+        stream.close.side_effect = close_input
+        resets = []
+
+        def terminate():
+            resets.append((active.is_set(), output.close.called))
+
+        def initialize():
+            listed[:] = connected
+
+        backend = SimpleNamespace(
+            _initialized=1,
+            CallbackStop=RuntimeError,
+            _terminate=terminate,
+            _initialize=initialize,
+            query_devices=lambda: list(listed),
+            RawOutputStream=Mock(return_value=output),
+            RawInputStream=Mock(return_value=stream),
+            default=SimpleNamespace(device=(0, 0)),
+        )
+        self.enterContext(patch.object(qml_runtime, "_sounddevice", backend))
+        self.enterContext(
+            patch.object(qml_runtime.platform, "system", return_value="Darwin")
+        )
+        self.enterContext(patch.dict("sys.modules", sounddevice=backend))
+        player = DictationCuePlayer()
+        self.addCleanup(player.close)
+        player.prepare()
+        backend.RawOutputStream.assert_called_once()
+        recorder = qml_runtime.QtRecorder(cue_player=player)
+        with TemporaryDirectory() as directory:
+            controller = self._controller(
+                _repositories(directory), microphone_backend=recorder
+            )
+            try:
+                self._wait_for_inventory(controller)
+                self.assertEqual(resets, [])
+                connected.append({"name": "USB", "max_input_channels": 1})
+                inventory = recorder.microphone_inventory()
+                worker = threading.Thread(
+                    target=recorder.test_microphone,
+                    args=(inventory.resolve(None), inventory),
+                    kwargs={"duration": 0},
+                )
+                worker.start()
+                try:
+                    self.assertTrue(active.wait(2))
+                    self.assertTrue(controller.refreshMicrophones())
+                    self._wait_for_inventory(controller)
+                    self.assertEqual(resets, [])
+                finally:
+                    release.set()
+                    worker.join(2)
+                self.assertTrue(controller.refreshMicrophones())
+                self._wait_for_inventory(controller)
+                devices = {d["name"]: d["id"] for d in controller.microphoneDevices}
+                self.assertIn("USB", devices)
+                self.assertEqual(resets, [(False, True)])
+                refreshed = recorder.microphone_inventory()
+                recorder.test_microphone(
+                    refreshed.resolve(devices["USB"]), refreshed, duration=0
+                )
+                self.assertEqual(backend.RawInputStream.call_args.kwargs["device"], 1)
+                player.prepare()
+                self.assertEqual(backend.RawOutputStream.call_count, 2)
+            finally:
+                controller.shutdown()
+
     def test_default_microphone_backend_is_loaded_only_on_discovery_worker(self):
         from unittest.mock import Mock
 

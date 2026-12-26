@@ -413,10 +413,14 @@ def _default_microphone_inventory_source() -> Any | None:
     return SoundDeviceMicrophoneInventory(sounddevice)
 
 
-def _read_microphone_inventory(backend, source):
+def _read_microphone_inventory(backend, source, *, refresh):
     """Read hardware on the discovery worker, without retaining its Qt owner."""
 
-    backend_snapshot = getattr(backend, "microphone_inventory", None)
+    backend_snapshot = (
+        getattr(backend, "refresh_microphone_inventory", None) if refresh else None
+    )
+    if not callable(backend_snapshot):
+        backend_snapshot = getattr(backend, "microphone_inventory", None)
     if callable(backend_snapshot):
         inventory = backend_snapshot()
     else:
@@ -3334,7 +3338,7 @@ class QmlSettingsController(QObject):
         def discover():
             try:
                 inventory, discovered_source = _read_microphone_inventory(
-                    backend, source
+                    backend, source, refresh=generation > 1
                 )
                 error = None
             except Exception as failure:

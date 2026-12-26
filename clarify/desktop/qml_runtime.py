@@ -36,11 +36,34 @@ from workflow_provider import (
 
 _SOUNDDEVICE_UNLOADED = object()
 _sounddevice: Any = _SOUNDDEVICE_UNLOADED
-_sounddevice_lock = threading.Lock()
+_sounddevice_lock = threading.RLock()
+_sounddevice_inputs = 0
+
+
+def _open_audio_input(create):
+    """Exclude PortAudio resets from native open through the end of close."""
+    global _sounddevice_inputs
+    with _sounddevice_lock:
+        _sounddevice_inputs += 1
+    try:
+        return create()
+    except BaseException:
+        with _sounddevice_lock:
+            _sounddevice_inputs -= 1
+        raise
+
+
+def _close_audio_input(stream):
+    global _sounddevice_inputs
+    try:
+        stream.close()
+    finally:
+        with _sounddevice_lock:
+            _sounddevice_inputs -= 1
 
 
 def _load_sounddevice() -> Any:
-    """Initialize PortAudio once, on an inventory/test/meter worker.
+    """Load sounddevice on an inventory/test/meter worker.
 
     Keep ``_sounddevice`` replaceable with an injected backend or ``None``.
     Cache an unavailable backend as well, so concurrent callers do not retry
@@ -718,7 +741,7 @@ class QtRecorder:
         except Exception:
             pass
         try:
-            stream.close()
+            _close_audio_input(stream)
         except Exception:
             pass
 
@@ -754,7 +777,7 @@ class QtRecorder:
             }
             if capture.meter_device is not None:
                 stream_options["device"] = capture.meter_device
-            stream = backend.RawInputStream(**stream_options)
+            stream = _open_audio_input(lambda: backend.RawInputStream(**stream_options))
             if capture.stopped.is_set() or capture.cancel_event.is_set():
                 return
             stream.start()
@@ -811,14 +834,38 @@ class QtRecorder:
         observe the same backend snapshot contract.
         """
 
-        source = self.microphone_inventory_source
-        if source is None:
+        if self.microphone_inventory_source is not None:
+            return self.microphone_inventory_source.snapshot()
+        with _sounddevice_lock:
             backend = _load_sounddevice()
-            if backend is not None:
-                source = SoundDeviceMicrophoneInventory(backend)
-        if source is None:
-            return MicrophoneInventory.unavailable("portaudio_unavailable")
-        return source.snapshot()
+            if backend is None:
+                return MicrophoneInventory.unavailable("portaudio_unavailable")
+            return SoundDeviceMicrophoneInventory(backend).snapshot()
+
+    def refresh_microphone_inventory(self):
+        """Refresh PortAudio's device table only on an explicit, idle rescan."""
+        if self.microphone_inventory_source is not None:
+            return self.microphone_inventory()
+        with _sounddevice_lock:
+            backend = _load_sounddevice()
+            # The pinned sounddevice version caches the device list at initialization.
+            # An extra initialization belongs to another client and cannot be reset.
+            if (
+                not _sounddevice_inputs
+                and self._capture is None
+                and getattr(backend, "_initialized", None) in (0, 1)
+            ):
+
+                def reset():
+                    if backend._initialized:
+                        backend._terminate()
+                    backend._initialize()
+
+                if isinstance(self._cue_player, DictationCuePlayer):
+                    self._cue_player.reset_devices(reset)
+                else:
+                    reset()
+            return self.microphone_inventory()
 
     @staticmethod
     def supports_explicit_microphone_selection(system: str | None = None) -> bool:
@@ -912,7 +959,9 @@ class QtRecorder:
             }
             if stream_device is not None:
                 kwargs["device"] = stream_device
-            stream = backend.RawInputStream(**kwargs)
+            if cancel_event is not None and cancel_event.is_set():
+                return peak
+            stream = _open_audio_input(lambda: backend.RawInputStream(**kwargs))
             if cancel_event is not None and cancel_event.is_set():
                 return peak
             stream.start()
@@ -934,7 +983,7 @@ class QtRecorder:
                 except Exception:
                     pass
                 finally:
-                    stream.close()
+                    _close_audio_input(stream)
         return peak
 
     def start(self, path: Path, cancel_event: threading.Event) -> None:
@@ -1044,8 +1093,10 @@ class QtRecorder:
             device_index = self._core_audio_device_index()
             check_cancelled()
             try:
-                native = CoreAudioCapture(
-                    backend, capture.path, device_index, receive_level
+                native = _open_audio_input(
+                    lambda: CoreAudioCapture(
+                        backend, capture.path, device_index, receive_level
+                    )
                 )
                 check_cancelled()
                 native.start()
@@ -1062,7 +1113,7 @@ class QtRecorder:
         except Exception:
             try:
                 if native is not None:
-                    native.close()
+                    _close_audio_input(native)
             finally:
                 self._core_audio_input.release()
             raise
@@ -1107,7 +1158,7 @@ class QtRecorder:
             self._terminate_process(process)
         else:
             try:
-                capture.core_audio.close()
+                _close_audio_input(capture.core_audio)
             finally:
                 self._core_audio_input.release()
         with self._cue_lock:
