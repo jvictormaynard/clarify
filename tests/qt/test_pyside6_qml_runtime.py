@@ -1527,6 +1527,27 @@ class QmlWorkflowBridgeTests(unittest.TestCase):
         self.assertEqual(service.commands[-1].target.window, 13)
         self.assertEqual(bridge.targetExecutable, "C:/Apps/translate.exe")
 
+    def test_open_files_waits_for_completed_dictation_to_release(self):
+        service = DeterministicWorkflowService()
+        pending = []
+        bridge = QmlWorkflowBridge(service, dispatch_runner=pending.append)
+        bridge.startRecording()
+        pending.pop()()
+        bridge.openFiles()
+        self.assertEqual(bridge.surface, "recording")
+        bridge.stopRecording()
+        pending.pop()()
+        self.assertTrue(bridge.canShowResult)
+        bridge.openFiles()
+        bridge.openFiles()
+        self.assertEqual(len(pending), 1)
+        self.assertNotEqual(bridge.surface, "files")
+        pending.pop()()
+        self.assertEqual(service.finished, [1])
+        self.assertEqual(bridge.surface, "files")
+        bridge.closeFiles()
+        self.assertEqual(bridge.surface, "idle")
+
     def test_workflow_hotkeys_dismiss_files_before_dispatch(self):
         cases = (
             ("recording_hotkey", StartDictation),
