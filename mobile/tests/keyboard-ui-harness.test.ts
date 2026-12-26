@@ -67,6 +67,7 @@ function run(root: string, options: Options = {}) {
   try {
     vm.runInNewContext(fs.readFileSync(script, 'utf8'), {
       require: (name: string) => name === 'node:child_process' ? { spawnSync }
+        : name === './simulator-lock.cjs' ? { lockSimulator: () => {} }
         : name === 'node:os' ? { tmpdir: () => path.dirname(root) } : require(name),
       process: { platform: options.platform ?? 'darwin',
         env: { CLARIFY_NATIVE_TESTS: '1', CLARIFY_IOS_RUNTIME: 'iOS-26-5', ...options.env },
@@ -109,8 +110,8 @@ test('UIKit CLI uses explicit cache paths and requests the full suite and build 
   assert.equal(evidence.exitCode, 0);
   assert.equal(evidence.fixtureRoot, w.fixture);
   assert.equal(evidence.derivedDataPath, w.derived);
-  assert.deepEqual(evidence.stages.slice(0, 5).map((stage: { name: string }) => stage.name),
-    ['fixture', 'simulator-selection', 'xcodebuild-build', 'simulator-boot', 'xcodebuild-test']);
+  assert.deepEqual(evidence.stages.slice(0, 6).map((stage: { name: string }) => stage.name),
+    ['fixture', 'simulator-lock', 'simulator-selection', 'xcodebuild-build', 'simulator-boot', 'xcodebuild-test']);
   for (const stage of evidence.stages) {
     assert.ok(Number.isFinite(stage.durationSeconds) && stage.durationSeconds >= 0);
     assert.ok(Number.isFinite(Date.parse(stage.startedAt)));
