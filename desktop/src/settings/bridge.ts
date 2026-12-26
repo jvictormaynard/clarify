@@ -376,6 +376,9 @@ export const copyTextActionPreview = (context: string, generation: number, isCur
   return invoke<Settings>({ method: "copyTextActionPreview", args: [context, generation] });
 });
 export const getDiagnostics = () => queuedCall<string>("getDiagnostics", []);
+// Wait for pending saves but keep the queue available for playback while the dialog is open.
+export const exportHistory = (scope: HistoryScope, format: "txt" | "md" | "json") =>
+  queue.then(() => invoke<boolean>({ method: "exportHistory", args: [scope.context, scope.revision, format] }));
 // Pairing images contain a bootstrap credential. Keep them out of Settings state.
 export const getComputerPairing = () => queuedCall<{ image?: string; expiresAt?: number }>("getComputerPairing", []);
 export function call<M extends SettingsMethod>(

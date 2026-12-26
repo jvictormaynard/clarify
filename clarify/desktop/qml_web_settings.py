@@ -312,6 +312,10 @@ class SettingsProtocol:
                 ):
                     raise ValueError()
                 result = self.settings.getHistoryTextPart(*args)
+            elif method == "exportHistory":
+                if len(args) != 4 or any(type(value) is not str for value in args):
+                    raise ValueError()
+                result = self.settings.exportHistory(*args)
             elif method == "copyHistoryText":
                 if len(args) != 4 or any(type(value) is not str for value in args):
                     raise ValueError()

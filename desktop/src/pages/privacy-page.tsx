@@ -1,8 +1,33 @@
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { t } from "../i18n";
 import type { SettingsPageProps } from "../settings/use-settings";
 import { Button, Confirm, Field, Notice, Section, TextArea, Toggle } from "../components/ui";
-import { getDiagnostics } from "../settings/bridge";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/primitives/menu";
+import { exportHistory, getDiagnostics, type HistoryScope } from "../settings/bridge";
+
+function HistoryExport({ scope, unsaved }: { scope: HistoryScope; unsaved: boolean }) {
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const save = async (format: "txt" | "md" | "json") => {
+    if (unsaved || status === "saving") return;
+    setStatus("saving");
+    try { setStatus(await exportHistory(scope, format) ? "saved" : "idle"); }
+    catch { setStatus("failed"); }
+  };
+  return <Notice action={<Menu>
+    <MenuTrigger disabled={unsaved || status === "saving"} render={<Button loading={status === "saving"} />}>
+      {t("history_export")}<ChevronDown size={14} aria-hidden="true" />
+    </MenuTrigger>
+    <MenuPopup>
+      <MenuItem onClick={() => void save("txt")}>TXT</MenuItem>
+      <MenuItem onClick={() => void save("md")}>Markdown</MenuItem>
+      <MenuItem onClick={() => void save("json")}>JSON</MenuItem>
+    </MenuPopup>
+  </Menu>}>
+    {unsaved ? t("history_export_unsaved") : status === "failed" ? t("history_export_failed")
+      : status === "saved" ? t("history_export_saved") : t("history_export_hint")}
+  </Notice>;
+}
 
 function Diagnostics() {
   const [report, setReport] = useState("");
@@ -66,6 +91,8 @@ export function PrivacyPage({ controller }: SettingsPageProps) {
       {state.historyEnabled && <Field title={t("Retenção do histórico")}
         hint={t("Em dias. Deixe vazio para não definir um prazo.")} type="number" min="0" max="3650"
         value={retention} onChange={event => setRetention(event.target.value)} />}
+      {state.historyEnabled && state.historyState?.context && <HistoryExport key={context} scope={state.historyState}
+        unsaved={retention !== String(state.historyRetentionDays ?? "")} />}
     </>}
     <Notice action={<Button variant="destructive" disabled={!context || deleting} onClick={() => setConfirmation(context)}>{t("Clear transcript text")}</Button>}>
       {scope}

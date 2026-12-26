@@ -22,7 +22,7 @@ function fitMeeting(area, bounds = meetingSize, alignRight = false) {
 }
 
 async function startHost(
-  {app, BrowserWindow, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor, nativeTheme, shell},
+  {app, BrowserWindow, dialog, ipcMain, screen, session, Tray, Menu, nativeImage, powerMonitor, nativeTheme, shell},
   input = process.stdin,
   output = process.stdout,
   passiveWindow = process.platform === 'win32' ? require('./passive_window.node') : null,
@@ -588,6 +588,24 @@ async function startHost(
       throw new Error('Invalid renderer channel');
     }
     validateRequest(channel, method, args);
+    if (channel === 'settings' && method === 'exportHistory') {
+      // Only the native dialog may supply a path. Start the bridge timeout after it closes.
+      const [context, revision, format] = args;
+      if (surface !== 'settings' || args.length !== 3 || !['txt', 'md', 'json'].includes(format)
+          || ![context, revision].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))) {
+        throw new Error('Invalid history export');
+      }
+      const owner = windows.settings;
+      const frame = event.senderFrame;
+      return dialog.showSaveDialog(owner, {
+        defaultPath: 'clarify-history.' + format,
+        filters: [{name: format === 'md' ? 'Markdown' : format.toUpperCase(), extensions: [format]}],
+      }).then(({canceled, filePath}) => {
+        if (canceled || !filePath || owner.isDestroyed() || !owner.isVisible()
+            || owner.webContents.mainFrame !== frame || frame.url !== urls.settings) return false;
+        return bridge.call(channel, method, [context, revision, format, filePath]);
+      });
+    }
     if (channel === 'workflow' && method === 'quit') { requestQuit(); return null; }
     if (channel === 'meetings' && ['start', 'startWithOverlap', 'resume'].includes(method)) {
       const owner = captureWindow();

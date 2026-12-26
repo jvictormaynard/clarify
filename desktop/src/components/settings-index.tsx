@@ -37,7 +37,7 @@ function matches(query: string, { state }: SettingsPageProps["controller"]) {
   task("local", ["Local Whisper", "GPU", "Comparar modelos instalados"]);
   task("services", ["Manage connections", "Chave de API", "Endpoint", ...state.providers.filter(p => p.id !== "local_asr").map(p => p.label)]);
   add("devices", "Dispositivos", ["iPhone", "QR", "Get the app"]);
-  add("privacy", "Histórico", ["Salvar histórico", "Retenção do histórico", "Clear transcript text"]);
+  add("privacy", "Histórico", ["Salvar histórico", "Retenção do histórico", "history_export", "Clear transcript text"]);
   add("privacy", "Diagnóstico", ["Gerar diagnóstico"], "diagnostics");
   add("general", "App language", []);
   if (!isMacDesktop()) add("general", "Iniciar com o Windows", [], "startup");
