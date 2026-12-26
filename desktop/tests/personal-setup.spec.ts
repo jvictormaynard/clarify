@@ -357,6 +357,15 @@ test.describe("personal text catalogs", () => {
     await advance(page);
     await expect(page.getByRole("heading", { name: "Prepare dictation" })).toBeFocused();
     await advance(page, "Set up editing");
+    // The page refreshes the account by itself. The choices must stay available.
+    const setAccountBusy = (value: boolean) => page.evaluate(async busy => {
+      const { accountState } = await (window as any).__testSettings({ method: "snapshot", args: [] });
+      (window as any).__testDesktop.state({ event: "settings", state: { accountState: { ...accountState, busy } } });
+    }, value);
+    await setAccountBusy(true);
+    await expect(page.getByRole("button", { name: "Back", exact: true })).toBeDisabled();
+    await expect(page.getByRole("radio", { name: /Use my AI subscription/ })).toBeEnabled();
+    await setAccountBusy(false);
     await page.getByRole("radio", { name: /Use my AI subscription/ }).click();
     await advance(page);
     await expect(page.getByRole("combobox", { name: "Rewriting model", exact: true })).toHaveCount(0);
