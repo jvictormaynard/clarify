@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { lockSimulator } = require('./simulator-lock.cjs');
 const { score, markdown, readJsonl } = require('../benchmarks/autocorrect/score.cjs');
 const { VERSION, build: buildItems } = require('../benchmarks/autocorrect/generate.cjs');
 
@@ -51,6 +52,7 @@ function main() {
   const out = path.resolve(option('--out', fs.mkdtempSync(path.join(os.tmpdir(), 'clarify-autocorrect-'))));
   const repository = path.relative(path.resolve(root, '..'), out);
   if (!repository.startsWith('..') && !path.isAbsolute(repository)) throw new Error('Write benchmark outputs outside the repository.');
+  lockSimulator();
   fs.mkdirSync(out, { recursive: true });
   const items = path.join(root, `benchmarks/autocorrect/items.pt-BR.${VERSION}.jsonl`);
   const typing = path.join(out, 'typing.txt');

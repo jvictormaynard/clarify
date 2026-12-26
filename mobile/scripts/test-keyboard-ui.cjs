@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
+const { lockSimulator } = require('./simulator-lock.cjs');
 
 if (process.platform !== 'darwin' || !(process.env.CLARIFY_NATIVE_TESTS === '1' || ['simulator', 'production'].includes(process.env.EAS_BUILD_PROFILE))) {
   console.log('UIKit simulator tests require macOS and CLARIFY_NATIVE_TESTS=1 or an EAS iOS build profile.');
@@ -163,6 +164,7 @@ function main() {
       synchronizeFixture(directory, fixtureFiles(sourceRoot ?? root, testRoot ?? root));
       return directory;
     });
+    measure('simulator-lock', () => lockSimulator());
     const device = measure('simulator-selection', () => {
       command('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'NO']);
       const devices = command('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { encoding: 'utf8', stdio: 'pipe' });
@@ -173,11 +175,16 @@ function main() {
       console.log(JSON.stringify(evidence.simulator));
       return selected;
     });
-    measure('simulator-boot', () => command('xcrun', ['simctl', 'bootstatus', device.udid, '-b']));
+    // The boot takes minutes on a hosted Mac and the build needs the simulator only
+    // as a destination. Start the boot, build, then wait for the rest of the boot.
+    // This command fails if the simulator is already on; bootstatus is the real check.
+    spawnSync('xcrun', ['simctl', 'boot', device.udid], { stdio: 'ignore' });
     const derivedArgs = evidence.derivedDataPath ? ['-derivedDataPath', evidence.derivedDataPath] : [];
-    measure('xcodebuild-test', () => command('xcodebuild', ['test', '-scheme', 'KeyboardUI',
-      '-destination', `platform=iOS Simulator,id=${device.udid}`, '-parallel-testing-enabled', 'NO',
-      ...derivedArgs, '-showBuildTimingSummary', '-resultBundlePath', resultPath, 'CODE_SIGNING_ALLOWED=NO'], { cwd: fixture }));
+    const xcode = (action, args) => command('xcodebuild', [action, '-scheme', 'KeyboardUI',
+      '-destination', `platform=iOS Simulator,id=${device.udid}`, ...derivedArgs, ...args, 'CODE_SIGNING_ALLOWED=NO'], { cwd: fixture });
+    measure('xcodebuild-build', () => xcode('build-for-testing', ['-showBuildTimingSummary']));
+    measure('simulator-boot', () => command('xcrun', ['simctl', 'bootstatus', device.udid, '-b']));
+    measure('xcodebuild-test', () => xcode('test-without-building', ['-parallel-testing-enabled', 'NO', '-resultBundlePath', resultPath]));
   } catch (error) {
     evidence.exitCode = code(error);
     console.error(error.message);

@@ -157,6 +157,10 @@ environment failure. Credential, archive and Apple upload failures require their
 own signing or Apple evidence. Passing one layer does not clear another layer's
 failure. An uncertain upload requires Apple reconciliation before another upload.
 
+A job that gets no hosted runner ends after about 15 minutes with no steps.
+`retry-starved-ci.yml` runs such jobs again once, on pull requests and the daily run.
+It does nothing if any job failed on a runner, and it does not retry a push to `main`.
+
 For a recurring failure, record its first failed step, evidence, owner and next
 hypothesis in the existing issue. A bounded unchanged-source rerun needs evidence
 for a transient cause. Trace job, process, test and helper budgets together before
@@ -250,8 +254,11 @@ hardcoded checklist of historical jobs.
 <a id="local-validation"></a>
 ## Local execution and evidence
 
-`--plan` needs Python and Git. For execution, activate the locked Python
-environment and install the always-required policy tool dependencies:
+`--plan` needs Python and Git. For execution, start the command with
+`python3 scripts/locked.py`, for example `python3 scripts/locked.py scripts/ci.py --quick`.
+It finds uv, on `PATH` or in the mise tool directory, and builds or reuses the locked
+Python environment. An activated locked environment also works. Then install the
+always-required policy tool dependencies:
 
 ```sh
 cd ci

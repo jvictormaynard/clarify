@@ -13,10 +13,15 @@ providers, storage and workflows), an Electron/React Settings window
   processes and files, writes are atomic, and newer schemas open read-only.
 - Tests use temporary profiles and fake providers, keys and audio. Never touch
   real profiles, keys, microphones or recordings.
-- Quick local check: `python scripts/ci.py --quick`. Complete validation runs in
-  remote CI. Keep a new test only if it fails before the fix and covers a gap.
+- Quick local check: `python3 scripts/locked.py scripts/ci.py --quick`. It needs no
+  virtual environment. Start other repository Python the same way; do not run
+  `pip install`. Complete validation runs in remote CI. Keep a new test only if it
+  fails before the fix and covers a gap.
 - Keep scratch files, captures and logs outside the repository. Commit, push,
   open PRs or publish only when asked.
+- In zsh, quote each glob (`--include='*.py'`), because an unmatched glob stops the
+  command. Do not assign `status`; use `rc=$?`. Set `pipefail` before you pipe a
+  test to `tail` or `grep`. macOS has no `timeout` command; use the tool's option.
 - For product UI, use the [clarify-ui](.agents/skills/clarify-ui/SKILL.md) skill.
   For a desktop release, use [clarify-release](.agents/skills/clarify-release/SKILL.md).
 - Write to João Victor in ASD-STE100 Simplified Technical English. When he
