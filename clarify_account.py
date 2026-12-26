@@ -140,6 +140,36 @@ class HistoryIdentity:
     generation: int
 
 
+def _library_snapshot(path, section):
+    """Distinguish a new account from a missing or damaged synchronized cache."""
+    metadata = path.with_name(
+        "sync.json" if section == "dictionary" else "snippets-sync.json"
+    )
+    try:
+        try:
+            state = json.loads(metadata.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            base = None
+        else:
+            if not isinstance(state, dict) or not isinstance(state.get("base"), list):
+                raise ValueError("Invalid library sync state")
+            base = state["base"]
+            DictionarySnippets.from_mapping({section: base})
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if base is not None:
+                raise
+            return DictionarySnippets.empty(), None
+        if not isinstance(payload, dict) or section not in payload:
+            raise ValueError("Incomplete library")
+        return DictionarySnippets.from_mapping(payload), base
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise AccountError(
+            "Não foi possível ler a biblioteca local. A sincronização foi interrompida."
+        ) from error
+
+
 def merge_snippets(base, local, remote, *, prefer=None):
     def index(values):
         document = DictionarySnippets(
@@ -795,14 +825,10 @@ class AccountService:
             if not user_id:
                 raise AccountError("Entre na sua conta primeiro.")
             target = self.directory / "account-data" / str(uuid.UUID(user_id))
-            metadata = self._read(target / "sync.json", {})
-            # Resume this account's cache. First connection imports local words;
-            # guest snippets stay separate and are never imported automatically.
-            cached = LocalDictionarySnippetsRepository(
-                target / "dictionary.json"
-            ).load()
-            local = cached.dictionary if metadata else service.state.dictionary
-            base = metadata.get("base", [])
+            repository = LocalDictionarySnippetsRepository(target / "dictionary.json")
+            cached, base = _library_snapshot(repository.path, "dictionary")
+            # Only the first connection imports guest words.
+            local = cached.dictionary if base is not None else service.state.dictionary
             generation = self._generation
         code, remote = self._request("GET", "/v1/dictionary")
         if code != 200:
@@ -810,7 +836,7 @@ class AccountService:
         local_entries = [e.to_mapping() for e in local]
         try:
             entries = merge_dictionary(
-                base, local_entries, remote["entries"], prefer=prefer
+                base or [], local_entries, remote["entries"], prefer=prefer
             )
         except DictionaryConflict:
             with self._lock:
@@ -829,27 +855,26 @@ class AccountService:
         with self._lock:
             if generation != self._generation or self._state.get("user_id") != user_id:
                 raise AccountError("A conta mudou. Sincronize novamente.")
+            cached, current_base = _library_snapshot(repository.path, "dictionary")
             current = (
-                LocalDictionarySnippetsRepository(target / "dictionary.json")
-                .load()
-                .dictionary
-                if metadata
+                cached.dictionary
+                if current_base is not None
                 else service.state.dictionary
             )
-            if current != local:
-                if metadata:
+            if current != local or current_base != base:
+                # The editor only saw the submitted snapshot. Marking remote
+                # additions as seen would turn their absence into deletions.
+                if base is not None and current_base == base:
                     _atomic_write_json(
                         target / "sync.json",
-                        {"base": remote["entries"], "revision": remote["revision"]},
+                        {"base": local_entries, "revision": remote["revision"]},
                     )
                 raise AccountError(
                     "As palavras mudaram durante a sincronização. As alterações locais foram mantidas. Sincronize novamente."
                 )
-            LocalDictionarySnippetsRepository(target / "dictionary.json").save(
+            repository.save(
                 replace(
-                    LocalDictionarySnippetsRepository(
-                        target / "dictionary.json"
-                    ).load(),
+                    cached,
                     dictionary=tuple(
                         DictionaryEntry.from_mapping(e) for e in remote["entries"]
                     ),
@@ -876,10 +901,10 @@ class AccountService:
                 raise AccountError("Entre na sua conta primeiro.")
             repository = LocalDictionarySnippetsRepository(self.snippet_path())
             metadata_path = repository.path.with_name("snippets-sync.json")
-            metadata = self._read(metadata_path, {})
-            local = repository.load().snippets
+            cached, base = _library_snapshot(repository.path, "snippets")
+            local = cached.snippets
             generation = self._generation
-        _account_snippet_entries(local)
+        local_entries = _account_snippet_entries(local)
         code, remote = self._request("GET", "/v1/snippets")
         if (
             code != 200
@@ -890,8 +915,8 @@ class AccountService:
             raise AccountError("Não foi possível carregar os snippets da conta.")
         try:
             entries = merge_snippets(
-                metadata.get("base", []),
-                [item.to_mapping() for item in local],
+                base or [],
+                local_entries,
                 remote["entries"],
                 prefer=prefer,
             )
@@ -936,12 +961,13 @@ class AccountService:
         with self._lock:
             if generation != self._generation or self.scope != user_id:
                 raise AccountError("A conta mudou. Sincronize novamente.")
-            current = repository.load()
-            if current.snippets != local:
-                _atomic_write_json(
-                    metadata_path,
-                    {"base": remote["entries"], "revision": remote["revision"]},
-                )
+            current, current_base = _library_snapshot(repository.path, "snippets")
+            if current.snippets != local or current_base != base:
+                if current_base == base:
+                    _atomic_write_json(
+                        metadata_path,
+                        {"base": local_entries, "revision": remote["revision"]},
+                    )
                 raise AccountError(
                     "Os snippets mudaram durante a sincronização. As alterações locais foram mantidas."
                 )
@@ -1127,7 +1153,7 @@ class AccountDictionaryRepository:
         original = self.local.load()
         if not self.account.scope:
             return original
-        if not self.path.exists():
+        if not self.path.exists() and not self.path.with_name("sync.json").exists():
             # Seed a separate cache once. Offline account edits never modify BYOK words.
             LocalDictionarySnippetsRepository(self.path).save(
                 replace(original, snippets=())
@@ -1153,7 +1179,8 @@ class AccountDictionaryRepository:
         account_snippet_entries(state.snippets)
         vocabulary = LocalDictionarySnippetsRepository(self.path)
         snippets = LocalDictionarySnippetsRepository(self.account.snippet_path())
-        before_words, before_snippets = vocabulary.load(), snippets.load()
+        before_words, _ = _library_snapshot(vocabulary.path, "dictionary")
+        before_snippets, _ = _library_snapshot(snippets.path, "snippets")
         words_changed = before_words.dictionary != state.dictionary
         snippets_changed = before_snippets.snippets != state.snippets
         revision = None
