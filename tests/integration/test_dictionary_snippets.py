@@ -12,7 +12,7 @@ from dictionary_snippets import (
     LocalDictionarySnippetsRepository,
     Snippet,
 )
-from provider_types import TranscriptionRequest
+from provider_types import ProviderConnection, TranscriptionRequest
 from provider_registry import build_provider_registry
 from provider_http import redact_sensitive
 
@@ -46,8 +46,10 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
         loaded = LocalDictionarySnippetsRepository(self.path).load()
 
         self.assertEqual(loaded, state)
-        self.assertIn("João 🚀", self.repository.export_json())
-        self.assertIn("Agenda:\\n1. Confirm scope", self.repository.export_json())
+        self.assertIn("João 🚀", self.path.read_text(encoding="utf-8"))
+        self.assertIn(
+            "Agenda:\\n1. Confirm scope", self.path.read_text(encoding="utf-8")
+        )
 
     def test_unversioned_document_migrates_to_v1(self):
         self.path.write_text(
@@ -66,7 +68,7 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
         self.assertEqual(loaded.dictionary[0].term, "Clarify")
         self.assertEqual(loaded.snippets[0].replacement, "address")
 
-    def test_failed_import_leaves_previous_state_unchanged(self):
+    def test_failed_replacement_leaves_previous_state_unchanged(self):
         original = DictionarySnippets(
             dictionary=(DictionaryEntry("OpenWhispr"),),
             snippets=(Snippet("brb", "be right back"),),
@@ -75,7 +77,7 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
         service = DictionarySnippetService(self.repository)
 
         with self.assertRaises(DictionarySnippetsError):
-            service.import_json(
+            service.replace(
                 {
                     "schema_version": 1,
                     "dictionary": [{"term": "OpenWhispr"}, {"term": "OpenWhispr"}],
@@ -86,13 +88,12 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
         self.assertEqual(service.state, original)
         self.assertEqual(self.repository.load(), original)
 
-    def test_malformed_json_and_future_schema_are_rejected_without_mutation(self):
+    def test_invalid_and_future_schema_are_rejected_without_mutation(self):
         original = DictionarySnippets(snippets=(Snippet("sig", "Regards"),))
         self.repository.save(original)
         service = DictionarySnippetService(self.repository)
 
         for document in (
-            "{not-json",
             {
                 "schema_version": 99,
                 "dictionary": [],
@@ -105,7 +106,7 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
             },
         ):
             with self.assertRaises(DictionarySnippetsError):
-                service.import_json(document)
+                service.replace(document)
 
         self.assertEqual(service.state, original)
         self.assertEqual(self.repository.load(), original)
@@ -273,13 +274,7 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
                 0.0,
                 dictionary_context=context,
             ),
-            gemini_registry.connection_from_legacy(
-                "gemini",
-                {
-                    "gemini_api_key": "key",
-                    "gemini_base_url": "https://proxy.example",
-                },
-            ),
+            ProviderConnection("key", "https://proxy.example"),
         )
         self.assertIn(
             context,
@@ -299,13 +294,7 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
                 0.0,
                 dictionary_context=context,
             ),
-            compatible_registry.connection_from_legacy(
-                "openai",
-                {
-                    "openai_api_key": "key",
-                    "openai_base_url": "https://proxy.example/v1",
-                },
-            ),
+            ProviderConnection("key", "https://proxy.example/v1"),
         )
         self.assertEqual(
             compatible_http.calls[0][2]["data"]["prompt"],
@@ -354,13 +343,7 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
         registry.transcribe(
             "groq",
             request,
-            registry.connection_from_legacy(
-                "groq",
-                {
-                    "groq_api_key": "fixture",
-                    "groq_base_url": "https://api.groq.com/openai/v1",
-                },
-            ),
+            ProviderConnection("fixture", "https://api.groq.com/openai/v1"),
         )
 
         self.assertEqual(http.calls[0][2]["data"]["prompt"], ", ".join(terms))

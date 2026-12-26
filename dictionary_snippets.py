@@ -358,7 +358,7 @@ class LocalDictionarySnippetsRepository:
             ):
                 # Startup should remain available when a hand-edited profile
                 # is malformed.  The invalid file is left untouched so the
-                # user can recover it; a later import/save replaces it
+                # user can recover it; a later save replaces it
                 # atomically only after complete validation.
                 return DictionarySnippets.empty()
 
@@ -378,49 +378,6 @@ class LocalDictionarySnippetsRepository:
                 else DictionarySnippets.from_mapping(state)
             )
             return _atomic_write_json(self.path, validated.to_mapping())
-
-    def export_json(self) -> str:
-        with self._lock:
-            return (
-                json.dumps(
-                    self.load().to_mapping(),
-                    ensure_ascii=False,
-                    indent=2,
-                )
-                + "\n"
-            )
-
-    def export_to(self, destination: str | os.PathLike[str]) -> Path:
-        """Write a validated export without changing the active profile."""
-        destination_path = Path(destination)
-        with self._lock:
-            _atomic_write_json(destination_path, self.load().to_mapping())
-        return destination_path
-
-    def import_json(
-        self, document: str | bytes | Mapping[str, Any]
-    ) -> DictionarySnippets:
-        """Validate and replace the profile in one atomic operation.
-
-        Parsing happens before ``save``.  Therefore malformed JSON, invalid
-        fields, duplicate triggers, and unsupported versions cannot mutate the
-        previous state.
-        """
-        if isinstance(document, bytes):
-            try:
-                document = document.decode("utf-8")
-            except UnicodeDecodeError as error:
-                raise DictionarySnippetsError("invalid dictionary UTF-8") from error
-        if isinstance(document, str):
-            try:
-                payload = json.loads(document)
-            except (TypeError, ValueError, json.JSONDecodeError) as error:
-                raise DictionarySnippetsError("invalid dictionary JSON") from error
-        else:
-            payload = document
-        validated = DictionarySnippets.from_mapping(payload)
-        self.save(validated)
-        return validated
 
     def _current_schema_version(self) -> int:
         try:
@@ -449,7 +406,7 @@ def _has_word_boundaries(text: str, start: int, end: int) -> bool:
 
 def _snippet_sort_key(item: tuple[int, Snippet]) -> tuple[int, int]:
     # Longest first handles overlapping triggers.  Original list order is the
-    # stable tie-breaker, making imported/exported documents deterministic.
+    # stable tie-breaker, making saved documents deterministic.
     index, snippet = item
     return (-len(snippet.trigger.casefold()), index)
 
@@ -661,30 +618,6 @@ class DictionarySnippetService:
             revision = self.repository.save(validated)
             self._state = validated
             return self.state, revision
-
-    def import_json(
-        self, document: str | bytes | Mapping[str, Any]
-    ) -> DictionarySnippets:
-        if isinstance(document, bytes):
-            try:
-                document = document.decode("utf-8")
-            except UnicodeDecodeError as error:
-                raise DictionarySnippetsError("invalid dictionary UTF-8") from error
-        if isinstance(document, str):
-            try:
-                payload = json.loads(document)
-            except (TypeError, ValueError, json.JSONDecodeError) as error:
-                raise DictionarySnippetsError("invalid dictionary JSON") from error
-        else:
-            payload = document
-        return self.replace(DictionarySnippets.from_mapping(payload))
-
-    def export_json(self) -> str:
-        with self._lock:
-            return (
-                json.dumps(self._state.to_mapping(), ensure_ascii=False, indent=2)
-                + "\n"
-            )
 
     def _check_expansion_input(self, text: str) -> None:
         if not isinstance(text, str):

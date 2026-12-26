@@ -1,8 +1,6 @@
 """Bounded local audio-file transcription orchestration.
 
-This module is deliberately independent from Tk and the desktop application.
-It provides the narrow seam a future file-picker/drag-and-drop surface can use
-without creating a second provider implementation.  Imported files remain
+The batch service runs provider calls for the file picker. Imported files stay
 owned by the caller. The converter normalizes supported non-WAV inputs into
 a temporary WAV. The service removes the temporary directory after the
 provider call.

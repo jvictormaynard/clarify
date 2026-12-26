@@ -118,8 +118,7 @@ def commands(task, repo=ROOT, shard=None):
     elif task == "python":
         tests("unit", "contract", "integration")
     elif task == "qt":
-        # Retained prototype adapters include real Qt subprocesses.
-        tests("qt", "compatibility")
+        tests("qt")
         if os.name == "nt":
             run(
                 "windows-tests",

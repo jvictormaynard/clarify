@@ -23,9 +23,8 @@ with isolated_environment() as profile:
     cache = Path(before["PSModuleAnalysisCachePath"])
     assert cache.parent == profile
     cache.write_text("isolated PowerShell cache fixture")
-    for module in ("tests.integration.test_repositories", "tests.compatibility.test_repositories"):
-        importlib.import_module(module)
-        assert {key: os.environ[key] for key in before} == before, module
+    importlib.import_module("tests.integration.test_repositories")
+    assert {key: os.environ[key] for key in before} == before
     assert Path(before["HOME"]).is_dir()
 assert not cache.exists()
 """
@@ -131,7 +130,7 @@ raise SystemExit(runner["main"](sys.argv[3:]))
                 for test in sorted(FIRST_DICTATION_TESTS)
             )
             path.write_text(source)
-            full = ("--suite", "qt", "--suite", "compatibility", "-v")
+            full = ("--suite", "qt", "-v")
             result = self.run_tree(root, *full)
             self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -242,7 +241,15 @@ raise SystemExit(runner["main"](sys.argv[3:]))
             self.assertEqual(
                 inventory.returncode, 0, inventory.stdout + inventory.stderr
             )
-            self.assertEqual(len(json.loads(inventory.stdout)["suites"]), 7)
+            listed = json.loads(inventory.stdout)["suites"]
+            self.assertCountEqual(
+                [row["directory"] for row in listed],
+                [
+                    f"tests/{path.name}"
+                    for path in (root / "tests").iterdir()
+                    if path.is_dir() and (path / "test_probe.py").exists()
+                ],
+            )
 
     def test_unknown_files_fail_before_selected_suite_imports(self):
         from tests.support.suite_tree import suite_tree
@@ -457,23 +464,27 @@ pathlib.Path.exists, pathlib.Path.read_text = guarded_exists, observed_read
 module = types.ModuleType("profile_probe")
 class ProfileProbe(unittest.TestCase):
     def test_import(self):
-        import app
         import local_asr
+        from clarify.mcp import default_profile
+        from repositories import environment_defaults
+        data_dir = default_profile()
+        data_dir.mkdir(parents=True, exist_ok=True)
+        defaults = environment_defaults()
         with patch.object(local_asr.platform, "system", return_value="Linux"):
             asr_root = local_asr.default_install_root()
             asr_isolated = (
-                asr_root.is_relative_to(app.DATA_DIR.parent)
+                asr_root.is_relative_to(data_dir.parent)
                 and not asr_root.is_relative_to(personal)
             )
         logging.getLogger("profile_probe").addHandler(
-            logging.FileHandler(app.DATA_DIR / "probe.log")
+            logging.FileHandler(data_dir / "probe.log")
         )
         print(json.dumps({
-            "profile": str(app.DATA_DIR),
-            "profile_isolated": not app.DATA_DIR.is_relative_to(personal),
+            "profile": str(data_dir),
+            "profile_isolated": not data_dir.is_relative_to(personal),
             "asr_isolated": asr_isolated,
-            "inherited_key_removed": not app.DEFAULT_CONFIG["gemini_api_key"],
-            "dotenv_key_removed": not app.DEFAULT_CONFIG["groq_api_key"],
+            "inherited_key_removed": not defaults["gemini_api_key"],
+            "dotenv_key_removed": not defaults["groq_api_key"],
             "qml_style": os.environ.get("QT_QUICK_CONTROLS_STYLE"),
             "reads": reads,
         }))

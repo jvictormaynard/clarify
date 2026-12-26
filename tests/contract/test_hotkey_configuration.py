@@ -81,25 +81,18 @@ class HotkeySettingsTests(unittest.TestCase):
         with self.assertRaises(HotkeyConflictError):
             settings.with_hotkey("rewrite_hotkey", "Alt+L")
 
-    def test_capture_and_reset_form_settings_facing_api(self):
+    def test_replace_restores_a_settings_baseline_for_undo(self):
         controller = HotkeySettingsController()
-        controller.capture("recording_hotkey", "Ctrl+L")
-        self.assertEqual(
-            controller.settings.definition("recording_hotkey").display, "Ctrl+L"
-        )
-        controller.reset("recording_hotkey")
-        self.assertEqual(
-            controller.settings.definition("recording_hotkey").display, "Alt+L"
+        baseline = HotkeySettings.defaults().with_hotkey(
+            HotkeyAction.RECORDING, "Ctrl+L"
         )
 
-    def test_push_to_talk_requires_key_release_capability(self):
-        with self.assertRaises(HotkeyValidationError):
-            HotkeySettings.defaults().with_activation_mode(ActivationMode.PUSH_TO_TALK)
+        controller.capture(HotkeyAction.RECORDING, "Ctrl+Shift+L")
+        controller.replace(baseline)
 
-        supported = HotkeySettings.defaults().with_activation_mode(
-            ActivationMode.PUSH_TO_TALK, push_to_talk_supported=True
+        self.assertEqual(
+            controller.settings.definition(HotkeyAction.RECORDING).display, "Ctrl+L"
         )
-        self.assertEqual(supported.activation_mode, ActivationMode.PUSH_TO_TALK)
 
     def test_repository_round_trip_writes_typed_nested_bindings(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -37,8 +37,8 @@ The current format is schema version `1`:
 ```
 
 The first unversioned document (`schema_version` omitted) is migrated in
-memory to version 1 when loaded.  Unknown future versions are rejected for
-import and are never overwritten by a save.  Entries are bounded to 512
+memory to version 1 when loaded.  The repository rejects unknown future
+versions and never overwrites them on save.  Entries are bounded to 512
 dictionary entries and 512 snippets.  Terms, aliases, pronunciation, and
 triggers are single-line Unicode strings with a 256-character limit;
 aliases are stored as separate strings and may contain commas.  The Settings
@@ -47,12 +47,9 @@ replacements may contain Unicode and newlines up to 4096 characters. Legacy loca
 files can contain empty replacements. New snippet editors and account libraries
 require nonblank saved text.
 
-`LocalDictionarySnippetsRepository.import_json()` parses and validates the
-complete document before replacing the active file.  Invalid JSON, duplicate
-terms/triggers, wrong field types, oversized values, and future schema
-versions therefore leave the previous profile unchanged.  `export_json()` and
-`export_to()` emit the canonical, human-readable document while preserving
-entry ordering.
+`LocalDictionarySnippetsRepository` validates the complete document before
+replacing the active file. Invalid entries, duplicates, oversized values and
+unknown schema versions leave the previous profile unchanged.
 
 ## Account snippets
 
@@ -141,18 +138,3 @@ same service used by the running transcription pipeline; no restart is needed.
 Dictionary edits preserve existing snippets. Saving validates and atomically
 replaces the dictionary file; an error leaves its active in-memory value intact.
 The UI explains provider context limits and cloud disclosure. No model is trained.
-
-The legacy Settings window exposes the local profile under **Dictionary**. It can
-search terms, aliases, pronunciation metadata, snippet triggers, and
-replacement text; add or edit either item; enable/disable entries; and delete
-individual rows.  The **Reset all** action clears both collections only after
-confirmation.  Every change is validated and atomically persisted before the
-UI reports success.
-
-The same page includes a snippet preview, plus JSON **Import** and **Export**
-actions.  Import uses the all-or-nothing validation boundary described above,
-so malformed or future-schema documents cannot replace the active profile.
-The profile remains local and is excluded from usage statistics and provider
-diagnostics.  Windows manual acceptance of the complete workflow is still a
-release-check item; it does not change the documented file format or runtime
-guarantees.

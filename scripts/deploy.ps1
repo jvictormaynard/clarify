@@ -257,22 +257,7 @@ foreach ($requiredPath in @(
 }
 New-Item $sourceQmlPython -ItemType Directory -Force | Out-Null
 Copy-Item (Join-Path $repoRoot 'clarify\__init__.py') (Join-Path $sourceDir 'clarify') -Force
-Copy-Item (Join-Path $repoQmlPython '__init__.py') $sourceQmlPython -Force
-foreach ($qmlModule in @(Get-ChildItem $repoQmlPython -Filter "qml_*.py" -File)) {
-    Copy-Item $qmlModule.FullName $sourceQmlPython -Force
-}
-Copy-Item (Join-Path $repoQmlPython "computer_webrtc.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "qt_shell.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "recording_shortcut.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "core_audio.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "macos_clipboard.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "macos_hotkeys.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "macos_keyboard.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "macos_microphone_permission.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "history_view.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "dictation_practice.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "dictation_sounds.py") $sourceQmlPython -Force
-Copy-Item (Join-Path $repoQmlPython "practice_local_model.py") $sourceQmlPython -Force
+Get-ChildItem $repoQmlPython -Filter "*.py" -File | Copy-Item -Destination $sourceQmlPython -Force
 foreach ($backendModule in @(
     "account_history.py",
     "apple_clarity_provider.py",
@@ -280,6 +265,7 @@ foreach ($backendModule in @(
     "audio_file_batch_ui.py",
     "chatgpt_auth.py",
     "chatgpt_provider.py",
+    "clarify/mcp.py",
     "clarify_account.py",
     "cloud_defaults.py",
     "computer_host.py",
@@ -293,7 +279,6 @@ foreach ($backendModule in @(
     "connect/webrtc/bridge.py",
     "connect/webrtc/control.py",
     "connect/webrtc/live.py",
-    "dictionary_settings.py",
     "dictionary_snippets.py",
     "experimental_audio_history.py",
     "recording_recovery.py",
@@ -322,6 +307,7 @@ foreach ($backendModule in @(
     "portable_updates.py",
     "portable_update_windows.py",
     "secret_store.py",
+    "social_login.py",
     "text_actions.py",
     "text_action_service.py",
     "version.py",
@@ -329,9 +315,9 @@ foreach ($backendModule in @(
     "voice_translation_runtime.py",
     "windows_clipboard.py",
     "windows_hotkeys.py",
+    "windows_job.py",
     "workflow_config.py",
     "workflow_provider.py",
-    "workflow_settings.py",
     "writing_styles.py",
     "workflows.py"
 )) {
@@ -403,8 +389,6 @@ $pyinstallerArgs = @(
     "--hidden-import", "sounddevice",
     "--hidden-import", "_sounddevice_data",
     "--exclude-module", "numpy",
-    # Windows hotkeys and Ctrl+C/V are implemented with Win32 APIs. Keep the
-    # cross-platform source fallback out of the packaged Windows executable.
     "--exclude-module", "keyboard"
 )
 foreach ($qmlModule in @(Get-ChildItem $repoQmlPython -Filter "qml_*.py" -File)) {

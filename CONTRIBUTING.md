@@ -80,8 +80,7 @@ between modules.
 Use `desktop/src/` for Settings and the pill, `desktop/electron/` for the window
 host, `clarify/desktop/qml/` for native file import, and the
 root provider modules for ASR and text processing. `clarify/desktop/` contains
-the production Qt adapters. Do not add features to legacy `app.py` or the
-historical comparison tools under `spikes/`.
+the production Qt adapters.
 
 For a small first contribution, see the [contributor map and acceptance
 criteria](docs/release-readiness.md).

@@ -1,7 +1,6 @@
 """Focus-safe clipboard boundary for the native QML workflow runtime.
 
-The QML frontend cannot depend on the legacy Tk application.  This module is
-the small platform boundary that gives :class:`workflows.WorkflowService` the
+This module gives :class:`workflows.WorkflowService` the
 selection transaction it needs while keeping native focus and clipboard
 ownership rules outside the UI and orchestration layers.
 """

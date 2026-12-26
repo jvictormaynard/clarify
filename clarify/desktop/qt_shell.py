@@ -507,9 +507,7 @@ class WindowsGlobalHotkeyBackend(QObject):
         event_filter: QAbstractNativeEventFilter | None = None
         event_filter_installed = False
         try:
-            registered = self._register_hotkeys(
-                user32, hwnd, self._settings, strict=False
-            )
+            registered = self._register_hotkeys(user32, hwnd, self._settings)
             event_filter = self._event_filter_factory(
                 self._handle_hotkey_id,
                 message_decoder=self._message_decoder,
@@ -590,9 +588,7 @@ class WindowsGlobalHotkeyBackend(QObject):
         self._unregister_hotkeys(user32, self._hwnd, self._registered)
         self._registered = set()
         try:
-            registered = self._register_hotkeys(
-                user32, self._hwnd, selected, strict=False
-            )
+            registered = self._register_hotkeys(user32, self._hwnd, selected)
             active = registered | next_hook.ids if next_hook else registered
             missing = self._missing(selected, active)
             failed = [
@@ -606,7 +602,7 @@ class WindowsGlobalHotkeyBackend(QObject):
             if next_hook:
                 next_hook.stop()
             self._registered = self._register_hotkeys(
-                user32, self._hwnd, self._settings, strict=False
+                user32, self._hwnd, self._settings
             )
             self._report_availability()
             raise

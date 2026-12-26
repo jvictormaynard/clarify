@@ -244,11 +244,6 @@ class ProviderAdapter:
             self.parse_text_models(payload),
         )
 
-    def fetch_audio_models(
-        self, connection: ProviderConnection, cancel_token=None
-    ) -> tuple[str, ...]:
-        return self.discover_models(connection, cancel_token).audio_models
-
     def transcribe(
         self,
         request: TranscriptionRequest,
@@ -705,15 +700,6 @@ class OpenAICompatibleAdapter(ProviderAdapter):
         if not audio_models and self._is_official(connection.base_url):
             audio_models = self.official_audio_models
         return ModelCatalog(audio_models, catalog.text_models)
-
-    def fetch_audio_models(
-        self, connection: ProviderConnection, cancel_token=None
-    ) -> tuple[str, ...]:
-        self.require(ProviderCapability.MODEL_DISCOVERY)
-        if self._is_official(connection.base_url):
-            return self.official_audio_models
-        self._require_connection(connection)
-        return super().fetch_audio_models(connection, cancel_token)
 
     def transcribe(
         self,

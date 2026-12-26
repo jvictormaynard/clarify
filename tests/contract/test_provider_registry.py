@@ -317,6 +317,47 @@ class ProviderRegistryContractTests(ProviderRegistryFixture, unittest.TestCase):
                 else:
                     self.assertIs(adapter.http, http)
 
+    def test_openai_text_catalog_excludes_models_for_other_tasks(self):
+        ids = (
+            "gpt-5.4-mini",
+            "whisper-1",
+            "gpt-4o-transcribe",
+            "text-embedding-3-small",
+            "gpt-image-1",
+            "gpt-4o-realtime-preview",
+        )
+        registry = build_provider_registry(
+            FakeHttp(FakeResponse({"data": [{"id": name} for name in ids]}))
+        )
+        models = registry.discover_models(
+            "openai", ProviderConnection("fixture", "https://api.openai.com/v1")
+        )
+        self.assertEqual(models.text_models, ("gpt-5.4-mini",))
+
+    def test_gemini_official_endpoint_uses_only_the_google_key_header(self):
+        http = FakeHttp(
+            FakeResponse({"candidates": [{"content": {"parts": [{"text": "hello"}]}}]})
+        )
+        registry = build_provider_registry(http)
+        url = "https://generativelanguage.googleapis.com/v1beta"
+        result = registry.transcribe(
+            "gemini",
+            TranscriptionRequest(
+                audio_path=self.audio_path,
+                model="gemini-2.5-flash",
+                language="en",
+                instruction="Transcribe.",
+                prompt="Transcribe.",
+                temperature=0.0,
+            ),
+            ProviderConnection("fixture", url),
+        )
+        self.assertEqual(result.text, "hello")
+        self.assertEqual(
+            http.calls[0][1], url + "/models/gemini-2.5-flash:generateContent"
+        )
+        self.assertEqual(http.calls[0][2]["headers"], {"x-goog-api-key": "fixture"})
+
     def test_gemini_contract_discovers_canonical_ids_and_uses_custom_proxy_auth(self):
         http = FakeHttp(
             FakeResponse(

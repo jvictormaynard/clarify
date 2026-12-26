@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from ctypes import wintypes
 
 from hotkey_config import (
-    HotkeyAction,
     HotkeyDefinition,
     HotkeySettings,
     HotkeyValidationError,
@@ -147,23 +146,8 @@ def _hotkey_virtual_key(key: str) -> int:
     return ord(key)
 
 
-def _normalised_registration_settings(settings=None) -> HotkeySettings:
-    if settings is None:
-        return HotkeySettings.defaults()
-    if isinstance(settings, HotkeySettings):
-        return settings
-    if isinstance(settings, dict):
-        if any(
-            str(key) in {action.value for action in HotkeyAction} for key in settings
-        ):
-            return HotkeySettings(settings)
-        return HotkeySettings.from_mapping(settings)
-    return HotkeySettings.from_mapping(settings)
-
-
-def register_global_hotkeys(user32, hwnd, settings=None, *, strict=False) -> set[int]:
-    """Return accepted IDs. The legacy tray requires the entire set."""
-    configured = _normalised_registration_settings(settings)
+def register_global_hotkeys(user32, hwnd, settings: HotkeySettings) -> set[int]:
+    """Return accepted IDs so Qt can distinguish new conflicts from existing ones."""
     user32.RegisterHotKey.argtypes = [
         wintypes.HWND,
         ctypes.c_int,
@@ -172,8 +156,7 @@ def register_global_hotkeys(user32, hwnd, settings=None, *, strict=False) -> set
     ]
     user32.RegisterHotKey.restype = wintypes.BOOL
     registered: set[int] = set()
-    failed: list[str] = []
-    for action, definition in configured.hotkeys.items():
+    for action, definition in settings.hotkeys.items():
         hotkey_id = hotkey_id_for_action(action)
         if definition.requires_hook or definition.uses_fn:
             continue
@@ -184,17 +167,6 @@ def register_global_hotkeys(user32, hwnd, settings=None, *, strict=False) -> set
             _hotkey_virtual_key(definition.key),
         ):
             registered.add(hotkey_id)
-        else:
-            failed.append(action.value)
-    if failed and strict:
-        unregister_global_hotkeys(user32, hwnd, registered)
-        reason = "the combination is already registered by another application"
-        get_last_error = getattr(ctypes, "get_last_error", None)
-        if callable(get_last_error):
-            last_error = get_last_error()
-            if last_error:
-                reason = f"Windows error {last_error}"
-        raise HotkeyRegistrationError(failed, registered=registered, reason=reason)
     return registered
 
 
@@ -206,50 +178,6 @@ def unregister_global_hotkeys(user32, hwnd, registered: set[int]) -> None:
             user32.UnregisterHotKey(hwnd, hotkey_id)
         except (AttributeError, OSError, TypeError):
             pass
-
-
-class WindowsHotkeyRegistration:
-    """Transactional registration state for the native tray thread."""
-
-    def __init__(self, user32, hwnd, settings=None):
-        self.user32 = user32
-        self.hwnd = hwnd
-        self.settings = _normalised_registration_settings(settings)
-        self.registered: set[int] = set()
-
-    def register(self, settings=None) -> set[int]:
-        selected = (
-            _normalised_registration_settings(settings)
-            if settings is not None
-            else self.settings
-        )
-        ids = register_global_hotkeys(self.user32, self.hwnd, selected, strict=True)
-        self.settings = selected
-        self.registered = set(ids)
-        return set(ids)
-
-    def unregister(self) -> None:
-        unregister_global_hotkeys(self.user32, self.hwnd, self.registered)
-        self.registered.clear()
-
-    def replace(self, settings) -> set[int]:
-        """Replace the set atomically, restoring the old set on failure."""
-        selected = _normalised_registration_settings(settings)
-        previous = self.settings
-        previous_was_registered = bool(self.registered)
-        self.unregister()
-        try:
-            return self.register(selected)
-        except Exception:
-            self.settings = previous
-            if previous_was_registered:
-                try:
-                    self.register(previous)
-                except Exception:
-                    # There is deliberately no stale state to report: the OS
-                    # has no registered IDs and the next Apply can retry.
-                    self.registered.clear()
-            raise
 
 
 _MODIFIER_KEYS = {
@@ -525,11 +453,6 @@ class WindowsInputHook:
                 if consumed:
                     return 1
         return self.user32.CallNextHookEx(None, code, message, pointer)
-
-
-def supports_push_to_talk() -> bool:
-    """The legacy Tk adapter uses RegisterHotKey without key-up events."""
-    return False
 
 
 def physical_key_down(user32, virtual_key: int) -> bool:

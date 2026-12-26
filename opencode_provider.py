@@ -20,6 +20,7 @@ import threading
 import time
 
 import opencode_runtime
+from windows_job import CREATE_SUSPENDED, start_windows_job as _windows_job
 from opencode_acp import TextSession
 
 from provider_adapters import ProviderAdapter
@@ -123,114 +124,6 @@ def _private_directory():
                         raise original from cleanup_error
                     raise
                 time.sleep(0.05)
-
-
-def _windows_job(process):
-    """Assign the suspended child to a kill-on-close job before it can fork."""
-    import ctypes
-    from ctypes import wintypes
-
-    class BasicLimits(ctypes.Structure):
-        _fields_ = [
-            ("process_time", ctypes.c_int64),
-            ("job_time", ctypes.c_int64),
-            ("flags", wintypes.DWORD),
-            ("min_working", ctypes.c_size_t),
-            ("max_working", ctypes.c_size_t),
-            ("active", wintypes.DWORD),
-            ("affinity", ctypes.c_size_t),
-            ("priority", wintypes.DWORD),
-            ("scheduling", wintypes.DWORD),
-        ]
-
-    class ExtendedLimits(ctypes.Structure):
-        _fields_ = [
-            ("basic", BasicLimits),
-            ("io", ctypes.c_uint64 * 6),
-            ("process_memory", ctypes.c_size_t),
-            ("job_memory", ctypes.c_size_t),
-            ("peak_process", ctypes.c_size_t),
-            ("peak_job", ctypes.c_size_t),
-        ]
-
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateJobObjectW.restype = wintypes.HANDLE
-    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-    kernel.SetInformationJobObject.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-    ]
-    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    kernel.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
-    kernel.QueryInformationJobObject.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-    ]
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    job = kernel.CreateJobObjectW(None, None)
-    limits = ExtendedLimits()
-    limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    if (
-        not job
-        or not kernel.SetInformationJobObject(
-            job, 9, ctypes.byref(limits), ctypes.sizeof(limits)
-        )
-        or not kernel.AssignProcessToJobObject(job, int(process._handle))
-    ):
-        if job:
-            kernel.CloseHandle(job)
-        process.kill()
-        process.wait()
-        raise ProviderConfigurationError(
-            "opencode", "Cannot isolate the OpenCode process tree."
-        )
-    resume = ctypes.WinDLL("ntdll").NtResumeProcess
-    resume.argtypes = [wintypes.HANDLE]
-    if resume(int(process._handle)) != 0:
-        kernel.CloseHandle(job)
-        process.wait()
-        raise ProviderConfigurationError(
-            "opencode", "Cannot start the isolated OpenCode process."
-        )
-
-    def close_tree():
-        # Closing the Job kills descendants asynchronously. Wait for their
-        # termination before deleting the private directory and Bun DLLs.
-        class Accounting(ctypes.Structure):
-            _fields_ = [
-                (name, ctypes.c_int64)
-                for name in ("user", "kernel", "period_user", "period_kernel")
-            ] + [
-                (name, wintypes.DWORD)
-                for name in ("faults", "total", "active", "terminated")
-            ]
-
-        try:
-            kernel.TerminateJobObject(job, 1)
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
-                accounting = Accounting()
-                if (
-                    not kernel.QueryInformationJobObject(
-                        job,
-                        1,
-                        ctypes.byref(accounting),
-                        ctypes.sizeof(accounting),
-                        None,
-                    )
-                    or not accounting.active
-                ):
-                    break
-                time.sleep(0.025)
-        finally:
-            kernel.CloseHandle(job)
-
-    return close_tree
 
 
 class OpenCodeAdapter(ProviderAdapter):
@@ -451,11 +344,16 @@ class OpenCodeAdapter(ProviderAdapter):
                     start_new_session=os.name != "nt",
                     creationflags=subprocess.CREATE_NO_WINDOW
                     | subprocess.CREATE_NEW_PROCESS_GROUP
-                    | 0x00000004
+                    | CREATE_SUSPENDED
                     if os.name == "nt"
                     else 0,
                 )
-                close_job = _windows_job(process) if os.name == "nt" else None
+                try:
+                    close_job = _windows_job(process) if os.name == "nt" else None
+                except OSError as error:
+                    raise ProviderConfigurationError(
+                        "opencode", "Cannot isolate the OpenCode process tree."
+                    ) from error
                 try:
                     yield process, work, stdout, stderr
                 finally:

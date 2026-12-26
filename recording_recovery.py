@@ -35,6 +35,27 @@ class RecordingRecovery:
         else:
             _ACTIVE.discard(path)
 
+    def clean_abandoned_files(self) -> None:
+        """Run under the Windows instance guard, before accepting recordings."""
+        profile = self.directory.parent
+        try:
+            candidates = [
+                profile / "temp_recording.wav",
+                *profile.glob("clarify-recording-*.wav"),
+            ]
+        except OSError:
+            return
+        for path in candidates:
+            try:
+                if path in _ACTIVE or path.is_symlink() or not path.is_file():
+                    continue
+                if path.name == "temp_recording.wav" or (
+                    _WORKING_NAME.fullmatch(path.name) and path.stat().st_size < 1000
+                ):
+                    path.unlink()
+            except OSError:
+                continue
+
     def _directory(self) -> Path:
         if (
             self.directory.is_symlink()

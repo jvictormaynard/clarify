@@ -523,11 +523,9 @@ local_asr_product.py            Explicit install/progress/removal product bounda
 local_asr_manifest.json         Pinned sidecar/model assets and SHA-256 allowlist
 repositories.py                Versioned configuration and statistics storage
 dictionary_snippets.py         Local dictionary/snippet storage and expansion
-dictionary_settings.py         Tk-independent Settings operations for the local profile
 microphone_controls.py         Microphone identity and recording boundary policies
 update_security.py             Authenticated manifest and atomic update checks
 version.py                     Packaged application version
-desktop_state.py               Small workflow state controller
 workflows.py                  Headless workflow commands and orchestration service
 windows_hotkeys.py             Native Windows hotkey helpers
 assets/                        Product branding and provider marks
@@ -547,10 +545,8 @@ native input contracts. Only audio-file import retains a QML panel.
 these owners. The interface is required; a failure triggers bounded renderer
 recovery, never a switch to another interface.
 See [Architecture](docs/architecture.md) before making structural changes.
-Production Qt code lives in `clarify/desktop/`; `spikes/` contains only historical comparison tools.
-`app.py` is a legacy frontend retained for compatibility tests, not the shipping
-entrypoint. New desktop UI work belongs in `desktop/`; native file-import maintenance stays
-in its QML view. Do not add product UI to `app.py`.
+Desktop UI work belongs in `desktop/`. Maintain native file import and the
+Qt adapters in `clarify/desktop/`.
 
 Local Whisper is an explicit provider in the current product runtime. The
 portable executable includes the pinned Local ASR manifest and license notices,

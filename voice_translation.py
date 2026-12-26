@@ -1,15 +1,8 @@
 """UI-independent foundation for a dedicated voice-translation workflow.
 
-The existing translation workflow operates on selected text.  This module
-keeps the voice-to-voice contract separate until a later change can connect a
-global hotkey, recorder, and Windows clipboard adapter.  It owns only stable
-language/configuration types, a provider request seam, and the state/publish
-policy needed by those future adapters.
-
-No Tk, Windows, persistence, or network code belongs here.  In particular, a
-provider failure after transcription never destroys the raw transcript: the
-policy returns it as an explicit ``COPY_ONLY`` fallback so a UI can offer a
-safe copy/paste action without silently publishing the wrong text.
+The workflow owns the language settings, route, state and publication policy.
+If translation fails after transcription, the UI can still offer the raw
+transcript for copying.
 """
 
 from __future__ import annotations
@@ -256,16 +249,6 @@ class VoiceTranslationRoute:
             values["service_tier"] = self.service_tier
         return values
 
-    def diagnostic_mapping(self) -> dict[str, Any]:
-        route = WorkflowRoute(
-            provider_id=self.provider_id,
-            model_id=self.model_id,
-            prompt=self.prompt,
-            custom_endpoint=self.custom_endpoint,
-            enabled=self.enabled,
-        )
-        return route.without_prompt()
-
 
 def validate_voice_translation_route(
     route: VoiceTranslationRoute | Mapping[str, Any],
@@ -390,41 +373,6 @@ class VoiceTranslationConfig:
             "schema_version": self.schema_version,
             **self.languages.to_mapping(),
             "route": self.route.to_mapping(),
-        }
-
-    def diagnostic_mapping(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_language": self.source_language,
-            "target_language": self.target_language,
-            "route": self.route.diagnostic_mapping(),
-        }
-
-    def execution_mapping(
-        self,
-        transcription_provider: str,
-        *,
-        local_asr_cloud_refinement: bool = False,
-    ) -> dict[str, Any]:
-        """Expose safe local/cloud policy for Settings and diagnostics.
-
-        Voice translation intentionally owns only its text-generation route;
-        transcription follows the application's typed audio route.  The
-        refinement flag is surfaced explicitly so a local-ASR user can see
-        whether the optional cloud pass is enabled rather than inferring it
-        from provider names in UI code.
-        """
-
-        transcription = str(transcription_provider or "").strip().lower()
-        translation = str(self.route.provider_id or "").strip().lower()
-        return {
-            "transcription_execution": (
-                "local" if transcription == "local_asr" else "cloud"
-            ),
-            "translation_execution": (
-                "local" if translation == "local_asr" else "cloud"
-            ),
-            "local_asr_cloud_refinement": bool(local_asr_cloud_refinement),
         }
 
 

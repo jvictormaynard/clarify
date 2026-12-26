@@ -33,6 +33,39 @@ class Recorder:
 
 
 class CancelRestartTests(unittest.TestCase):
+    def test_immediate_stop_waits_for_capture_and_worker_detach_before_restart(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        recorder = Recorder()
+        recorder.stop = Mock()
+        entered, release = threading.Event(), threading.Event()
+
+        def before_recording(_cancel):
+            entered.set()
+            self.assertTrue(release.wait(2))
+
+        audio = QtRecordingAudioGateway(recorder)
+        session = audio.create_session()
+        session.before_recording = before_recording
+        with ThreadPoolExecutor(2) as workers:
+            startup = workers.submit(session.start)
+            try:
+                self.assertTrue(entered.wait(1))
+                stopping = workers.submit(session.stop)
+                session.attach_worker(stopping)
+                recorder.stop.assert_not_called()
+            finally:
+                release.set()
+            startup.result()
+            self.assertEqual(stopping.result().audio_bytes, b"a" * 1600)
+            session.complete()
+            self.assertIsNone(audio.create_session())
+            session.detach_worker(stopping)
+            replacement = audio.create_session()
+            self.assertIsNotNone(replacement)
+            replacement.cancel()
+
     def test_account_change_blocks_new_capture_before_it_allocates_audio(self):
         account = SimpleNamespace(busy=True)
         gateway = QtRecordingAudioGateway(Recorder(), SimpleNamespace(account=account))

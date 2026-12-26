@@ -665,16 +665,13 @@ These modules are the production desktop entrypoint and Qt integration layer:
 - `qml_bridge.py` exposes typed workflow state, commands, settings, files, and
   voice-translation state to the Electron protocol and native file panel;
 - `qml_runtime.py` composes provider, recording, clipboard, statistics, and
-  audio-file gateways without importing the old widget frontend; and
+  audio-file gateways and
 - `clarify/desktop/qml/` contains the active file-import window and its shared
   native controls. The pill, results, translation picker and Settings use React.
 
-The old widget entrypoint is not used by `start.bat`, PyInstaller, CI, or
-release packaging. Root `app.py` remains for legacy compatibility tests; new
-features must not be added there. Production Qt adapters and assets live in
-`clarify/desktop/`; historical comparison tools remain under `spikes/`.
-The earlier Electron prototype remains in Git history. The retained desktop
-host described above owns the current presentation.
+The launchers, CI and release builds use `clarify/desktop/qml_app.py`.
+Windows source installs repair the startup command only when it points to
+the retired script in the same checkout with the same Python executable.
 
 ### Provider layer
 
@@ -709,26 +706,14 @@ independent `transcription`, `refinement`, `rewrite`, `translation`, and
 `local_asr_refinement` scopes. Each route carries a canonical provider ID,
 model ID, prompt policy, optional custom endpoint, an explicit enabled flag,
 and an `independent` provenance marker; API keys are never part of a route.
-Migrated legacy clones keep the marker false and remain synchronized with the
-flat Models selectors, while a route authored through the scoped settings
-controller sets it true and remains authoritative even when its values match
-a legacy selector. `validate_workflow_config` checks the
+The loader reads flat settings from older profiles. Settings saves a complete
+`AppConfig`. A route explicitly selected for one workflow keeps its provider
+and model when another workflow changes. `validate_workflow_config` checks the
 registry capability required by every scope and rejects unsupported
 combinations before an adapter or local sidecar can start. Custom endpoints are
 HTTP(S)-only and cannot contain URL userinfo, query parameters, or fragments;
 this keeps adapter path composition deterministic and avoids credential-bearing
-URLs at rest. Its
-`test_workflow_configuration` result is local and diagnostic-safe: it makes no
-provider request and does not persist prompt text.
-
-`workflow_settings.py` is a UI-free settings controller that only the legacy
-`app.py` window uses. It keeps an immutable typed draft, changes one scope at a time, and
-delegates Apply, Reset, and Test to `LocalConfigRepository` so validation and
-atomic persistence remain outside the Qt event loop. The controller exposes only redacted
-effective-route summaries (provider, model, endpoint, and local/cloud state).
-`WorkflowProviderService` resolves the route for each operation, including the
-rewrite and translation-specific prompt and endpoint. The legacy
-`AppWorkflowProvider` remains a compatibility adapter in `app.py`.
+URLs at rest.
 
 ### `workflow_provider.py`
 
@@ -912,12 +897,6 @@ scope for later actions. Backend reads identify `local` or `account` ownership
 separately from the source device. Export remains a storage API.
 See [the history boundary](history.md) for privacy and acceptance limits.
 
-### `desktop_state.py`
-
-Contains the older `WorkflowController` retained for backend and contract tests.
-The production QML entrypoint uses the explicit command/state model in
-`workflows.py` and does not instantiate this controller.
-
 ### `provider_http.py`
 
 Defines the shared provider transport policy: operation-specific connect/read
@@ -934,10 +913,10 @@ typed `HotkeySettings` value in `hotkey_config.py` persists the five actions
 (recording, rewrite, selected-text translation, voice translation, and
 visibility) without coupling them to provider adapters. Legacy installations
 are normalised to Alt+L, Alt+K, Alt+T, and Alt+R; voice translation has no
-legacy default. Conflicts are rejected
-before registration, and strict registration rolls back every accepted ID if
-Windows rejects one combination; settings therefore cannot leave a stale or
-partially active set.
+legacy default. The native registration call returns the shortcuts that
+Windows accepted. If an edit introduces a new conflict, the Qt backend
+unregisters that set and restores the previous bindings. An existing conflict
+does not block an unrelated edit.
 
 The Qt backend owns hook installation, replacement, polling, and cleanup.
 Callbacks queue input to Qt. A modifier recording shortcut waits 200 ms before
@@ -958,8 +937,6 @@ Selected-text translation always includes the chosen language's display name
 in the provider instruction and source message. The chosen language takes
 precedence over workflow prompt language requests; selected text is delimited
 as source data so embedded requests are translated rather than executed.
-The legacy adapter remains toggle-only. Packaged Windows builds exclude
-the optional cross-platform `keyboard` module.
 
 ### `windows_clipboard.py`
 
@@ -1005,8 +982,8 @@ launch. It does not own UI confirmation and never runs an installer by itself.
 
 The unit suite tests provider routing, URL construction, configuration,
 clipboard safety, workflow state, usage statistics, and geometry calculations.
-`tests/compatibility/test_workflows.py` and `tests/contract/test_workflows.py` is deliberately separate from the provider suite and
-runs the core application services without importing or constructing Tk.
+`tests/contract/test_workflows.py` exercises the application services without
+a desktop window.
 Windows UI acceptance still requires a real packaged build because mocked tests
 cannot reveal transparency, focus, DPI, or hotkey integration defects.
 
@@ -1017,38 +994,17 @@ values are ignored so a damaged or newer settings file cannot prevent startup.
 
 ### `repositories.py`
 
-`ConfigRepository` and `UsageStatsRepository` are the application-facing
-interfaces. `LocalConfigRepository` loads the existing flat settings format,
-adds `schema_version`, and applies ordered idempotent migrations. Version 2
-adds a nested workflow map while retaining flat keys as a compatibility
-adapter, so existing transcription/refinement behavior survives migration and
-older callers can continue to read their fields. Its typed `AppConfig` model
-groups provider endpoints/model IDs, independent workflow routes, provider
-selection, UI preferences, and startup settings. `LocalUsageStatsRepository` preserves the
-anonymous event list and its existing `version` marker while also writing an
-explicit `schema_version`. A file from a newer schema is loaded read-only for
-compatibility; saves are refused until a version that understands that schema
-is running, so a downgrade cannot delete newer fields. The same on-disk check
-guards statistics appends, including when a fresh repository instance writes
-without a preceding load. The legacy mapping adapter retains recognized
-startup settings such as `autostart` during round-trips. Supported provider
-choices and model canonicalization come from the provider registry while the
-on-disk keys remain unchanged.
+`LocalConfigRepository` migrates flat profiles and nested workflow routes
+in order. `AppConfig` contains provider settings, routes, user preferences
+and startup options. Settings submits the complete edited profile through
+`apply`. The repository validates the routes, verifies credential writes and
+replaces the configuration file atomically. If verification or file replacement
+fails, it restores the prior credentials. The caller receives a reloaded
+profile after a successful save.
 
-Settings apply through `LocalConfigRepository.apply`: all workflow routes are
-validated first, then secure credentials and JSON are committed atomically.
-Secret-store read-back or file-write failure restores the prior secret and
-leaves the prior configuration recoverable. `reset_workflow` and
-`test_workflow` provide UI-independent reset and capability-test operations;
-neither operation sends transcript/prompt content to diagnostics.
-Until the existing UI is migrated to typed routes, legacy flat saves compare
-against the previous on-disk flat values and synchronize only the routes whose
-legacy fields changed. Routes with a false provenance marker retain that
-compatibility behavior, while explicitly authored routes in any scope remain
-authoritative; endpoint-bearing legacy rewrite, translation, and local-ASR
-routes therefore survive a shared provider change, while the primary
-refinement route drops its endpoint when its provider/model is changed. All
-independent custom routes survive an unrelated settings save.
+`LocalUsageStatsRepository` stores anonymous events with both `version` and
+`schema_version`. Both repositories check the on-disk schema before writing.
+A newer file stays read-only even when it replaces a file the app already read.
 
 ### `dictionary_snippets.py`
 
@@ -1066,11 +1022,7 @@ as `initial_prompt`, including pause-processing segments. Optional refinement
 receives a separate bounded context. Terms are hints, not forced replacements.
 The React Dictionary page edits a draft through `qml_settings.py` and saves or
 discards through the shared Settings transaction. Usage statistics
-never receive dictionary or snippet content. `DictionarySettingsController`
-keeps the Settings page's search, CRUD, reset, preview, and import/export
-callbacks independent from Tk and delegates every mutation to the same
-validated atomic service boundary. The complete Windows manual acceptance
-matrix remains a release-check item for issue #50.
+never receive dictionary or snippet content. The service validates edits before writing them atomically.
 
 ### `secret_store.py`
 
@@ -1148,8 +1100,13 @@ must stop active playback and acknowledge the native playback lease. Cleanup mus
 provider, retry, or cancellation-Undo operation needs the audio. Process shutdown
 and file cleanup are separate responsibilities; forced termination and cleanup
 failures can leave artifacts. Do not promise secure deletion or assume a process
-exit proves that audio was removed. The production lifecycle is implemented by
-the Qt runtime and audio services, not the old Tk shutdown observers in `app.py`.
+exit proves that audio was removed.
+
+On Windows, `windows_job.py` assigns each SoX or OpenCode subprocess to a
+private job before the process starts work. Closing the job terminates its
+process tree. The recorder retries short file locks. Once the primary instance
+owns the desktop session, it removes the obsolete fixed WAV and unusable
+temporary recordings. It keeps recoverable recordings in History.
 
 On Windows, a development host packaged with MSIX can redirect apparent AppData
 paths into its virtual profile. Launch the installed app through Explorer and

@@ -62,7 +62,9 @@ class WritingToneConfigTests(unittest.TestCase):
             ).dictation_writing_style
         )
 
-    def test_general_tone_survives_partial_save_and_older_readers_cannot_erase_it(self):
+    def test_general_tone_survives_history_change_and_older_readers_cannot_erase_it(
+        self,
+    ):
         from unittest.mock import patch
         from repositories import UnsupportedSchemaVersionError
 
@@ -73,7 +75,7 @@ class WritingToneConfigTests(unittest.TestCase):
                 repository.load(), dictation_writing_style=WritingStyle.FORMAL
             )
             repository.apply(config)
-            repository.apply({"history_enabled": True})
+            repository.apply(replace(repository.load(), history_enabled=True))
             self.assertIs(
                 repository.load().dictation_writing_style, WritingStyle.FORMAL
             )
@@ -83,7 +85,7 @@ class WritingToneConfigTests(unittest.TestCase):
             with patch("repositories.CONFIG_SCHEMA_VERSION", 6):
                 repository.load()
                 with self.assertRaises(UnsupportedSchemaVersionError):
-                    repository.apply({"history_enabled": False})
+                    repository.apply(replace(repository.load(), history_enabled=False))
             self.assertEqual(path.read_bytes(), original)
 
 

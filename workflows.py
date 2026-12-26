@@ -3,7 +3,7 @@
 The desktop view dispatches commands and renders :class:`WorkflowState` values.
 All provider, audio, clipboard, configuration, statistics, scheduling, and
 clock behavior enters through the small interfaces in this module.  This keeps
-worker completion and cancellation rules testable without constructing Tk.
+worker completion and cancellation rules testable without a desktop window.
 """
 
 from __future__ import annotations
@@ -723,13 +723,7 @@ class WorkflowService:
         recording: RecordingSessionGateway,
         callback: Callable[[], None],
     ) -> None:
-        """Run a recording worker through the owner's lifecycle seam.
-
-        Older headless schedulers only implement ``run_in_background``; keep
-        that narrow compatibility fallback while the real Tk scheduler uses
-        ``run_recording`` to attach the worker before it starts and detach it
-        in a ``finally`` block.
-        """
+        """Let the recorder track its worker when the scheduler supports it."""
         run_recording = getattr(self._scheduler, "run_recording", None)
         if run_recording is None:
             self._scheduler.run_in_background(callback)

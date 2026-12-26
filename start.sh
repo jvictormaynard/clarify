@@ -6,12 +6,12 @@ cd "$repo_dir"
 
 if [[ "$(uname -s)" == "Linux" ]]; then
   missing=()
-  for command in sox xclip xdotool; do
+  for command in sox xclip; do
     command -v "$command" >/dev/null 2>&1 || missing+=("$command")
   done
   if ((${#missing[@]})); then
     echo "Missing system tools: ${missing[*]}"
-    echo "On Debian or Ubuntu: sudo apt install sox libsox-fmt-all xclip xdotool python3-tk portaudio19-dev"
+    echo "On Debian or Ubuntu: sudo apt install sox libsox-fmt-all xclip portaudio19-dev"
     exit 1
   fi
 fi

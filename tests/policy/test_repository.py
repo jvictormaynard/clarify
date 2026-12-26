@@ -108,15 +108,11 @@ class RepositorySafetyTests(unittest.TestCase):
             self.assertNotIn('"--add-data", "${envFile};."', content)
             self.assertNotIn('--add-data ".env;."', content)
 
-    def test_deploy_stages_all_python_modules(self):
+    def test_deploy_stages_desktop_package_and_assets(self):
         content = (ROOT / "scripts" / "deploy.ps1").read_text(encoding="utf-8")
         self.assertIn(
             '$sourceQmlPython = Join-Path $sourceDir "clarify\\desktop"', content
         )
-        self.assertIn('Join-Path $repoQmlPython "qt_shell.py"', content)
-        self.assertIn('"workflow_provider.py",', content)
-        for module in ("local_asr_batch.py", "local_asr_batch_assets.py"):
-            self.assertIn(f'"{module}",', content)
         self.assertNotIn('Join-Path $repoRoot "*.py"', content)
         self.assertIn('$repoQml = Join-Path $repoQmlPython "qml"', content)
         self.assertIn("Copy-Item $repoQml $qml -Recurse -Force", content)
@@ -312,16 +308,8 @@ class RepositorySafetyTests(unittest.TestCase):
         )
         self.assertNotIn("<RemoveRegistryValue", installer)
 
-        app_source = (ROOT / "app.py").read_text(encoding="utf-8")
-        self.assertIn("if not _is_msi_installed_build():", app_source)
-        self.assertNotIn(
-            'if not IS_WIN or not getattr(sys, "frozen", False):\n'
-            "                update_status.configure(",
-            app_source,
-        )
-
     def test_version_module_is_the_runtime_diagnostics_source(self):
-        app_source = (ROOT / "app.py").read_text(encoding="utf-8")
+        app_source = (ROOT / "clarify/desktop/qml_app.py").read_text(encoding="utf-8")
         package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
 
         self.assertIn("from version import __version__", app_source)

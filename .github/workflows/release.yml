@@ -184,7 +184,7 @@ jobs:
 
       - name: Test preview Python contracts
         if: inputs.channel == 'preview'
-        run: python scripts/run_tests.py --suite policy --suite unit --suite contract --suite integration --suite qt --suite windows --suite compatibility
+        run: python scripts/run_tests.py --suite policy --suite unit --suite contract --suite integration --suite qt --suite windows
 
       # The gate verifies exact main CI, including desktop tests and packaging.
       - name: Audit dependencies

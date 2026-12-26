@@ -14,8 +14,7 @@ Prefer existing owners:
 - `provider_registry.py` and typed provider contracts own provider routing; `provider_http.py` owns transport policy.
 - `QtRecordingSession` and `QtRecordingAudioGateway` in
   `clarify/desktop/qml_runtime.py` own production capture lifecycle and temporary
-  audio through the workflow contracts. Preserve the separate legacy
-  `RecordingSession` in `app.py` while its compatibility callers still exist.
+  audio through the workflow contracts.
 - `repositories.py` and `secret_store.py` own configuration transactions and credentials.
 - Production Qt adapters live in `clarify/desktop/`; Settings live in `desktop/`.
 
@@ -29,4 +28,4 @@ For a proposed change, explain:
 
 A deletion thought experiment can expose a pass-through, but a thin adapter can still earn its place through a real platform, typing, lifecycle, or security contract. A single production implementation can justify a protocol when it isolates Windows, Qt, a provider, or another external effect.
 
-For a costly interface decision, read [design alternatives](references/design-alternatives.md). Keep safe internal refactoring within the authorized task. Propose a broader redesign when evidence shows it is needed; do not move product behavior into `app.py` or `spikes/`.
+For a costly interface decision, read [design alternatives](references/design-alternatives.md). Keep safe internal refactoring within the authorized task. Propose a broader redesign when evidence shows it is needed.

@@ -76,7 +76,7 @@ def checks(repo, paths, jobs):
                 *python,
             ],
         )
-    if paths & {"desktop_state.py", "windows_hotkeys.py", "pyproject.toml"}:
+    if paths & {"windows_job.py", "windows_hotkeys.py", "pyproject.toml"}:
         run("types", [sys.executable, "-m", "mypy"])
 
     tests = {

@@ -92,5 +92,5 @@ class DictationPolicyTests(unittest.TestCase):
             with patch("repositories.CONFIG_SCHEMA_VERSION", 2):
                 repo.load()
                 with self.assertRaises(UnsupportedSchemaVersionError):
-                    repo.save({"history_enabled": False})
+                    repo.save(replace(repo.load(), history_enabled=False))
             self.assertEqual(path.read_bytes(), original)

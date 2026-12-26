@@ -521,6 +521,8 @@ class WorkflowServiceTests(WorkflowFixture, unittest.TestCase):
             cancel_finished.wait(timeout=0.5),
             "shutdown cancellation waited behind the clipboard gateway",
         )
+        self.assertEqual(service.state.phase, WorkflowPhase.PUBLISHING)
+        self.assertFalse(self.clipboard.applied)
         apply_release.set()
         scheduler.join()
 
@@ -559,6 +561,8 @@ class WorkflowServiceTests(WorkflowFixture, unittest.TestCase):
             cancel_finished.wait(timeout=0.5),
             "shutdown cancellation waited behind the clipboard gateway",
         )
+        self.assertEqual(service.state.phase, WorkflowPhase.PUBLISHING)
+        self.assertFalse(self.clipboard.applied)
         apply_release.set()
         scheduler.join()
 
@@ -997,6 +1001,8 @@ class WorkflowServiceTests(WorkflowFixture, unittest.TestCase):
             cancel_finished.wait(timeout=0.5),
             "shutdown cancellation waited behind the clipboard gateway",
         )
+        self.assertEqual(service.state.phase, WorkflowPhase.COMPLETED)
+        self.assertFalse(self.clipboard.auto_pastes)
         write_release.set()
         scheduler.join()
 

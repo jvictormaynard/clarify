@@ -1,9 +1,7 @@
 """Application-facing lifecycle for the optional local-ASR assets.
 
-The installer and sidecar implementation deliberately stay independent from
-the Tk view.  This small controller supplies the missing product boundary:
-explicit user authorization, observable progress, cancellation, actionable
-failure states, and bounded shutdown ownership.
+The controller starts installations on request and manages progress,
+cancellation, failures and shutdown.
 """
 
 from __future__ import annotations
@@ -46,8 +44,8 @@ class LocalASRProductController:
 
     ``install`` is never called during construction or normal startup.  The
     caller must invoke :meth:`install_async` after showing the requirements
-    and obtaining an explicit user decision.  Worker callbacks are delivered
-    on the worker thread; a Tk caller should schedule them through ``after``.
+    and obtaining an explicit user decision. Worker callbacks run on the
+    worker thread. Schedule UI updates on the event loop.
     """
 
     def __init__(
@@ -119,7 +117,7 @@ class LocalASRProductController:
             try:
                 listener(state)
             except Exception:
-                # A closed Tk window must not leave an installation worker
+                # A closed window must not leave an installation worker
                 # holding the asset-root lock or suppress cleanup.
                 continue
 
@@ -130,7 +128,7 @@ class LocalASRProductController:
         return state
 
     def refresh_async(self) -> bool:
-        """Verify installed assets away from the Tk/startup thread."""
+        """Verify installed assets on a worker thread."""
         with self._lock:
             if self._worker is not None and self._worker.is_alive():
                 return False
@@ -353,31 +351,3 @@ def format_requirement_bytes(value: int) -> str:
             break
         amount /= 1024
     return f"{amount:.0f} {unit}" if unit == "B" else f"{amount:.1f} {unit}"
-
-
-def format_requirements(requirements: dict | None) -> str:
-    """Render every manifest prerequisite shown before an install begins.
-
-    ``compute`` and ``runtime`` are deliberately included alongside the byte
-    budgets.  They describe prerequisites that cannot be inferred from a
-    download size and let a user decide whether the published sidecar can run
-    before authorizing the network request.
-    """
-    values = requirements or {}
-    lines = [
-        f"Platform: {values.get('platform', 'Windows x64')}",
-    ]
-    compute = str(values.get("compute", "")).strip()
-    if compute:
-        lines.append(f"CPU: {compute}")
-    runtime = str(values.get("runtime", "")).strip()
-    if runtime:
-        lines.append(f"Runtime: {runtime}")
-    lines.extend(
-        (
-            f"Memory: {format_requirement_bytes(values.get('memory_bytes', 0))} RAM",
-            f"Disk: {format_requirement_bytes(values.get('disk_bytes', 0))} free disk",
-            f"Download: {format_requirement_bytes(values.get('download_bytes', 0))} download",
-        )
-    )
-    return "\n".join(lines)
