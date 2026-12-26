@@ -2,7 +2,7 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.18.0",
-  "base_sha": "9976fba0d2b228097c3de053f640c1301dd0f2d0",
+  "base_sha": "c8d4258d9eb9c10da08e18a138f050040f6a0247",
   "notes": "Internal TestFlight build for Clarify Interno. It includes the keyboard fixes in #465. Check that kk and np stay as typed, Backspace offers the original word, and Shift resets after Send. Check the space before dictated text and use Undo. Try email and number fields, then close and reopen the keyboard. VoiceOver still needs an iPhone test.",
   "evidence": {
     "build": "114",

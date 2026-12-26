@@ -116,6 +116,7 @@ def main():
         SimpleNamespace(
             signed_in=True,
             context_stamp=lambda: (1,),
+            snapshot_guard=threading.RLock,
             secrets=SimpleNamespace(get=lambda _: token),
         )
     )

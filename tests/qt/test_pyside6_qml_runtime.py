@@ -1327,6 +1327,135 @@ class QtRecordingSessionTests(unittest.TestCase):
                 )
         self.assertTrue(Stream.instance.closed)
 
+    def test_dictation_waits_for_real_silence_even_without_a_time_limit(self):
+        from clarify.desktop import qml_runtime
+        from microphone_controls import (
+            RecordingBoundaryReason,
+            RecordingControls,
+            VADSettings,
+        )
+
+        controls = RecordingControls(
+            vad=VADSettings(
+                enabled=True, minimum_speech_seconds=0.2, silence_duration_seconds=0.5
+            )
+        )
+        recorder = QtRecorder()
+        recorder.sox = "sox"
+        stream = Mock()
+        clock = Mock()
+        clock.monotonic.return_value = 0.0
+        pcm_ready = threading.Event()
+        reasons = []
+        boundary = threading.Event()
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
+            patch.object(
+                qml_runtime, "_sounddevice", SimpleNamespace(RawInputStream=stream)
+            ),
+            patch.object(qml_runtime, "time", clock),
+            patch.object(
+                qml_runtime.subprocess, "Popen", return_value=Mock(poll=lambda: None)
+            ),
+            patch.object(
+                recorder, "_has_pcm_frames", side_effect=lambda _: pcm_ready.is_set()
+            ),
+        ):
+            config = SimpleNamespace(
+                current=lambda: SimpleNamespace(recording_controls=controls)
+            )
+            session = QtRecordingSession(recorder, config)
+            session.set_boundary_callback(
+                lambda reason: (reasons.append(reason), boundary.set())
+            )
+            try:
+                session.start()
+                self.assertTrue(recorder._capture.meter_ready.wait(1))
+                receive = stream.call_args.kwargs["callback"]
+
+                def sample(at, pcm):
+                    clock.monotonic.return_value = at
+                    receive(pcm * 256, 256, None, None)
+
+                sample(0.1, b"\0\x40")
+                sample(0.4, b"\0\0")
+                sample(0.95, b"\0\0")
+                pcm_ready.set()
+                self.assertTrue(recorder._capture.ready.wait(1))
+                sample(1, b"\0\x40")
+                sample(1.3, b"\0\0")
+                clock.monotonic.return_value = 2
+                self.assertFalse(boundary.wait(0.25))
+                sample(2.1, b"\0\0")
+                self.assertTrue(boundary.wait(1))
+                self.assertEqual(reasons, [RecordingBoundaryReason.SILENCE])
+                stream.assert_called_once()
+            finally:
+                session.cancel()
+                self._drain_readiness(recorder)
+
+    def test_cancellation_during_start_cannot_restart_the_boundary_worker(self):
+        from clarify.desktop import qml_runtime
+        from microphone_controls import RecordingControls, VADSettings
+
+        controls = RecordingControls(vad=VADSettings(enabled=True))
+        config = SimpleNamespace(
+            current=lambda: SimpleNamespace(recording_controls=controls)
+        )
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
+        ):
+            recorder = QtRecorder()
+            session = QtRecordingSession(recorder, config)
+            session.set_boundary_callback(Mock())
+            try:
+                with patch.object(
+                    recorder, "_start_capture", side_effect=lambda _: session.cancel()
+                ):
+                    session.start()
+                self.assertIsNone(session._boundary_worker)
+            finally:
+                session.cancel()
+
+    def test_duration_warning_belongs_to_the_active_capture(self):
+        from clarify.desktop import qml_runtime
+        from microphone_controls import RecordingControls
+
+        controls = RecordingControls(max_duration_seconds=30, warning_seconds=5)
+        config = SimpleNamespace(
+            current=lambda: SimpleNamespace(recording_controls=controls)
+        )
+        recorder = QtRecorder()
+        clock = Mock()
+        clock.monotonic.return_value = 0
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
+            patch.object(qml_runtime, "time", clock),
+            patch.object(
+                recorder,
+                "_start_capture",
+                side_effect=lambda capture: capture.ready.set(),
+            ),
+        ):
+            session = QtRecordingSession(recorder, config)
+            stopped = threading.Event()
+            session.set_boundary_callback(lambda reason: stopped.set())
+            try:
+                session.start()
+                self.assertFalse(recorder.duration_warning)
+                clock.monotonic.return_value = 26
+                deadline = time.monotonic() + 1
+                while not recorder.duration_warning and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(recorder.duration_warning)
+                self.assertFalse(stopped.is_set())
+            finally:
+                session.cancel()
+            self.assertFalse(recorder.duration_warning)
+
     def test_recording_session_stops_at_configured_max_duration(self):
         from microphone_controls import RecordingBoundaryReason, RecordingControls
 

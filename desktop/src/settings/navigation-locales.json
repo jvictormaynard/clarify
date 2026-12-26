@@ -1,4 +1,9 @@
 {
+  "recording_stops_soon": {
+    "pt": "A gravação vai parar em breve.",
+    "en": "Recording will stop soon.",
+    "es": "La grabación se detendrá pronto."
+  },
   "chatgpt_speed": {
     "pt": "Velocidade do modelo",
     "en": "Model speed",
@@ -278,6 +283,31 @@
     "en": "Hands-free dictation",
     "pt": "Ditado sem segurar as teclas",
     "es": "Dictado manos libres"
+  },
+  "history_export": {
+    "pt": "Exportar histórico",
+    "en": "Export history",
+    "es": "Exportar historial"
+  },
+  "history_export_hint": {
+    "pt": "O arquivo inclui os textos originais e editados deste computador, sem áudio.",
+    "en": "The file includes original and edited text from this computer, without audio.",
+    "es": "El archivo incluye los textos originales y editados de este equipo, sin audio."
+  },
+  "history_export_unsaved": {
+    "pt": "Salve o prazo de retenção antes de exportar.",
+    "en": "Save the retention period before exporting.",
+    "es": "Guarda el periodo de retención antes de exportar."
+  },
+  "history_export_saved": {
+    "pt": "Histórico exportado.",
+    "en": "History exported.",
+    "es": "Historial exportado."
+  },
+  "history_export_failed": {
+    "pt": "Não foi possível exportar o histórico. Tente novamente.",
+    "en": "Couldn’t export history. Try again.",
+    "es": "No se pudo exportar el historial. Inténtalo de nuevo."
   },
   "Transcript history is off.": {
     "en": "Transcript history is off.",

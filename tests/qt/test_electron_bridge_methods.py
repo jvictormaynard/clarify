@@ -30,6 +30,7 @@ HOST_SETTINGS = {
     "getHistoryPage",
     "getHistoryTextPart",
     "copyHistoryText",
+    "exportHistory",
     "historyCorrection",
 }
 

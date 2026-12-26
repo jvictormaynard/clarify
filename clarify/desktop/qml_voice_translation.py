@@ -370,6 +370,8 @@ class QtVoiceTranslationRecording(VoiceTranslationRecording):
         return min(1.0, math.sqrt(mean_square) / 32768.0 * 16)
 
     def _start_vad_monitor(self) -> None:
+        if getattr(self.session, "monitors_input_levels", False):
+            return  # The recording already feeds this policy from its own input.
         policy = self._boundary_policy()
         controls = getattr(policy, "controls", None)
         vad = getattr(controls, "vad", None)

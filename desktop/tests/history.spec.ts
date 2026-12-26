@@ -2,6 +2,42 @@ import { test, expect, settingsScenario } from "./settings-fixture";
 import { navigate, openSettings, openHistoryEntry } from "./settings-navigation";
 
 settingsScenario({ history: true }, () => {
+  test("history: local text export offers all three formats only after opt-in", async ({ page }, testInfo) => {
+    const dialog = await openSettings(page, "Privacidade");
+    const button = dialog.getByRole("button", { name: "Exportar histórico" });
+    await expect(button).toHaveCount(0);
+    await dialog.getByRole("switch", { name: "Salvar histórico" }).click();
+    await expect(button).toBeEnabled();
+    const search = dialog.getByRole("searchbox");
+    await search.fill("Exportar histórico");
+    await dialog.getByRole("button", { name: "Histórico", exact: true }).click();
+    const formats: string[] = [];
+    await page.route("**/__test_rpc", async route => {
+      const { method, args } = route.request().postDataJSON();
+      if (method !== "exportHistory") return route.fallback();
+      expect(args).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/), expect.stringMatching(/^[a-f0-9]{64}$/), expect.any(String)]);
+      formats.push(args[2]);
+      await route.fulfill({ json: { result: true } });
+    });
+    for (const [width, label, extension] of [[640, "TXT", "txt"], [820, "Markdown", "md"], [1040, "JSON", "json"]] as const) {
+      await page.setViewportSize({ width, height: 760 });
+      await page.emulateMedia({ colorScheme: width === 820 ? "dark" : "light", reducedMotion: "reduce" });
+      if (width === 640) await button.press("Enter");
+      else await button.click();
+      const item = page.getByRole("menuitem", { name: label });
+      await expect(item).toBeVisible();
+      await expect(item).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`export-${width}.png`), animations: "disabled" });
+      if (width === 640) await item.press("Enter");
+      else await item.click();
+      await expect.poll(() => formats.at(-1)).toBe(extension);
+      await expect(dialog.getByText("Histórico exportado.")).toBeVisible();
+    }
+    expect(formats).toEqual(["txt", "md", "json"]);
+    await dialog.getByRole("spinbutton", { name: "Retenção do histórico" }).fill("8");
+    await expect(button).toBeDisabled();
+  });
+
   test("history: correction requires review and supports owned undo", async ({ page }, testInfo) => {
     await navigate(page, "Histórico");
     await page.getByRole("button", { name: "Buscar no histórico", exact: true }).click();

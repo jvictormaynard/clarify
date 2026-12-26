@@ -107,6 +107,31 @@ function fakeElectron() {
       webRequest: {onBeforeRequest(fn) { handlers.content = fn; }}
     }}};
 }
+test('only the save dialog supplies the history export destination', async () => {
+  const e = fakeElectron(), input = new PassThrough(), output = new PassThrough();
+  const filePath = join(tmpdir(), 'export.md');
+  let cancelled = true;
+  e.dialog = {showSaveDialog: async (owner, options) => {
+    assert.equal(owner, settings);
+    assert.equal(options.defaultPath, 'clarify-history.md');
+    return {canceled: cancelled, filePath};
+  }};
+  const {windows: {settings}, bridge} = await startHost(e, input, output, e.passiveWindow, 'linux');
+  const sender = {sender: settings.webContents, senderFrame: settings.webContents.mainFrame};
+  const call = args => e.handlers['clarify:call'](sender, 'settings', 'exportHistory', args);
+  const args = ['a'.repeat(64), 'b'.repeat(64), 'md'];
+  const calls = [];
+  bridge.call = async (...request) => { calls.push(request); return true; };
+  settings.show();
+  try {
+    assert.equal(await call(args), false);
+    assert.throws(() => call([...args, filePath]), /Invalid history export/);
+    assert.deepEqual(calls, []);
+    cancelled = false;
+    assert.equal(await call(args), true);
+    assert.deepEqual(calls, [['settings', 'exportHistory', [...args, filePath]]]);
+  } finally { bridge.end(); }
+});
 test('macOS permission guide starts a native app drag and closes when access is confirmed', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'clarify-permission-guide-'));
   t.after(() => rmSync(directory, {recursive: true, force: true}));
