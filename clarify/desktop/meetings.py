@@ -268,6 +268,7 @@ class Capture:
     error: str = ""
     last_input: float = field(default_factory=time.monotonic)
     level: float = 0.0
+    interval_start: float = field(init=False)
     received_frames: int = 0
     worker: threading.Thread | None = None
     speaker_abort: threading.Event = field(default_factory=threading.Event)
@@ -276,6 +277,10 @@ class Capture:
     summary: tuple[str, Callable] | None = None
     overlap: meeting_overlap.OverlapCandidates | None = None
     projected_partial: list | None = None
+
+    def __post_init__(self):
+        # The segment start moves at each checkpoint. Frame counts span the interval.
+        self.interval_start = self.start
 
     @property
     def separate_channels(self):
@@ -443,7 +448,9 @@ class Meetings:
             # admitted packet once, even when it contains two audio sources.
             active = self.active
             if active and self.capture and active["status"] == "recording":
-                seconds = int(self.capture.start + self.capture.received_frames / RATE)
+                seconds = int(
+                    self.capture.interval_start + self.capture.received_frames / RATE
+                )
                 if seconds > active["duration"]:
                     active = {**active, "duration": seconds}
             return {

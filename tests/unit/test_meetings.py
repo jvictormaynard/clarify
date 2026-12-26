@@ -447,6 +447,23 @@ class MeetingsTests(unittest.TestCase):
         self.assertEqual(session.samples, 31 * meetings.MAX_PACKET // 2)
         self.assertEqual(saved["segments"][0]["text"], "A decision.")
 
+    def test_live_duration_does_not_repeat_finalized_blocks(self):
+        # Use short windows so a single packet can straddle two blocks.
+        self.enterContext(patch.object(meetings, "WINDOW_SECONDS", 1))
+        self.enterContext(patch.object(meetings, "SPEAKER_WINDOW", 1))
+        meeting = self.controller.create()["id"]
+        admission = self.controller.start(meeting, "mic")
+        self.begin_audio(meeting)
+        silence = base64.b64encode(bytes(meetings.MAX_PACKET)).decode()
+        for _ in range(7):
+            self.controller.feed(meeting, silence)
+        self.wait_for(lambda: self.controller.capture.start >= 2)
+        self.assertEqual(int(self.controller.state()["active"]["duration"]), 2)
+        self.controller.stop(meeting)
+        self.controller.release_media(admission["captureId"])
+        self.wait_for(lambda: self.controller.state()["active"] is None)
+        self.assertAlmostEqual(self.controller.get(meeting)["duration"], 2.32)
+
     def test_live_duration_counts_received_audio_across_pauses(self):
         meeting = self.controller.create()["id"]
         admission = self.controller.start(meeting, "mic")
