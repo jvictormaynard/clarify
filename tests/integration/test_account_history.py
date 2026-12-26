@@ -441,6 +441,31 @@ class AccountHistoryTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in submitted], [record.id])
         self.assertFalse(self.history._read(owner)["pending"])
 
+    def test_idle_poll_retries_from_the_cursor_of_a_rebuilt_history_file(self):
+        from account_history import AccountHistory
+
+        owner = self.warm_history()
+        other = AccountHistory(self.account, self.local)
+        record = self.record()
+
+        def rebuild(*args, **kwargs):
+            self.history._path(owner).unlink()
+            other.append(record, owner)
+            stale = self.http.return_value
+            self.http.side_effect = None
+            self.page(cursor=2, deleted=["earlier"])
+            return stale
+
+        self.http.reset_mock()
+        self.http.side_effect = rebuild
+        self.history.sync(force=True)
+        first, retry = [call.kwargs["json"] for call in self.http.call_args_list]
+        self.assertEqual((first["cursor"], retry["cursor"]), (1, 0))
+        self.assertEqual([item["id"] for item in retry["upserts"]], [record.id])
+        state = self.history._read(owner)
+        self.assertEqual(state["tombstones"], ["earlier"])
+        self.assertFalse(state["pending"])
+
     def test_idle_poll_rejects_a_replacement_with_a_newer_schema(self):
         owner = self.warm_history()
         path = self.history._path(owner)

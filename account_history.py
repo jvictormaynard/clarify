@@ -427,6 +427,10 @@ class AccountHistory:
                     ):
                         break
                     state = self._read(owner)
+                    if state["cursor"] != batch["cursor"]:
+                        # Another writer advanced or reset the cursor during HTTP.
+                        # Retry from the current file within the same burst limit.
+                        continue
                     changed = bool(
                         batch.get("clearID")
                         or batch["upserts"]
