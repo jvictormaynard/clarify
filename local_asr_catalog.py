@@ -439,20 +439,37 @@ class ModelInstaller:
         return status
 
     def remove(self, cancel_event=None):
-        # Each root retains its own guards. Removing one hard link leaves the other valid.
-        self.pool.cancel()
-        self.pool.shutdown()
-        if self.model not in CPU_ONLY_MODELS:
-            installer_for(self.model, "cuda:0").remove(cancel_event)
-        return self.cpu.remove(cancel_event)
+        with self.pool.removing(self.model):
+            if self.model not in CPU_ONLY_MODELS:
+                installer_for(self.model, "cuda:0").remove(cancel_event)
+            return self.cpu.remove(cancel_event)
 
 
 class EnginePool:
     def __init__(self, default):
-        self.default = default
         self._lock = threading.RLock()
         self._measurement = None
         self._engines = {("ggml-small", "cpu"): default}
+        self._removing = set()
+
+    @contextmanager
+    def removing(self, model):
+        from local_asr import LocalASRSidecarError
+
+        with self._lock:
+            if model in self._removing:
+                raise LocalASRSidecarError("The model is already being removed.")
+            self._removing.add(model)
+            keys = [key for key in self._engines if key[0] == model]
+            engines = [self._engines.pop(key) for key in keys]
+        try:
+            # Shutdown is permanent. A later install needs fresh engines.
+            for engine in engines:
+                engine.shutdown()
+            yield
+        finally:
+            with self._lock:
+                self._removing.remove(model)
 
     def get(self, model, device="auto"):
         from local_asr import LocalASRSidecarManager, LocalASRSidecarError
@@ -470,6 +487,8 @@ class EnginePool:
             device = measured_device(model)
         key = (model, device)
         with self._lock:
+            if model in self._removing:
+                raise LocalASRSidecarError("The model is being removed.")
             for other_key, engine in self._engines.items():
                 if other_key != key and isinstance(engine, LocalASRSidecarManager):
                     with engine._lock:
