@@ -1,15 +1,9 @@
-from datetime import timedelta
-from decimal import Decimal
-
 from allauth.account.models import EmailAddress
 from allauth.headless.tokens.strategies.sessions import SessionTokenStrategy
 from django.contrib.auth import get_user_model, login
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory, TestCase, override_settings
-from django.utils import timezone
 from rest_framework.test import APIClient
-
-from cloud.service import funding
 
 
 def client_for(email):
@@ -21,21 +15,6 @@ def client_for(email):
     request.session.save()
     token = SessionTokenStrategy().create_session_token(request)
     return user, APIClient(HTTP_X_SESSION_TOKEN=token)
-
-
-def fund_hosted(*users, amount="100"):
-    """Explicit test cash and activity, never inferred from an environment cap."""
-    now = timezone.now()
-    for user in users:
-        user.hosted_requested_at = now - timedelta(days=14)
-        user.hosted_last_active_at = now - timedelta(days=1)
-        user.save(update_fields=["hosted_requested_at", "hosted_last_active_at"])
-    funding.record_contribution(
-        amount_usd=Decimal(amount),
-        reference="test-cash",
-        occurred_at=now - timedelta(days=32),
-    )
-    funding.approve_funding()
 
 
 @override_settings(

@@ -8,9 +8,16 @@ from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
 from cloud.service import funding, ledger
-from cloud.service.models import Allowance, Budget, Operation, Treasury, WeeklyQuota
+from cloud.service.models import (
+    Allowance,
+    Budget,
+    FundingPeriod,
+    Operation,
+    Treasury,
+    WeeklyQuota,
+)
 
-from .test_api import client_for, fund_hosted
+from .test_api import client_for
 
 
 @override_settings(
@@ -22,7 +29,26 @@ class LedgerTests(TransactionTestCase):
     def setUp(self):
         self.a, _ = client_for("a@example.test")
         self.b, _ = client_for("b@example.test")
-        fund_hosted(self.a, self.b)
+        funding.record_contribution(
+            amount_usd=Decimal("100"), reference="test-cash", occurred_at=timezone.now()
+        )
+        self.seed_grants(timezone.now())
+
+    def seed_grants(self, now):
+        start, reset = funding.week_bounds(now)
+        period, created = FundingPeriod.objects.get_or_create(
+            start=start,
+            defaults=dict(
+                reset_at=reset,
+                released_usd=100,
+                regular_share_usd=40,
+                newcomers_remaining_usd=20,
+                population=2,
+            ),
+        )
+        if created:
+            for user in (self.a, self.b):
+                WeeklyQuota.objects.create(user=user, period=period, allocated_usd=40)
 
     def reserve(self, user=None, key=None, fingerprint="a", duration=1000):
         return ledger.reserve(
@@ -99,6 +125,16 @@ class LedgerTests(TransactionTestCase):
         self.assertNotIn("private text", str(summary))
         self.assertNotIn(self.a.email, str(summary))
 
+    def test_only_active_recipients_can_use_existing_grants(self):
+        type(self.a).objects.filter(pk=self.a.pk).update(funded_access=False)
+        with self.assertRaises(ledger.Rejected) as rejected:
+            self.reserve()
+        self.assertEqual(rejected.exception.code, "hosted_unavailable")
+        newcomer, _ = client_for("new@example.test")
+        self.assertFalse(ledger.usage(newcomer)["hosted_available"])
+        self.assertFalse(WeeklyQuota.objects.filter(user=newcomer).exists())
+        self.assertFalse(Operation.objects.exists())
+
     def test_real_grants_protect_inflight_cost(self):
         first, _ = self.reserve()
         other, _ = self.reserve(user=self.b)
@@ -145,14 +181,12 @@ class LedgerTests(TransactionTestCase):
         )
         before = next_month - timedelta(seconds=10)
         after = next_month + timedelta(seconds=10)
-        # Both accounts are still active at the simulated rollover.
-        type(self.a).objects.filter(pk__in=[self.a.pk, self.b.pk]).update(
-            hosted_last_active_at=before - timedelta(days=1)
-        )
         with patch("django.utils.timezone.now", return_value=before):
+            self.seed_grants(before)
             first, _ = self.reserve()
             ledger.authorize(first, Decimal("0.001"))
         with patch("django.utils.timezone.now", return_value=after):
+            self.seed_grants(after)
             with self.assertRaises(ledger.Rejected) as rejected:
                 self.reserve(user=self.b)
             self.assertEqual(rejected.exception.code, "service_budget_exhausted")
@@ -260,7 +294,6 @@ class LedgerTests(TransactionTestCase):
             operation, _ = self.reserve()
             ledger.authorize(operation, Decimal("0.001"))
         with patch("django.utils.timezone.now", return_value=reset):
-            funding.distribute()
             before = Decimal(funding.public_summary()["available_usd"])
             ledger.expire_leases()
             self.assertEqual(Decimal(funding.public_summary()["available_usd"]), before)

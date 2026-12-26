@@ -94,7 +94,7 @@ def reserve(user, operation_id, fingerprint, audio_ms, *, text_operation=False):
             >= settings.CLARIFY_GLOBAL_CONCURRENCY
         ):
             raise Rejected("service_busy", 503)
-        quota, _, status = funding.quota_locked(treasury, user, timezone.now())
+        quota, status = funding.current_quota(user, timezone.now())
         if status == "inactive":
             raise Rejected("hosted_unavailable", 503)
         if status == "unfunded":
@@ -274,8 +274,8 @@ def settle(
 def usage(user):
     now = timezone.now()
     start, reset = funding.week_bounds(now)
-    with funding.locked() as treasury:
-        quota, _, status = funding.quota_locked(treasury, user, now)
+    with funding.locked():
+        quota, status = funding.current_quota(user, now)
         used = reserved = remaining = Decimal(0)
         if quota and quota.allocated_usd > 0:
             used = min(Decimal(100), quota.used_usd * 100 / quota.allocated_usd)

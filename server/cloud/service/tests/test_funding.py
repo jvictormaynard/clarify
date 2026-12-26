@@ -5,7 +5,6 @@ from datetime import timezone as dt_timezone
 from decimal import Decimal
 from unittest.mock import patch
 
-from allauth.account.models import EmailAddress
 from django.core.management import call_command
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -59,25 +58,16 @@ NOW = datetime(2026, 10, 26, tzinfo=dt_timezone.utc)
     CLARIFY_GROQ_KEY="test-only",
     CLARIFY_MONTHLY_BUDGET_USD="100",
 )
-class WeeklyFundingTests(TestCase):
+class FundingTests(TestCase):
     def setUp(self):
         self.clock = patch("django.utils.timezone.now", return_value=NOW)
         self.clock.start()
         self.addCleanup(self.clock.stop)
-        self.user, self.client = client_for("weekly@example.test")
-        self.activate(self.user)
-
-    def activate(self, user, *, last=None):
-        user.hosted_requested_at = NOW - timedelta(days=14)
-        user.hosted_last_active_at = last or NOW - timedelta(days=1)
-        user.save(update_fields=["hosted_requested_at", "hosted_last_active_at"])
 
     def contribute(self, amount="10", *, reference="receipt", at=NOW):
-        result = funding.record_contribution(
+        return funding.record_contribution(
             amount_usd=Decimal(amount), reference=reference, occurred_at=at
         )
-        funding.approve_funding()
-        return result
 
     def test_only_confirmed_cash_is_recorded_once_without_publishing_private_reference(
         self,
@@ -96,124 +86,31 @@ class WeeklyFundingTests(TestCase):
         self.assertEqual(summary["movements"][0]["label"], "Contribution")
         self.assertEqual(FundingEntry.objects.count(), 1)
 
-    def test_operating_costs_are_provisioned_before_a_paced_equal_distribution(self):
-        other, _ = client_for("other@example.test")
-        self.activate(other)
-        self.contribute()
-        funding.record_operating(
-            kind="reserve",
-            amount_usd=Decimal("4"),
-            reference="server-month",
-            occurred_at=NOW,
+    def test_maintenance_leaves_reviewed_cash_available_after_processing_retirement(
+        self,
+    ):
+        from cloud.service.maintenance import maintain
+        from cloud.service.models import FundingPeriod
+
+        receipt, _ = funding.record_contribution(
+            amount_usd=Decimal("100"),
+            reference="previously-reviewed",
+            occurred_at=NOW - timedelta(days=45),
         )
-        period = funding.distribute()
-        self.assertEqual(period.released_usd, Decimal("1.354838709"))  # 6 * 7/31
-        quotas = list(WeeklyQuota.objects.values_list("allocated_usd", flat=True))
-        self.assertEqual(quotas, [Decimal("0.541935483")] * 2)
-        self.assertEqual(period.newcomers_remaining_usd, Decimal("0.270967741"))
+        FundingEntry.objects.filter(pk=receipt.pk).update(
+            processing_ready_at=NOW - timedelta(days=42)
+        )
+        maintain()
+        maintain()
+        self.assertFalse(FundingPeriod.objects.exists())
+        self.assertFalse(WeeklyQuota.objects.exists())
         funding.record_operating(
             kind="expense",
-            amount_usd=Decimal("1"),
-            reference="server-paid",
+            amount_usd=Decimal("90"),
+            reference="hosting",
             occurred_at=NOW,
         )
-        summary = funding.public_summary()
-        self.assertEqual(summary["operating_spent_usd"], "1.000000000")
-        self.assertEqual(summary["operating_reserved_usd"], "3.000000000")
-        # The expense uses the provision and cannot reduce granted quotas.
-        self.assertEqual(funding.distribute().pk, period.pk)
-        self.assertEqual(
-            list(WeeklyQuota.objects.values_list("allocated_usd", flat=True)), quotas
-        )
-        with self.assertRaises(ValueError):
-            funding.record_operating(
-                kind="reserve",
-                amount_usd=Decimal("6"),
-                reference="too-much",
-                occurred_at=NOW,
-            )
-
-    def test_active_verified_eligible_population_only(self):
-        self.contribute()
-        for name, changes in (
-            ("inactive", {"is_active": False}),
-            ("disabled", {"funded_access": False}),
-            ("unverified", {}),
-            ("dormant", {}),
-        ):
-            user, _ = client_for(name + "@example.test")
-            self.activate(
-                user, last=NOW - timedelta(days=29) if name == "dormant" else None
-            )
-            User.objects.filter(pk=user.pk).update(**changes)
-            if name == "unverified":
-                EmailAddress.objects.filter(user=user).update(verified=False)
-        period = funding.distribute()
-        self.assertEqual(period.population, 1)
-        self.assertEqual(WeeklyQuota.objects.get().user_id, self.user.pk)
-
-    def test_receipt_waits_for_cost_review_despite_an_interleaved_distribution(self):
-        funding.record_contribution(
-            amount_usd=Decimal("10"), reference="pending", occurred_at=NOW
-        )
-        self.assertIsNone(funding.distribute())
-        self.assertEqual(ledger.usage(self.user)["allocation_status"], "unfunded")
-        funding.record_operating(
-            kind="reserve",
-            amount_usd=Decimal("9"),
-            reference="required-hosting",
-            occurred_at=NOW,
-        )
-        funding.approve_funding()
-        period = funding.distribute()
-        self.assertEqual(period.released_usd, Decimal("0.225806451"))
-
-    def test_new_receipt_does_not_reassign_operating_costs_from_a_mature_receipt(self):
-        funding.record_contribution(
-            amount_usd=Decimal("10"),
-            reference="old-cash",
-            occurred_at=NOW - timedelta(days=40),
-        )
-        funding.record_operating(
-            kind="expense",
-            amount_usd=Decimal("10"),
-            reference="old-hosting",
-            occurred_at=NOW - timedelta(days=1),
-        )
-        funding.record_contribution(
-            amount_usd=Decimal("10"), reference="new-cash", occurred_at=NOW
-        )
-        funding.approve_funding()
-        period = funding.distribute()
-        self.assertEqual(period.released_usd, Decimal("2.258064516"))
-
-    def test_new_operating_provision_keeps_the_old_receipts_processing_schedule(self):
-        previous_week = NOW - timedelta(days=7)
-        with patch("django.utils.timezone.now", return_value=previous_week):
-            self.contribute("0.01", reference="old", at=NOW - timedelta(days=40))
-            funding.record_operating(
-                kind="expense",
-                amount_usd=Decimal("0.004"),
-                reference="old-hosting",
-                occurred_at=previous_week,
-            )
-            funding.distribute()
-            operation, _ = ledger.reserve(self.user, uuid.uuid4(), "old-work", 1000)
-            ledger.authorize(operation, Decimal("0.004"))
-            ledger.settle(operation, cost=Decimal("0.004"))
-        funding.record_contribution(
-            amount_usd=Decimal("0.01"), reference="new", occurred_at=NOW
-        )
-        funding.record_operating(
-            kind="reserve",
-            amount_usd=Decimal("0.004"),
-            reference="new-hosting",
-            occurred_at=NOW,
-        )
-        funding.approve_funding()
-        period = funding.distribute()
-        # Old net 0.006 + new net 0.006 * 7/31 - paid processing 0.004.
-        self.assertEqual(period.released_usd, Decimal("0.003354838"))
+        self.assertEqual(funding.public_summary()["available_usd"], "10.000000000")
 
     def test_operating_release_and_payment_do_not_charge_processing_twice(self):
         self.contribute()
@@ -239,55 +136,17 @@ class WeeklyFundingTests(TestCase):
         )
         funding.record_operating(**release)
         funding.record_operating(**release)
-        self.assertEqual(funding.distribute().released_usd, Decimal("1.580645161"))
-
-    def test_newcomer_receives_time_proportional_share_bounded_by_reserve(self):
-        self.contribute()
-        period = funding.distribute()
-        before = period.newcomers_remaining_usd
-        newcomer, _ = client_for("new@example.test")
-        middle = NOW + timedelta(days=3, hours=12)
-        with patch("django.utils.timezone.now", return_value=middle):
-            usage = ledger.usage(newcomer)
-        quota = WeeklyQuota.objects.get(user=newcomer)
-        self.assertEqual(
-            quota.allocated_usd, before
-        )  # half a regular share exceeds 20% pool
-        self.assertEqual(usage["allocation_status"], "available")
-        waiter, _ = client_for("wait@example.test")
-        with patch("django.utils.timezone.now", return_value=middle):
-            waiting = ledger.usage(waiter)
-        self.assertEqual(waiting["allocation_status"], "waiting")
-        self.assertEqual(waiting["remaining_percent"], 0)
-        self.assertFalse(waiting["hosted_available"])
-        self.assertFalse(WeeklyQuota.objects.filter(user=waiter).exists())
-        # No borrowing a future donation or altering existing shares.
-        with patch("django.utils.timezone.now", return_value=middle):
-            self.contribute("10", reference="later", at=middle)
-            self.assertEqual(ledger.usage(waiter)["allocation_status"], "waiting")
-        self.assertEqual(
-            WeeklyQuota.objects.get(user=self.user).allocated_usd,
-            period.regular_share_usd,
-        )
-        with patch("django.utils.timezone.now", return_value=period.reset_at):
-            self.assertEqual(ledger.usage(waiter)["allocation_status"], "available")
-
-    def test_individual_quota_expires_but_real_unused_cash_remains(self):
-        self.contribute()
-        first = funding.distribute()
-        old = WeeklyQuota.objects.get(user=self.user)
-        with patch("django.utils.timezone.now", return_value=first.reset_at):
-            second = funding.distribute()
-            new = WeeklyQuota.objects.get(user=self.user, period=second)
-            # With no actual processing cost the second allocation is the total
-            # released cash to date, not last week's personal quota plus it.
-            self.assertEqual(second.released_usd, Decimal("4.516129032"))  # 14/31 * 10
-            self.assertEqual(new.used_usd, 0)
-            self.assertEqual(new.allocated_usd, second.regular_share_usd)
-            self.assertEqual(funding.public_summary()["received_usd"], "10.000000000")
-        old.refresh_from_db()
-        self.assertEqual(old.allocated_usd, first.regular_share_usd)
-        self.assertNotEqual(new.pk, old.pk)
+        summary = funding.public_summary()
+        self.assertEqual(summary["operating_spent_usd"], "2.000000000")
+        self.assertEqual(summary["operating_reserved_usd"], "1.000000000")
+        self.assertEqual(summary["available_usd"], "7.000000000")
+        with self.assertRaises(ValueError):
+            funding.record_operating(
+                kind="reserve",
+                amount_usd=Decimal("8"),
+                reference="extra",
+                occurred_at=NOW,
+            )
 
     def test_monday_boundary_is_utc_even_across_month_and_timezone(self):
         now = datetime(2026, 11, 2, 2, tzinfo=dt_timezone(timedelta(hours=2)))
