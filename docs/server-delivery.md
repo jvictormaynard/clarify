@@ -108,8 +108,7 @@ unrelated settings; do not copy their values into logs or review notes.
    The last two rules exclude Markdown and reStructuredText, as the CI server
    classifier does. Changes confined to documentation do not trigger a
    deployment. Keep this list and the CI server classifier consistent
-   when adding runtime or validation inputs. Changes to the separate pinned
-   recovery-image workflow do not need a native deployment.
+   when adding runtime or validation inputs.
 5. Under Deploy, keep **Healthcheck Path** `/health` and **Healthcheck Timeout**
    60 seconds. Keep the service's target port at 8080. Keep the Dockerfile's
    default start command, `python server/start.py`; a Gunicorn-only override
@@ -191,11 +190,6 @@ financial records. A failed healthcheck can leave schema changes in place even
 when traffic stays on the old image. Prefer a forward fix when old code cannot
 use the migrated database; database restore needs a separate recovery plan.
 Repeat the SHA, health, and database checks after recovery.
-
-The manual **Server recovery image** `publish_server_image` path remains a separate
-recovery tool pinned to `ced75d817decd55e7ed6f350e34e008b59f9cb26`. Its registry
-image is not the native GitHub delivery path. Do not change that pin or switch
-the Railway source as part of routine CI activation.
 
 ## Activation record, 2026-10-25
 

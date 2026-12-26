@@ -62,10 +62,7 @@ SERVER_INPUTS = {
     "history_store.py",
     "secret_store.py",
     "provider_types.py",
-    "scripts/server_image_context.py",
-    "tests/integration/test_server_image_context.py",
     ".github/workflows/server-validation.yml",
-    ".github/workflows/server-recovery.yml",
 }
 IOS_INPUTS = {
     ".github/workflows/ios-validation.yml",

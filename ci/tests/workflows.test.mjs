@@ -282,16 +282,8 @@ test('desktop publication consumes a sealed candidate across a permission bounda
   assert.equal(release.concurrency['cancel-in-progress'], false);
 });
 
-test('the server recovery workflow validates by default and publishes only on explicit request', () => {
-  const recovery = workflows.get('server-recovery.yml');
-  assert.deepEqual(Object.keys(recovery.on), ['workflow_dispatch']);
-  assert.equal(recovery.on.workflow_dispatch.inputs.publish_server_image.default, false);
-  assert.deepEqual(Object.keys(recovery.jobs), ['server-image']);
-  const job = recovery.jobs['server-image'];
-  assert.match(job.if, /refs\/heads\/main/);
-  for (const name of ['Login with the temporary workflow token', 'Push the verified unique image and record its digest']) {
-    assert.equal(job.steps.find(step => step.name === name).if, 'inputs.publish_server_image == true');
-  }
+test('retired workflows stay disabled', () => {
+  assert.ok(!workflows.has('server-recovery.yml'));
   assert.ok(!workflows.has('shared-account.yml'));
   assert.ok(!workflows.has('ios-audio-contracts.yml'));
   assert.ok(!workflows.has('ios-qa.yml'));
