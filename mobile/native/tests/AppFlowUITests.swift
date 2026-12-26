@@ -1,6 +1,15 @@
 import XCTest
 import CoreFoundation
 
+private extension XCUIElement {
+  // XCTest waits for its first poll even when the button is already ready.
+  func waitForButtonState(_ predicate: NSPredicate, timeout: TimeInterval) -> Bool {
+    if predicate.evaluate(with: self) { return true }
+    let ready = XCTNSPredicateExpectation(predicate: predicate, object: self)
+    return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
+  }
+}
+
 final class AppFlowUITests: XCTestCase {
   let app = XCUIApplication(bundleIdentifier: "com.jvictormaynard.clarify")
   override func setUp() {
@@ -58,17 +67,15 @@ final class AppFlowUITests: XCTestCase {
   }
   func press(_ identifier: String, allowScroll: Bool = true) {
     let button = app.descendants(matching: .any)[identifier].firstMatch
-    let exists = button.waitForExistence(timeout: 15)
+    let exists = button.exists || button.waitForExistence(timeout: 15)
     guard exists || allowScroll else {
       diagnose("missing-\(identifier)"); XCTFail("Missing action: \(identifier)"); return
     }
     if allowScroll && !reveal(button, identifier: identifier) { return }
-    let enabled = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: button)
-    guard XCTWaiter.wait(for: [enabled], timeout: 15) == .completed else {
+    guard button.waitForButtonState(NSPredicate(format: "enabled == true"), timeout: 15) else {
       diagnose("disabled-\(identifier)"); XCTFail("Disabled action: \(identifier)"); return
     }
-    let reachable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
-    guard XCTWaiter.wait(for: [reachable], timeout: 5) == .completed else {
+    guard button.waitForButtonState(NSPredicate(format: "hittable == true"), timeout: 5) else {
       diagnose("unreachable-\(identifier)"); XCTFail("Unreachable action: \(identifier)"); return
     }
     button.tap()
@@ -80,7 +87,7 @@ final class AppFlowUITests: XCTestCase {
     }
     if app.descendants(matching: .any)["app.preferences"].firstMatch.exists { press("Fechar") }
     let button = app.tabBars.buttons[label].firstMatch
-    XCTAssertTrue(button.waitForExistence(timeout: 20), "Missing tab: \(label)")
+    XCTAssertTrue(button.exists || button.waitForExistence(timeout: 20), "Missing tab: \(label)")
     let introduction = app.otherElements["UIContinuousPathIntroductionView"].firstMatch
     if introduction.exists {
       capture("system-keyboard-introduction")
@@ -120,8 +127,7 @@ final class AppFlowUITests: XCTestCase {
         diagnose("keyboard-obscures-tab-\(label)"); XCTFail("Dismiss the keyboard before choosing tab: \(label)"); return
       }
     }
-    let reachable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
-    guard XCTWaiter.wait(for: [reachable], timeout: 5) == .completed else {
+    guard button.waitForButtonState(NSPredicate(format: "hittable == true"), timeout: 5) else {
       diagnose("unreachable-tab-\(label)"); XCTFail("Unreachable tab: \(label)"); return
     }
     button.tap()
@@ -132,13 +138,12 @@ final class AppFlowUITests: XCTestCase {
     let keyboard = app.keyboards.firstMatch
     XCTAssertTrue(keyboard.exists && keyboard.isHittable, "Keep the keyboard open for \(identifier)")
     let button = app.buttons[identifier].firstMatch
-    guard button.waitForExistence(timeout: 15) else {
+    guard button.exists || button.waitForExistence(timeout: 15) else {
       diagnose("missing-keyboard-action-\(identifier)")
       XCTFail("Missing action with the keyboard open: \(identifier)")
       return
     }
-    let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
-    guard XCTWaiter.wait(for: [enabled], timeout: 15) == .completed else {
+    guard button.waitForButtonState(NSPredicate(format: "enabled == true"), timeout: 15) else {
       diagnose("disabled-keyboard-action-\(identifier)")
       XCTFail("Action stayed disabled with the keyboard open: \(identifier)")
       return
