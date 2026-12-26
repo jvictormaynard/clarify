@@ -137,10 +137,9 @@ endpoints. No user quota or donation creates inference capacity in this source.
 Public financial reporting separates project treasury entries from read-only
 Stripe balances and sanitized movements. API credentials and contributor identity
 stay private. A declared sponsorship or spending cap never becomes a receipt.
-New receipts require operating-cost confirmation before a new period can be
-distributed. Each receipt retains its net processing basis and monthly release
-schedule. Public finance reads use a read-only snapshot and shared request limits;
-they do not acquire the financial write mutex.
+The server no longer creates weekly grants. Outstanding commitments remain
+protected until expiry or settlement. Public finance reads use a read-only
+snapshot and shared request limits. They leave the treasury write lock free.
 
 Desktop startup opens Settings for an unfinished setup.
 The existing config transaction saves `AppConfig.onboarding_completed` when

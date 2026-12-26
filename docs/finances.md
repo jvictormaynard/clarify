@@ -1,46 +1,20 @@
-# Sponsored usage and public finances
+# Public finances
 
-Clarify uses confirmed contributions to pay operating costs and hosted processing.
-The project has no profit goal. This does not imply registered charity status,
-tax deductibility, or a financial return for contributors.
+Clarify uses confirmed contributions to pay operating costs. The project has
+no profit goal. Contributions do not imply registered charity status, tax
+deductibility, or a financial return.
 
-## Weekly allocation
+## Operating costs and historical processing
 
-Record received money and reserve operating costs before distributing credits.
-Paying a reserved bill consumes the provision; it does not deduct the same cost
-again. Existing user quotas remain protected.
+Record cash when the project receives it. Reserve money for known bills.
+Payment consumes the reserve first. Release any unused part of the reserve
+to make it available again.
 
-New receipts wait for an operator to confirm that operating costs are recorded.
-Automatic distribution cannot approve them. A pending receipt prevents a new
-weekly distribution, while existing grants remain usable until expiry.
-
-Each contribution releases its processing share over one calendar month. The
-current week's slice is available in advance. A weekly reset does not create
-money or authorize spending against future contributions. The configured monthly
-provider cap is an additional spending limit, not a receipt.
-
-Each receipt retains its own net processing basis and original release schedule.
-Operating provisions and uncovered expenses reduce pending receipts first, oldest
-first, then approved receipts newest first. Paying a provision does not change
-that basis again. Releasing an unused provision restores the newest receipt's
-available headroom first. Adding a receipt cannot move old costs onto new money
-or accelerate its release. Processing settlements reduce available cash, without
-deducting from the receipt's basis a second time.
-
-Of the processing funds released for a week, 80 percent supports equal quotas for
-eligible accounts and 20 percent is reserved for accounts entering during that
-week. An eligible account has a verified primary email and has requested hosted
-access or used it within the preceding 28 days. A new allowance is proportional
-to the time left in the week and cannot exceed the entry reserve. An account
-waits when that reserve is empty.
-
-All quotas expire on Monday at 00:00 UTC. Clients show the reset in the device's
-local time zone. A granted quota stays fixed until expiry. Personal quotas do not
-roll over; actual unspent money stays in the treasury.
-
-The account screen shows percentages. The server measures transcription and text
-processing costs internally. Personal provider keys and local desktop processing
-keep their existing behavior.
+Hosted processing has ended. The server creates no new weekly quotas or
+reserves for new accounts. Existing commitments count until they expire.
+Maintenance still settles unfinished work once. Historical costs stay in the
+public totals. Personal provider keys and local processing are independent of
+project funding.
 
 ## Record confirmed funds and costs
 
@@ -55,7 +29,6 @@ python server/manage.py record_finance reserve 2.00 \
   --reference hosting-provision-001 --occurred-at 2026-10-25T00:00:00Z
 python server/manage.py record_finance expense 2.00 \
   --reference hosting-payment-001 --occurred-at 2026-10-25T00:00:00Z
-python server/manage.py distribute_funding --confirm-operating-costs
 ```
 
 The USD 10 above is an example. Installation never books the maintainer's intended
@@ -66,12 +39,7 @@ is rejected.
 
 The pair of source and reference identifies a financial record. Repeating the
 same record has no further effect. Reusing it with different details fails.
-References remain private. Run distribution after recording funds and operating
-provisions. Use `--confirm-operating-costs` only after checking all pending
-receipts and recording their known operating costs. Confirmation and distribution
-run under the same treasury lock. At the common weekly reset, run
-`distribute_funding` without that flag. The service also performs lazy distribution
-during account maintenance; it never confirms pending receipts.
+References remain private.
 
 ## Public page
 
@@ -80,8 +48,8 @@ during account maintenance; it never confirms pending receipts.
 The private administrator host does not serve these routes.
 
 The page separates confirmed receipts, paid operating costs, operating provisions,
-processing costs, committed quotas, the entry reserve and available funds. These
-categories have different meanings; do not add all the displayed cards together.
+processing costs, outstanding quotas, existing reserves for new accounts, and
+available funds. Some amounts appear in more than one total.
 Public records contain amounts, dates and neutral labels. They exclude names,
 email addresses, payment identifiers, operator references and bank details.
 Uncertain processing costs carry an explicit estimate label. Imported historical

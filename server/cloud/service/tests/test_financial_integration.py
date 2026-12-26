@@ -46,12 +46,23 @@ class FinancialIntegrationTests(TestCase):
             reference="private-hosting-reference",
             occurred_at=NOW,
         )
-        funding.approve_funding()
         self.public = Client()
 
     def test_public_finances_and_private_percentages_use_the_same_funded_ledger(self):
         self.assertEqual(self.account.get("/v1/usage").status_code, 410)
         # Historical financial settlement remains valid after HTTP retirement.
+        from cloud.service.models import FundingPeriod, WeeklyQuota
+
+        start, reset = funding.week_bounds(NOW)
+        period = FundingPeriod.objects.create(
+            start=start,
+            reset_at=reset,
+            released_usd=1,
+            regular_share_usd=1,
+            newcomers_remaining_usd=0,
+            population=1,
+        )
+        WeeklyQuota.objects.create(user=self.user, period=period, allocated_usd=1)
         self.assertEqual(ledger.usage(self.user)["remaining_percent"], 100)
 
         operation, fresh = ledger.reserve(
