@@ -54,7 +54,7 @@
   },
   "scripts/electron.test.cjs": {
     "no-shadow": {
-      "count": 8
+      "count": 4
     },
     "typescript/no-extraneous-class": {
       "count": 1

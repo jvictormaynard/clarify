@@ -106,7 +106,6 @@ final class ContractsTests: XCTestCase {
     XCTAssertEqual(keyboard.page, .letters, "The letters return inside a word such as don't")
     XCTAssertEqual(KeyboardState.accents(for: "1"), ["1", "1º", "1ª"])
     XCTAssertEqual(KeyboardState.accents(for: "$"), ["$", "¢", "₽", "₩", "¥", "£", "€"])
-    XCTAssertTrue(KeyboardState.accents(for: "a").contains("ã"))
     XCTAssertEqual(KeyboardState.accents(for: "a"), ["a", "á", "ã", "à", "â", "ä", "å", "æ", "ª"])
     XCTAssertEqual(KeyboardState.accents(for: "A"), ["A", "Á", "Ã", "À", "Â", "Ä", "Å", "Æ", "ª"])
     XCTAssertEqual(KeyboardState.accents(for: "C"), ["C", "Ç"])

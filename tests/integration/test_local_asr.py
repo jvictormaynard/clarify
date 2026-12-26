@@ -750,17 +750,16 @@ class LocalASRInstallerTests(unittest.TestCase):
 
 
 class LocalASRSidecarTests(LocalASRSidecarFixture, unittest.TestCase):
-    def test_manager_conforms_to_narrow_backend_protocol(self):
-        with tempfile.TemporaryDirectory() as directory:
-            manager, *_ = self._manager(directory)
-            self.assertIsInstance(manager, local_asr.LocalTranscriptionBackend)
-
     def test_start_verifies_then_uses_loopback_secret_and_cpu_only_flags(self):
         with tempfile.TemporaryDirectory() as directory:
             manager, installer, session, factory = self._manager(directory)
+            record_process = Mock(wraps=manager._record_process)
+            manager._record_process = record_process
 
             manager.start()
 
+            record_process.assert_called_once_with()
+            self.assertTrue(installer.process_record_path.is_file())
             command, options = factory.calls[0]
             self.assertEqual(installer.verify_calls, 1)
             self.assertIn("--host", command)
@@ -777,18 +776,6 @@ class LocalASRSidecarTests(LocalASRSidecarFixture, unittest.TestCase):
             self.assertEqual(options["stdin"], local_asr.subprocess.DEVNULL)
             self.assertFalse(session.trust_env)
             self.assertTrue(session.get_calls[0][0].endswith("/health"))
-            manager.shutdown()
-
-    def test_start_records_process_exactly_once(self):
-        with tempfile.TemporaryDirectory() as directory:
-            manager, installer, _session, _factory = self._manager(directory)
-            record_process = Mock(wraps=manager._record_process)
-            manager._record_process = record_process
-
-            manager.start()
-
-            record_process.assert_called_once_with()
-            self.assertTrue(installer.process_record_path.is_file())
             manager.shutdown()
 
     def test_sidecar_start_lock_preserves_peer_process_record(self):

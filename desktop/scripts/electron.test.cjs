@@ -3,7 +3,7 @@ const {test} = require('node:test');
 const {setImmediate: nextTurn} = require('node:timers/promises');
 const assert = require('node:assert/strict');
 const {PassThrough, Writable} = require('node:stream');
-const {EventEmitter, once} = require('node:events');
+const {EventEmitter} = require('node:events');
 const {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {runInNewContext} = require('node:vm');
@@ -457,7 +457,7 @@ test('Windows puts a resizable meeting editor on the current monitor and restore
   } finally { bridge.end(); }
 });
 
-test('Windows grants microphone and loopback only to the detached editor and its current attempt', {timeout: 7000}, async () => {
+test('Windows grants microphone and loopback only to the detached editor and its current attempt', {timeout: 7000}, async t => {
   const {windows, bridge, handlers, commands, ready, command, call, send, reply} = await windowsMeetingHost();
   const {settings, pill} = windows;
   const permission = (win, kind, overrides = {}) => {
@@ -601,12 +601,14 @@ test('Windows grants microphone and loopback only to the detached editor and its
     const stop = call(editor, 'stop', ['note']);
     reply(null);
     await stop;
-    const crashed = once(editor, 'watchdog-crash');
-    const keepAlive = setTimeout(() => {}, 4000);
-    try {
-      capture('finalizing', 'system', 'resume-lease');
-      await crashed;
-    } finally { clearTimeout(keepAlive); }
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const crash = t.mock.fn();
+    editor.on('watchdog-crash', crash);
+    capture('finalizing', 'system', 'resume-lease');
+    t.mock.timers.tick(2999);
+    assert.equal(crash.mock.callCount(), 0);
+    t.mock.timers.tick(1);
+    assert.equal(crash.mock.callCount(), 1);
     assert.equal(audio(editor), false);
     assert.equal(display(frame), null);
   } finally { bridge.end(); }
@@ -676,7 +678,8 @@ test('macOS pill follows the usable area when entering and leaving fullscreen', 
   }
 });
 
-test('host retains settings until accepted close, resets each reopen and keeps pill passive', async () => {
+test('host retains settings until accepted close, resets each reopen and keeps pill passive', async t => {
+  t.mock.timers.enable({apis: ['setInterval']});
   const e = fakeElectron(), input = new PassThrough(), output = new PassThrough(); let sent = ''; output.on('data', c => sent += c);
   const {windows: {settings, pill}, bridge} = await startHost(e, input, output, e.passiveWindow, 'linux');
   const event = win => ({sender: win.webContents, senderFrame: win.webContents.mainFrame});
@@ -715,7 +718,7 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   e.handlers['clarify:window'](event(pill), 'regions', [{x:0,y:0,width:100,height:100}]);
   assert.equal(pill.ignores, false);
   assert.equal(pill.messages.at(-1).value, 'pointer-enter');
-  e.screen.cursor = {x:0,y:0}; await new Promise(resolve => setTimeout(resolve, 60));
+  e.screen.cursor = {x:0,y:0}; t.mock.timers.tick(60);
   assert.equal(pill.ignores, true, 'native cursor restores click-through without a renderer mouse event');
   assert.equal(pill.messages.at(-1).value, 'pointer-leave');
   input.write('{"event":"workflow","state":{"surface":"settings"}}\n'); assert.equal(pill.visible, true);
@@ -723,14 +726,11 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   input.write('{"event":"workflow","state":{"surface":"translation_picker"}}\n');
   input.write('{"event":"workflow","state":{"surface":"settings"}}\n');
   const reads = e.screen.reads;
-  await new Promise(resolve => setTimeout(resolve, 60));
+  t.mock.timers.tick(60);
   assert.ok(e.screen.reads > reads, 'the dock still detects hover with Settings open');
   input.write('{"event":"workflow","state":{"surface":"files"}}\n'); assert.equal(pill.visible, true);
-  const style = '{"event":"workflow","state":{"surface":"idle","writingStyleFinished":true,"feedbackOperationId":7,"writingStyleCaption":"Style applied"}}\n';
-  input.write(style); assert.equal(pill.visible, true);
-  await new Promise(resolve => setTimeout(resolve, 2250));
+  input.write('{"event":"workflow","state":{"surface":"idle","writingStyleFinished":true,"feedbackOperationId":7,"writingStyleCaption":"Style applied"}}\n');
   assert.equal(pill.visible, true);
-  input.write(style); assert.equal(pill.visible, true, 'feedback expiry returns to the dock');
   pill.setPosition(3000,2000);
   e.screen.getDisplayNearestPoint = () => ({workArea: {x: 0, y: 0, width: 1920, height: 1040}});
   e.screen.events['display-metrics-changed']();

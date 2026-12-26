@@ -16,7 +16,6 @@ function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready
   const account = { signedIn, busy: false, mode: 'computer', computer: {
     paired, computerName: 'Fixture PC', status, remoteStatus, ready: status === 'ready', busy: computerBusy,
   } };
-  const signIn = function AccountSignIn() {};
   const jsx = (type, props) => ({ type, props: props ?? {} });
   const exports = {};
   const sandbox = { exports, module: { exports }, require(name) {
@@ -44,18 +43,18 @@ function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready
   function walk(node) {
     if (Array.isArray(node)) node.forEach(walk);
     else if (node && typeof node === 'object') {
-      if (typeof node.type === 'function' && node.type !== signIn) { walk(node.type(node.props)); return; }
+      if (typeof node.type === 'function') { walk(node.type(node.props)); return; }
       nodes.push(node); walk(node.props?.children);
     }
   }
   walk(exports.ComputerConnectionCard());
-  return { nodes, commands, alerts, announced, reported, signIn, find: id => nodes.find(n => n.props?.testID === id) };
+  return { nodes, commands, alerts, announced, reported, find: id => nodes.find(n => n.props?.testID === id) };
 }
 
 test('first connection has one QR action and does not ask for an internet account yet', () => {
   const f = fixture('unavailable', { paired: false, status: 'unpaired', signedIn: false });
   assert.ok(f.find('computer.scan')?.props.primary);
-  assert.equal(f.nodes.some(n => n.type === f.signIn), false);
+  assert.equal(f.find('computer.sign-in'), undefined);
   assert.equal(f.find('computer.authorize-remote'), undefined);
   assert.equal(f.find('computer.remote-status'), undefined);
 });
@@ -81,7 +80,7 @@ test('without the account the phone works on Wi-Fi and offers sign-in as the one
   // The computer has no internet key yet: sign in there; the iPhone receives it.
   const computerSignedOut = fixture('webrtc_pairing_required');
   assert.match(computerSignedOut.find('computer.remote-status').props.children, /No computador, entre/);
-  assert.equal(computerSignedOut.find('computer.remote-scan'), undefined);
+  assert.equal(computerSignedOut.find('computer.scan'), undefined);
   assert.equal(computerSignedOut.find('computer.sign-in'), undefined);
   const bothSignedOut = fixture('webrtc_pairing_required', { signedIn: false });
   assert.ok(bothSignedOut.find('computer.sign-in')?.props.primary);

@@ -101,7 +101,7 @@ test("after dictation: translation uses the output language and keeps the saved 
   await page.reload();
   await navigate(page, "Estilo");
   await expect(select).toContainText("Tradução");
-  await expect(page.getByRole("combobox", { name: "Idioma de destino", exact: true })).toHaveCount(0);
+  await expect(output).toContainText("Manter idioma original");
   // Editing tone remains available once the active action model is configured.
   expect((await settingsFixture.rpc("snapshot")).afterDictationTextActionLanguage).toBe("en");
   const address = { id: "legacy-translation", enabled: true, providerId: "openai", modelId: "fixture-model", customEndpoint: "http://127.0.0.1:19378/v1" };
@@ -561,6 +561,8 @@ test("workspace: visual guides support steps, keyboard, reset, and focus without
   expect(after.snippets).toEqual(before.snippets);
   expect(after.dictionaryEntries).toEqual(before.dictionaryEntries);
   expect(after.textActions).toEqual(before.textActions);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico", exact: true })).toBeVisible();
 });
 
 test("workspace: About owns version information and all page titles match Settings", async ({ page, settingsFixture }) => {
@@ -581,23 +583,5 @@ test("workspace: About owns version information and all page titles match Settin
     expect(await title.evaluate(el => {
       const style = getComputedStyle(el); return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight, style.letterSpacing];
     })).toEqual(titleStyle);
-  }
-});
-
-test("workspace: guides stay available from Info without covering the list", async ({ page }) => {
-  for (const name of ["Snippets", "Dicionário", "Ações"]) {
-    await navigate(page, name);
-    await expect(page.locator(".feature-guide-card")).toHaveCount(0);
-    const info = page.getByRole("button", { name: "Como funciona", exact: true });
-    await info.focus();
-    await info.press("Enter");
-    const modal = page.getByRole("dialog", { name: "Como funciona: " + name, exact: true });
-    await expect(modal).toBeVisible();
-    await page.keyboard.press("Escape");await expect(modal).toBeHidden();
-  }
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Histórico", exact: true })).toBeVisible();
-  for (const name of ["Snippets", "Dicionário", "Ações"]) {
-    await navigate(page, name);await expect(page.locator(".feature-guide-card")).toHaveCount(0);
   }
 });

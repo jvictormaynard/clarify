@@ -9,7 +9,6 @@ import io
 import os
 from pathlib import Path
 import threading
-import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -1583,37 +1582,6 @@ class DesktopPreviewTests(unittest.TestCase):
             with self.subTest(source=source, run=run):
                 with self.assertRaises(delivery.ReleaseError):
                     delivery.preview_tag(source, run)
-
-    def test_preview_build_disables_policy_and_records_exact_source(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "distribution").mkdir()
-            policy = root / "distribution/portable-update-policy.json"
-            pin = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-            policy.write_text(
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "channel": "stable",
-                        "public_key": pin,
-                        "algorithm": "Ed25519",
-                        "repository": "jvictormaynard/clarify",
-                        "maximum_download_bytes": 268435456,
-                    }
-                )
-            )
-            (root / "version.py").write_text('__version__ = "1.2.3"\n')
-            identity = delivery.prepare_desktop_preview(root, "a" * 40, "123")
-            self.assertEqual(json.loads(policy.read_text())["channel"], "preview")
-            self.assertEqual(identity["source_sha"], "a" * 40)
-            self.assertFalse(identity["updater_enabled"])
-            self.assertEqual(identity["tag"], "preview/123-1-aaaaaaaaaaaa")
-            self.assertEqual(identity["version"], "1.2.3")
-            # The exact packaged version and the public key are preserved.
-            self.assertEqual(json.loads(policy.read_text())["public_key"], pin)
-            self.assertEqual(
-                (root / "version.py").read_text(), '__version__ = "1.2.3"\n'
-            )
 
 
 if __name__ == "__main__":

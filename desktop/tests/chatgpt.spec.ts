@@ -165,7 +165,7 @@ async function selectChatGPT(page: Page) {
   await page.getByRole("combobox", { name: "Cloud service", exact: true }).click();
   await page.getByRole("option", { name: "ChatGPT (subscription)", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "API key", exact: true })).toHaveCount(0);
-  await expect(page.getByText("Custom endpoint", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Custom address", exact: true })).toHaveCount(0);
 }
 
 test("ChatGPT connects without API keys, refreshes account catalogs and persists notice acknowledgement", async ({ page }, info) => {
@@ -247,7 +247,7 @@ test("ChatGPT connects without API keys, refreshes account catalogs and persists
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.screenshot({ path: info.outputPath(`chatgpt-speed-${width}.png`), fullPage: true });
   }
-  await expect(page.getByText("Custom model and endpoint", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Custom model and address", exact: true })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("chatgpt-text-synthetic.png"), fullPage: true });
   const modelSettings = await openSettings(page, "Models and services");
   await modelSettings.getByRole("button", { name: "Meeting assistant", exact: true }).click();

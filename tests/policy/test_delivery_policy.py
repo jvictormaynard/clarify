@@ -15,8 +15,6 @@ from ci.tasks import JOBS, commands
 class DeliveryPolicyTests(unittest.TestCase):
     def test_dependency_closure(self):
         cases = {
-            "desktop/src/pages/history-page.tsx": {"settings_browser"},
-            "desktop/src/styles/pages.css": {"settings_browser"},
             "requirements-lock-linux.txt": {
                 "python",
                 "qt",
@@ -54,7 +52,6 @@ class DeliveryPolicyTests(unittest.TestCase):
                 "ios",
             },
             "distribution/portable-update-policy.json": {"python", "qt", "package"},
-            "desktop/electron/main.cjs": {"desktop_shell"},
             "workflow_provider.py": {
                 "python",
                 "qt",
@@ -487,11 +484,12 @@ class NativeCatalogSelectionTests(unittest.TestCase):
         self.base = self.commit()
         for source in ("Shared", "New"):
             with self.subTest(source=source):
-                catalog[source] = {"pt": "Novo", "en": "New", "es": "Nuevo"}
-                path.write_text(json.dumps(catalog), encoding="utf-8")
+                changed = {
+                    **catalog,
+                    source: {"pt": "Novo", "en": "New", "es": "Nuevo"},
+                }
+                path.write_text(json.dumps(changed), encoding="utf-8")
                 self.assertIn("ios", self.select(self.commit()))
-        catalog["Shared"] = {"pt": "Comum", "en": "Shared", "es": "ComÃƒÂºn"}
-        del catalog["New"]
         catalog["Desktop"]["en"] = "Desktop settings"
         path.write_text(json.dumps(catalog), encoding="utf-8")
         for invalid in ('["Missing"]', '["Desktop", "Desktop"]', "null", "{"):

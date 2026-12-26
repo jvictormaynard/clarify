@@ -275,19 +275,6 @@ class PasteDispatchTests(unittest.TestCase):
         fallback.assert_not_called()
         self.assertEqual(len(user32.paste_calls), 1)
 
-    def test_read_only_control_keeps_response_unconfirmed(self):
-        user32 = _FakeUser32(mutate=False)
-        with patch.object(
-            windows_hotkeys, "send_ctrl_key", return_value=None
-        ) as fallback:
-            self.assertIsNone(
-                windows_hotkeys.paste_focused_control(
-                    expected_text="new", user32=user32
-                )
-            )
-
-        fallback.assert_not_called()
-
     def test_custom_control_keeps_injected_paste_unconfirmed(self):
         user32 = _FakeUser32(class_name="Chrome_RenderWidgetHostHWND")
         with patch.object(

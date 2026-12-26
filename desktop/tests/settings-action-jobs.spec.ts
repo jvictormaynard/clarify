@@ -27,7 +27,7 @@ function jobs(method = "saveTextAction", key = "textActionMutation") {
   const context = createContext({ t: (value: string) => value, electron: () => bridge, setTimeout, clearTimeout });
   const source = readFileSync("src/settings/bridge.ts", "utf8").replace(/^import\b[\s\S]*?;\s*/gm, "").replace(/^export /gm, "");
   runInContext(stripTypeScriptTypes(source), context);
-  return { calls, release, polled,
+  return { calls, listeners, polled,
     finish: (patch: Partial<typeof next> = {}) => { next = { ...next, busy: false, status: "succeeded", ...patch }; release(); },
     execute: (transaction: boolean) => runInContext(transaction
       ? `settingsTransaction(call => call(${JSON.stringify(method)}, {}, "context", "revision"))`
@@ -40,11 +40,15 @@ for (const transaction of [false, true]) test(`action jobs: ${transaction ? "tra
   const h = jobs(); const saving = h.execute(transaction);
   assert.equal(await Promise.race([h.polled.then(() => "polled"), saving.then(() => "returned")]), "polled");
   const queued = h.queued();
-  assert.equal(h.calls.includes("snapshot"), false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.calls, ["saveTextAction"]);
+  assert.equal(h.listeners.size, 1);
   h.finish();
   const result = await saving;
   assert.equal(result.textActions[0].id, "saved");
-  await queued; assert.equal(h.calls.at(-1), "snapshot");
+  await queued;
+  assert.deepEqual(h.calls, ["saveTextAction", "snapshot"]);
+  assert.equal(h.listeners.size, 0);
 });
 
 test("action jobs: final failure rejects with the latest snapshot for draft recovery", async () => {
@@ -72,30 +76,4 @@ test("action jobs: refresh waits for its catalog generation before returning rec
   const result = await refreshing;
   assert.equal(result.textActionRefresh.status, "succeeded");
   assert.equal(result.textActions[0].id, "saved");
-});
-
-test("Electron action jobs consume pushed patches and retain the pipe without polling", async () => {
-  let listener: ((message: unknown) => void) | undefined;
-  let subscribed = false;
-  const calls: string[] = [];
-  const context = createContext({ t: (value: string) => value, setTimeout, clearTimeout,
-    electron: () => ({
-      subscribe: (next: typeof listener) => { listener = next; subscribed = true; return () => { subscribed = false; }; },
-      call: async (_channel: string, method: string) => {
-        calls.push(method);
-        return {textActionMutation: {generation: 3, busy: true, status: "pending"}};
-      },
-    }),
-  });
-  const source = readFileSync("src/settings/bridge.ts", "utf8").replace(/^import\b[\s\S]*?;\s*/gm, "").replace(/^export /gm, "");
-  runInContext(stripTypeScriptTypes(source), context);
-  const saving = runInContext('call("saveTextAction", {}, "context", "revision")', context) as Promise<any>;
-  await new Promise(resolve => setImmediate(resolve));
-  const queued = runInContext('call("snapshot")', context) as Promise<any>;
-  assert.deepEqual(calls, ["saveTextAction"]);
-  listener?.({event: "settings", state: {textActionMutation: {generation: 3, busy: false, status: "succeeded"}, textActions: [{id: "saved"}]}});
-  assert.equal((await saving).textActions[0].id, "saved");
-  await queued;
-  assert.deepEqual(calls, ["saveTextAction", "snapshot"]);
-  assert.equal(subscribed, false);
 });
