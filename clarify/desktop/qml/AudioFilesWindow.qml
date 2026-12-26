@@ -338,7 +338,7 @@ ApplicationWindow {
                         spacing: 4
 
                         Repeater {
-                            model: audioBatch.results.length ? [] : audioBatch.selectedFiles
+                            model: fileResults.rows.length ? [] : audioBatch.selectedFiles
                             delegate: RowLayout {
                                 required property int index
                                 required property string modelData
@@ -370,14 +370,27 @@ ApplicationWindow {
                         }
 
                         Repeater {
-                            model: audioBatch.results
+                            id: fileResults
+                            // File order stays fixed through progress and retries. Keep the
+                            // delegates (and text selection) when only the results change.
+                            readonly property var rows: audioBatch.results
+                            model: rows.length
 
                             delegate: Rectangle {
                                 id: fileResultRow
-                                required property var modelData
-                                property bool hasTranscript: modelData.status === "succeeded"
-                                                              && modelData.text.length > 0
-                                property string copyLabel: qsTr("Copy")
+                                required property int index
+                                readonly property var result: fileResults.rows[index]
+                                readonly property bool hasTranscript: result.status === "succeeded"
+                                                                      && result.text.length > 0
+                                readonly property string transcriptPath: hasTranscript ? result.path : ""
+                                property bool copying: false
+                                readonly property string copyLabel: copying ? "Copying…"
+                                        : transcriptCopyResetTimer.running ? qsTr("Copied") : qsTr("Copy")
+                                onTranscriptPathChanged: {
+                                    transcriptText.deselect()
+                                    transcriptCopyResetTimer.stop()
+                                    copying = false
+                                }
                                 width: parent.width
                                 height: hasTranscript ? 182 : 54
                                 radius: 7
@@ -395,16 +408,16 @@ ApplicationWindow {
                                     id: transcriptCopyResetTimer
                                     interval: 900
                                     repeat: false
-                                    onTriggered: fileResultRow.copyLabel = qsTr("Copy")
                                 }
 
                                 Connections {
                                     target: audioBatch
+                                    enabled: fileResultRow.copying
 
                                     function onCopyCompleted(path, success) {
-                                        if (path !== fileResultRow.modelData.path)
+                                        if (path !== fileResultRow.transcriptPath)
                                             return
-                                        fileResultRow.copyLabel = success ? qsTr("Copied") : qsTr("Copy")
+                                        fileResultRow.copying = false
                                         if (success)
                                             transcriptCopyResetTimer.restart()
                                     }
@@ -421,15 +434,15 @@ ApplicationWindow {
                                     Label {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 22
-                                        text: fileResultRow.modelData.name
+                                        text: fileResultRow.result.name
                                         color: theme.text
                                         font.pixelSize: 12
                                         elide: Text.ElideMiddle
                                     }
 
                                     Label {
-                                        text: qsTr(fileResultRow.modelData.status)
-                                        color: fileResultRow.modelData.status === "failed"
+                                        text: qsTr(fileResultRow.result.status)
+                                        color: fileResultRow.result.status === "failed"
                                                ? theme.secondaryText : theme.dim
                                         font.pixelSize: 12
                                     }
@@ -454,12 +467,12 @@ ApplicationWindow {
                                             flat: true
                                             width: parent.width
                                             height: Math.max(implicitHeight, 88)
-                                            text: fileResultRow.modelData.text
+                                            text: fileResultRow.result.text
                                             readOnly: true
                                             color: theme.secondaryText
                                             font.pixelSize: 12
                                             Accessible.name: qsTr("Transcript for ")
-                                                              + fileResultRow.modelData.name
+                                                              + fileResultRow.result.name
                                         }
                                     }
 
@@ -492,10 +505,14 @@ ApplicationWindow {
                                             Layout.preferredWidth: 74
                                             Layout.preferredHeight: 30
                                             Accessible.name: qsTr("Copy transcript for ")
-                                                              + fileResultRow.modelData.name
+                                                              + fileResultRow.result.name
                                             onClicked: {
-                                                if (audioBatch.copyFile(fileResultRow.modelData.path))
-                                                    fileResultRow.copyLabel = "Copying…"
+                                                if (fileResultRow.copying)
+                                                    return
+                                                transcriptCopyResetTimer.stop()
+                                                fileResultRow.copying = true
+                                                if (!audioBatch.copyFile(fileResultRow.transcriptPath))
+                                                    fileResultRow.copying = false
                                             }
                                         }
                                     }
@@ -504,7 +521,7 @@ ApplicationWindow {
                         }
 
                         Label {
-                            visible: !audioBatch.selectedFiles.length && !audioBatch.results.length
+                            visible: !audioBatch.selectedFiles.length && !fileResults.rows.length
                             width: parent.width
                             height: batchScroll.availableHeight
                             text: qsTr("No files selected")

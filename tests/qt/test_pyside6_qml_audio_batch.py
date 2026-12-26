@@ -119,28 +119,42 @@ class QmlAudioFileImportControllerTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_native_file_import_view_loads_with_only_its_live_dependencies(self):
+    def test_native_file_import_preserves_selection_as_results_arrive(self):
         from tempfile import TemporaryDirectory
         from types import SimpleNamespace
         from unittest.mock import Mock
         from PySide6.QtCore import QUrl
         from PySide6.QtQml import QQmlApplicationEngine
+        from PySide6.QtQuick import QQuickItem
         from clarify.desktop.qml_app import _qml_root, _register_qml_context
         from clarify.desktop.qml_bridge import QmlWorkflowBridge
         from clarify.desktop.qml_settings import QmlSettingsController
+        from clarify_account import AccountService
         from local_asr_product import LocalASRProductState
-        from tests.support.settings import _repositories
+        from tests.support.settings import MemorySecretStore, _repositories
         from workflows import WorkflowState
+
+        def text_items(item: QQuickItem):
+            # Repeater delegates belong to the visual tree.
+            if text := item.property("text"):
+                yield text, item
+            for child in item.childItems():
+                yield from text_items(child)
 
         with TemporaryDirectory() as directory:
             settings = QmlSettingsController(
                 _repositories(directory),
                 local_product=Mock(state=LocalASRProductState("missing"), busy=False),
+                account_service=AccountService(directory, secrets=MemorySecretStore()),
             )
+            service = _FakeService()
+            scheduler = _QueuedScheduler()
+            copy = Mock()
             batch = QmlAudioFileImportController(
-                _FakeService(),
+                service,
                 selection_factory=lambda *args: _selection(),
-                call_soon=lambda callback: callback(),
+                scheduler=scheduler,
+                copy_runner=copy,
             )
             bridge = QmlWorkflowBridge(
                 SimpleNamespace(state=WorkflowState(), subscribe=lambda callback: None),
@@ -153,9 +167,53 @@ class QmlAudioFileImportControllerTests(unittest.TestCase):
                     QUrl.fromLocalFile(str(_qml_root() / "AudioFilesWindow.qml"))
                 )
                 self.assertEqual(len(engine.rootObjects()), 1)
+                window = engine.rootObjects()[0]
+                self.assertEqual(window.objectName(), "audioFilesWindow")
+
+                def publish(name, status, text=""):
+                    service.publish(0, AudioFileResult(Path(name), status, text=text))
+
+                def rendered_text():
+                    scheduler.drain()
+                    self.app.processEvents()
+                    return dict(text_items(window.contentItem()))
+
+                self.assertTrue(batch.start(["one.wav", "two.wav"], "p", "m", "en"))
+                publish("one.wav", AudioFileStatus.SUCCEEDED, "First result")
+                rendered_text()["First result"].select(0, 5)
+
+                publish("two.wav", AudioFileStatus.PROCESSING)
+                items = rendered_text()
+                self.assertIn("processing", items)
                 self.assertEqual(
-                    engine.rootObjects()[0].objectName(), "audioFilesWindow"
+                    items["First result"].property("selectedText"), "First"
                 )
+
+                publish("two.wav", AudioFileStatus.SUCCEEDED, "Second result")
+                service.finish(0)
+                scheduler.drain_until(lambda: batch.done)
+                items = rendered_text()
+                self.assertIn("Second result", items)
+                self.assertNotIn("processing", items)
+                self.assertEqual(
+                    items["First result"].property("selectedText"), "First"
+                )
+
+                button = next(
+                    item
+                    for text, item in text_items(window.contentItem())
+                    if text == "Copy" and hasattr(item, "clicked")
+                )
+                button.clicked.emit()
+                button.clicked.emit()
+                self.assertIn("Copied", rendered_text())
+                copy.assert_called_once_with("First result")
+
+                self.assertTrue(batch.setSelectedFiles([]))
+                items = rendered_text()
+                self.assertNotIn("First result", items)
+                self.assertNotIn("Second result", items)
+                self.assertTrue(items["No files selected"].isVisible())
             finally:
                 for window in engine.rootObjects():
                     window.hide()
