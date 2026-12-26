@@ -149,19 +149,24 @@ class WebSettingsTests(unittest.TestCase):
             rows = self.request("recordingRecovery", "list", "")["result"]["entries"]
             return [row["id"] for row in rows]
 
+        guard = history.read_guard
+
+        def cancel_before_read():
+            # A discard marker does not change the recording revision.
+            recordings.defer_delete(stranded)
+            return guard()
+
         with patch.object(history, "list_items", wraps=history.list_items) as reads:
             self.assertEqual(recovery_ids(), [stranded.name])
-            with self.subTest("no links"):
-                reads.assert_not_called()
-            reads.reset_mock()
+            reads.assert_not_called()
             tokens = [recordings.save(audio) for _ in range(2)]
             for token in tokens:
                 recordings.update(token, history_id="item0")
             context = self.settings.historyState["context"]
             self.assertEqual(recovery_ids(), [stranded.name])
             first = self.request("getHistoryPage", context, "")["result"]
-            recordings.defer_delete(stranded)
-            self.assertEqual(recovery_ids(), [])
+            with patch.object(history, "read_guard", cancel_before_read):
+                self.assertEqual(recovery_ids(), [])
             second = self.request("getHistoryPage", context, first["cursor"])["result"]
             self.assertIn(second["entries"][0]["recording"]["id"], tokens)
             reads.assert_called_once_with(display=True)

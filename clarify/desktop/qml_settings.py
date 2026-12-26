@@ -4518,9 +4518,11 @@ class QmlSettingsController(QObject):
 
     def recordingRecovery(self, action, token=""):
         if action == "list":
-            entries = self._recording_recovery.entries()
-            if self._history_view is not None:
-                entries = self._history_view.unlinked_recordings(entries)
+            entries = (
+                self._history_view.unlinked_recordings()
+                if self._history_view is not None
+                else self._recording_recovery.entries()
+            )
             return {"entries": entries}
         if action == "undo":
             self._recording_recovery.update(token, use_original=True)

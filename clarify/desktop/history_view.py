@@ -25,9 +25,7 @@ class HistoryView:
 
     def snapshot(self):
         """Only stat files; regular Settings polling never parses transcripts."""
-        return self._include_recording_revision(self.history.snapshot_stamp(self._salt))
-
-    def _include_recording_revision(self, snapshot):
+        snapshot = self.history.snapshot_stamp(self._salt)
         if self.recordings is not None:
             snapshot["revision"] = hashlib.sha256(
                 (snapshot["revision"] + self.recordings.revision()).encode()
@@ -57,58 +55,44 @@ class HistoryView:
             else record.raw_text or ""
         )
 
-    def _load_rows(self, current):
+    def _load_rows(self, current, entries=None):
         if (current["context"], current["revision"]) == self._key:
-            return current, None
-        # A legacy migration can replace the document once. Never cache the
-        # previous file's rows under the revision of its replacement.
-        before = self.history.snapshot_stamp(self._salt)
+            return current, entries
+        # A migration can replace the file once. Check the history stamp
+        # around both the read and the revision we will publish.
         for _ in range(2):
-            items = self.history.list_items(display=True)
-            after = self.history.snapshot_stamp(self._salt)
-            if after["context"] != current["context"]:
-                raise ValueError(_CHANGED)
-            if before == after:
+            before = self.history.snapshot_stamp(self._salt)
+            rows = [
+                (uuid.uuid4().hex, prefix + record.id, record)
+                for prefix, record in self.history.list_items(display=True)
+            ]
+            current = self._check(current["context"])
+            if before == self.history.snapshot_stamp(self._salt):
                 break
-            before = after
         else:
             raise ValueError(_CHANGED)
-        rows = [
-            (uuid.uuid4().hex, prefix + record.id, record) for prefix, record in items
-        ]
-        current = self._include_recording_revision(after)
-        entries = self.recordings.entries() if self.recordings is not None else []
-        self._recordings = (
-            self.recordings.linked(entries) if self.recordings is not None else {}
-        )
+        if self.recordings is not None:
+            # A working recording can be discarded during the history read.
+            entries = self.recordings.entries()
+            self._recordings = self.recordings.linked(entries)
         self._rows = rows
         self._items = {token: (item_id, record) for token, item_id, record in rows}
         self._cursors = {}
         self._key = (current["context"], current["revision"])
         return current, entries
 
-    def unlinked_recordings(self, entries):
-        if not any(row.get("history_id") for row in entries):
-            return entries
+    def unlinked_recordings(self):
         with (
             self.history.account.snapshot_guard(),
             self._lock,
             self.history.read_guard(),
         ):
-            _, refreshed = self._load_rows(self.snapshot())
-            # A working recording can be discarded during the history read.
-            if refreshed is not None:
-                entries = refreshed
-            missing = {row["history_id"] for row in entries if row.get("history_id")}
-            for _, _, record in self._rows:
-                missing.discard(record.id)
-                if not missing:
-                    break
-            return [
-                row
-                for row in entries
-                if not row.get("history_id") or row["history_id"] in missing
-            ]
+            entries = self.recordings.entries()
+            if not any(row.get("history_id") for row in entries):
+                return entries
+            _, entries = self._load_rows(self.snapshot(), entries)
+            visible = {record.id for _, _, record in self._rows}
+            return [row for row in entries if row.get("history_id") not in visible]
 
     def page(self, context, cursor, query=""):
         if not isinstance(cursor, str) or (cursor and not _HEX.fullmatch(cursor)):
