@@ -6,8 +6,9 @@ worker_class = "gthread"
 threads = 4
 timeout = 150
 graceful_timeout = 120
-max_requests = 500
-max_requests_jitter = 50
+# Only a leak guard: each recycle imports Django again and drops half the capacity.
+max_requests = 20000
+max_requests_jitter = 2000
 accesslog = None
 errorlog = "-"
 limit_request_line = 4094
