@@ -400,6 +400,56 @@ class ElectronDesktopTests(unittest.TestCase):
             unsubscribe()
         self.assertEqual(pushed()["text"], "Hoje vou escrever com o Clarify.")
 
+    def test_setup_receives_connection_changes_without_another_request(self):
+        import time
+        from clarify.desktop.qml_settings import PROVIDER_REGISTRY
+        from provider_types import ModelCatalog
+        from tests.support.chatgpt_settings import FakeChatGPTSession
+
+        self.settings._chatgpt_session = FakeChatGPTSession()
+        self.host._ready = self.host._visible = True
+        self.host._publish_settings(full=True)
+
+        def finish(busy):
+            deadline = time.monotonic() + 3
+            while busy() and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.005)
+            self.assertFalse(busy())
+            self.host._flush()
+            return {
+                option["id"]: option
+                for event in self.messages
+                if event.get("event") == "settings"
+                for option in event["state"]
+                .get("personalSetupState", {})
+                .get("textOptions", [])
+            }
+
+        self.assertTrue(self.settings.selectProvider("openai"))
+        self.settings.setProviderApiKey("fixture")
+        catalog = ModelCatalog(text_models=("sample",))
+        with patch.object(PROVIDER_REGISTRY, "discover_models", return_value=catalog):
+            self.assertTrue(self.settings.validateProvider())
+            self.host._flush()
+            self.messages.clear()
+            options = finish(lambda: self.settings.providerBusy)
+        with self.subTest(provider="openai"):
+            self.assertIn("openai", options)
+            self.assertTrue(options["openai"]["connected"])
+            self.assertEqual(options["openai"]["models"][0]["id"], "sample")
+            self.messages.clear()
+            self.assertTrue(self.settings.clearProvider())
+            self.assertFalse(finish(lambda: False)["openai"]["connected"])
+
+        self.assertTrue(self.settings.chatgptCommand("sign_in"))
+        self.host._flush()
+        self.messages.clear()
+        options = finish(lambda: self.settings.chatgptState["busy"])
+        with self.subTest(provider="chatgpt"):
+            self.assertIn("chatgpt", options)
+            self.assertTrue(options["chatgpt"]["connected"])
+
     def test_completion_push_restores_value_exposed_by_intermediate_reply(self):
         self.host._ready = True
         self.host._visible = True

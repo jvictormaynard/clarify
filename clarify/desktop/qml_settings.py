@@ -1692,6 +1692,7 @@ class QmlSettingsController(QObject):
         if previous != snapshot:
             self.chatgptStateChanged.emit()
             self.providerStateChanged.emit()
+            self.personalSetupStateChanged.emit()
 
     @Property("QVariantMap", notify=chatgptStateChanged)
     def chatgptState(self):
@@ -3659,6 +3660,8 @@ class QmlSettingsController(QObject):
             self._model_error_key = key
         else:
             self._model_catalogs[key] = catalog
+            if key[0] == "chatgpt":
+                self.personalSetupStateChanged.emit()
         self.modelCatalogChanged.emit()
 
     @Property(str, notify=providerStateChanged)
@@ -4206,6 +4209,7 @@ class QmlSettingsController(QObject):
         self._set_error(None)
         self.configChanged.emit()
         self.providerStateChanged.emit()
+        self.personalSetupStateChanged.emit()
         return True
 
     @Slot(result=bool)
@@ -6280,13 +6284,13 @@ class QmlSettingsController(QObject):
             ] = data["catalog"]
         elif provider_id == "opencode":
             self._remember_open_code_catalog(data["catalog"])
-            self.personalSetupStateChanged.emit()
         if provider_id == self._selected_provider_id:
             self._provider_api_key_draft = ""
             self._provider_base_url_draft = self._config_provider_base_url(provider_id)
         self._set_error(None)
         self.configChanged.emit()
         self.providerStateChanged.emit()
+        self.personalSetupStateChanged.emit()
 
     def _remember_open_code_catalog(self, catalog):
         self._opencode_models = catalog.text_models
