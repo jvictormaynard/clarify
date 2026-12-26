@@ -2,14 +2,14 @@
   "schema": 2,
   "component": "mobile",
   "version": "0.18.0",
-  "base_sha": "b74d0f30dcb9fa7be0d51a52ede984e4142ffa43",
-  "notes": "Internal TestFlight build for Clarify Interno. It includes the keyboard repair of #451. Check fast two-thumb typing, taps between keys, missing accents, contractions, Return after a corrected word, a dictation followed by closing the field, and the cursor drag on Space. Compare sound, vibration and key previews with the Apple keyboard. This build is for device testing only.",
+  "base_sha": "16fe80fb30ea96c337862de2fa5601dd3e2dbda0",
+  "notes": "Internal TestFlight build for Clarify Interno. It includes the keyboard fixes in #465. Check that kk and np stay as typed, Backspace offers the original word, and Shift resets after Send. Check the space before dictated text and use Undo. Try email and number fields, then close and reopen the keyboard. VoiceOver still needs an iPhone test.",
   "evidence": {
-    "build": "113",
-    "highest_build": "112",
+    "build": "114",
+    "highest_build": "113",
     "pending_builds_checked": true,
-    "checked_at": "2026-12-25T19:09:14Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/51834147315",
+    "checked_at": "2026-12-26T15:38:41Z",
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/51969389379",
     "internal_testing": true
   }
 }
