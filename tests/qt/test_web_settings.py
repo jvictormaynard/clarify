@@ -88,6 +88,43 @@ class WebSettingsTests(unittest.TestCase):
             worker.join(1)
             session.cancel()
 
+    def test_local_export_rechecks_history_after_the_save_dialog(self):
+        from history_store import HistoryRecord, HistoryStore
+
+        store = HistoryStore(self.settings._history.local.path, enabled=True)
+        store.append(HistoryRecord(raw_text="Olá\n世界", refined_text="Revisão"))
+        scope = self.settings.historyState
+        with TemporaryDirectory() as output:
+
+            def export(target, current=scope):
+                return self.request(
+                    "exportHistory",
+                    current["context"],
+                    current["revision"],
+                    target.suffix[1:],
+                    str(target),
+                )
+
+            target = Path(output) / "copy.json"
+            self.assertIn("error", export(target))
+            self.assertFalse(target.exists())
+            self.request("savePreference", "setHistoryEnabled", [True])
+            self.assertFalse(self.settings._history.local.enabled)
+            for extension in ("txt", "md", "json"):
+                target = Path(output) / ("copy." + extension)
+                self.assertEqual(export(target), {"id": 7, "result": True})
+                self.assertIn("Revisão", target.read_text(encoding="utf-8"))
+            self.assertFalse(self.settings._history.local.enabled)
+            self.assertIn("error", export(Path(self.directory.name) / "config.json"))
+            self.assertIn("error", export(Path(output) / "copy.html"))
+            store.append(HistoryRecord(raw_text="New entry"))
+            self.assertIn("error", export(target))
+            self.assertNotIn("New entry", target.read_text(encoding="utf-8"))
+            self.settings._account._state["user_id"] = (
+                "00000000-0000-4000-8000-000000000001"
+            )
+            self.assertIn("error", export(target, self.settings.historyState))
+
     def test_audio_links_to_one_history_item_and_original_override_stays_local(self):
         from history_store import HistoryRecord
         from tests.support.audio_history import wav_bytes

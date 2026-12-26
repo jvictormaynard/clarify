@@ -20,6 +20,7 @@
   "chatgptCommand",
   "deleteHistoryEntry",
   "clearHistory",
+  "exportHistory",
   "snapshot",
   "getDiagnostics",
   "setLanguage",

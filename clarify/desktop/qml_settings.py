@@ -4694,6 +4694,38 @@ class QmlSettingsController(QObject):
         if clipboard.text() != text:
             raise OSError("Clipboard write failed")
 
+    def exportHistory(self, context, revision, format, destination):
+        target = Path(destination)
+        if (
+            self._history is None
+            or format not in {"txt", "md", "json"}
+            or not target.is_absolute()
+            or target.suffix.lower() != "." + format
+            or target.parent.resolve().is_relative_to(
+                Path(self.repositories.config.path).parent.resolve()
+            )
+        ):
+            raise ValueError("Invalid history export")
+        # A save dialog can stay open through an account switch or a new dictation.
+        with self._history.read_guard():
+            saved = self.repositories.config.load()
+            if (
+                self._account_busy
+                or self._account.signed_in
+                or self._account.managed
+                or not saved.history_enabled
+                or not self.historyEnabled
+                or self.historyState != {"context": context, "revision": revision}
+            ):
+                raise ValueError("Invalid history context")
+            # The recorder owns the live store's opt-in and retention settings.
+            HistoryStore(
+                self._history.local.path,
+                enabled=True,
+                retention_days=saved.history_retention_days,
+            ).export(target, format=format)
+        return True
+
     def copyHistoryText(self, context, token, field, revision):
         if self._history_view is None:
             raise ValueError("Invalid history context")

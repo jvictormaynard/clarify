@@ -1,6 +1,6 @@
 import { test, expect, vi } from "vitest";
 import { invoke } from "./support/transport";
-import { call, settingsTransaction } from "../src/settings/bridge";
+import { call, endRecordingPlayback, exportHistory, settingsTransaction } from "../src/settings/bridge";
 import { mergeSettings } from "../src/settings/state";
 import type { Settings } from "../src/settings/bridge";
 
@@ -25,6 +25,25 @@ test("a complete settings transaction excludes snapshot reads and other mutation
   release();
   await Promise.all([transaction, read, preference]);
   expect(methods).toEqual(["setRoutePrompt", "save", "snapshot", "savePreference"]);
+});
+
+test("the history save dialog leaves playback acknowledgements available", async () => {
+  const methods: string[] = [];
+  let release!: () => void;
+  const dialog = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(invoke).mockImplementation(async request => {
+    const { method } = request as { method: string };
+    methods.push(method);
+    if (method === "exportHistory") await dialog;
+    return true as never;
+  });
+  const save = exportHistory({ context: "local", revision: "one" }, "txt");
+  const stop = endRecordingPlayback("lease");
+  await Promise.resolve();
+  const beforeClose = [...methods];
+  release();
+  await Promise.all([save, stop]);
+  expect(beforeClose).toEqual(["exportHistory", "endRecordingPlayback"]);
 });
 
 test("a failed transaction releases the settings connection for later requests", async () => {
