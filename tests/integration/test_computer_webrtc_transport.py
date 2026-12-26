@@ -244,6 +244,31 @@ class ControlTests(unittest.TestCase):
                 with self.assertRaises(Rejected):
                     waiting.result(5)
 
+    def test_an_idle_hold_is_bounded_and_includes_the_account_validation(self):
+        now, validation = [0.0], [3.0]
+
+        def account(token):
+            now[0] += validation[0]
+            return token
+
+        c = Control(account, turn_secret=b"x" * 32, turn_urls=[])
+        c.hosts["a", "pc"] = {}
+
+        def held(**fields):
+            with (
+                patch("connect.webrtc.control.time.monotonic", lambda: now[0]),
+                patch.object(c.changed, "wait_for") as wait_for,
+            ):
+                c.call("a", dict(action="pending", host="pc", wait=True, **fields))
+            return wait_for.call_args.args[1]
+
+        self.assertEqual([held(hold=8), held(hold=10**400)], [5, 5])
+        invalid = [True, "8", None, float("nan"), float("inf"), float("-inf")]
+        self.assertEqual([held(hold=value) for value in invalid], [2] * 6)
+        self.assertEqual([held(), held(hold=-1)], [2, 2])
+        validation[0] = 7.0
+        self.assertEqual(held(hold=8), 2)
+
 
 class InjectedAdapterTests(unittest.TestCase):
     def test_live_frames_cancel_and_final_are_not_reinferred(self):

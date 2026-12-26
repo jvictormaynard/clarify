@@ -928,7 +928,7 @@ const settle = async () => { for (let i = 0; i < 50; i++) await new Promise(next
 
 test('brief signaling failures keep an established computer peer, and lasting ones end it', async t => {
   const answered = 'a'.repeat(43), broken = 'b'.repeat(43);
-  const calls = [];
+  const calls = [], holds = [];
   let outage = false, tickets = [answered], stop;
   class Peer extends EventTarget {
     iceGatheringState = 'complete'; connectionState = 'new'; closed = false;
@@ -950,6 +950,7 @@ test('brief signaling failures keep an established computer peer, and lasting on
         dispatch: async () => ({}),
         signal: async (action, fields = {}) => {
           calls.push(action);
+          if (action === 'pending') holds.push(fields.hold);
           if (outage) throw Error('connection_unavailable');
           if (action === 'pending') { const value = tickets; tickets = []; return {tickets: value}; }
           if (action === 'turn') return {iceServers: []};
@@ -966,8 +967,10 @@ test('brief signaling failures keep an established computer peer, and lasting on
     // The worker module runs until its page closes, so its import stays pending.
     void import('../electron/webrtc-worker.mjs');
     for (let i = 0; i < 100 && !calls.includes('answer'); i++) await settle();
+    assert.deepEqual(holds, [8], 'an idle computer did not ask for the longer wait');
     await seconds(2);
     assert.equal(opened.length, 1);
+    assert.ok(holds.length > 1 && holds.slice(1).every(hold => hold === undefined), 'a lookup with a peer asked for the longer wait');
     tickets = [broken];
     await seconds(3);
     assert.equal(opened.length, 2);
@@ -980,6 +983,7 @@ test('brief signaling failures keep an established computer peer, and lasting on
     await seconds(10);
     assert.equal(opened[0].closed, true);
     assert.deepEqual(closed, [answered]);
+    assert.equal(holds.at(-1), 8);
   } finally {
     stop?.(); t.mock.timers.tick(1000); await settle();
     t.mock.timers.reset();

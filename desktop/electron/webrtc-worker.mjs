@@ -6,6 +6,9 @@ const signal = (action, fields) => bridge.signal(action, fields);
 // One lost or slow signaling reply must not end a working peer. A revoked host
 // or account still fails every poll and loses its peers after this period.
 const SIGNALING_GRACE = 20000;
+// Without peers, one lookup can wait longer for a phone, in seconds. A service
+// that does not know this field uses its shorter wait.
+const IDLE_HOLD = 8;
 const peers = new Map();
 let stopped = false;
 window.addEventListener('pagehide', () => { stopped=true; for (const peer of [...peers.values()]) peer.close(); });
@@ -14,7 +17,7 @@ while (!stopped) {
   try {
     // Renew the established peers together with the lookup. A phone that waits
     // for an answer must not also wait for a slow reply about another peer.
-    const [{tickets}] = await Promise.all([signal('pending', {wait: true}), ...[...peers].map(async ([ticket, peer]) => {
+    const [{tickets}] = await Promise.all([signal('pending', peers.size === 0 ? {wait: true, hold: IDLE_HOLD} : {wait: true}), ...[...peers].map(async ([ticket, peer]) => {
       try { await signal('poll', {ticket}); peer.failingSince = undefined; }
       catch {
         peer.failingSince ??= Date.now();
