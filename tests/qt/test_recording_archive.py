@@ -108,6 +108,44 @@ class RecordingArchiveTests(unittest.TestCase):
                 self.assertTrue(session.shutdown_complete.wait(2))
             self.assertFalse(session.audio_path.exists())
 
+    def test_locked_cancel_stays_out_of_recovery_across_restart(self):
+        from recording_recovery import RecordingRecovery
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            session = self.session(root, False)
+            exhausted = threading.Event()
+            unlink = Path.unlink
+
+            def locked(path, **kwargs):
+                if path == session.audio_path:
+                    raise PermissionError("locked by another process")
+                unlink(path, **kwargs)
+
+            def still_locked(operation):
+                try:
+                    operation()
+                finally:
+                    exhausted.set()
+
+            with (
+                patch.object(Path, "unlink", locked),
+                patch("clarify.desktop.qml_runtime._retry_locked_file", still_locked),
+            ):
+                session.cancel()
+                self.assertTrue(exhausted.wait(2))
+                self.assertTrue(session.audio_path.exists())
+                # A new process has no in-memory record of the cancelled capture.
+                RecordingRecovery.active(session.audio_path, False)
+                recovery = RecordingRecovery(root)
+                recovery.clean_abandoned_files()
+                self.assertEqual(recovery.entries(), [])
+                with self.assertRaises(ValueError):
+                    recovery.path(session.audio_path.name)
+            recovery.clean_abandoned_files()
+            self.assertFalse(session.audio_path.exists())
+            self.assertEqual(list(root.iterdir()), [])
+
     def test_startup_removes_only_obsolete_or_unusable_working_audio(self):
         from recording_recovery import RecordingRecovery
 

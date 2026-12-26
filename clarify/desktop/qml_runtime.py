@@ -1496,22 +1496,21 @@ class QtRecordingSession(RecordingSessionGateway):
             return
         try:
             self.audio_path.unlink(missing_ok=True)
-        except PermissionError:
-            # SoX or a scanner may still have the WAV open. Keep it out of
-            # History while deletion is pending and let the next capture start.
+        except OSError:
+            RecordingRecovery.defer_delete(self.audio_path)
             threading.Thread(
                 target=self._finish_cleanup,
                 name="ClarifyRecordingCleanup",
                 daemon=True,
             ).start()
-        except OSError:
-            return
         else:
             RecordingRecovery.active(self.audio_path, False)
 
     def _finish_cleanup(self) -> None:
         try:
-            _retry_locked_file(lambda: self.audio_path.unlink(missing_ok=True))
+            _retry_locked_file(
+                lambda: RecordingRecovery.delete_deferred(self.audio_path)
+            )
         except OSError:
             return
         RecordingRecovery.active(self.audio_path, False)
