@@ -63,6 +63,35 @@ class HistoryStoreTests(unittest.TestCase):
             self.assertEqual(reloaded[0].timestamp, NOW)
             self.assertEqual(reloaded[0].workflow, "rewrite")
 
+    def test_history_keeps_only_known_failure_codes_across_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.json"
+            store = HistoryStore(path, enabled=True)
+            for detail in (
+                "provider_timeout",
+                "refinement_failed",
+                "request failed for private-person@example.test",
+                "provider_private_token",
+                'body={"access_token":"sensitive test value"}',
+            ):
+                store.add(status="error", error=detail)
+            records = HistoryStore(path, enabled=True).list_records()
+            self.assertEqual(
+                [r.error for r in records],
+                ["provider_timeout", "refinement_failed", "error", "error", "error"],
+            )
+            for file in (
+                path,
+                *(
+                    store.export(path.with_name(f"out.{ext}"))
+                    for ext in ("txt", "md", "json")
+                ),
+            ):
+                exported = file.read_text(encoding="utf-8")
+                self.assertIn("provider_timeout", exported)
+                self.assertNotIn("private", exported)
+                self.assertNotIn("sensitive", exported)
+
     def test_partial_and_error_records_keep_missing_text_and_safe_error(self):
         with tempfile.TemporaryDirectory() as directory:
             store = HistoryStore(
@@ -88,375 +117,10 @@ class HistoryStoreTests(unittest.TestCase):
                 ],
             )
             self.assertIsNone(records[1].raw_text)
-            self.assertEqual(records[1].error, "HTTP timeout; api_key=<redacted>")
+            self.assertEqual(records[1].error, "error")
             self.assertNotIn(
                 "live-secret", Path(store.path).read_text(encoding="utf-8")
             )
-
-    def test_authorization_and_bearer_values_are_redacted_in_error_metadata(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error=(
-                    "Authorization: Bearer sk-secret; "
-                    "Authorization: Basic basic-secret; Bearer another-secret"
-                ),
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(
-                error,
-                "Authorization: Bearer <redacted>; "
-                "Authorization: Basic <redacted>; Bearer <redacted>",
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("sk-secret", persisted)
-            self.assertNotIn("basic-secret", persisted)
-            self.assertNotIn("another-secret", persisted)
-
-    def test_structured_authorization_parameters_are_redacted_until_boundary(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error=(
-                    'Authorization: Digest username="alice", '
-                    'response="digest-secret", qop=auth; '
-                    "request-id=req-1"
-                ),
-            )
-            store.add(
-                status="error",
-                error=(
-                    "Authorization: AWS4-HMAC-SHA256 "
-                    "Credential=AKIA.../scope, SignedHeaders=host, "
-                    "Signature=aws-secret&debug=true"
-                ),
-            )
-
-            errors = [record.error for record in store.list_records()]
-            self.assertEqual(
-                errors,
-                [
-                    "Authorization: Digest <redacted>; request-id=req-1",
-                    "Authorization: AWS4-HMAC-SHA256 <redacted>&debug=true",
-                ],
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("digest-secret", persisted)
-            self.assertNotIn("aws-secret", persisted)
-
-    def test_quoted_authorization_boundaries_do_not_end_redaction(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error=(
-                    'Authorization: Digest uri="/callback?a=1&b=2", '
-                    'response="quoted-secret"; qop=auth'
-                ),
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(
-                error,
-                "Authorization: Digest <redacted>; qop=auth",
-            )
-            self.assertNotIn("quoted-secret", error)
-
-    def test_generic_token_and_credential_fields_are_redacted(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error=('{"token": "token-secret"} credential=credential-secret'),
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(
-                error,
-                '{"token": "<redacted>"} credential=<redacted>',
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("token-secret", persisted)
-            self.assertNotIn("credential-secret", persisted)
-
-    def test_quoted_multiword_credentials_are_redacted_as_one_value(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error="password='correct horse battery staple'",
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(error, "password='<redacted>'")
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            for value in ("correct", "horse", "battery", "staple"):
-                self.assertNotIn(value, persisted)
-
-    def test_escaped_quote_in_credential_is_redacted_as_one_value(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error='{"password": "abc\\"def"}',
-                record_id="escaped-credential-record",
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(error, '{"password": "<redacted>"}')
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("abc", persisted)
-            self.assertNotIn("def", persisted)
-
-    def test_escaped_mapping_delimiters_redact_nested_credentials(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error='body="{\\"password\\":\\"nested-secret\\"}"',
-                record_id="escaped-mapping-credential-record",
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(
-                error,
-                'body="{\\"password\\":\\"<redacted>\\"}"',
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("nested-secret", persisted)
-
-    def test_escaped_mapping_unquoted_credentials_are_redacted(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error='body="{\\"token\\":123456789,\\"ok\\":true}"',
-                record_id="escaped-unquoted-credential-record",
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(
-                error,
-                'body="{\\"token\\":<redacted>,\\"ok\\":true}"',
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("123456789", persisted)
-
-    def test_escaped_unquoted_structures_ignore_string_delimiters(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            errors = (
-                'body="{\\"token\\": {\\"a\\": \\"}\\", '
-                '\\"tail\\": \\"SUPERSECRET\\"}}"',
-                'body="{\\"token\\": [\\"&\\", \\"ARRAYSECRET\\"]}"',
-            )
-            for index, error in enumerate(errors):
-                store.add(
-                    status="error",
-                    error=error,
-                    record_id=f"escaped-structural-unquoted-{index}",
-                )
-
-            redacted = [record.error for record in store.list_records()]
-            self.assertEqual(
-                redacted,
-                [
-                    'body="{\\"token\\": <redacted>}"',
-                    'body="{\\"token\\": <redacted>}"',
-                ],
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            for value in ("SUPERSECRET", "ARRAYSECRET"):
-                self.assertNotIn(value, persisted)
-
-    def test_escaped_mapping_credentials_with_escaped_quotes_are_fully_redacted(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            store.add(
-                status="error",
-                error='body="{\\"password\\":\\"abc\\\\\\"def\\"}"',
-                record_id="escaped-mapping-quoted-credential-record",
-            )
-
-            error = store.list_records()[0].error
-            self.assertEqual(
-                error,
-                'body="{\\"password\\":\\"<redacted>\\"}"',
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            for value in ("abc", "def"):
-                self.assertNotIn(value, persisted)
-
-    def test_escaped_mapping_quote_structural_characters_stay_inside_secret(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            errors = (
-                'body="{\\"password\\":\\"abc\\\\\\",def\\"}"',
-                'body="{\\"password\\":\\"abc\\\\\\"}def\\"}"',
-                'body="{\\"password\\":\\"abc\\\\\\"]def\\"}"',
-            )
-            for index, error in enumerate(errors):
-                store.add(
-                    status="error",
-                    error=error,
-                    record_id=f"escaped-structural-credential-{index}",
-                )
-
-            redacted = [record.error for record in store.list_records()]
-            self.assertEqual(
-                redacted,
-                ['body="{\\"password\\":\\"<redacted>\\"}"'] * 3,
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            for value in ("abc", "def"):
-                self.assertNotIn(value, persisted)
-
-    def test_escaped_mapping_credentials_ending_in_backslash_are_redacted(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            serialized = json.dumps(json.dumps({"password": "abc\\"}))
-            store.add(
-                status="error",
-                error=f"body={serialized}",
-                record_id="escaped-trailing-backslash-credential",
-            )
-
-            self.assertEqual(
-                store.list_records()[0].error,
-                'body="{\\"password\\": \\"<redacted>\\"}"',
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("abc", persisted)
-
-    def test_truncated_escaped_mapping_redacts_long_escape_run(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            truncated = 'body="{\\"password\\":\\"' + ("\\" * 40)
-            store.add(
-                status="error",
-                error=truncated,
-                record_id="truncated-escaped-credential",
-            )
-
-            self.assertEqual(
-                store.list_records()[0].error,
-                'body="{\\"password\\":\\"<redacted>',
-            )
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("<redacted>" * 2, persisted)
-
-    def test_unmatched_long_escape_run_does_not_trigger_quadratic_scan(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            diagnostic = "provider diagnostic: " + ("\\" * 6400)
-            started = time.monotonic()
-            store.add(
-                status="error",
-                error=diagnostic,
-                record_id="unmatched-long-escape-run",
-            )
-            elapsed = time.monotonic() - started
-
-            self.assertLess(elapsed, 2.0)
-            self.assertEqual(store.list_records()[0].error, diagnostic)
-
-    def test_three_layer_serialized_mapping_redacts_credentials(self):
-        with tempfile.TemporaryDirectory() as directory:
-            store = HistoryStore(
-                Path(directory) / "history.json",
-                enabled=True,
-                retention_days=None,
-                clock=fixed_clock,
-            )
-            serialized = {"password": "nested-secret"}
-            for _ in range(3):
-                serialized = json.dumps(serialized)
-            store.add(
-                status="error",
-                error=f"body={serialized}",
-                record_id="three-layer-serialized-credential",
-            )
-
-            error = store.list_records()[0].error
-            self.assertIn("<redacted>", error)
-            self.assertNotIn("nested-secret", error)
-            persisted = Path(store.path).read_text(encoding="utf-8")
-            self.assertNotIn("nested-secret", persisted)
 
     def test_v0_migration_is_idempotent_and_drops_unsupported_fields(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -625,14 +289,14 @@ class HistoryStoreTests(unittest.TestCase):
                 clock=fixed_clock,
             )
             store.add(raw_text="raw\nwith ``` fence\n世界", refined_text="refined ✅")
-            store.add(status="error", error="provider unavailable")
+            store.add(status="error", error="provider_unavailable")
 
             txt = store.export(root / "history.txt")
             markdown = store.export(root / "history.md")
             exported_json = store.export(root / "history.json.export", format="json")
 
             self.assertIn("raw\nwith ``` fence\n世界", txt.read_text(encoding="utf-8"))
-            self.assertIn("provider unavailable", txt.read_text(encoding="utf-8"))
+            self.assertIn("provider_unavailable", txt.read_text(encoding="utf-8"))
             self.assertIn(
                 "```raw", markdown.read_text(encoding="utf-8").replace("\n", "")
             )

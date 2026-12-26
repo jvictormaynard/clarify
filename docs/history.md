@@ -3,8 +3,8 @@
 This document describes the local history boundary and desktop integration.
 Production React Settings expose a History page, plus a reversible,
 disabled-by-default local toggle and retention policy. `QtHistoryRecorder` subscribes
-to terminal workflow states and queues successful results or safe error
-summaries for storage outside the UI thread. Guest writes respect the local
+to terminal workflow states and queues successful results or known error
+codes for storage outside the UI thread. Guest writes respect the local
 opt-in. New signed-in results use the separate `AccountHistory` boundary and do
 not change the guest preference. The operation captures its account identity
 before producing a result; a later account switch cannot reassign that result.
@@ -60,13 +60,13 @@ Each `HistoryRecord` contains only:
 - raw transcript text (optional for partial/error records);
 - refined output (optional);
 - source device, workflow, UTC timestamp, transcription provider/model, optional refinement
-  provider/model, status, and a concise error summary.
+  provider/model, status, and an optional error code.
 
 The type has no audio path/bytes, API-key field, request headers, provider
 payload, or telemetry metadata. Unknown fields from a legacy document are
-dropped during migration and export. Error strings are guarded against common
-`api_key`, bearer-token, secret, and password patterns, but callers should
-still provide a short safe error summary rather than a provider response.
+dropped during migration and export. Only known error codes are stored. Other
+messages become `error` so provider responses and credentials stay out of
+the error field.
 
 ## Persistence and recovery
 
