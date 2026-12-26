@@ -278,6 +278,8 @@ class MeetingStore(MeetingReader):
                     error TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS meetings_recent ON meetings(updated_at DESC, id);
+                CREATE INDEX IF NOT EXISTS meetings_chronological
+                    ON meetings(coalesce(started_at, created_at) DESC, id);
                 CREATE TABLE IF NOT EXISTS meeting_segments (
                     meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
                     start REAL NOT NULL, end REAL NOT NULL, text TEXT NOT NULL,
