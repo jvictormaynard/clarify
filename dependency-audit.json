@@ -3,21 +3,5 @@
   "ignored_vulnerabilities": {
     "CVE-2026-137940": "Approved by João Victor, 2026-12-25. Pillow's ImageMath can stop the process when it divides a 32-bit image by -1. No tracked Clarify file uses ImageMath. This does not prove that no dependency uses it. No released Pillow version has the fix at review (13.0.0 is the latest). Remove this exception when Pillow 13.1.0 is available, planned for 2027-01-02."
   },
-  "javascript_exceptions": {
-    "https://github.com/advisories/GHSA-fc5q-39xc-vjpf": {
-      "package": "picomatch",
-      "versions": {
-        "desktop": [
-          "4.0.7"
-        ],
-        "mobile": [
-          "2.3.2",
-          "4.0.7"
-        ]
-      },
-      "expires_utc": "2026-12-01T00:00:00Z",
-      "approved_by": "João Victor, PR #347 task approval, 2026-11-17",
-      "rationale": "Temporary acceptance of repeated-extglob denial of service in desktop build/test and mobile Expo/Metro tooling. No fixed published version was available at review. No direct Clarify application imports were found; this does not prove absence of indirect exposure. Only this advisory and parents caused solely by it are excepted at the existing high/critical threshold. Remove when a compatible fix is available, and no later than expiry."
-    }
-  }
+  "javascript_exceptions": {}
 }
