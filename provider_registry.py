@@ -121,20 +121,6 @@ class ProviderRegistry:
         except UnknownProviderError:
             return False
 
-    def connection_from_legacy(
-        self, provider_id: str, config: Mapping[str, object]
-    ) -> ProviderConnection:
-        metadata = self.describe(provider_id)
-        return ProviderConnection(
-            str(config.get(f"{metadata.provider_id}_api_key", "")).strip(),
-            str(
-                config.get(
-                    f"{metadata.provider_id}_base_url",
-                    metadata.default_base_url,
-                )
-            ).strip(),
-        )
-
     def connection_for_route(
         self,
         provider_id: str,
@@ -147,47 +133,10 @@ class ProviderRegistry:
             self.adapter(provider_id, ProviderCapability.CUSTOM_BASE_URL)
         return replace(connection, base_url=endpoint or connection.base_url)
 
-    def audio_model_from_legacy(
-        self, provider_id: str, config: Mapping[str, object]
-    ) -> str:
-        metadata = self.describe(provider_id)
-        model = str(
-            config.get(metadata.audio_model_key, metadata.default_audio_model)
-        ).strip()
-        return self.canonical_audio_model(provider_id, model)
-
-    def text_model_from_legacy(
-        self, provider_id: str, config: Mapping[str, object], override: str = ""
-    ) -> str:
-        metadata = self.describe(provider_id)
-        return (
-            str(override or "").strip()
-            or str(
-                config.get(metadata.text_model_key, metadata.default_text_model)
-            ).strip()
-            or metadata.default_text_model
-        )
-
     def canonical_audio_model(self, provider_id: str, model: str) -> str:
         adapter = self.adapter(provider_id)
         canonicalize = getattr(adapter, "canonical_audio_model", None)
         return canonicalize(model) if canonicalize else str(model or "").strip()
-
-    def parse_audio_models(
-        self, provider_id: str, payload: Mapping[str, object]
-    ) -> tuple[str, ...]:
-        return self.adapter(
-            provider_id,
-            ProviderCapability.MODEL_DISCOVERY,
-        ).parse_audio_models(payload)
-
-    def parse_text_models(
-        self, provider_id: str, payload: Mapping[str, object]
-    ) -> tuple[str, ...]:
-        return self.adapter(
-            provider_id,
-            ProviderCapability.MODEL_DISCOVERY,
-        ).parse_text_models(payload)
 
     def validate(
         self, provider_id: str, connection: ProviderConnection, cancel_token=None
@@ -204,14 +153,6 @@ class ProviderRegistry:
             provider_id,
             ProviderCapability.MODEL_DISCOVERY,
         ).discover_models(connection, cancel_token)
-
-    def fetch_audio_models(
-        self, provider_id: str, connection: ProviderConnection, cancel_token=None
-    ) -> tuple[str, ...]:
-        return self.adapter(
-            provider_id,
-            ProviderCapability.MODEL_DISCOVERY,
-        ).fetch_audio_models(connection, cancel_token)
 
     def transcribe(
         self,

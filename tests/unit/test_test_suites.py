@@ -6,6 +6,7 @@ import unittest
 from scripts.test_suites import (
     CollectionError,
     EXTENDED_QT_SCALES,
+    SUITES,
     inventory,
     modules_for,
     parse_qt_scales,
@@ -29,7 +30,7 @@ class SuiteOwnershipTests(unittest.TestCase):
             "tests.unit.test_future_behavior",
             modules_for(files, selected_suites(["unit"])),
         )
-        self.assertEqual(sum(len(paths) for paths in files.values()), 8)
+        self.assertEqual(sum(len(paths) for paths in files.values()), len(SUITES) + 1)
 
     def test_unclassified_files_fail_even_when_another_suite_is_selected(self):
         for relative in (
@@ -63,8 +64,10 @@ class SuiteOwnershipTests(unittest.TestCase):
             [suite.name for suite in selected_suites(["unit", "unit", "contract"])],
             ["unit", "contract"],
         )
-        self.assertEqual(len(selected_suites()), 7)
-        self.assertIn("windows", [suite.name for suite in selected_suites()])
+        self.assertCountEqual(
+            [suite.name for suite in selected_suites()],
+            ["unit", "contract", "integration", "qt", "windows", "policy"],
+        )
         with self.assertRaisesRegex(CollectionError, "Unknown"):
             selected_suites(["misspelled"])
 

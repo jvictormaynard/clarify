@@ -118,12 +118,6 @@ The export destination must differ from the history file. Export is unavailable
 while the store is disabled, and neither export nor persistence includes
 telemetry or provider credentials.
 
-The legacy widget page offers separate **Copy source** and **Copy result**
-actions when the corresponding field exists. These actions are not present in
-production Settings. Neither surface provides history retry: the workflow
-contract does not retain audio or a focus-safe source target after completion.
-A retry feature requires an explicit retained-source contract.
-
 Prompt-mode dictation through a non-multimodal transcription provider keeps
 the raw provider transcript in `raw_text`, the second-route output in
 `refined_text`, and both route identifiers in the metadata. Multimodal and

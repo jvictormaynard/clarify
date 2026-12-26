@@ -368,7 +368,7 @@ jobs:
             }
           }
       - name: Validate secret-store contract
-        run: python -c "import sys; sys.argv = ['app.py', 'secret-store-self-test']; import app; raise SystemExit(app._run_cli(['secret-store-self-test']))"
+        run: python scripts/run_tests.py tests.windows.test_secret_store -v
       - name: Upload smoke-test build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

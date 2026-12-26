@@ -319,6 +319,21 @@ def _autostart_registry_state(
         return False, None, None
 
 
+def repair_source_autostart(registry=None) -> None:
+    """Replace only the old launch command for this Python and checkout."""
+    if not _is_windows() or getattr(sys, "frozen", False):
+        return
+    old_script = _source_qml_entrypoint().parents[2] / "app.py"
+    previous = subprocess.list2cmdline([sys.executable, str(old_script), "--hidden"])
+    registry = _registry_module(registry)
+    exists, command, kind = _autostart_registry_state(registry)
+    if exists and kind == registry.REG_SZ and command == previous:
+        try:
+            _set_autostart(True, registry)
+        except OSError:
+            pass
+
+
 def _restore_autostart_registry_state(
     state: tuple[bool, Any | None, Any | None],
     registry: Any | None = None,

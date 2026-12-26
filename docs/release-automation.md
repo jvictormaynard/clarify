@@ -366,7 +366,7 @@ portable update signatures and its direct Xcode signing contracts.
 Run release policy checks through `python scripts/run_tests.py --suite policy`.
 During focused work, use targeted discovery under `tests/policy`. The Python
 suite interface permits repeated `--suite` flags for `unit`, `contract`,
-`integration`, `qt`, `windows` and `compatibility`. Do not use the retired
+`integration`, `qt` and `windows`. Do not use the retired
 `--ci-product-tests` route. Local fake-API tests and static checks do not prove
 Windows packaging, GitHub environments/attestations, Apple signing or availability.
 

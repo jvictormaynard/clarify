@@ -4,7 +4,6 @@ import unittest
 from local_asr import LocalASRError
 from local_asr_product import (
     LocalASRProductController,
-    format_requirements,
 )
 
 
@@ -110,23 +109,6 @@ class LocalASRProductControllerTests(unittest.TestCase):
         self.wait_for(lambda: controller.state.status == "cancelled")
         self.assertTrue(installer.remove_cancel_seen.is_set())
         self.assertFalse(controller.busy)
-
-    def test_requirement_summary_is_human_readable(self):
-        summary = format_requirements(
-            {
-                "platform": "Windows x64",
-                "compute": "CPU-only; AVX support",
-                "runtime": "Microsoft Visual C++ 2015-2022 Redistributable (x64)",
-                "memory_bytes": 852_000_000,
-                "disk_bytes": 510_000_000,
-                "download_bytes": 495_584_068,
-            }
-        )
-        self.assertIn("Windows x64", summary)
-        self.assertIn("AVX support", summary)
-        self.assertIn("Visual C++", summary)
-        self.assertIn("MiB", summary)
-        self.assertIn("download", summary)
 
 
 if __name__ == "__main__":

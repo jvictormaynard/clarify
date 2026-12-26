@@ -1,8 +1,6 @@
 """UI-free runtime composition for the Qt Quick frontend.
 
-The QML process owns the desktop surface; this module owns only the concrete
-adapters required by :mod:`workflows`.  It deliberately does not import the
-legacy frontend or any Tk/CustomTkinter module.
+This module supplies the desktop gateways used by :mod:`workflows`.
 """
 
 from __future__ import annotations
@@ -24,6 +22,7 @@ from clarify_account import AccountService, AccountDictionaryRepository
 from account_history import AccountHistory
 from cloud_defaults import DEFAULT_CLOUD_URL
 from recording_recovery import RecordingRecovery
+from windows_job import CREATE_SUSPENDED, start_windows_job
 from experimental_audio_history import archive_audio, prune_audio_history
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, Qt, Signal, Slot
@@ -547,6 +546,7 @@ class _RecorderCapture:
     meter_ready: threading.Event = field(default_factory=threading.Event)
     meter_finished: threading.Event = field(default_factory=threading.Event)
     process: Any = None
+    close_job: Callable[[], None] | None = None
     core_audio: CoreAudioCapture | None = None
     meter_device: Any = None
     started: bool = False
@@ -1056,11 +1056,12 @@ class QtRecorder:
         ]
         kwargs: dict[str, Any] = {"stderr": subprocess.DEVNULL}
         if system == "Windows":
-            kwargs["creationflags"] = 0x08000000
+            kwargs["creationflags"] = 0x08000000 | CREATE_SUSPENDED
             kwargs["cwd"] = str(Path(self.sox).parent)
         # Launch may wait on native Windows audio. Retain local ownership until
         # publication, so stop/restart cannot inherit a late process.
         process = subprocess.Popen(args, **kwargs)
+        close_job = start_windows_job(process) if system == "Windows" else None
         with self._lock:
             published = (
                 self._capture is capture
@@ -1069,9 +1070,10 @@ class QtRecorder:
             )
             if published:
                 capture.process = process
+                capture.close_job = close_job
                 self.process = process
         if not published:
-            self._terminate_process(process)
+            self._terminate_process(process, close_job)
             raise RuntimeError("Recording cancelled during startup")
         if capture.stopped.wait(0.18) or capture.cancel_event.is_set():
             raise RuntimeError("Recording cancelled during startup")
@@ -1181,7 +1183,7 @@ class QtRecorder:
         # while an exit still means the recording ended unexpectedly.
         exited = process is not None and process.poll() is not None
         if capture.core_audio is None:
-            self._terminate_process(process)
+            self._terminate_process(process, capture.close_job)
         else:
             try:
                 _close_audio_input(capture.core_audio)
@@ -1196,19 +1198,33 @@ class QtRecorder:
         )
 
     @staticmethod
-    def _terminate_process(process: Any) -> None:
+    def _terminate_process(process, close_job) -> None:
         if process is None:
             return
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=3)
+        try:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=3)
+        finally:
+            if close_job is not None:
+                close_job()
 
     def cancel(self) -> None:
         self.stop()
+
+
+def _retry_locked_file(operation):
+    """A recently closed WAV can still be locked by Windows or a scanner."""
+    for delay in (0.025, 0.05, 0.1, 0.2, 0.4):
+        try:
+            return operation()
+        except PermissionError:
+            time.sleep(delay)
+    return operation()
 
 
 class QtRecordingSession(RecordingSessionGateway):
@@ -1441,7 +1457,7 @@ class QtRecordingSession(RecordingSessionGateway):
             self.fail(error)
             raise error
         try:
-            audio_bytes = self.audio_path.read_bytes()
+            audio_bytes = _retry_locked_file(self.audio_path.read_bytes)
         except OSError as error:
             self.fail(error)
             raise NoUsableAudioError("Recording produced no audio") from error
@@ -1581,8 +1597,29 @@ class QtRecordingSession(RecordingSessionGateway):
         stream = getattr(self, "local_stream", None)
         if stream is not None:
             stream.cancel()
-        if not self._retain_working_audio:
+        if self._retain_working_audio:
+            RecordingRecovery.active(self.audio_path, False)
+            return
+        try:
             self.audio_path.unlink(missing_ok=True)
+        except OSError:
+            RecordingRecovery.defer_delete(self.audio_path)
+            threading.Thread(
+                target=self._finish_cleanup,
+                name="ClarifyRecordingCleanup",
+                daemon=True,
+            ).start()
+        else:
+            RecordingRecovery.active(self.audio_path, False)
+
+    def _finish_cleanup(self) -> None:
+        try:
+            _retry_locked_file(
+                lambda: RecordingRecovery.delete_deferred(self.audio_path)
+            )
+        except OSError:
+            return
+        RecordingRecovery.active(self.audio_path, False)
 
     def _mark_terminal(self) -> None:
         if self.recovery_id:
@@ -1593,7 +1630,6 @@ class QtRecordingSession(RecordingSessionGateway):
                     recovery.update(self.recovery_id, status="saved")
             except (OSError, ValueError):
                 pass
-        RecordingRecovery.active(self.audio_path, False)
         callbacks = []
         with self._lock:
             self._terminal = True

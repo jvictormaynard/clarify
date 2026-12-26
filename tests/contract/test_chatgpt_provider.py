@@ -17,7 +17,6 @@ from provider_http import (
     ProviderHttpClient,
     QuotaError,
     _http_error,
-    localized_error_message,
 )
 from provider_registry import build_provider_registry
 from provider_types import (
@@ -560,7 +559,7 @@ class ChatGPTProviderTests(ChatGPTProviderFixture, unittest.TestCase):
         self.assertEqual(
             error.response_code, "subscription_sharing_usage_limit_exceeded"
         )
-        self.assertIn("ChatGPT", localized_error_message(error, "pt"))
+        self.assertEqual(error.code, "chatgpt_plan_limit")
         self.assertNotIn("private source", str(error))
 
     def test_freeform_admission_error_is_safe_and_does_not_invent_a_server_code(self):

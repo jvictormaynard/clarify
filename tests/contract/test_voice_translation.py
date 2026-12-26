@@ -216,34 +216,6 @@ class VoiceTranslationConfigTests(unittest.TestCase):
             ).validate()
         self.assertIn("text generation", str(context.exception).lower())
 
-    def test_diagnostics_omit_prompt_and_url_credentials(self):
-        config = VoiceTranslationConfig(
-            route=VoiceTranslationRoute(
-                provider_id="openai",
-                prompt="never expose this instruction",
-                custom_endpoint="https://proxy.example/v1?token=secret",
-            )
-        )
-        diagnostics = config.diagnostic_mapping()
-        self.assertNotIn("never expose", str(diagnostics))
-        self.assertNotIn("secret", str(diagnostics))
-        self.assertEqual(
-            diagnostics["route"]["custom_endpoint"], "https://proxy.example/v1"
-        )
-
-    def test_execution_mapping_makes_local_cloud_policy_explicit(self):
-        config = VoiceTranslationConfig(
-            route=VoiceTranslationRoute(provider_id="openai")
-        )
-        self.assertEqual(
-            config.execution_mapping("local_asr", local_asr_cloud_refinement=True),
-            {
-                "transcription_execution": "local",
-                "translation_execution": "cloud",
-                "local_asr_cloud_refinement": True,
-            },
-        )
-
     def test_future_schema_is_rejected_before_route_validation(self):
         with self.assertRaises(VoiceTranslationConfigurationError):
             VoiceTranslationConfig.from_mapping({"schema_version": 2})

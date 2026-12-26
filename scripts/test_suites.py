@@ -30,7 +30,6 @@ SUITES = (
     # Mocked Windows seams run on every OS. Individual native cases retain
     # their unittest platform guards, as they did before the suite split.
     Suite("windows", "Windows API seams and native Windows checks.", "win32"),
-    Suite("compatibility", "Legacy app adapters and retained prototype contracts."),
     Suite("policy", "Repository, CI, packaging, and publication policies."),
 )
 SUITE_BY_NAME = {suite.name: suite for suite in SUITES}

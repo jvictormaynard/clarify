@@ -14,11 +14,9 @@ from audio_file_batch import (
 )
 from audio_file_batch_ui import (
     AudioFileImportController,
-    audio_import_provider_options,
     deduplicate_audio_paths,
 )
 from provider_http import CancellationToken
-from provider_registry import PROVIDER_REGISTRY
 from provider_types import ProviderConnection, TranscriptionResult
 
 
@@ -61,19 +59,6 @@ def _selection() -> FileTranscriptionSelection:
 
 
 class AudioFileBatchUiSeamTests(unittest.TestCase):
-    def test_provider_options_keep_local_and_cloud_routes_explicit(self):
-        local = audio_import_provider_options(PROVIDER_REGISTRY, "local")
-        cloud = audio_import_provider_options(PROVIDER_REGISTRY, "cloud")
-
-        self.assertEqual(tuple(option.provider_id for option in local), ("local_asr",))
-        self.assertEqual(
-            {option.provider_id for option in cloud},
-            {"gemini", "openai", "groq"},
-        )
-        self.assertTrue(all(option.execution == "cloud" for option in cloud))
-        with self.assertRaises(ValueError):
-            audio_import_provider_options(PROVIDER_REGISTRY, "remote")
-
     def test_picker_paths_are_ordered_and_deduplicated(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -117,7 +102,6 @@ class AudioFileBatchUiSeamTests(unittest.TestCase):
         self.assertEqual(first.files[0].status, AudioFileStatus.FAILED)
         self.assertEqual(retried.files[0].path, source)
         self.assertEqual(retried.files[0].status, AudioFileStatus.FAILED)
-        self.assertEqual(controller.failed_paths, (source,))
         self.assertEqual(
             [item.status for item in updates],
             [
@@ -148,7 +132,6 @@ class AudioFileBatchUiSeamTests(unittest.TestCase):
                 [AudioFileStatus.SUCCEEDED, AudioFileStatus.FAILED],
             )
             self.assertEqual(first.files[0].text, "result:good.wav")
-            self.assertEqual(controller.failed_paths, (bad,))
 
             controller.retry_failed()
             retried = controller.wait()

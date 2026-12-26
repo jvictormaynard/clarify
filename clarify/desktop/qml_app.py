@@ -116,7 +116,7 @@ def _qml_root() -> Path:
 try:
     from .qml_audio_batch import QmlAudioFileImportController  # noqa: E402
     from .qml_bridge import QmlWorkflowBridge  # noqa: E402
-    from .qml_settings import QmlSettingsController  # noqa: E402
+    from .qml_settings import QmlSettingsController, repair_source_autostart  # noqa: E402
     from .qml_computer import create_computer_controller  # noqa: E402
     from .qml_updates import QmlUpdateController  # noqa: E402
     from .qml_electron import (  # noqa: E402
@@ -146,7 +146,7 @@ try:
 except ImportError:  # PyInstaller analyzes this file as a standalone entry point.
     from qml_audio_batch import QmlAudioFileImportController  # noqa: E402
     from qml_bridge import QmlWorkflowBridge  # noqa: E402
-    from qml_settings import QmlSettingsController  # noqa: E402
+    from qml_settings import QmlSettingsController, repair_source_autostart  # noqa: E402
     from qml_computer import create_computer_controller  # noqa: E402
     from qml_updates import QmlUpdateController  # noqa: E402
     from qml_electron import (  # noqa: E402
@@ -1088,6 +1088,12 @@ def main(argv: list[str] | None = None) -> int:
     if shell_result is ShellStartResult.SECONDARY_INSTANCE:
         runtime.shutdown()
         return 0
+    if sys.platform == "win32" and shell_result is ShellStartResult.STARTED:
+        from recording_recovery import RecordingRecovery
+
+        RecordingRecovery(config_path.parent).clean_abandoned_files()
+        if loaded_config.startup.autostart:
+            repair_source_autostart()
     runtime.computer = create_computer_controller(runtime, parent=app)
     settings.bindComputer(runtime.computer)
     runtime.computer.initialize()

@@ -1,6 +1,7 @@
 """Qt recording lifecycle preserves once-only archive ownership."""
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,6 +49,123 @@ class RecordingArchiveTests(unittest.TestCase):
             archived = store.revision()
             store.update(token, status="failed")
             self.assertNotEqual(store.revision(), archived)
+
+    def test_working_file_lock_does_not_discard_audio_or_block_next_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            session = self.session(Path(temporary), False)
+            read = Path.read_bytes
+            unlink = Path.unlink
+            busy = {"read", "delete"}
+            removed = threading.Event()
+
+            def locked(op, method, path, *args, **kwargs):
+                if path == session.audio_path and op in busy:
+                    busy.remove(op)
+                    raise PermissionError("scanner holds file")
+                result = method(path, *args, **kwargs)
+                if op == "delete" and path == session.audio_path:
+                    removed.set()
+                return result
+
+            with (
+                patch.object(Path, "read_bytes", lambda p: locked("read", read, p)),
+                patch.object(
+                    Path, "unlink", lambda p, **kw: locked("delete", unlink, p, **kw)
+                ),
+            ):
+                self.assertEqual(session.stop().audio_bytes, wav_bytes())
+                self.assertTrue(session.complete())
+                self.assertTrue(removed.wait(2))
+            self.assertTrue(session.shutdown_complete.is_set())
+            self.assertFalse(session.audio_path.exists())
+            self.assertFalse(busy)
+
+    def test_cancelled_audio_remains_private_until_windows_releases_the_file(self):
+        from recording_recovery import RecordingRecovery
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            session = self.session(root, False)
+            release = threading.Event()
+            removed = threading.Event()
+            unlink = Path.unlink
+
+            def locked(path, **kwargs):
+                if path == session.audio_path and not release.is_set():
+                    raise PermissionError("locked by another process")
+                unlink(path, **kwargs)
+                if path == session.audio_path:
+                    removed.set()
+
+            with patch.object(Path, "unlink", locked):
+                session.cancel()
+                try:
+                    self.assertTrue(session.audio_path.exists())
+                    self.assertFalse(RecordingRecovery(root).entries())
+                finally:
+                    release.set()
+                self.assertTrue(removed.wait(2))
+                self.assertTrue(session.shutdown_complete.wait(2))
+            self.assertFalse(session.audio_path.exists())
+
+    def test_locked_cancel_stays_out_of_recovery_across_restart(self):
+        from recording_recovery import RecordingRecovery
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            session = self.session(root, False)
+            exhausted = threading.Event()
+            unlink = Path.unlink
+
+            def locked(path, **kwargs):
+                if path == session.audio_path:
+                    raise PermissionError("locked by another process")
+                unlink(path, **kwargs)
+
+            def still_locked(operation):
+                try:
+                    operation()
+                finally:
+                    exhausted.set()
+
+            with (
+                patch.object(Path, "unlink", locked),
+                patch("clarify.desktop.qml_runtime._retry_locked_file", still_locked),
+            ):
+                session.cancel()
+                self.assertTrue(exhausted.wait(2))
+                self.assertTrue(session.audio_path.exists())
+                # A new process has no in-memory record of the cancelled capture.
+                RecordingRecovery.active(session.audio_path, False)
+                recovery = RecordingRecovery(root)
+                recovery.clean_abandoned_files()
+                self.assertEqual(recovery.entries(), [])
+                with self.assertRaises(ValueError):
+                    recovery.path(session.audio_path.name)
+            recovery.clean_abandoned_files()
+            self.assertFalse(session.audio_path.exists())
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_startup_removes_only_obsolete_or_unusable_working_audio(self):
+        from recording_recovery import RecordingRecovery
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            legacy = root / "temp_recording.wav"
+            partial = root / "clarify-recording-abcdefgh.wav"
+            saved = root / "clarify-recording-12345678.wav"
+            active = root / "clarify-recording-00000000.wav"
+            unrelated = root / "clarify-recording-personal-data.wav"
+            for path in (legacy, saved):
+                path.write_bytes(wav_bytes())
+            for path in (partial, active, unrelated):
+                path.write_bytes(b"unfinished")
+            RecordingRecovery.active(active, True)
+            try:
+                RecordingRecovery(root).clean_abandoned_files()
+            finally:
+                RecordingRecovery.active(active, False)
+            self.assertEqual(set(root.iterdir()), {active, unrelated, saved})
 
     def test_enabled_normal_stop_archives_once_and_original_is_cleaned(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,15 +1,13 @@
 """Presentation/lifecycle seams for Clarify local audio imports.
 
-The transcription service deliberately does not know about Tk.  This module
-keeps the small amount of state needed by a file-picker separate from the
-widgets: callbacks still arrive from the service worker, while the caller is
-responsible for marshalling them onto its UI loop.
+The controller keeps file-picker state and receives callbacks from the service
+worker. The caller schedules UI updates on its own event loop.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 import os
 from pathlib import Path
 import threading
@@ -22,47 +20,6 @@ from audio_file_batch import (
     AudioFileStatus,
     FileTranscriptionSelection,
 )
-from provider_types import ProviderCapability
-
-
-@dataclass(frozen=True)
-class AudioImportProviderOption:
-    """One provider choice that can be shown by the import window."""
-
-    provider_id: str
-    display_name: str
-    execution: str
-
-
-def audio_import_provider_options(
-    registry, execution: str
-) -> tuple[AudioImportProviderOption, ...]:
-    """Return transcription-capable providers for the selected route.
-
-    ``local`` is intentionally limited to the installed Local ASR provider;
-    every registered cloud provider is grouped under ``cloud``.  The helper
-    does not validate credentials or perform model discovery/network I/O.
-    """
-
-    normalized_execution = str(execution or "").strip().lower()
-    if normalized_execution not in {"local", "cloud"}:
-        raise ValueError("Audio import execution must be local or cloud")
-    options = []
-    for metadata in registry.metadata:
-        provider_id = metadata.provider_id.strip().lower()
-        provider_execution = "local" if provider_id == "local_asr" else "cloud"
-        if provider_execution != normalized_execution:
-            continue
-        if not metadata.supports(ProviderCapability.AUDIO_TRANSCRIPTION):
-            continue
-        options.append(
-            AudioImportProviderOption(
-                provider_id=provider_id,
-                display_name=metadata.display_name,
-                execution=provider_execution,
-            )
-        )
-    return tuple(options)
 
 
 def _canonical_audio_path_key(path: str | os.PathLike[str] | Path) -> str:
@@ -180,14 +137,6 @@ class AudioFileImportController:
     def done(self) -> bool:
         job = self.job
         return job is not None and job.done
-
-    @property
-    def failed_paths(self) -> tuple[Path, ...]:
-        return tuple(
-            item.path
-            for item in self.snapshot()
-            if item.status is AudioFileStatus.FAILED
-        )
 
     def snapshot(self) -> tuple[AudioFileResult, ...]:
         self._synchronize_finished_job()
@@ -368,7 +317,5 @@ class AudioFileImportController:
 
 __all__ = [
     "AudioFileImportController",
-    "AudioImportProviderOption",
-    "audio_import_provider_options",
     "deduplicate_audio_paths",
 ]

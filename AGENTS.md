@@ -4,8 +4,7 @@ Clarify has a Python/Qt desktop app (`clarify/desktop/`; root modules own
 providers, storage and workflows), an Electron/React Settings window
 (`desktop/`), an Expo iOS app (`mobile/`) and a server (`server/`).
 
-- `app.py` and `spikes/` are legacy. Add no features there and keep
-  persisted-data migrations.
+- Keep persisted-data migrations.
 - Local processing never falls back to a cloud route. BYOK and Local Whisper
   keep their own routes.
 - Keep these guarantees: stale results are rejected, publication and usage are

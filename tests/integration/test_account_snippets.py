@@ -305,7 +305,7 @@ class AccountSnippetTests(unittest.TestCase):
     def test_library_operations_acquire_owner_guard_before_service_lock(self):
         import threading
 
-        for operation in ("replace", "reload", "import"):
+        for operation in ("replace", "reload"):
             with self.subTest(operation=operation):
                 self.signed_in()
                 self.service.reload()
@@ -325,10 +325,8 @@ class AccountSnippetTests(unittest.TestCase):
                     try:
                         if operation == "replace":
                             self.service.replace(target)
-                        elif operation == "reload":
-                            self.service.reload()
                         else:
-                            self.service.import_json(target.to_mapping())
+                            self.service.reload()
                     except Exception as error:
                         errors.append(error)
 

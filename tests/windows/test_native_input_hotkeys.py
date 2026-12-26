@@ -1,6 +1,7 @@
 """Special global inputs use fake events, never real keyboard/mouse hooks."""
 
 import ctypes
+from dataclasses import replace
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,6 +11,19 @@ from windows_hotkeys import HookHotkeyState, WindowsInputHook, HotkeyRegistratio
 
 
 class HookHotkeyTests(unittest.TestCase):
+    def test_native_hotkey_ids_select_their_actions(self):
+        from windows_hotkeys import action_for_hotkey_id
+
+        for key, action in (
+            (0x5101, "recording_hotkey"),
+            (0x5102, "rewrite_hotkey"),
+            (0x5103, "translation_hotkey"),
+            (0x5104, "toggle_visibility"),
+            (0x5105, "escape"),
+            (0x5106, "voice_translation_hotkey"),
+        ):
+            self.assertEqual(action_for_hotkey_id(key), action)
+
     def state(self, key="CTRL", **kwargs):
         return HookHotkeyState(
             HotkeySettings.defaults().with_hotkey("recording_hotkey", key), **kwargs
@@ -47,9 +61,7 @@ class HookHotkeyTests(unittest.TestCase):
     def test_hold_waits_for_a_clean_modifier_and_releases_on_a_chord(self):
         now = [0.0]
         settings = HotkeySettings.defaults().with_hotkey("recording_hotkey", "CTRL")
-        settings = settings.with_activation_mode(
-            "push_to_talk", push_to_talk_supported=True
-        )
+        settings = replace(settings, activation_mode="push_to_talk")
         state = HookHotkeyState(settings, clock=lambda: now[0])
         state.keyboard(0xA2, True)
         self.assertEqual(state.poll(), [])

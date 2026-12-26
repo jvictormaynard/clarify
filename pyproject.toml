@@ -1,21 +1,20 @@
 [tool.ruff]
 target-version = "py311"
 line-length = 88
-extend-exclude = ["legacy", "spikes", "app.py", "build", "dist"]
+extend-exclude = ["build", "dist"]
 
 [tool.ruff.lint]
 # Maintained modules and all owned test suites use the same checks.
-# app.py and spikes retain historical compatibility coverage in their own suite.
 select = ["E4", "E7", "E9", "F"]
 
 [tool.ruff.lint.per-file-ignores]
 # Import setup must precede product imports in these modules.
 "scripts/create_release_manifest.py" = ["E402"]
-"tests/**/test_providers.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["desktop_state.py", "windows_hotkeys.py"]
+platform = "win32"
+files = ["windows_job.py", "windows_hotkeys.py"]
 ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = true

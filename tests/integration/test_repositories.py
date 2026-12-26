@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import get_type_hints
 from unittest.mock import patch
@@ -153,7 +154,9 @@ class ConfigurationRepositoryTests(unittest.TestCase):
                     loaded = repository.load()
                     self.assertEqual(loaded.microphone.selected_id, "mic-v1-legacy")
 
-                    repository.save({"ui_language": "pt"})
+                    repository.save(
+                        replace(loaded, ui=replace(loaded.ui, language="pt"))
+                    )
                     persisted = json.loads(path.read_text(encoding="utf-8"))
                     self.assertEqual(
                         persisted["microphone"]["selected_id"],
@@ -190,7 +193,7 @@ class ConfigurationRepositoryTests(unittest.TestCase):
                 RecordingControls.from_mapping(legacy_recording),
             )
 
-            repository.save({"ui_language": "pt"})
+            repository.save(replace(loaded, ui=replace(loaded.ui, language="pt")))
             persisted = json.loads(path.read_text(encoding="utf-8"))
             self.assertNotIn("recording", persisted)
             self.assertEqual(
@@ -324,10 +327,12 @@ class ConfigurationRepositoryTests(unittest.TestCase):
             repository = LocalConfigRepository(path, secret_store=secrets)
 
             repository.save(
-                {
-                    "openai_api_key": "test-openai-credential",
-                    "ui_language": "pt",
-                }
+                AppConfig.from_mapping(
+                    {
+                        "openai_api_key": "test-openai-credential",
+                        "ui_language": "pt",
+                    }
+                )
             )
             payload = json.loads(path.read_text(encoding="utf-8"))
 
@@ -416,9 +421,11 @@ class ConfigurationRepositoryTests(unittest.TestCase):
             self.assertEqual(loaded.openai.api_key, "recoverable-test-credential")
             with self.assertRaises(SecretStoreUnavailableError) as raised:
                 repository.save(
-                    {
-                        "openai_api_key": "replacement-test-credential",
-                    }
+                    AppConfig.from_mapping(
+                        {
+                            "openai_api_key": "replacement-test-credential",
+                        }
+                    )
                 )
 
             self.assertNotIn("must-not-escape", str(raised.exception))
@@ -440,10 +447,13 @@ class ConfigurationRepositoryTests(unittest.TestCase):
                 environment={"OPENAI_API_KEY": "environment-test-credential"},
                 secret_store=secrets,
             )
-            submitted = repository.load().to_legacy_mapping()
-            submitted["openai_api_key"] = "explicit-test-credential"
-
-            repository.save(submitted)
+            loaded = repository.load()
+            repository.save(
+                replace(
+                    loaded,
+                    openai=replace(loaded.openai, api_key="explicit-test-credential"),
+                )
+            )
             while_environment_is_present = repository.load()
             after_environment_removal = LocalConfigRepository(
                 path, environment={}, secret_store=secrets
@@ -479,15 +489,17 @@ class ConfigurationRepositoryTests(unittest.TestCase):
             ):
                 with self.assertRaises(OSError):
                     repository.save(
-                        {
-                            "groq_api_key": "replacement-test-credential",
-                        }
+                        AppConfig.from_mapping(
+                            {
+                                "groq_api_key": "replacement-test-credential",
+                            }
+                        )
                     )
 
             self.assertEqual(secrets.get("groq"), "original-test-credential")
             self.assertFalse(path.exists())
 
-    def test_blank_mapping_value_clears_secure_and_legacy_storage(self):
+    def test_clearing_key_removes_secure_and_legacy_storage(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             path.write_text(
@@ -506,7 +518,7 @@ class ConfigurationRepositoryTests(unittest.TestCase):
             )
             repository = LocalConfigRepository(path, secret_store=secrets)
 
-            repository.save({"openai_api_key": ""})
+            repository.save(AppConfig.from_mapping({"openai_api_key": ""}))
 
             self.assertIsNone(secrets.get("openai"))
             self.assertNotIn(
@@ -536,6 +548,69 @@ class ConfigurationRepositoryTests(unittest.TestCase):
         self.assertEqual(config.openai.audio_model, "whisper-1")
         self.assertEqual(config.gemini.text_model, "")
         self.assertFalse(hasattr(config, "unknown_future_setting"))
+
+    def test_history_preferences_round_trip_through_typed_config(self):
+        config = AppConfig.from_mapping(
+            {
+                "history_enabled": True,
+                "history_retention_days": 90,
+            }
+        )
+
+        self.assertTrue(config.history_enabled)
+        self.assertEqual(config.history_retention_days, 90)
+        values = config.to_mapping()
+        self.assertTrue(values["history_enabled"])
+        self.assertEqual(values["history_retention_days"], 90)
+
+    def test_malformed_history_preferences_are_safe_defaults(self):
+        config = AppConfig.from_mapping(
+            {
+                "history_enabled": "yes",
+                "history_retention_days": -1,
+            }
+        )
+
+        self.assertFalse(config.history_enabled)
+        self.assertEqual(config.history_retention_days, 30)
+
+    def test_existing_config_does_not_gain_voice_hotkey_from_first_run_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text('{"transcription_provider":"openai","ui_language":"en"}')
+            config = LocalConfigRepository(
+                path,
+                defaults=repositories.environment_defaults({}),
+                environment={},
+                secret_store=MemorySecretStore(),
+            ).load()
+            self.assertNotIn(HotkeyAction.VOICE_TRANSLATION, config.hotkeys.hotkeys)
+
+    def test_failed_credential_delete_restores_prior_values_and_disk_config(self):
+        from secret_store import SecretStoreError
+
+        for store_type in (DeleteUnavailableStore, DeleteReadbackStore):
+            with (
+                self.subTest(store=store_type),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                path = Path(directory) / "config.json"
+                path.write_text('{"ui_language":"en"}')
+                secrets = store_type({"openai": "saved", "gemini": "old"})
+                repo = LocalConfigRepository(path, environment={}, secret_store=secrets)
+                current = repo.load()
+                before = path.read_bytes()
+                with self.assertRaises(SecretStoreError):
+                    repo.apply(
+                        replace(
+                            current,
+                            gemini=replace(current.gemini, api_key="replacement"),
+                            openai=replace(current.openai, api_key=""),
+                        )
+                    )
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(repo.load().openai.api_key, "saved")
+                self.assertEqual(repo.load().gemini.api_key, "old")
 
     def test_first_run_defaults_include_voice_hotkey(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -582,15 +657,11 @@ class ConfigurationRepositoryTests(unittest.TestCase):
         self.assertEqual(loaded.ui.language, "pt")
         self.assertNotIn("unknown_future_setting", payload)
 
-    def test_legacy_adapter_preserves_autostart_on_round_trip(self):
+    def test_migration_preserves_autostart_on_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             repository = LocalConfigRepository(Path(directory) / "config.json")
-            repository.save({"autostart": True})
-            config = repository.load()
-            legacy = config.to_legacy_mapping()
-            repository.save(legacy)
-
-            self.assertTrue(legacy["autostart"])
+            repository.path.write_text(json.dumps({"autostart": True}))
+            repository.save(repository.load())
             self.assertTrue(repository.load().startup.autostart)
 
 
@@ -655,23 +726,16 @@ class ConfigurationMigrationTests(unittest.TestCase):
                 self.assertEqual(persisted[key], value)
             self.assertEqual(persisted["ui_mode"], "prompt")
 
-            repository.save({"ui_language": "de"})
-            after_partial_save = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(
-                after_partial_save["openai_api_key"],
-                "recoverable-test-credential",
-            )
-            self.assertEqual(after_partial_save["ui_language"], "de")
             with self.assertRaises(SecretStoreUnavailableError):
                 repository.save(
-                    {
-                        "openai_api_key": "replacement-test-credential",
-                    }
+                    replace(
+                        loaded,
+                        openai=replace(
+                            loaded.openai, api_key="replacement-test-credential"
+                        ),
+                    )
                 )
-            self.assertEqual(
-                json.loads(path.read_text(encoding="utf-8")),
-                after_partial_save,
-            )
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), persisted)
 
     def test_mismatched_readback_does_not_remove_legacy_key(self):
         class MismatchedStore(MemorySecretStore):
@@ -804,7 +868,7 @@ class ConfigurationMigrationTests(unittest.TestCase):
             original = path.read_bytes()
 
             with self.assertRaises(UnsupportedSchemaVersionError):
-                LocalConfigRepository(path).save({"ui_language": "pt"})
+                LocalConfigRepository(path).save(AppConfig())
 
             self.assertEqual(path.read_bytes(), original)
 

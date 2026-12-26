@@ -147,24 +147,6 @@ class HotkeyDefinition:
             )
         return cls(value.get("modifiers", value.get("mods", ())), value.get("key", ""))
 
-    @classmethod
-    def from_event(cls, event: Any) -> "HotkeyDefinition":
-        """Capture a Tk/keyboard event without storing platform keycodes."""
-        state = int(getattr(event, "state", 0) or 0)
-        modifiers = set()
-        # Tk's modifier masks are stable across Windows, Linux and macOS for
-        # the ordinary keyboard events used by the settings capture field.
-        if state & 0x0004:
-            modifiers.add("ctrl")
-        if state & 0x0001:
-            modifiers.add("shift")
-        if state & 0x0008:
-            modifiers.add("alt")
-        if state & 0x0040:
-            modifiers.add("win")
-        keysym = getattr(event, "keysym", getattr(event, "key", ""))
-        return cls(frozenset(modifiers), keysym)
-
     @property
     def combination(self) -> tuple[frozenset[str], str]:
         return self.modifiers, self.key
@@ -411,51 +393,17 @@ class HotkeySettings:
         )
         return HotkeySettings(updated, self.activation_mode, closed=self.closed)
 
-    def reset(self, action: HotkeyAction | str) -> "HotkeySettings":
-        parsed = _action(action)
-        if not isinstance(parsed, HotkeyAction):
-            raise HotkeyValidationError(f"Unknown hotkey action: {action!r}")
-        return self.with_hotkey(parsed, DEFAULT_HOTKEYS[parsed])
-
-    def reset_all(self) -> "HotkeySettings":
-        return HotkeySettings.defaults()
-
-    def with_activation_mode(
-        self,
-        mode: ActivationMode | str,
-        *,
-        push_to_talk_supported: bool = False,
-    ) -> "HotkeySettings":
-        try:
-            parsed = (
-                mode if isinstance(mode, ActivationMode) else ActivationMode(str(mode))
-            )
-        except ValueError as error:
-            raise HotkeyValidationError(
-                f"Unsupported recording activation mode: {mode!r}",
-                code="unsupported_activation_mode",
-            ) from error
-        if parsed is ActivationMode.PUSH_TO_TALK and not push_to_talk_supported:
-            raise HotkeyValidationError(
-                "Push-to-talk requires a key-release capable native input layer",
-                code="unsupported_activation_mode",
-            )
-        return HotkeySettings(self.hotkeys, parsed, closed=self.closed)
-
 
 class HotkeySettingsController:
-    """Small settings-facing capture/reset facade.
+    """Validate shortcut edits before replacing the current draft.
 
     The UI can keep this object as a draft. A candidate is validated against
     every other Clarify binding before it is returned, so persistence and
     native registration never observe a conflicting intermediate state.
     """
 
-    def __init__(
-        self, settings: HotkeySettings | None = None, *, push_to_talk_supported=False
-    ):
+    def __init__(self, settings: HotkeySettings | None = None):
         self._settings = settings or HotkeySettings.defaults()
-        self.push_to_talk_supported = bool(push_to_talk_supported)
         self._lock = threading.RLock()
 
     @property
@@ -469,14 +417,6 @@ class HotkeySettingsController:
             self._settings = candidate
             return candidate
 
-    def capture_event(self, action: HotkeyAction | str, event: Any) -> HotkeySettings:
-        """Capture one Tk key event after normalising it to a binding.
-
-        Keeping event parsing here gives the Settings UI a small, deterministic
-        seam: invalid keys and conflicts are rejected before the draft changes.
-        """
-        return self.capture(action, HotkeyDefinition.from_event(event))
-
     def replace(self, settings: HotkeySettings | Mapping[str, Any]) -> HotkeySettings:
         """Replace the draft when the Settings window restores its baseline."""
         with self._lock:
@@ -484,23 +424,6 @@ class HotkeySettingsController:
                 settings
                 if isinstance(settings, HotkeySettings)
                 else HotkeySettings.from_mapping(settings)
-            )
-            return self._settings
-
-    def reset(self, action: HotkeyAction | str) -> HotkeySettings:
-        with self._lock:
-            self._settings = self._settings.reset(action)
-            return self._settings
-
-    def reset_all(self) -> HotkeySettings:
-        with self._lock:
-            self._settings = HotkeySettings.defaults()
-            return self._settings
-
-    def set_activation_mode(self, mode: ActivationMode | str) -> HotkeySettings:
-        with self._lock:
-            self._settings = self._settings.with_activation_mode(
-                mode, push_to_talk_supported=self.push_to_talk_supported
             )
             return self._settings
 

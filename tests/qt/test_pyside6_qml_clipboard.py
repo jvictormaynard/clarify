@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -9,6 +10,7 @@ from unittest.mock import Mock, patch
 from clarify.desktop import macos_clipboard
 from clarify.desktop.qml_clipboard import QmlClipboardGateway
 from voice_translation import VoiceTranslationPublication
+from windows_clipboard import CF_DIB, ClipboardFormat, ClipboardSnapshot
 from workflows import SelectionDisposition, SelectionTarget
 
 
@@ -76,6 +78,119 @@ class QmlClipboardGatewayTests(unittest.TestCase):
         self.gateway.restore(capture)
         self.assertEqual(self.clipboard.text(), "user wins")
         self.assertEqual(len(self.clipboard.restores), 1)
+
+    def test_selection_retries_a_busy_snapshot_before_copying(self):
+        previous = self.clipboard.state
+        self.clipboard.snapshot = Mock(side_effect=[OSError("busy"), previous])
+        capture = self.gateway.capture_selection(self.target)
+        self.assertEqual(capture.text, "selected")
+        self.gateway.restore(capture)
+        self.assertEqual(self.clipboard.state.formats, previous.formats)
+
+    def test_selection_requires_stable_focus_sequence_and_restorable_snapshot(self):
+        previous = self.clipboard.state
+        self.gateway._send_ctrl_c = Mock(return_value=False)
+        for snapshot in (
+            None,
+            ClipboardSnapshot((), 10, False),
+            ClipboardSnapshot((), 9),
+        ):
+            with self.subTest(snapshot=snapshot):
+                self.clipboard.snapshot = Mock(return_value=snapshot)
+                self.assertIsNone(self.gateway.capture_selection(self.target))
+
+        def change_focus():
+            self.foreground["window"] = 88
+            return previous
+
+        self.clipboard.snapshot = change_focus
+        self.assertIsNone(self.gateway.capture_selection(self.target))
+        self.gateway._send_ctrl_c.assert_not_called()
+
+    def test_foreign_non_text_copy_is_not_overwritten(self):
+        def replace_contents():
+            self.clipboard.sequence_value += 1
+            self.clipboard.state = ClipboardSnapshot(
+                (ClipboardFormat(CF_DIB, b"image"),), self.clipboard.sequence_value
+            )
+            return True
+
+        self.gateway._send_ctrl_c = replace_contents
+        self.assertIsNone(self.gateway.capture_selection(self.target))
+        self.assertEqual(self.clipboard.state.formats[0].data, b"image")
+        self.assertEqual(self.clipboard.restores, [])
+
+    def test_selection_change_or_lost_snapshot_only_copies_result(self):
+        capture = self.gateway.capture_selection(self.target)
+        self.gateway.restore(capture)
+        self.gateway._send_ctrl_v = Mock(return_value=True)
+        self.gateway._send_ctrl_c = lambda: self.clipboard.write_text("changed")
+        for reason in ("changed selection", "missing", "unsafe", "focus"):
+            with self.subTest(reason=reason):
+
+                def snapshot():
+                    if reason == "missing":
+                        return None
+                    if reason == "unsafe":
+                        return ClipboardSnapshot((), self.clipboard.sequence(), False)
+                    if reason == "focus":
+                        self.foreground["window"] = 88
+                    return self.clipboard.state
+
+                self.clipboard.snapshot = snapshot
+                outcome = self.gateway.apply_result(capture, reason)
+                self.assertEqual(outcome, SelectionDisposition.COPIED)
+                self.assertEqual(self.clipboard.text(), reason)
+                self.gateway._send_ctrl_v.assert_not_called()
+
+    def test_paste_restores_rich_formats_but_respects_new_copy_of_same_text(self):
+        previous = self.clipboard.state
+        formats = (*previous.formats, ClipboardFormat(CF_DIB, b"image"))
+        self.clipboard.state = ClipboardSnapshot(formats, previous.sequence)
+        publish = self.gateway.write_dictation_result
+        self.assertEqual(publish(self.target, "result"), SelectionDisposition.PASTED)
+        self.assertEqual(self.clipboard.state.formats, formats)
+        self.sleep.side_effect = lambda _: self.clipboard.external_write("result")
+        publish(self.target, "result")
+        self.assertEqual(self.clipboard.text(), "result")
+        self.assertEqual(len(self.clipboard.restores), 1)
+
+    def test_failed_restore_leaves_generated_text_available(self):
+        self.clipboard.restore = Mock(side_effect=OSError("busy"))
+        outcome = self.gateway.write_dictation_result(self.target, "result")
+        self.assertEqual(outcome, SelectionDisposition.COPIED)
+        self.assertEqual(self.clipboard.text(), "result")
+
+    def test_overlapping_pastes_wait_until_the_previous_restore_finishes(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        entered, release, attempted = (threading.Event() for _ in range(3))
+        publish = self.gateway.write_dictation_result
+
+        def paste(value):
+            if value == "first":
+                entered.set()
+                return release.wait(2)
+            return True
+
+        def second():
+            attempted.set()
+            return publish(self.target, "second")
+
+        self.gateway._send_ctrl_v = paste
+        with ThreadPoolExecutor(2) as workers:
+            first = workers.submit(publish, self.target, "first")
+            try:
+                self.assertTrue(entered.wait(1))
+                other = workers.submit(second)
+                self.assertTrue(attempted.wait(1))
+                self.assertEqual(self.clipboard.text(), "first")
+            finally:
+                release.set()
+            self.assertEqual(first.result(), SelectionDisposition.PASTED)
+            self.assertEqual(other.result(), SelectionDisposition.PASTED)
+        self.assertEqual(self.clipboard.text(), "previous")
+        self.assertEqual(self.clipboard.writes, ["first", "second"])
 
     def test_selection_capture_retries_one_swallowed_ctrl_c(self):
         clock = {"now": 0.0}

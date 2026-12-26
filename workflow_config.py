@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from apple_clarity_provider import PROVIDER_ID as APPLE_CLARITY_PROVIDER_ID
 from provider_registry import PROVIDER_REGISTRY
@@ -125,28 +125,6 @@ def _valid_endpoint_hostname(hostname: str) -> bool:
     if len(labels) == 4 and all(label.isdigit() for label in labels):
         return False
     return all(len(label) <= 63 and _HOST_LABEL_RE.fullmatch(label) for label in labels)
-
-
-def _safe_endpoint_for_diagnostics(endpoint: str) -> str:
-    """Keep only public URL components in diagnostics, never URL secrets."""
-    value = str(endpoint or "").strip().rstrip("/")
-    if not value:
-        return ""
-    try:
-        parts = urlsplit(value)
-        hostname = parts.hostname
-        if parts.scheme.lower() not in (
-            "http",
-            "https",
-        ) or not _valid_endpoint_hostname(hostname):
-            return ""
-        if ":" in hostname and not hostname.startswith("["):
-            hostname = f"[{hostname}]"
-        port = parts.port
-        netloc = hostname if port is None else f"{hostname}:{port}"
-        return urlunsplit((parts.scheme.lower(), netloc, parts.path, "", ""))
-    except ValueError:
-        return ""
 
 
 class WorkflowConfigurationError(ValueError):
@@ -263,15 +241,6 @@ class WorkflowRoute:
             values["account_id"] = self.account_id
         if self.provider_id == "chatgpt":
             values["service_tier"] = self.service_tier
-        return values
-
-    def without_prompt(self) -> dict[str, Any]:
-        """Safe route summary for diagnostics and usage metadata."""
-        values = self.to_mapping()
-        values.pop("prompt", None)
-        values.pop("independent", None)
-        values.pop("account_id", None)
-        values["custom_endpoint"] = _safe_endpoint_for_diagnostics(self.custom_endpoint)
         return values
 
 
@@ -399,33 +368,6 @@ class WorkflowConfig(Mapping[str, WorkflowRoute]):
 
     def to_mapping(self) -> dict[str, dict[str, Any]]:
         return {scope: self[scope].to_mapping() for scope in WORKFLOW_SCOPES}
-
-    def diagnostic_mapping(self) -> dict[str, dict[str, Any]]:
-        return {scope: self[scope].without_prompt() for scope in WORKFLOW_SCOPES}
-
-
-@dataclass(frozen=True)
-class WorkflowTestResult:
-    """Result of a local capability/endpoint check, with no network call."""
-
-    scope: str
-    provider_id: str
-    model_id: str
-    capability: str
-    endpoint: str
-    enabled: bool
-    ok: bool = True
-
-    def to_mapping(self) -> dict[str, Any]:
-        return {
-            "scope": self.scope,
-            "provider_id": self.provider_id,
-            "model_id": self.model_id,
-            "capability": self.capability,
-            "endpoint": _safe_endpoint_for_diagnostics(self.endpoint),
-            "enabled": self.enabled,
-            "ok": self.ok,
-        }
 
 
 def _default_model_for_scope(metadata, scope: str) -> str:
@@ -671,46 +613,3 @@ def validate_workflow_config(
             scope, validate_workflow_route(validated[scope], scope, registry=registry)
         )
     return validated
-
-
-def test_workflow_configuration(
-    workflows: WorkflowConfig | Mapping[str, Any],
-    scope: WorkflowScope | str | None = None,
-    *,
-    registry=PROVIDER_REGISTRY,
-) -> WorkflowTestResult | tuple[WorkflowTestResult, ...]:
-    """Run a safe local configuration test; network and sidecars are untouched."""
-    if scope is not None and normalize_workflow_scope(scope) not in WORKFLOW_SCOPES:
-        normalized = normalize_workflow_scope(scope)
-        raise WorkflowConfigurationError(
-            normalized, f"Unknown workflow scope: {normalized}", field="scope"
-        )
-    normalized_scope = normalize_workflow_scope(scope) if scope is not None else None
-    if not isinstance(workflows, WorkflowConfig):
-        workflows = WorkflowConfig.from_mapping(workflows)
-    if normalized_scope is not None:
-        route = validate_workflow_route(
-            workflows[normalized_scope], normalized_scope, registry=registry
-        )
-        validated = workflows.with_route(normalized_scope, route)
-        scopes = (normalized_scope,)
-    else:
-        validated = validate_workflow_config(workflows, registry=registry)
-        scopes = WORKFLOW_SCOPES
-    results = tuple(
-        WorkflowTestResult(
-            scope=current,
-            provider_id=validated[current].provider_id,
-            model_id=validated[current].model_id,
-            capability=WORKFLOW_CAPABILITIES[current].value,
-            endpoint=_safe_endpoint_for_diagnostics(
-                validated[current].custom_endpoint
-                or str(
-                    registry.describe(validated[current].provider_id).default_base_url
-                )
-            ),
-            enabled=validated[current].enabled,
-        )
-        for current in scopes
-    )
-    return results[0] if scope is not None else results

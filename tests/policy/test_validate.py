@@ -134,9 +134,9 @@ class ValidationPlanTests(unittest.TestCase):
             check for check in full["checks"] if check["id"] == "python-tests"
         )
         self.assertIn("unit", python["argv"])
-        self.assertNotIn("compatibility", python["argv"])
+        self.assertNotIn("qt", python["argv"])
         native = next(check for check in full["checks"] if check["id"] == "qt-tests")
-        self.assertIn("compatibility", native["argv"])
+        self.assertIn("qt", native["argv"])
 
     def test_plan_only_json_does_not_execute_checks(self):
         with (

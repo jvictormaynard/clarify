@@ -73,6 +73,9 @@ if PYSIDE6_AVAILABLE:
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is an optional spike dependency")
 class QtRecordingSessionTests(unittest.TestCase):
     def setUp(self):
+        self.windows_job = self.enterContext(
+            patch("clarify.desktop.qml_runtime.start_windows_job")
+        )
         # No test in this process may fall through to a real native backend.
         self.enterContext(patch("clarify.desktop.qml_runtime._sounddevice", None))
         self.enterContext(
@@ -1103,6 +1106,8 @@ class QtRecordingSessionTests(unittest.TestCase):
             popen.call_args.args[0][0:4],
             ["sox", "-t", "waveaudio", "USB microphone"],
         )
+        self.assertTrue(popen.call_args.kwargs["creationflags"] & 0x00000004)
+        self.windows_job.assert_called_once_with(process)
         self.assertTrue(level_streams[0].started)
         self.assertEqual(level_streams[0].options["device"], 4)
         level_streams[0].options["callback"](
@@ -1115,6 +1120,7 @@ class QtRecordingSessionTests(unittest.TestCase):
         recorder.stop()
         self._drain_readiness(recorder)
         self.assertTrue(capture.meter_finished.wait(1))
+        self.windows_job.return_value.assert_called_once_with()
         self.assertTrue(level_streams[0].closed)
         self.assertEqual(recorder.mic_level, 0.0)
 
@@ -2905,9 +2911,7 @@ class QtStatisticsGatewayTests(unittest.TestCase):
         self.assertEqual(repository.events[1]["models"][0]["purpose"], "refinement")
         self.assertEqual(repository.events[2]["target_language"], "en-US")
 
-    def test_voice_translation_matches_usage_summary_schema_and_keeps_both_legs(self):
-        from app import _usage_summary
-
+    def test_voice_translation_records_both_legs_in_one_usage_event(self):
         repository = self.UsageRepository()
         statistics = QtStatisticsGateway(SimpleNamespace(usage_stats=repository))
         config = SimpleNamespace(
@@ -2953,14 +2957,6 @@ class QtStatisticsGatewayTests(unittest.TestCase):
                 ("openai", "gpt-4o-mini", "translation"),
             ],
         )
-
-        summary = _usage_summary([event], now=1234.5)
-        self.assertEqual(summary["recordings"], 1)
-        self.assertEqual(summary["translations"], 1)
-        self.assertEqual(summary["total_seconds"], 45.5)
-        self.assertEqual(summary["total_words"], 3)
-        self.assertEqual(summary["model_calls"], 2)
-        self.assertEqual(summary["total_cost_usd"], event["estimated_cost_usd"])
 
 
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is an optional spike dependency")
@@ -3239,6 +3235,12 @@ class QtHistoryRecorderTests(unittest.TestCase):
             self.assertEqual(records[0].raw_text, "raw transcript")
             self.assertEqual(records[0].refined_text, "refined transcript")
             self.assertEqual(records[0].refinement_provider, "openai")
+            self.assertEqual(records[0].refinement_model, "text-model")
+            exported = recorder.store.export(Path(directory) / "history.txt").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("Refinement provider: openai", exported)
+            self.assertIn("Refinement model: text-model", exported)
 
 
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is an optional spike dependency")

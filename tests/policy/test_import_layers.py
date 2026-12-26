@@ -1,4 +1,4 @@
-"""Import boundaries between product layers, legacy code, and deployed images."""
+"""Import boundaries between product layers and deployed images."""
 
 import ast
 import re
@@ -10,13 +10,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Reachable only from the legacy Tk app and one release script.
-LEGACY_ONLY = {
-    "desktop_state",
-    "dictionary_settings",
-    "workflow_settings",
-    "update_security",
-}
 # Routes that leave the computer. Local speech must not reach them.
 CLOUD_ROUTES = {
     "apple_clarity_provider",
@@ -31,12 +24,25 @@ CLOUD_ROUTES = {
 @cache
 def python_files() -> tuple[str, ...]:
     listed = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "-z", "--", "*.py"],
+        [
+            "git",
+            "-C",
+            str(ROOT),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            "*.py",
+        ],
         check=True,
         capture_output=True,
         timeout=10,
     ).stdout.decode("utf-8")
-    return tuple(name for name in listed.split("\0") if name)
+    return tuple(
+        name for name in listed.split("\0") if name and (ROOT / name).is_file()
+    )
 
 
 @cache
@@ -89,10 +95,6 @@ def is_test(path: str) -> bool:
     return path.startswith(("tests/", "ci/tests/")) or "/tests/" in path
 
 
-def is_product(path: str) -> bool:
-    return not is_test(path) and path != "app.py" and not path.startswith("spikes/")
-
-
 class ImportLayerTests(unittest.TestCase):
     def violations(self, source, forbidden, allowed=frozenset()):
         return [
@@ -103,23 +105,19 @@ class ImportLayerTests(unittest.TestCase):
             if forbidden(module) and (path, top(module)) not in allowed
         ]
 
-    def test_product_code_does_not_depend_on_legacy_entrypoints(self):
-        self.assertEqual(
-            self.violations(is_product, lambda m: top(m) in {"app", "spikes"}), []
-        )
+    def test_update_security_is_only_used_by_the_release_script(self):
         self.assertEqual(
             self.violations(
-                lambda p: is_product(p) and p != "scripts/create_release_manifest.py",
-                lambda m: top(m) in LEGACY_ONLY,
+                lambda p: not is_test(p) and p != "scripts/create_release_manifest.py",
+                lambda m: top(m) == "update_security",
             ),
             [],
-            "These modules serve only app.py; move live behavior to a product owner",
         )
 
     def test_ui_toolkits_stay_in_their_shells(self):
         self.assertEqual(
             self.violations(
-                lambda p: is_product(p) and not p.startswith("clarify/desktop/"),
+                lambda p: not is_test(p) and not p.startswith("clarify/desktop/"),
                 lambda m: top(m) == "PySide6",
             ),
             [],
@@ -127,10 +125,7 @@ class ImportLayerTests(unittest.TestCase):
         )
         self.assertEqual(
             self.violations(
-                lambda p: (
-                    not p.startswith(("spikes/", "tests/compatibility/"))
-                    and p != "app.py"
-                ),
+                lambda _: True,
                 lambda m: top(m) in {"tkinter", "customtkinter"},
             ),
             [],

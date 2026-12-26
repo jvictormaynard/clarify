@@ -27,7 +27,6 @@ from provider_http import (
     ServiceUnavailableError,
     TIMEOUTS,
     export_diagnostics,
-    localized_error_message,
     redact_sensitive,
     _retry_after_seconds,
 )
@@ -737,12 +736,6 @@ class ProviderHttpPolicyTests(unittest.TestCase):
             )
 
         self.assertEqual(session.get.call_count, 1)
-
-    def test_errors_have_localized_actionable_messages(self):
-        error = InvalidModelError()
-
-        self.assertIn("Choose another model", localized_error_message(error, "en"))
-        self.assertIn("Escolha outro modelo", localized_error_message(error, "pt"))
 
 
 class DiagnosticsTests(unittest.TestCase):

@@ -30,8 +30,7 @@ consume the platform-specific `requirements-lock-linux.txt` or
 `requirements.txt` and `requirements-dev.txt` intent files. Generate each lock
 on its matching runner only when intentionally changing dependency intent. In
 particular, compile the Windows lock on Windows so PyInstaller's `colorama`,
-`pefile`, and `pywin32-ctypes` markers are resolved and Linux-only `keyboard`
-is omitted:
+`pefile`, and `pywin32-ctypes` markers are resolved.
 
 ```text
 python -m piptools compile --allow-unsafe --strip-extras --output-file=requirements-lock-linux.txt requirements-dev.txt
@@ -173,12 +172,13 @@ an EXE build. Documentation needs repository checks. Python behavior needs the
 Python suite. Native integration and release candidates still need Windows acceptance.
 See [CI selection](ci-delivery.md) and [Contributing](../CONTRIBUTING.md).
 
-Repository-specific tests live in
-`tests/compatibility/test_workflow_config.py` and `tests/contract/test_workflow_config.py`. They cover legacy file loading, the ordered
+`tests/contract/test_workflow_config.py` and `tests/integration/test_repositories.py`
+cover legacy file loading, the ordered
 flat-to-workflow migration, independent routes, canonical model IDs,
 capability/custom-endpoint validation, future/unknown fields, atomic writes,
 and rollback when a secret backend cannot be verified. The backend contract and
-corrupted-entry handling are covered in `tests/compatibility/test_secret_store.py` and `tests/integration/test_secret_store.py` and `tests/windows/test_secret_store.py`.
+corrupted-entry handling are covered in `tests/integration/test_secret_store.py` and
+`tests/windows/test_secret_store.py`.
 
 Workflow settings are persisted below the `workflows` key in `config.json`:
 
@@ -196,32 +196,25 @@ Workflow settings are persisted below the `workflows` key in `config.json`:
 }
 ```
 
-Use `LocalConfigRepository.apply(...)` to validate and commit a candidate as a
-single transaction. `repository.test_workflow(scope)` performs a local
-capability check only; it does not send text or prompts. `reset_workflow(scope)`
-restores the provider's canonical default model and prompt for that scope.
-Provider API keys remain resolved through the secure `SecretStore` and are not
-part of a workflow route or its diagnostics.
+Load the current `AppConfig` and apply the complete edited value through
+`LocalConfigRepository.apply(...)`. The repository validates all routes before
+writing. Provider API keys are stored in the separate `SecretStore`.
 
-The legacy `app.py` CLI provides `secret-store-self-test`. CI runs it from
-source on Windows to check the real credential backend without touching the
-developer profile:
+Windows CI checks the credential backend in a temporary profile. Use the same
+command to run this check locally on Windows.
 
 ```powershell
-python -c "import sys; sys.argv = ['app.py', 'secret-store-self-test']; import app; raise SystemExit(app._run_cli(['secret-store-self-test']))"
+python scripts/run_tests.py tests.windows.test_secret_store -v
 ```
 
-It writes non-production markers to a temporary directory through the same
-`LocalConfigRepository` used by the UI, reads them back from a fresh store,
-constructs the provider connections, and deletes every entry. It also verifies
-that no marker or provider key is present in the temporary `config.json`. A
-non-zero exit means the backend failed one of these checks. The packaged
-`Clarify.exe` does not include this command.
+The test writes dummy keys through `LocalConfigRepository`, opens a new store,
+builds the provider connections and removes the keys. It checks that the
+temporary `config.json` contains no key names or values and that the keys stay
+deleted when the store reopens.
 
 ### Manual provider-key acceptance
 
-The packaged self-test is the automated acceptance gate for the storage
-boundary. It does not prove that the Settings UI, a real Windows restart, or a
+The automated test cannot establish that Settings, a Windows restart or a
 provider request can use a key. Record those remaining checks only with
 revocable, non-production credentials in a disposable Windows account or VM;
 never use a personal production key and never run this procedure against an
@@ -267,11 +260,10 @@ Delete the disposable `$dataRoot` after the evidence is captured. This manual
 matrix is still required before closing security issue #14 because CI cannot
 provide the real-user UI/restart/request evidence.
 
-Headless orchestration tests live in `tests/compatibility/test_workflows.py` and `tests/contract/test_workflows.py`. They exercise
-dictation, rewrite, translation, overlap prevention, focus-safe target capture,
-publication ordering, shutdown cancellation, and stale-worker rejection without
-constructing Tk widgets. A small app-level harness also verifies Escape cannot
-reset the UI while a terminal publication is blocked.
+The headless tests in `tests/contract/test_workflows.py` cover dictation,
+rewrite, translation, focus checks, overlapping requests and late results.
+They also block a clipboard write to check that cancellation preserves the
+publication in progress.
 
 The dedicated voice-translation contract is covered by
 `tests/contract/test_voice_translation.py`; its recording bridge is covered by
@@ -444,9 +436,8 @@ separate from the existing SHA-256 checksum.
 
 ## Experimental Linux support
 
-The legacy Linux source app requires SoX, `xclip`, `xdotool`, Tk, PortAudio,
-and permissions for global keyboard events. Wayland global shortcuts and paste
-automation are unsupported.
+The Linux source launcher checks for SoX and `xclip`. Install PortAudio for
+audio capture. Wayland global shortcuts and paste automation are unsupported.
 
 ## Desktop presentation and engine
 

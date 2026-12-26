@@ -55,9 +55,8 @@ job = service.start(paths, selection, on_update=publish_file_state)
 result = job.wait()
 ```
 
-The UI must marshal `on_update` callbacks back to the Qt event loop. The service
-does not import Tk and does not perform UI work while a provider call is in
-flight.
+The controller schedules `on_update` callbacks on the Qt event loop. Provider
+calls run on workers.
 
 ## Format policy
 

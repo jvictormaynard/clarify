@@ -25,8 +25,8 @@ from repositories import (
     WorkflowRoute,
     WorkflowScope,
     migrate_config_payload,
-    test_workflow_configuration,
     validate_workflow_config,
+    validate_workflow_route,
 )
 from tests.support.secret_store import MemorySecretStore
 
@@ -121,7 +121,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
         self.assertEqual(config.selection.refinement_provider, "groq")
         self.assertEqual(config.selection.refinement_model, "llama-3.3-70b-versatile")
         self.assertTrue(config.local_asr_cloud_refinement)
-        legacy = config.to_legacy_mapping()
+        legacy = config.to_mapping()
         self.assertEqual(legacy["transcription_provider"], "groq")
         self.assertEqual(legacy["refinement_provider"], "groq")
         self.assertTrue(legacy["local_asr_cloud_refinement"])
@@ -141,7 +141,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
         self.assertEqual(config.selection.transcription_provider, "groq")
         self.assertEqual(config.groq.audio_model, "whisper-large-v3")
         self.assertEqual(
-            config.to_legacy_mapping()["groq_audio_model"],
+            config.to_mapping()["groq_audio_model"],
             "whisper-large-v3",
         )
 
@@ -183,51 +183,46 @@ class WorkflowConfigurationTests(unittest.TestCase):
         self.assertFalse(migrated["workflows"]["translation"]["independent"])
         self.assertFalse(migrated["workflows"]["local_asr_refinement"]["independent"])
 
-    def test_authored_equal_routes_survive_legacy_picker_changes(self):
+    def test_authored_equal_routes_survive_refinement_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            repository.save(
-                {
-                    "refinement_provider": "openai",
-                    "refinement_model": "gpt-4o-mini",
-                    "workflows": {
-                        "refinement": {
-                            "provider_id": "openai",
-                            "model_id": "gpt-4o-mini",
-                            "prompt": "refinement policy",
+            authored = {
+                "provider_id": "openai",
+                "model_id": "gpt-4o-mini",
+                "enabled": True,
+                "custom_endpoint": "",
+            }
+            path.write_text(
+                json.dumps(
+                    {
+                        "refinement_provider": "openai",
+                        "refinement_model": "gpt-4o-mini",
+                        "workflows": {
+                            "refinement": {**authored, "prompt": "refinement policy"},
+                            "rewrite": {
+                                **authored,
+                                "prompt": "authored rewrite policy",
+                            },
+                            "translation": {
+                                **authored,
+                                "prompt": "authored translation policy",
+                            },
                         },
-                        "rewrite": {
-                            "provider_id": "openai",
-                            "model_id": "gpt-4o-mini",
-                            "prompt": "authored rewrite policy",
-                            "custom_endpoint": "",
-                            "enabled": True,
-                        },
-                        "translation": {
-                            "provider_id": "openai",
-                            "model_id": "gpt-4o-mini",
-                            "prompt": "authored translation policy",
-                            "custom_endpoint": "",
-                            "enabled": True,
-                        },
-                    },
-                }
+                    }
+                ),
+                encoding="utf-8",
             )
-
             before = repository.load()
             self.assertTrue(before.workflow(WorkflowScope.REWRITE).independent)
             self.assertTrue(before.workflow(WorkflowScope.TRANSLATION).independent)
 
-            legacy = before.to_legacy_mapping()
-            legacy.update(
-                {
-                    "refinement_provider": "groq",
-                    "refinement_model": "llama-3.3-70b-versatile",
-                }
+            changed = before.workflows.with_route(
+                WorkflowScope.REFINEMENT,
+                WorkflowRoute(provider_id="groq", model_id="llama-3.3-70b-versatile"),
             )
-            repository.apply(legacy)
-            after = repository.load()
+            after = repository.apply(replace(before, workflows=changed))
+            self.assertEqual(after.selection.refinement_provider, "groq")
 
             for scope, prompt in (
                 (WorkflowScope.REWRITE, "authored rewrite policy"),
@@ -268,7 +263,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 "independent": True,
             }
 
-            applied = repository.apply(candidate)
+            applied = repository.apply(AppConfig.from_mapping(candidate))
 
             self.assertEqual(
                 applied.workflow(WorkflowScope.TRANSCRIPTION).provider_id,
@@ -278,7 +273,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 applied.workflow(WorkflowScope.REFINEMENT).provider_id,
                 "openai",
             )
-            legacy = applied.to_legacy_mapping()
+            legacy = applied.to_mapping()
             self.assertEqual(legacy["transcription_provider"], "groq")
             self.assertEqual(legacy["groq_audio_model"], "whisper-large-v3")
             self.assertEqual(legacy["refinement_provider"], "openai")
@@ -317,210 +312,6 @@ class WorkflowConfigurationTests(unittest.TestCase):
         self.assertNotEqual(
             validated["rewrite"].prompt, validated["translation"].prompt
         )
-        public = config.diagnostic_mapping()
-        self.assertNotIn("prompt", json.dumps(public))
-        self.assertNotIn("api_key", json.dumps(public))
-
-    def test_legacy_flat_settings_save_updates_nested_compatibility_routes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            repository.save(
-                {
-                    "transcription_provider": "openai",
-                    "openai_audio_model": "whisper-1",
-                    "refinement_provider": "openai",
-                    "refinement_model": "gpt-4o-mini",
-                }
-            )
-            independent = repository.load().to_legacy_mapping()
-            independent["workflows"]["translation"] = {
-                "provider_id": "groq",
-                "model_id": "llama-3.3-70b-versatile",
-                "prompt": "translate independently",
-                "custom_endpoint": "https://proxy.example/v1",
-            }
-            independent["workflows"]["rewrite"] = {
-                "provider_id": "openai",
-                "model_id": "gpt-4o-mini",
-                "prompt": "rewrite independently",
-                "custom_endpoint": "https://rewrite-proxy.example/v1",
-            }
-            independent["workflows"]["refinement"]["custom_endpoint"] = (
-                "https://refinement-proxy.example/v1"
-            )
-            repository.save(independent)
-            repository.save(
-                {
-                    "workflows": {
-                        "translation": {"prompt": "partial translation"},
-                    },
-                }
-            )
-            repository.save({"ui_language": "pt"})
-            preserved = repository.load().workflow(WorkflowScope.TRANSLATION)
-            self.assertEqual(preserved.provider_id, "groq")
-            self.assertEqual(preserved.custom_endpoint, "https://proxy.example/v1")
-            self.assertEqual(preserved.prompt, "partial translation")
-
-            legacy = repository.load().to_legacy_mapping()
-            legacy.update(
-                {
-                    "transcription_provider": "groq",
-                    "groq_audio_model": "whisper-large-v3",
-                    "refinement_provider": "groq",
-                    "refinement_model": "llama-3.3-70b-versatile",
-                    "local_asr_cloud_refinement": True,
-                }
-            )
-            repository.apply(legacy)
-
-            loaded = repository.load()
-            self.assertEqual(
-                loaded.workflow(WorkflowScope.TRANSCRIPTION).provider_id,
-                "groq",
-            )
-            self.assertEqual(
-                loaded.workflow(WorkflowScope.REFINEMENT).model_id,
-                "llama-3.3-70b-versatile",
-            )
-            self.assertEqual(
-                loaded.workflow(WorkflowScope.REWRITE).provider_id,
-                "openai",
-            )
-            self.assertEqual(
-                loaded.workflow(WorkflowScope.REWRITE).custom_endpoint,
-                "https://rewrite-proxy.example/v1",
-            )
-            self.assertEqual(
-                loaded.workflow(WorkflowScope.REFINEMENT).custom_endpoint,
-                "",
-            )
-            self.assertTrue(loaded.workflow(WorkflowScope.LOCAL_ASR_REFINEMENT).enabled)
-
-    def test_partial_primary_route_save_marks_authorship(self):
-        with tempfile.TemporaryDirectory() as directory:
-            repository = LocalConfigRepository(
-                Path(directory) / "config.json",
-                secret_store=MemorySecretStore(),
-            )
-            repository.save(
-                {
-                    "workflows": {
-                        "transcription": {
-                            "provider_id": "groq",
-                            "model_id": "whisper-large-v3",
-                            "independent": True,
-                        },
-                        "refinement": {
-                            "provider_id": "groq",
-                            "model_id": "llama-3.3-70b-versatile",
-                            "independent": True,
-                        },
-                    },
-                }
-            )
-
-            loaded = repository.load()
-            self.assertTrue(loaded.workflow(WorkflowScope.TRANSCRIPTION).independent)
-            self.assertTrue(loaded.workflow(WorkflowScope.REFINEMENT).independent)
-
-            legacy = loaded.to_legacy_mapping()
-            legacy.update(
-                {
-                    "transcription_provider": "gemini",
-                    "gemini_model": "gemini-2.5-flash",
-                    "refinement_provider": "openai",
-                    "refinement_model": "gpt-4o-mini",
-                }
-            )
-            repository.apply(legacy)
-            preserved = repository.load()
-            self.assertEqual(
-                preserved.workflow(WorkflowScope.TRANSCRIPTION).provider_id,
-                "groq",
-            )
-            self.assertEqual(
-                preserved.workflow(WorkflowScope.REFINEMENT).provider_id,
-                "groq",
-            )
-            self.assertTrue(preserved.workflow(WorkflowScope.TRANSCRIPTION).independent)
-            self.assertTrue(preserved.workflow(WorkflowScope.REFINEMENT).independent)
-
-    def test_transcription_provider_change_clears_endpoint_but_model_change_keeps_it(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            repository.save(
-                {
-                    "transcription_provider": "openai",
-                    "openai_audio_model": "whisper-1",
-                    "workflows": {
-                        "transcription": {
-                            "provider_id": "openai",
-                            "model_id": "whisper-1",
-                            "custom_endpoint": "https://openai-proxy.example/v1",
-                        },
-                    },
-                }
-            )
-
-            model_change = repository.load().to_legacy_mapping()
-            model_change["openai_audio_model"] = "gpt-4o-transcribe"
-            repository.save(model_change)
-            self.assertEqual(
-                repository.load().workflow(WorkflowScope.TRANSCRIPTION).custom_endpoint,
-                "https://openai-proxy.example/v1",
-            )
-            self.assertEqual(
-                repository.load().openai.audio_model,
-                "gpt-4o-transcribe",
-            )
-
-            provider_change = repository.load().to_legacy_mapping()
-            provider_change.update(
-                {
-                    "transcription_provider": "groq",
-                    "groq_audio_model": "whisper-large-v3",
-                }
-            )
-            repository.save(provider_change)
-            self.assertEqual(
-                repository.load().workflow(WorkflowScope.TRANSCRIPTION).custom_endpoint,
-                "",
-            )
-            self.assertEqual(
-                repository.load().groq.audio_model,
-                "whisper-large-v3",
-            )
-
-    def test_refinement_model_change_keeps_custom_endpoint(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            repository.save(
-                {
-                    "refinement_provider": "openai",
-                    "refinement_model": "gpt-4o-mini",
-                    "workflows": {
-                        "refinement": {
-                            "provider_id": "openai",
-                            "model_id": "gpt-4o-mini",
-                            "custom_endpoint": "https://proxy.example/v1",
-                        },
-                    },
-                }
-            )
-
-            changed = repository.load().to_legacy_mapping()
-            changed["refinement_model"] = "gpt-4o"
-            repository.save(changed)
-
-            route = repository.load().workflow(WorkflowScope.REFINEMENT)
-            self.assertEqual(route.model_id, "gpt-4o")
-            self.assertEqual(route.custom_endpoint, "https://proxy.example/v1")
 
     def test_registry_applies_endpoint_override_before_adapter_work(self):
         connection = ProviderConnection("test-key", "https://api.example/v1")
@@ -560,120 +351,10 @@ class WorkflowConfigurationTests(unittest.TestCase):
             )
             for routes in invalid_mappings:
                 with self.assertRaises(WorkflowConfigurationError):
-                    repository.save({"workflows": routes})
-
-            typed = AppConfig.from_mapping(
-                {
-                    "workflows": {
-                        "rewrite": {
-                            "provider_id": "openai",
-                            "custom_endpoint": "https://proxy.example:0/v1",
-                        },
-                    },
-                }
-            )
-            with self.assertRaises(WorkflowConfigurationError):
-                repository.save(typed)
+                    repository.save(AppConfig.from_mapping({"workflows": routes}))
             self.assertFalse(path.exists())
 
-    def test_mapping_apply_preserves_explicit_refinement_endpoint(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            candidate = repository.load().to_mapping()
-            candidate["refinement_provider"] = "groq"
-            candidate["refinement_model"] = "llama-3.3-70b-versatile"
-            candidate["workflows"]["refinement"] = {
-                "provider_id": "groq",
-                "model_id": "llama-3.3-70b-versatile",
-                "custom_endpoint": "https://refinement-proxy.example/v1",
-            }
-
-            applied = repository.apply(candidate)
-
-            self.assertEqual(
-                applied.workflow(WorkflowScope.REFINEMENT).custom_endpoint,
-                "https://refinement-proxy.example/v1",
-            )
-            self.assertEqual(
-                repository.load().workflow(WorkflowScope.REFINEMENT).custom_endpoint,
-                "https://refinement-proxy.example/v1",
-            )
-
-    def test_mapping_apply_preserves_endpoint_alias_and_scope_alias(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            candidate = repository.load().to_mapping()
-            candidate["refinement_provider"] = "groq"
-            candidate["refinement_model"] = "llama-3.3-70b-versatile"
-            # The alias is the sole refinement route in this partial payload;
-            # canonical and alias spellings are intentionally not mixed.
-            candidate["workflows"].pop("refinement")
-            candidate["workflows"]["cleanup"] = {
-                "provider_id": "groq",
-                "model_id": "llama-3.3-70b-versatile",
-                "base_url": "https://refinement-alias-proxy.example/v1",
-            }
-
-            applied = repository.apply(candidate)
-
-            self.assertEqual(
-                applied.workflow(WorkflowScope.REFINEMENT).custom_endpoint,
-                "https://refinement-alias-proxy.example/v1",
-            )
-            persisted = json.loads(path.read_text(encoding="utf-8"))
-            self.assertNotIn("cleanup", persisted["workflows"])
-
-    def test_mapping_merge_prefers_canonical_scope_over_alias(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            candidate = repository.load().to_mapping()
-            candidate["workflows"]["cleanup"] = {
-                "provider_id": "groq",
-                "model_id": "llama-3.3-70b-versatile",
-                "prompt": "alias route",
-            }
-            candidate["workflows"]["refinement"] = {
-                "provider_id": "openai",
-                "model_id": "gpt-4o-mini",
-                "prompt": "canonical route",
-            }
-
-            applied = repository.apply(candidate)
-
-            self.assertEqual(
-                applied.workflow(WorkflowScope.REFINEMENT).provider_id,
-                "openai",
-            )
-            self.assertEqual(
-                applied.workflow(WorkflowScope.REFINEMENT).prompt,
-                "canonical route",
-            )
-
-    def test_partial_save_normalizes_scope_aliases(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-
-            repository.save(
-                {
-                    "workflows": {
-                        "cleanup": {"prompt": "alias refinement"},
-                    },
-                }
-            )
-
-            loaded = repository.load()
-            self.assertEqual(
-                loaded.workflow(WorkflowScope.REFINEMENT).prompt,
-                "alias refinement",
-            )
-            persisted = json.loads(path.read_text(encoding="utf-8"))
-            self.assertNotIn("cleanup", persisted["workflows"])
-
-    def test_partial_save_migrates_v1_routes_before_merging(self):
+    def test_settings_change_preserves_migrated_v1_routes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             path.write_text(
@@ -691,47 +372,26 @@ class WorkflowConfigurationTests(unittest.TestCase):
             )
             repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
 
-            repository.save({"ui_language": "pt"})
+            current = repository.load()
+            repository.apply(replace(current, ui=replace(current.ui, language="pt")))
 
             route = repository.load().workflow(WorkflowScope.TRANSLATION)
             self.assertEqual(route.provider_id, "groq")
             self.assertEqual(route.model_id, "llama-3.3-70b-versatile")
 
-    def test_apply_rejects_future_schema_mapping_before_normalization(self):
+    def test_apply_rejects_future_schema_before_normalization(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
 
             with self.assertRaises(UnsupportedSchemaVersionError):
                 repository.apply(
-                    {
-                        "schema_version": CONFIG_SCHEMA_VERSION + 1,
-                        "future_setting": "must remain untouched",
-                    }
+                    replace(repository.load(), schema_version=CONFIG_SCHEMA_VERSION + 1)
                 )
 
             self.assertFalse(path.exists())
 
-    def test_mapping_apply_blank_model_uses_new_provider_default(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            candidate = repository.load().to_mapping()
-            candidate["refinement_provider"] = "groq"
-            candidate["refinement_model"] = ""
-            candidate["workflows"]["refinement"] = {
-                "provider_id": "groq",
-                "model_id": "",
-            }
-
-            applied = repository.apply(candidate)
-
-            self.assertEqual(
-                applied.workflow(WorkflowScope.REFINEMENT).model_id,
-                "llama-3.3-70b-versatile",
-            )
-
-    def test_scoped_configuration_test_ignores_unrelated_invalid_routes(self):
+    def test_route_validation_ignores_unrelated_invalid_routes(self):
         workflows = AppConfig.from_mapping(
             {
                 "workflows": {
@@ -746,14 +406,13 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 },
             }
         ).workflows
-        result = test_workflow_configuration(workflows, "translation")
-        self.assertTrue(result.ok)
-        self.assertEqual(result.scope, "translation")
+        result = validate_workflow_route(workflows["translation"], "translation")
+        self.assertEqual(result.provider_id, "groq")
         with self.assertRaises(WorkflowConfigurationError) as raised:
-            test_workflow_configuration(workflows)
+            validate_workflow_config(workflows)
         self.assertEqual(raised.exception.scope, "rewrite")
 
-    def test_diagnostics_reject_or_redact_endpoint_credentials(self):
+    def test_routes_reject_endpoint_credentials(self):
         with self.assertRaises(WorkflowConfigurationError):
             validate_workflow_config(
                 AppConfig.from_mapping(
@@ -859,14 +518,8 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 },
             }
         )
-        diagnostic = config.diagnostic_mapping()
-        self.assertEqual(
-            diagnostic["workflows"]["rewrite"]["custom_endpoint"],
-            "https://proxy.example/v1",
-        )
-        self.assertNotIn("region", json.dumps(diagnostic))
         with self.assertRaises(WorkflowConfigurationError):
-            test_workflow_configuration(config.workflows, "rewrite")
+            validate_workflow_config(config.workflows)
 
     def test_capability_errors_are_actionable_before_provider_work(self):
         workflows = AppConfig.from_mapping(
@@ -920,7 +573,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
             path = Path(directory) / "config.json"
             secrets = MemorySecretStore({"openai": "old-test-key"})
             repository = LocalConfigRepository(path, secret_store=secrets)
-            repository.save({"openai_api_key": "old-test-key"})
+            repository.save(repository.load())
             before = path.read_bytes()
 
             candidate = repository.load().to_mapping()
@@ -935,19 +588,21 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 side_effect=OSError("simulated settings write failure"),
             ):
                 with self.assertRaises(OSError):
-                    repository.apply(candidate)
+                    repository.apply(AppConfig.from_mapping(candidate))
 
             self.assertEqual(path.read_bytes(), before)
             self.assertEqual(secrets.get("openai"), "old-test-key")
 
-    def test_partial_apply_returns_secret_restored_from_secure_store(self):
+    def test_language_change_preserves_secret_in_secure_store(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             secrets = MemorySecretStore()
             repository = LocalConfigRepository(path, secret_store=secrets)
-            repository.save({"openai_api_key": "keep-test-key"})
-
-            applied = repository.apply({"ui_language": "pt"})
+            repository.save(AppConfig.from_mapping({"openai_api_key": "keep-test-key"}))
+            loaded = repository.load()
+            applied = repository.apply(
+                replace(loaded, ui=replace(loaded.ui, language="pt"))
+            )
 
             self.assertEqual(applied.ui.language, "pt")
             self.assertEqual(applied.openai.api_key, "keep-test-key")
@@ -976,67 +631,6 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 applied.workflow(WorkflowScope.REFINEMENT).provider_id,
                 "groq",
             )
-
-    def test_reset_and_test_are_local_and_preserve_other_routes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.json"
-            repository = LocalConfigRepository(path, secret_store=MemorySecretStore())
-            current = repository.load()
-            candidate = AppConfig.from_mapping(
-                {
-                    **current.to_mapping(),
-                    "workflows": {
-                        **current.workflows.to_mapping(),
-                        "refinement": {
-                            "provider_id": "apple_clarity",
-                            "model_id": "apple-on-device",
-                        },
-                        "local_asr_refinement": {
-                            "provider_id": "apple_clarity",
-                            "model_id": "apple-on-device",
-                            "enabled": True,
-                        },
-                        "rewrite": {
-                            "provider_id": "groq",
-                            "model_id": "llama-3.3-70b-versatile",
-                            "prompt": "custom rewrite",
-                        },
-                    },
-                }
-            )
-            repository.apply(candidate)
-            result = repository.test_workflow(WorkflowScope.TRANSLATION)
-
-            self.assertTrue(result.ok)
-            self.assertEqual(result.scope, "translation")
-            self.assertEqual(result.capability, "text_generation")
-            reset = repository.reset_workflow("rewrite")
-            self.assertEqual(reset.workflow("rewrite").provider_id, "openai")
-            self.assertNotEqual(reset.workflow("rewrite").prompt, "custom rewrite")
-            self.assertEqual(reset.workflow("refinement").provider_id, "apple_clarity")
-            self.assertEqual(
-                repository.reset_workflow("translation")
-                .workflow("translation")
-                .provider_id,
-                "openai",
-            )
-            self.assertEqual(
-                repository.load().workflow("translation").provider_id,
-                "openai",
-            )
-            repository.reset_workflow("refinement")
-            repository.save(
-                {
-                    "refinement_provider": "groq",
-                    "refinement_model": "llama-3.3-70b-versatile",
-                }
-            )
-            persisted = repository.load()
-            self.assertEqual(
-                persisted.workflow("local_asr_refinement").provider_id, "apple_clarity"
-            )
-            self.assertTrue(persisted.workflow("local_asr_refinement").enabled)
-            self.assertFalse(persisted.local_asr_cloud_refinement)
 
 
 if __name__ == "__main__":

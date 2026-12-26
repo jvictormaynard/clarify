@@ -35,6 +35,53 @@ class RecordingRecovery:
         else:
             _ACTIVE.discard(path)
 
+    @staticmethod
+    def defer_delete(path: Path) -> None:
+        # Windows can keep a WAV locked beyond process exit. Distinguish it
+        # from an interrupted recording that the user can still recover.
+        try:
+            path.with_suffix(".discard").touch(exist_ok=False)
+        except OSError:
+            pass
+
+    @staticmethod
+    def delete_deferred(path: Path) -> None:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".discard").unlink(missing_ok=True)
+
+    def clean_abandoned_files(self) -> None:
+        """Run under the Windows instance guard, before accepting recordings."""
+        profile = self.directory.parent
+        try:
+            candidates = [
+                profile / "temp_recording.wav",
+                *profile.glob("clarify-recording-*.wav"),
+                *profile.glob("clarify-recording-*.discard"),
+            ]
+        except OSError:
+            return
+        for path in candidates:
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                if path.suffix == ".discard":
+                    audio = path.with_suffix(".wav")
+                    if (
+                        _WORKING_NAME.fullmatch(audio.name)
+                        and audio not in _ACTIVE
+                        and not audio.is_symlink()
+                    ):
+                        self.delete_deferred(audio)
+                    continue
+                if path in _ACTIVE:
+                    continue
+                if path.name == "temp_recording.wav" or (
+                    _WORKING_NAME.fullmatch(path.name) and path.stat().st_size < 1000
+                ):
+                    path.unlink()
+            except OSError:
+                continue
+
     def _directory(self) -> Path:
         if (
             self.directory.is_symlink()
@@ -53,7 +100,15 @@ class RecordingRecovery:
             if _WORKING_NAME.fullmatch(token)
             else self._directory()
         ) / token
-        if path in _ACTIVE or path.is_symlink() or not path.is_file():
+        if (
+            path in _ACTIVE
+            or path.is_symlink()
+            or not path.is_file()
+            or (
+                _WORKING_NAME.fullmatch(token)
+                and path.with_suffix(".discard").is_file()
+            )
+        ):
             raise ValueError("Recording unavailable")
         return path
 

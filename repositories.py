@@ -43,9 +43,7 @@ from workflow_config import (
     WorkflowConfigurationError,
     WorkflowRoute,
     WorkflowScope,
-    WorkflowTestResult,
     normalize_workflow_scope,
-    test_workflow_configuration,
     validate_workflow_config,
     validate_workflow_route,
 )
@@ -66,11 +64,9 @@ __all__ = [
     "WorkflowConfigurationError",
     "WorkflowRoute",
     "WorkflowScope",
-    "WorkflowTestResult",
     "environment_defaults",
     "migrate_config_payload",
     "normalize_workflow_scope",
-    "test_workflow_configuration",
     "validate_workflow_config",
     "validate_workflow_route",
     "MicrophoneSettings",
@@ -234,10 +230,7 @@ class AppConfig:
     ) -> "AppConfig":
         """Build a safe config from flat or workflow-scoped JSON.
 
-        The flat fields remain the compatibility source for the current UI,
-        while the nested ``workflows`` object is authoritative whenever a
-        route explicitly supplies a value.  This lets the migration land
-        without forcing a product UI rewrite in the same change.
+        Explicit values on a nested workflow route override flat defaults.
         """
 
         source: dict[str, Any] = {}
@@ -546,10 +539,7 @@ class AppConfig:
             selected_config = provider_configs.get(route.provider_id)
             route_model = str(route.model_id or "").strip()
             if selected_config is not None and route_model:
-                # Keep the flat compatibility field consumed by the current
-                # runtime in lockstep with a nested route's selected model.
-                # Otherwise `audio_model_from_legacy()` would silently use
-                # the provider default after a valid nested route is applied.
+                # Keep flat and nested selectors in sync on the next save.
                 provider_configs[route.provider_id] = replace(
                     selected_config, audio_model=route_model
                 )
@@ -620,11 +610,6 @@ class AppConfig:
             "groq_audio_model": self.groq.audio_model,
             "groq_text_model": self.groq.text_model,
             "chatgpt_text_model": self.chatgpt.text_model,
-            # The legacy loader enumerates every registered audio-model key.
-            # Text-only providers retain an empty compatibility field.
-            "chatgpt_audio_model": "",
-            "opencode_audio_model": "",
-            "apple_clarity_audio_model": "",
             "opencode_text_model": self.opencode.text_model,
             "local_asr_model": self.local_asr.audio_model,
             "local_asr_cloud_refinement": self.local_asr_cloud_refinement,
@@ -658,248 +643,8 @@ class AppConfig:
             "recording_controls": self.recording_controls.to_mapping(),
         }
 
-    def to_legacy_mapping(self) -> dict[str, Any]:
-        """Return the mapping shape used by the existing UI/provider code."""
-
-        values = self.to_mapping()
-        values.pop("schema_version", None)
-        return values
-
-    def synchronize_legacy_routes(
-        self,
-        legacy_config: "AppConfig",
-        changed_keys: set[str],
-        *,
-        preserve_endpoint_scopes: set[str] | frozenset[str] = frozenset(),
-    ) -> "AppConfig":
-        """Reflect changed flat UI fields without erasing custom routes.
-
-        The legacy desktop surface edits a mapping in place and does not yet
-        know about ``workflows``.  Repository saves pass the previous on-disk
-        flat values to this method, so a route is synchronized only when the
-        corresponding flat value actually changed.  A typed ``AppConfig``
-        save remains authoritative for fully independent workflow routes.
-        """
-        workflows = self.workflows
-        selection = self.selection
-        provider_updates: dict[str, ProviderConfig] = {}
-        selected_audio_key = PROVIDER_REGISTRY.describe(
-            legacy_config.selection.transcription_provider
-        ).audio_model_key
-        if {"transcription_provider", selected_audio_key} & changed_keys:
-            current = workflows.transcription
-            if current.independent:
-                # A scoped primary-route edit must also win when a legacy
-                # picker changed in the same save.  Keep the typed route and
-                # derive the compatibility selection from it.
-                selection = replace(
-                    selection,
-                    transcription_provider=current.provider_id,
-                )
-                selected_config = getattr(self, current.provider_id, None)
-                route_model = str(current.model_id or "").strip()
-                compatibility_provider = current.provider_id
-            else:
-                transcription_route = legacy_config.workflow(
-                    WorkflowScope.TRANSCRIPTION
-                )
-                endpoint = current.custom_endpoint
-                if (
-                    current.provider_id != transcription_route.provider_id
-                    and WorkflowScope.TRANSCRIPTION.value
-                    not in preserve_endpoint_scopes
-                ):
-                    endpoint = ""
-                workflows = workflows.with_route(
-                    WorkflowScope.TRANSCRIPTION,
-                    replace(
-                        current,
-                        provider_id=transcription_route.provider_id,
-                        model_id=transcription_route.model_id,
-                        custom_endpoint=endpoint,
-                    ),
-                )
-                selection = replace(
-                    selection,
-                    transcription_provider=(
-                        legacy_config.selection.transcription_provider
-                    ),
-                )
-                selected_config = getattr(
-                    self, legacy_config.selection.transcription_provider, None
-                )
-                route_model = str(transcription_route.model_id or "").strip()
-                compatibility_provider = legacy_config.selection.transcription_provider
-            if isinstance(selected_config, ProviderConfig) and route_model:
-                # Keep flat consumers in lockstep with the route after a
-                # legacy provider/model edit. Without this, a stale nested
-                # route can overwrite the selected provider's audio model
-                # while synchronization updates only the typed route.
-                provider_updates[compatibility_provider] = replace(
-                    selected_config, audio_model=route_model
-                )
-        if {"refinement_provider", "refinement_model"} & changed_keys:
-            current_refinement = workflows.refinement
-            legacy_route = legacy_config.workflow(WorkflowScope.REFINEMENT)
-            previous_shared = current_refinement
-            if current_refinement.independent:
-                # Keep primary scoped edits authoritative and mirror them
-                # into the flat compatibility selection on serialization.
-                selection = replace(
-                    selection,
-                    refinement_provider=current_refinement.provider_id,
-                    refinement_model=current_refinement.model_id,
-                )
-            else:
-                endpoint = current_refinement.custom_endpoint
-                if (
-                    current_refinement.provider_id != legacy_route.provider_id
-                    and WorkflowScope.REFINEMENT.value not in preserve_endpoint_scopes
-                ):
-                    endpoint = ""
-                workflows = workflows.with_route(
-                    WorkflowScope.REFINEMENT,
-                    replace(
-                        current_refinement,
-                        provider_id=legacy_route.provider_id,
-                        model_id=legacy_route.model_id,
-                        custom_endpoint=endpoint,
-                    ),
-                )
-                selection = replace(
-                    selection,
-                    refinement_provider=legacy_config.selection.refinement_provider,
-                    refinement_model=legacy_config.selection.refinement_model,
-                )
-            for scope in (
-                WorkflowScope.REWRITE.value,
-                WorkflowScope.TRANSLATION.value,
-                WorkflowScope.LOCAL_ASR_REFINEMENT.value,
-            ):
-                current = workflows[scope]
-                if scope in (
-                    WorkflowScope.REWRITE.value,
-                    WorkflowScope.TRANSLATION.value,
-                ):
-                    # The migration marker is the source of truth.  Do not
-                    # infer authorship from equal provider/model/endpoint
-                    # values because an authored route may intentionally
-                    # share those values while customizing its prompt.
-                    if current.independent:
-                        continue
-                elif scope == WorkflowScope.LOCAL_ASR_REFINEMENT.value:
-                    # Local-ASR refinement retains its existing staged
-                    # compatibility behavior; it is not one of the legacy
-                    # rewrite/translation clones addressed by this marker.
-                    if (
-                        current.provider_id == APPLE_CLARITY_PROVIDER_ID
-                        or current.provider_id != previous_shared.provider_id
-                        or current.model_id != previous_shared.model_id
-                        or current.custom_endpoint
-                    ):
-                        continue
-                endpoint = current.custom_endpoint
-                if (
-                    current.provider_id != legacy_route.provider_id
-                    and scope not in preserve_endpoint_scopes
-                ):
-                    endpoint = ""
-                workflows = workflows.with_route(
-                    scope,
-                    replace(
-                        current,
-                        provider_id=legacy_route.provider_id,
-                        model_id=legacy_route.model_id,
-                        custom_endpoint=endpoint,
-                    ),
-                )
-        if (
-            "local_asr_cloud_refinement" in changed_keys
-            and workflows.local_asr_refinement.provider_id != APPLE_CLARITY_PROVIDER_ID
-        ):
-            workflows = workflows.with_route(
-                WorkflowScope.LOCAL_ASR_REFINEMENT,
-                replace(
-                    workflows.local_asr_refinement,
-                    enabled=legacy_config.local_asr_cloud_refinement,
-                ),
-            )
-        return replace(
-            self,
-            selection=selection,
-            workflows=workflows,
-            **provider_updates,
-            local_asr_cloud_refinement=(
-                False
-                if workflows.local_asr_refinement.provider_id
-                == APPLE_CLARITY_PROVIDER_ID
-                else legacy_config.local_asr_cloud_refinement
-                if "local_asr_cloud_refinement" in changed_keys
-                else self.local_asr_cloud_refinement
-            ),
-        )
-
     def workflow(self, scope: WorkflowScope | str) -> WorkflowRoute:
         return self.workflows.route(scope)
-
-    def diagnostic_mapping(self) -> dict[str, Any]:
-        """Return effective routing metadata without prompts or credentials."""
-        return {
-            "schema_version": self.schema_version,
-            "workflows": self.workflows.diagnostic_mapping(),
-        }
-
-    def reset_workflow(
-        self,
-        scope: WorkflowScope | str,
-        *,
-        registry=PROVIDER_REGISTRY,
-    ) -> "AppConfig":
-        """Reset one route to the current provider/model defaults."""
-        normalized = normalize_workflow_scope(scope)
-        if normalized not in WORKFLOW_SCOPES:
-            raise WorkflowConfigurationError(
-                normalized, f"Unknown workflow scope: {normalized}", field="scope"
-            )
-        selection = self.selection
-        if normalized == WorkflowScope.TRANSCRIPTION.value:
-            provider_id = selection.transcription_provider
-            metadata = registry.describe(provider_id)
-            route = WorkflowRoute(
-                provider_id=provider_id,
-                model_id=registry.canonical_audio_model(
-                    provider_id, metadata.default_audio_model
-                ),
-                prompt=DEFAULT_WORKFLOW_PROMPTS[normalized],
-            )
-        else:
-            provider_id = selection.refinement_provider
-            if provider_id == APPLE_CLARITY_PROVIDER_ID and normalized in {
-                WorkflowScope.REWRITE.value,
-                WorkflowScope.TRANSLATION.value,
-            }:
-                provider_id = "openai"
-            metadata = registry.describe(provider_id)
-            route = WorkflowRoute(
-                provider_id=provider_id,
-                model_id=metadata.default_text_model,
-                prompt=DEFAULT_WORKFLOW_PROMPTS[normalized],
-                enabled=(
-                    self.local_asr_cloud_refinement
-                    if normalized == WorkflowScope.LOCAL_ASR_REFINEMENT.value
-                    else True
-                ),
-            )
-        workflows = self.workflows.with_route(normalized, route)
-        return replace(
-            self,
-            workflows=workflows,
-            local_asr_cloud_refinement=(
-                route.enabled
-                if normalized == WorkflowScope.LOCAL_ASR_REFINEMENT.value
-                else self.local_asr_cloud_refinement
-            ),
-        )
 
 
 def _version(value: Any) -> int:
@@ -1255,7 +1000,7 @@ class ConfigRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def save(self, config: AppConfig | Mapping[str, Any]) -> None:
+    def save(self, config: AppConfig) -> None:
         raise NotImplementedError
 
     @abstractmethod
@@ -1442,244 +1187,32 @@ class LocalConfigRepository(ConfigRepository):
                 )
             return AppConfig.from_mapping(runtime, self.defaults)
 
-    def _model_from_mapping(
-        self,
-        config: Mapping[str, Any],
-        current_payload: Mapping[str, Any],
-        *,
-        preserve_explicit_endpoints: bool = False,
-        synchronize_legacy: bool = True,
-    ) -> AppConfig:
-        """Merge partial legacy input with disk before normalizing routes."""
-        merged = dict(current_payload)
-        if self.path.exists():
-            merged.setdefault("ui_language", "en")
-        if not current_payload and not self.path.exists():
-            merged.update(
-                dictation_cleanup_level=self.defaults.get(
-                    "dictation_cleanup_level", "clarity"
-                ),
-                dictation_writing_style=self.defaults.get(
-                    "dictation_writing_style", "natural"
-                ),
-            )
-        incoming = dict(config)
-        current_workflows = current_payload.get("workflows")
-        incoming_workflows = incoming.get("workflows")
-        merged.update(incoming)
-
-        def split_workflow_values(values: Any):
-            """Split aliases so canonical scope names have deterministic precedence."""
-            unknown: dict[str, Any] = {}
-            aliases: dict[str, Any] = {}
-            canonical: dict[str, Any] = {}
-            if not isinstance(values, Mapping):
-                return unknown, aliases, canonical
-            for raw_scope, route in values.items():
-                scope = normalize_workflow_scope(raw_scope)
-                if scope not in WORKFLOW_SCOPES:
-                    unknown[scope] = route
-                    continue
-                raw_value = (
-                    (
-                        raw_scope.value
-                        if isinstance(raw_scope, WorkflowScope)
-                        else str(raw_scope or "")
-                    )
-                    .strip()
-                    .lower()
-                )
-                target = canonical if raw_value == scope else aliases
-                target[scope] = route
-            return unknown, aliases, canonical
-
-        def canonicalize_route(route: Any):
-            if not isinstance(route, Mapping):
-                return route
-            route = dict(route)
-            for canonical, aliases in (
-                ("provider_id", ("provider",)),
-                ("model_id", ("model",)),
-                ("custom_endpoint", ("endpoint", "base_url")),
-            ):
-                if canonical not in route:
-                    for alias in aliases:
-                        if alias in route:
-                            route[canonical] = route[alias]
-                            break
-            return route
-
-        current_unknown, current_aliases, current_canonical = split_workflow_values(
-            current_workflows
-        )
-        incoming_unknown, incoming_aliases, incoming_canonical = split_workflow_values(
-            incoming_workflows
-        )
-        current_route_values = dict(current_unknown)
-        current_route_values.update(current_aliases)
-        current_route_values.update(current_canonical)
-        if isinstance(incoming_workflows, Mapping):
-            workflow_values: dict[str, Any] = dict(current_route_values)
-            # If a payload contains both spellings, the canonical route is
-            # authoritative, matching WorkflowConfig.from_mapping() and
-            # migrations. Each selected route still deep-merges with the
-            # persisted route so partial updates retain omitted fields.
-            incoming_route_values = dict(incoming_unknown)
-            incoming_route_values.update(incoming_aliases)
-            incoming_route_values.update(incoming_canonical)
-            for scope, route in incoming_route_values.items():
-                route = canonicalize_route(route)
-                previous_route = workflow_values.get(scope)
-                if isinstance(previous_route, Mapping) and isinstance(route, Mapping):
-                    merged_route = dict(previous_route)
-                    merged_route.update(dict(route))
-                    if (
-                        scope
-                        in (
-                            WorkflowScope.REWRITE.value,
-                            WorkflowScope.TRANSLATION.value,
-                        )
-                        and "independent" not in route
-                    ):
-                        # Rewrite/translation routes can be authored by
-                        # pre-marker scoped mappings.  Primary routes must
-                        # carry an explicit marker from the new controller so
-                        # legacy Models-only saves remain synchronized.
-                        merged_route["independent"] = True
-                    workflow_values[scope] = merged_route
-                else:
-                    workflow_values[scope] = route
-            merged["workflows"] = workflow_values
-        model = AppConfig.from_mapping(merged, self.defaults)
-        legacy_workflow_keys = {
-            "transcription_provider",
-            "refinement_provider",
-            "refinement_model",
-            "local_asr_cloud_refinement",
-        }
-        legacy_workflow_keys.update(
-            metadata.audio_model_key for metadata in PROVIDER_REGISTRY.metadata
-        )
-        changed_keys = {
-            key
-            for key in legacy_workflow_keys
-            if key in config and config.get(key) != current_payload.get(key)
-        }
-        explicit_endpoint_scopes: frozenset[str] = frozenset()
-        if preserve_explicit_endpoints and isinstance(incoming_workflows, Mapping):
-            explicit_endpoint_scopes = frozenset(
-                scope
-                for scope, route in {**incoming_aliases, **incoming_canonical}.items()
-                if isinstance(route, Mapping)
-                and any(
-                    key in route for key in ("custom_endpoint", "endpoint", "base_url")
-                )
-                and self._mapping_route_explicitly_changed(
-                    scope, route, current_route_values
-                )
-            )
-        if changed_keys and synchronize_legacy:
-            legacy_values = dict(current_payload)
-            legacy_values.update(dict(config))
-            legacy_values.pop("workflows", None)
-            legacy_model = AppConfig.from_mapping(legacy_values, self.defaults)
-            model = model.synchronize_legacy_routes(
-                legacy_model,
-                changed_keys,
-                preserve_endpoint_scopes=explicit_endpoint_scopes,
-            )
-        return model
-
-    @staticmethod
-    def _mapping_route_explicitly_changed(
-        scope: str,
-        route: Mapping[str, Any],
-        current_workflows: Any,
-    ) -> bool:
-        """Detect an intentional nested route edit in a compatibility mapping."""
-        if not isinstance(current_workflows, Mapping):
-            return True
-        previous = current_workflows.get(scope)
-        if not isinstance(previous, Mapping):
-            return True
-
-        def value(values: Mapping[str, Any], *keys: str) -> str:
-            for key in keys:
-                if key in values and isinstance(values[key], str):
-                    return values[key].strip()
-            return ""
-
-        incoming_endpoint = value(route, "custom_endpoint", "endpoint", "base_url")
-        previous_endpoint = value(previous, "custom_endpoint", "endpoint", "base_url")
-        if incoming_endpoint.rstrip("/") != previous_endpoint.rstrip("/"):
-            return True
-        return any(
-            key in route and value(route, key) != value(previous, key)
-            for key in ("provider_id", "provider", "model_id", "model")
-        )
-
-    def save(
-        self,
-        config: AppConfig | Mapping[str, Any],
-        *,
-        _synchronize_legacy: bool = True,
-    ) -> None:
+    def save(self, config: AppConfig) -> None:
+        """Validate all routes before writing credentials or configuration."""
         with self._lock:
             _ensure_supported_schema(self.path, CONFIG_SCHEMA_VERSION)
+            if config.schema_version > CONFIG_SCHEMA_VERSION:
+                raise UnsupportedSchemaVersionError(
+                    f"Cannot save schema version {config.schema_version} "
+                    f"with supported version {CONFIG_SCHEMA_VERSION}"
+                )
+            model = replace(
+                config, workflows=validate_workflow_config(config.workflows)
+            )
             current_payload = migrate_config_payload(
                 _read_json_mapping(self.path) or {}
             )
-            if isinstance(config, AppConfig):
-                if config.schema_version > CONFIG_SCHEMA_VERSION:
-                    raise UnsupportedSchemaVersionError(
-                        f"Cannot save schema version {config.schema_version} "
-                        f"with supported version {CONFIG_SCHEMA_VERSION}"
-                    )
-                model = config
-                supplied_keys = set(PROVIDER_SECRET_KEYS.values())
-            else:
-                supplied_version = _version(config.get("schema_version"))
-                if supplied_version > CONFIG_SCHEMA_VERSION:
-                    raise UnsupportedSchemaVersionError(
-                        f"Cannot save schema version {supplied_version} "
-                        f"with supported version {CONFIG_SCHEMA_VERSION}"
-                    )
-                model = self._model_from_mapping(
-                    config,
-                    current_payload,
-                    synchronize_legacy=_synchronize_legacy,
-                )
-                supplied_keys = set(config)
-
-            # ``save`` is also a public application-facing write path (the
-            # legacy UI still uses it), so it must enforce the same route
-            # boundary as ``apply`` before serializing any endpoint or model.
-            model = replace(
-                model,
-                workflows=validate_workflow_config(model.workflows),
-            )
             values = model.to_mapping()
             changes: dict[str, str] = {}
-            preserve_legacy: set[str] = set()
             for provider, key in PROVIDER_SECRET_KEYS.items():
-                if key not in supplied_keys:
-                    continue
-                value = str(values.get(key, ""))
+                value = str(values.pop(key, ""))
                 environment_value = self._environment_secret(provider)
                 if environment_value and value == environment_value:
-                    # Environment credentials are runtime-only overrides. A
-                    # normal settings save must never copy them into storage.
-                    # A different, explicitly submitted value is user intent
-                    # and must replace the stored credential.
-                    #
-                    # If a previous load could not migrate a legacy key, do
-                    # not remove that recoverable source merely because the
-                    # environment currently masks it. A later save without
-                    # the override can retry the migration.
-                    if isinstance(
-                        current_payload.get(key), str
-                    ) and current_payload.get(key):
-                        preserve_legacy.add(key)
+                    # Never copy a runtime override into storage. Retain a
+                    # masked on-disk key if migration has not succeeded yet.
+                    legacy = current_payload.get(key)
+                    if isinstance(legacy, str) and legacy:
+                        values[key] = legacy
                     continue
                 changes[provider] = value
 
@@ -1701,19 +1234,6 @@ class LocalConfigRepository(ConfigRepository):
                                 "The credential store failed its verification"
                             )
 
-                for key in PROVIDER_SECRET_KEYS.values():
-                    values.pop(key, None)
-                # A partial settings write must not destroy an unmigrated
-                # plaintext credential. Full application saves supply every
-                # key and therefore either verify secret storage or fail.
-                for key in PROVIDER_SECRET_KEYS.values():
-                    legacy = current_payload.get(key)
-                    if (
-                        (key not in supplied_keys or key in preserve_legacy)
-                        and isinstance(legacy, str)
-                        and legacy
-                    ):
-                        values[key] = legacy
                 _atomic_write_json(self.path, values)
             except SecretStoreError:
                 self._restore_secrets(previous)
@@ -1727,60 +1247,11 @@ class LocalConfigRepository(ConfigRepository):
                     "The credential store could not be updated"
                 ) from None
 
-    def apply(self, config: AppConfig | Mapping[str, Any]) -> AppConfig:
-        """Validate routes, then persist config as one rollback-capable unit.
-
-        ``save`` already coordinates secret-store verification and the atomic
-        JSON replacement.  Keeping this higher-level operation separate lets
-        settings callers validate every workflow before touching a provider,
-        sidecar, or credential backend.
-        """
+    def apply(self, config: AppConfig) -> AppConfig:
+        """Return the effective profile, including environment overrides."""
         with self._lock:
-            if isinstance(config, AppConfig):
-                model = config
-                supplied_keys = None
-            else:
-                _ensure_supported_schema(self.path, CONFIG_SCHEMA_VERSION)
-                supplied_version = _version(config.get("schema_version"))
-                if supplied_version > CONFIG_SCHEMA_VERSION:
-                    raise UnsupportedSchemaVersionError(
-                        f"Cannot save schema version {supplied_version} "
-                        f"with supported version {CONFIG_SCHEMA_VERSION}"
-                    )
-                current_payload = migrate_config_payload(
-                    _read_json_mapping(self.path) or {}
-                )
-                model = self._model_from_mapping(
-                    config,
-                    current_payload,
-                    preserve_explicit_endpoints=True,
-                )
-                supplied_keys = set(config)
-            validated = replace(
-                model,
-                workflows=validate_workflow_config(model.workflows),
-            )
-            if supplied_keys is None:
-                self.save(validated)
-                return self.load()
-            persisted = validated.to_mapping()
-            for key in PROVIDER_SECRET_KEYS.values():
-                if key not in supplied_keys:
-                    persisted.pop(key, None)
-            self.save(persisted, _synchronize_legacy=False)
+            self.save(config)
             return self.load()
-
-    def reset_workflow(self, scope: WorkflowScope | str) -> AppConfig:
-        """Reset and persist one workflow route while retaining other settings."""
-        current = self.load()
-        return self.apply(current.reset_workflow(scope))
-
-    def test_workflow(
-        self,
-        scope: WorkflowScope | str | None = None,
-    ) -> WorkflowTestResult | tuple[WorkflowTestResult, ...]:
-        """Return a safe local route check without making network requests."""
-        return test_workflow_configuration(self.load().workflows, scope)
 
 
 class LocalUsageStatsRepository(UsageStatsRepository):

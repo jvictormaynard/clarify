@@ -1990,6 +1990,25 @@ class QmlSettingsControllerTests(unittest.TestCase):
             )
             self.assertEqual(payload["workflows"]["rewrite"]["provider_id"], "groq")
 
+    def test_startup_only_repairs_the_run_command_for_this_source_install(self):
+        registry = _Registry()
+        name = qml_settings.AUTOSTART_VALUE_NAME
+        with (
+            patch.object(qml_settings, "_is_windows", return_value=True),
+            patch.object(sys, "frozen", False, create=True),
+        ):
+            other = subprocess.list2cmdline(
+                [sys.executable, str(ROOT.parent / "app.py"), "--hidden"]
+            )
+            registry.values[name] = other
+            qml_settings.repair_source_autostart(registry)
+            self.assertEqual(registry.values[name], other)
+            registry.values[name] = subprocess.list2cmdline(
+                [sys.executable, str(ROOT / "app.py"), "--hidden"]
+            )
+            qml_settings.repair_source_autostart(registry)
+            self.assertEqual(registry.values[name], qml_settings._autostart_command())
+
     def test_source_autostart_command_uses_absolute_qml_entrypoint(self):
         executable = r"C:\Program Files\Python311\python.exe"
         entrypoint = (SETTINGS.parent / "qml_app.py").resolve()

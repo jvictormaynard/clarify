@@ -1,7 +1,6 @@
 """UI-independent microphone selection and recording boundary policies.
 
-This module is the first, deliberately small seam for issue #52.  It does
-not open an audio stream, stop a recorder, or update the Tk UI.  A platform
+A platform
 adapter can turn its device inventory into :class:`MicrophoneDevice` values,
 persist :class:`MicrophoneSettings`, and use :class:`RecordingBoundaryPolicy`
 to decide when a session may terminate.
@@ -16,7 +15,7 @@ The duration and VAD policies are deterministic state machines.  Callers may
 provide monotonic timestamps explicitly (which keeps tests and a future audio
 callback adapter deterministic), or use the small ``clock`` protocol in the
 adapter that owns the recording loop.  This module has no provider, audio
-backend, Tk, or secret-storage imports.
+backend, UI, or secret-storage imports.
 """
 
 from __future__ import annotations

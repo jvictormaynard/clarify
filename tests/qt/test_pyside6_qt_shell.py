@@ -7,6 +7,7 @@ from tests.support.native_shell import FakeWindow, FakeNativeEventTarget
 
 
 import ast
+from dataclasses import replace
 from itertools import combinations
 import sys
 import threading
@@ -380,10 +381,9 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
                 ("Fn+Alt", fn | option),
                 ("Ctrl+Alt", ctrl | option),
             ):
-                settings = (
-                    default_hotkeys()
-                    .with_hotkey(HotkeyAction.RECORDING, shortcut)
-                    .with_activation_mode(ActivationMode.TOGGLE)
+                settings = replace(
+                    default_hotkeys().with_hotkey(HotkeyAction.RECORDING, shortcut),
+                    activation_mode=ActivationMode.TOGGLE,
                 )
                 backend.reconfigure(settings)
                 receive = events[-1]
@@ -405,9 +405,8 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
                     ],
                 )
 
-            hold_settings = settings.with_activation_mode(
-                ActivationMode.PUSH_TO_TALK,
-                push_to_talk_supported=True,
+            hold_settings = replace(
+                settings, activation_mode=ActivationMode.PUSH_TO_TALK
             )
             backend.reconfigure(hold_settings)
             triggered.clear()
@@ -489,11 +488,11 @@ class MacGlobalHotkeyBackendTests(unittest.TestCase):
 
     def test_failed_reconfigure_keeps_the_previous_actions(self):
         app = QApplication.instance() or QApplication([])
-        settings = (
+        settings = replace(
             default_hotkeys()
             .with_hotkey(HotkeyAction.RECORDING, "Ctrl+Shift+L")
-            .with_hotkey(HotkeyAction.VOICE_TRANSLATION, "XBUTTON1")
-            .with_activation_mode(ActivationMode.TOGGLE)
+            .with_hotkey(HotkeyAction.VOICE_TRANSLATION, "XBUTTON1"),
+            activation_mode=ActivationMode.TOGGLE,
         )
         candidate = settings.with_hotkey(HotkeyAction.RECORDING, "Ctrl+Shift+M")
         candidate = candidate.with_hotkey(HotkeyAction.VISIBILITY, "Ctrl+Shift+N")
@@ -717,8 +716,8 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         registrations = []
         unregistrations = []
 
-        def register(user32, hwnd, settings, *, strict):
-            registrations.append((user32, hwnd, settings, strict))
+        def register(user32, hwnd, settings):
+            registrations.append((user32, hwnd, settings))
             return {0x5101}
 
         def unregister(user32, hwnd, registered):
@@ -737,7 +736,6 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         self.assertEqual(backend.start(window), {0x5101})
         self.assertEqual(registrations[0][0], "fake-user32")
         self.assertEqual(registrations[0][1], 123)
-        self.assertFalse(registrations[0][3])
         self.assertIsInstance(registrations[0][2], HotkeySettings)
         self.assertIn(HotkeyAction.VOICE_TRANSLATION, registrations[0][2].hotkeys)
         self.assertEqual(len(target.installed), 1)
@@ -856,8 +854,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
     def test_failed_reconfigure_restores_the_previous_native_shortcuts(self):
         registrations = []
 
-        def register(_user32, _hwnd, settings, *, strict):
-            self.assertFalse(strict)
+        def register(_user32, _hwnd, settings):
             registrations.append(settings)
             if len(registrations) == 2:
                 raise RuntimeError("shortcut already registered")
@@ -888,8 +885,7 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         registrations = {0x5101, 0x5102, 0x5103}
         unregistrations = []
 
-        def register(_user32, _hwnd, _settings, *, strict):
-            self.assertFalse(strict)
+        def register(_user32, _hwnd, _settings):
             return registrations
 
         def unregister(user32, hwnd, registered):
@@ -916,6 +912,21 @@ class WindowsGlobalHotkeyBackendTests(unittest.TestCase):
         self.assertEqual(backend.registered_ids, frozenset())
         self.assertFalse(backend.is_running)
         self.assertEqual(target.installed, [])
+
+    def test_busy_voice_shortcut_restores_the_original_four_bindings(self):
+        native = _User32(fail_keys={ord("V")})
+        legacy = HotkeySettings.from_mapping({"ui_language": "pt"})
+        backend = WindowsGlobalHotkeyBackend(
+            FakeNativeEventTarget(), user32=native, settings=legacy
+        )
+        self.addCleanup(backend.stop)
+        initial = backend.start(FakeWindow())
+        self.assertEqual(initial, {0x5101, 0x5102, 0x5103, 0x5104})
+        with self.assertRaises(HotkeyRegistrationError) as raised:
+            backend.reconfigure(HotkeySettings.defaults())
+        self.assertEqual(raised.exception.failed_actions, ("voice_translation_hotkey",))
+        self.assertEqual(backend.registered_ids, initial)
+        self.assertCountEqual([key for key, _ in native.registered], initial)
 
     def test_bad_edit_restores_only_the_working_keys_and_reports_the_conflict(self):
         user32 = _User32(fail_keys={ord("K"), ord("Q")})

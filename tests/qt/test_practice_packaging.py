@@ -1,4 +1,4 @@
-"""Import practice from the explicit deployment stage, outside the checkout."""
+"""Import the desktop runtime from the deployment stage, outside the checkout."""
 
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class PracticePackagingTests(unittest.TestCase):
-    def test_explicit_desktop_stage_contains_importable_practice_modules(self):
+    def test_desktop_stage_contains_importable_runtime_modules(self):
         script = (ROOT / "scripts/deploy.ps1").read_text(encoding="utf-8")
         desktop = ROOT / "clarify/desktop"
         with TemporaryDirectory() as directory:
@@ -22,13 +22,12 @@ class PracticePackagingTests(unittest.TestCase):
             destination = stage / "clarify/desktop"
             destination.mkdir(parents=True)
             shutil.copy2(ROOT / "clarify/__init__.py", stage / "clarify")
-            shutil.copy2(desktop / "__init__.py", destination)
-            for source in desktop.glob("qml_*.py"):
+            desktop_filter = re.search(
+                r'Get-ChildItem \$repoQmlPython -Filter "([^"]+)" -File \| Copy-Item',
+                script,
+            ).group(1)
+            for source in desktop.glob(desktop_filter):
                 shutil.copy2(source, destination)
-            for name in re.findall(
-                r'Join-Path \$repoQmlPython ["\']([^"\']+\.py)["\']', script
-            ):
-                shutil.copy2(desktop / name, destination)
             backend = re.search(
                 r"foreach \(\$backendModule in @\((.*?)\)\)", script, re.S
             ).group(1)
@@ -47,11 +46,14 @@ class PracticePackagingTests(unittest.TestCase):
             command = (
                 "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
                 "import clarify.desktop.qml_app; "
+                "from clarify.desktop import meetings, meeting_assistant, meeting_screen; "
+                "import clarify.mcp, social_login, windows_job; "
                 "from clarify.desktop import dictation_practice, practice_local_model, computer_webrtc; "
                 "import computer_live, local_asr_live, local_asr_live_assets; "
                 "import opencode_provider, opencode_acp, opencode_runtime; "
                 "assert all(Path(m.__file__).resolve().is_relative_to(Path(sys.argv[1]).resolve()) "
-                "for m in (dictation_practice, practice_local_model, computer_webrtc, "
+                "for m in (meetings, meeting_assistant, meeting_screen, clarify.mcp, social_login, "
+                "windows_job, dictation_practice, practice_local_model, computer_webrtc, "
                 "computer_live, local_asr_live, local_asr_live_assets, "
                 "opencode_provider, opencode_acp, opencode_runtime))"
             )

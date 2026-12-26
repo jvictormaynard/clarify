@@ -1,10 +1,7 @@
 """Recording/lifecycle bridge for the dedicated voice-translation contract.
 
-The core :mod:`voice_translation` module intentionally has no desktop or
-threading policy beyond its transaction state machine.  This adapter supplies
-the small lifecycle seam needed by a global hotkey: one recording owner, one
-worker per stage, cooperative cancellation, and a callback boundary for Tk.
-It deliberately does not know about Tk, Win32, or provider names.
+This adapter owns recording, worker scheduling and cancellation. The desktop
+receives state changes through callbacks.
 """
 
 from __future__ import annotations
