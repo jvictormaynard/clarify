@@ -76,8 +76,17 @@ test('pill recovery uses the current processing animation and distinct error pre
     return [text.clientHeight / lineHeight, text.scrollHeight - text.clientHeight - text.scrollTop];
   });
   expect(lines).toEqual([3, 0]);
+  const warning = page.getByText('A gravação vai parar em breve.');
+  await expect(warning).toHaveCount(0);
+  await publish({ durationWarning: true });
+  await expect(warning).toBeVisible();
+  await expect(partial).toContainText('Cinco');
+  await page.screenshot({ path: testInfo.outputPath('04-duration-warning.png'), omitBackground: true });
+  await publish({ liveTranscript: '' });
+  await expect(warning).toBeVisible();
   await publish({ surface: 'processing', recording: false });
   await expect(partial).toHaveCount(0);
+  await expect(warning).toHaveCount(0);
 
   await page.setViewportSize({ width: 660, height: 272 });
   await publish({ surface: 'idle', busy: false, recordingSetupAvailable: true,

@@ -289,6 +289,7 @@ class QmlStatusPillController(QObject):
     recordingReadyChanged = Signal()
     targetIconChanged = Signal()
     liveTranscriptChanged = Signal()
+    durationWarningChanged = Signal()
 
     def __init__(
         self,
@@ -305,6 +306,7 @@ class QmlStatusPillController(QObject):
         self._audio_level = 0.0
         self._recording_ready = False
         self._live_transcript = ""
+        self._duration_warning = False
         self._fallback_icon = fallback_icon
         self._file_icons = QFileIconProvider()
         self._icon_resolver = icon_resolver or self._resolve_icon
@@ -354,6 +356,12 @@ class QmlStatusPillController(QObject):
         self.audioLevelChanged.emit()
 
     def _sample_level(self) -> None:
+        self._set_duration_warning(
+            bool(
+                self._bridge.recording
+                and getattr(self._recorder, "duration_warning", False)
+            )
+        )
         self._set_live_transcript(
             str(getattr(self._recorder, "live_transcript", "") or "")
             if self._bridge.recording
@@ -378,9 +386,19 @@ class QmlStatusPillController(QObject):
                 self._level_timer.start()
             return
         self._level_timer.stop()
+        self._set_duration_warning(False)
         self._set_live_transcript("")
         self._set_recording_ready(False)
         self._set_audio_level(0.0)
+
+    @Property(bool, notify=durationWarningChanged)
+    def durationWarning(self) -> bool:
+        return self._duration_warning
+
+    def _set_duration_warning(self, warning: bool) -> None:
+        if warning != self._duration_warning:
+            self._duration_warning = warning
+            self.durationWarningChanged.emit()
 
     @Property(str, notify=liveTranscriptChanged)
     def liveTranscript(self) -> str:

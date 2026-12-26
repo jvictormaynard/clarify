@@ -217,7 +217,13 @@ class ElectronDesktopProcess(QObject):
         self._connect_notifications(bridge, WORKFLOW_PROPERTIES, self._mark_workflow)
         self._connect_notifications(
             status,
-            ("audioLevel", "recordingReady", "targetIcon", "liveTranscript"),
+            (
+                "audioLevel",
+                "recordingReady",
+                "targetIcon",
+                "liveTranscript",
+                "durationWarning",
+            ),
             self._mark_workflow,
         )
         self._connect_notifications(
@@ -435,6 +441,7 @@ class ElectronDesktopProcess(QObject):
             level=self.status.audioLevel,
             targetIcon=self.status.targetIcon,
             liveTranscript=getattr(self.status, "liveTranscript", ""),
+            durationWarning=getattr(self.status, "durationWarning", False),
             uiLanguage=self.settings.uiLanguage,
         )
         return state

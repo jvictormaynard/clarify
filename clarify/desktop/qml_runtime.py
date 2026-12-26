@@ -528,6 +528,8 @@ class _RecorderCapture:
     meter_device: Any = None
     started: bool = False
     cue_started: bool = False
+    vad_policy: RecordingBoundaryPolicy | None = None
+    duration_warning: bool = False
 
 
 class QtRecorder:
@@ -590,6 +592,11 @@ class QtRecorder:
         ):
             return ""
         return str(getattr(source[1], "latest_text", ""))
+
+    @property
+    def duration_warning(self) -> bool:
+        capture = self._capture
+        return bool(capture and capture.duration_warning and self.capture_active)
 
     @property
     def capture_active(self) -> bool:
@@ -722,6 +729,22 @@ class QtRecorder:
         except Exception:
             pass
 
+    def _receive_level(self, capture: _RecorderCapture, level: float) -> None:
+        with self._lock:
+            if (
+                self._capture is not capture
+                or capture.stopped.is_set()
+                or capture.cancel_event.is_set()
+            ):
+                return
+            self.mic_level = level
+            policy = capture.vad_policy
+        # Only real samples advance silence. The lifecycle worker owns stopping.
+        if policy is not None and (
+            capture.pcm_received.is_set() or capture.ready.is_set()
+        ):
+            policy.observe(time.monotonic(), input_level=level)
+
     def _start_level_meter(self, capture: _RecorderCapture) -> None:
         """Own one optional stream from open through asynchronous close."""
 
@@ -734,14 +757,7 @@ class QtRecorder:
         def callback(indata, _frames, _time_info, _status):
             if not memoryview(indata).nbytes:
                 return
-            level = pcm_level(indata)
-            with self._lock:
-                if (
-                    self._capture is capture
-                    and not capture.stopped.is_set()
-                    and not capture.cancel_event.is_set()
-                ):
-                    self.mic_level = level
+            self._receive_level(capture, pcm_level(indata))
 
         stream = None
         try:
@@ -937,7 +953,7 @@ class QtRecorder:
                     stream.close()
         return peak
 
-    def start(self, path: Path, cancel_event: threading.Event) -> None:
+    def start(self, path: Path, cancel_event: threading.Event) -> _RecorderCapture:
         capture = _RecorderCapture(path, cancel_event)
         with self._lock:
             if self._capture is not None:
@@ -945,6 +961,7 @@ class QtRecorder:
             self._capture = capture
         try:
             self._start_capture(capture)
+            return capture
         except Exception:
             self._stop_capture(capture)
             raise
@@ -1021,14 +1038,8 @@ class QtRecorder:
                 raise RuntimeError("Recording cancelled during startup")
 
         def receive_level(level: float) -> None:
-            with self._lock:
-                if (
-                    self._capture is capture
-                    and not capture.stopped.is_set()
-                    and not capture.cancel_event.is_set()
-                ):
-                    self.mic_level = level
-                    capture.pcm_received.set()
+            capture.pcm_received.set()
+            self._receive_level(capture, level)
 
         check_cancelled()
         # Cancellation can detach the capture while native input is opening.
@@ -1175,10 +1186,11 @@ class QtRecordingSession(RecordingSessionGateway):
         self.preparation_done = threading.Event()
         self._boundary_worker: threading.Thread | None = None
         self._boundary_policy: RecordingBoundaryPolicy | None = None
+        self.monitors_input_levels = False
         self.boundary_reason = RecordingBoundaryReason.NONE
 
     def set_boundary_callback(self, callback: Callable[[Any], None] | None) -> None:
-        """Register the workflow stop callback for a hard duration boundary."""
+        """Register the workflow stop callback for duration or silence."""
 
         if callback is not None and not callable(callback):
             raise TypeError("recording boundary callback must be callable")
@@ -1204,21 +1216,28 @@ class QtRecordingSession(RecordingSessionGateway):
             self.boundary_reason = RecordingBoundaryReason.NONE
         return controls
 
-    def _start_boundary_monitor(self, controls: RecordingControls) -> None:
+    def _start_boundary_monitor(
+        self, controls: RecordingControls, capture: _RecorderCapture | None
+    ) -> None:
         with self._lock:
             policy = self._boundary_policy
             callback = self._boundary_callback
-        if policy is None:
+        if policy is None or callback is None:
             return
-        if controls.max_duration_seconds is None or callback is None:
+        if controls.vad.enabled and capture is not None:
+            capture.vad_policy = policy
+            self.monitors_input_levels = True
+        if controls.max_duration_seconds is None and not self.monitors_input_levels:
             return
-
-        self._boundary_stop.clear()
 
         def monitor() -> None:
             try:
                 while not self._boundary_stop.wait(0.1):
                     decision = policy.observe_duration(time.monotonic())
+                    if capture is not None:
+                        capture.duration_warning = (
+                            decision.warning and not decision.should_stop
+                        )
                     if not decision.should_stop:
                         continue
                     with self._lock:
@@ -1242,8 +1261,10 @@ class QtRecordingSession(RecordingSessionGateway):
             daemon=True,
         )
         with self._lock:
+            if self._boundary_stop.is_set() or self.cancel_event.is_set():
+                return
+            worker.start()
             self._boundary_worker = worker
-        worker.start()
 
     def _stop_boundary_monitor(self) -> None:
         self.preparation_done.set()
@@ -1285,11 +1306,11 @@ class QtRecordingSession(RecordingSessionGateway):
             if self.before_recording is not None:
                 self.before_recording(self.cancel_event)
             controls = self._prepare_boundary_policy()
-            self.recorder.start(self.audio_path, self.cancel_event)
+            capture = self.recorder.start(self.audio_path, self.cancel_event)
             with self._lock:
                 self._started = True
                 self._started_at = time.monotonic()
-            self._start_boundary_monitor(controls)
+            self._start_boundary_monitor(controls, capture)
         except Exception as error:
             with self._lock:
                 self._error = error
