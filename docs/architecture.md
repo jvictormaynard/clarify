@@ -886,8 +886,8 @@ cleanup; `Recorder` and `RecordingSession` keep that contract.
 
 Defines the opt-in, local-only transcription history boundary for issue #53.
 `HistoryRecord` accepts raw/refined text, workflow, timestamp, provider/model
-identifiers, status, and concise error metadata; it has no audio, API-key,
-provider-payload, or telemetry fields. `HistoryStore` is disabled by default,
+identifiers, status, and an optional error code. It omits audio, API keys,
+provider payloads, and telemetry. `HistoryStore` is disabled by default,
 uses a versioned JSON document with atomic same-directory writes, recovers an
 intact interrupted snapshot when the primary is missing, enforces configurable
 retention, supports delete-all, and exports TXT, Markdown, or JSON. The first

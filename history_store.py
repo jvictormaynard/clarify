@@ -21,7 +21,6 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
-import re
 import tempfile
 import threading
 import uuid
@@ -97,263 +96,50 @@ def _format_timestamp(value: datetime) -> str:
     )
 
 
-_SENSITIVE_AUTH_PATTERN = re.compile(
-    r"(?is)(['\"]?(?:authorization|bearer)['\"]?\s*[:=]\s*"
-    r"(?:[a-z0-9_-]+\s+)?)"
+# History is durable. Never store free-form diagnostics, even if they look
+# like identifiers or have already passed through a provider's redactor.
+_ERROR_CODES = frozenset(
+    {
+        "accessibility_required",
+        "no_selection",
+        "no_audio",
+        "transcription_network",
+        "refinement_failed",
+        "rewrite_failed",
+        "translation_failed",
+        "account_allowance_exhausted",
+        "account_allocation_waiting",
+        "account_authentication_required",
+        "account_text_action_missing",
+        "account_text_action_disabled",
+        "account_text_action_stale",
+        "account_text_action_language_required",
+        "provider_authentication",
+        "provider_quota",
+        "provider_rate_limit",
+        "provider_timeout",
+        "provider_network",
+        "provider_unavailable",
+        "provider_invalid_model",
+        "provider_invalid_request",
+        "provider_invalid_response",
+        "provider_cancelled",
+        "provider_chatgpt_plan_limit",
+        "provider_chatgpt_plan_ineligible",
+        "provider_chatgpt_plan_permission",
+        "provider_chatgpt_identity",
+    }
 )
-_SENSITIVE_FIELD_PATTERN = re.compile(
-    r"(?is)(['\"]?(?:api[_ -]?key|access[_ -]?token|"
-    r"client[_ -]?secret|credential|password|secret|token)['\"]?\s*[:=]\s*)"
-    r"(?:(['\"])((?:\\.|(?!\2).)*?)\2|([^,;&}\n]+))"
-)
-# Some providers serialize an error body inside another string and escape the
-# mapping's quotes (for example, ``body="{\"password\":\"secret\"}"``).
-# The ordinary field matcher cannot see the key/value delimiters in that form.
-# Keep the escapes intact while replacing the value so the resulting error
-# remains readable and, more importantly, never persists the credential. The
-# backslash runs are intentionally unbounded for nested JSON serialization.
-# Search only bounded sensitive names here; the surrounding delimiters and
-# arbitrary escape runs are consumed by the linear scanner below. This avoids
-# retrying an unbounded \\* from every position in an unmatched run.
-_SENSITIVE_FIELD_NAME_PATTERN = re.compile(
-    r"(?i)authorization|bearer|api[_ -]?key|access[_ -]?token|"
-    r"client[_ -]?secret|credential|password|secret|token"
-)
-_SENSITIVE_BEARER_PATTERN = re.compile(r"(?i)(bearer)\s+([^\s,;&]+)")
-_SENSITIVE_QUERY_PATTERN = re.compile(
-    r"(?i)([?&](?:api[_-]?key|access[_-]?token|token)=)[^&#\s]+"
-)
-
-
-def _redact_field_match(match: re.Match[str]) -> str:
-    prefix = match.group(1)
-    quote = match.group(2)
-    if quote is not None:
-        return f"{prefix}{quote}<redacted>{quote}"
-    return f"{prefix}<redacted>"
-
-
-def _auth_value_end(value: str, start: int = 0) -> int:
-    """Find a safe auth boundary while respecting quoted parameters."""
-
-    quote: str | None = None
-    escaped = False
-    for index in range(start, len(value)):
-        character = value[index]
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif character == "\\":
-                escaped = True
-            elif character == quote:
-                quote = None
-            continue
-        if character in "'\"":
-            quote = character
-        elif character in ";&}":
-            return index
-    return len(value)
-
-
-def _redact_auth_headers(value: str) -> str:
-    pieces: list[str] = []
-    cursor = 0
-    search_at = 0
-    while True:
-        match = _SENSITIVE_AUTH_PATTERN.search(value, search_at)
-        if match is None:
-            pieces.append(value[cursor:])
-            return "".join(pieces)
-        end = _auth_value_end(value, match.end())
-        pieces.append(value[cursor : match.start()])
-        pieces.append(f"{match.group(1)}<redacted>")
-        cursor = end
-        search_at = end
-
-
-def _escaped_field_value_end(
-    value: str,
-    start: int,
-    quote: str,
-) -> int | None:
-    """Return the end of a quoted value using a linear escape scanner.
-
-    A serialized quote delimiter is represented by a run of ``D`` backslashes
-    followed by a quote. Each additional JSON serialization layer doubles the
-    run and adds one, so a nested escaped quote has ``2 * (D + 1) - 1``
-    backslashes. A literal trailing backslash adds another ``2 * (D + 1)``
-    per character. Therefore, a delimiter closes when the run is congruent to
-    ``D`` modulo ``2 * (D + 1)``. Plain quoted values use the usual even/odd
-    backslash rule. The scanner deliberately returns ``None`` for truncated
-    values rather than retrying an overlapping regular expression.
-    """
-
-    quote_character = quote[-1]
-    delimiter_run = len(quote) - 1
-    serialized_delimiter = delimiter_run > 0
-    delimiter_modulus = 2 * (delimiter_run + 1)
-    backslash_run = 0
-    for index in range(start, len(value)):
-        character = value[index]
-        if character == "\\":
-            backslash_run += 1
-            continue
-        if character == quote_character:
-            if serialized_delimiter:
-                if (backslash_run - delimiter_run) % delimiter_modulus == 0:
-                    return index + 1
-            elif backslash_run % 2 == 0:
-                return index + 1
-        backslash_run = 0
-    return None
-
-
-def _escaped_field_opening(
-    value: str,
-    match: re.Match[str],
-) -> tuple[int, int] | None:
-    """Find an assignment's value after a bounded field-name match."""
-
-    field_name = match.group(0).lower()
-    escaped_key = (match.start() > 0 and value[match.start() - 1] == "\\") or (
-        match.start() > 1
-        and value[match.start() - 2] == "\\"
-        and value[match.start() - 1] in "'\""
-    )
-    if field_name in {"authorization", "bearer"} and not escaped_key:
-        return None
-    index = match.end()
-    length = len(value)
-    while index < length and value[index] in "\\'\"\t\r\n ":
-        index += 1
-    if index >= length or value[index] not in ":=":
-        return None
-    index += 1
-    while index < length and value[index].isspace():
-        index += 1
-
-    if field_name in {"authorization", "bearer"}:
-        scheme_start = index
-        while index < length and value[index].isalpha():
-            index += 1
-        if index > scheme_start and index < length and value[index].isspace():
-            while index < length and value[index].isspace():
-                index += 1
-        else:
-            index = scheme_start
-
-    opening_start = index
-    while index < length and value[index] == "\\":
-        index += 1
-    if index >= length or value[index] in ",;&}]\n":
-        return None
-    if value[index] in "'\"":
-        return opening_start, index + 1
-    return opening_start, opening_start
-
-
-def _escaped_unquoted_field_value_end(value: str, start: int) -> int:
-    """Find a serialized unquoted value's structural boundary linearly."""
-
-    depth = 0
-    quote: str | None = None
-    delimiter_run: int | None = None
-    backslash_run = 0
-    for index in range(start, len(value)):
-        character = value[index]
-        if character == "\\":
-            backslash_run += 1
-            continue
-        if character in "'\"":
-            if delimiter_run is None:
-                delimiter_run = backslash_run
-            modulus = 2 * (delimiter_run + 1)
-            is_delimiter = (backslash_run - delimiter_run) % modulus == 0
-            if is_delimiter:
-                if quote is None:
-                    quote = character
-                elif quote == character:
-                    quote = None
-            backslash_run = 0
-            continue
-        if quote is not None:
-            backslash_run = 0
-            continue
-        if character in "{[":
-            depth += 1
-        elif character in "}]":
-            if depth:
-                depth -= 1
-            else:
-                return index
-        elif depth == 0 and character in ",;&\n":
-            return index
-        backslash_run = 0
-    return len(value)
-
-
-def _redact_escaped_fields(value: str) -> str:
-    """Redact sensitive values in escaped/doubly serialized mappings.
-
-    The bounded sensitive-name regex advances monotonically. Delimiters and
-    arbitrary escape runs are validated and consumed by the linear scanners,
-    so unmatched backslash runs cannot cause quadratic regex retries.
-    """
-
-    pieces: list[str] = []
-    cursor = 0
-    search_at = 0
-    while True:
-        match = _SENSITIVE_FIELD_NAME_PATTERN.search(value, search_at)
-        if match is None:
-            pieces.append(value[cursor:])
-            return "".join(pieces)
-
-        opening = _escaped_field_opening(value, match)
-        if opening is None:
-            search_at = match.end()
-            continue
-        opening_start, opening_end = opening
-        if opening_start == opening_end:
-            end = _escaped_unquoted_field_value_end(value, opening_end)
-            prefix = value[match.start() : opening_start]
-            pieces.append(value[cursor : match.start()])
-            pieces.append(f"{prefix}<redacted>")
-            cursor = end
-            search_at = end
-            continue
-        quote = value[opening_start:opening_end]
-        end = _escaped_field_value_end(value, opening_end, quote)
-        prefix = value[match.start() : opening_start]
-        replacement = f"{prefix}{quote}<redacted>"
-        pieces.append(value[cursor : match.start()])
-        if end is None:
-            # A truncated credential is still sensitive; redact through EOF
-            # instead of preserving the untrusted tail or retrying a regex.
-            pieces.append(replacement)
-            return "".join(pieces)
-
-        pieces.append(f"{replacement}{quote}")
-        cursor = end
-        search_at = end
 
 
 def _safe_error(value: str | None) -> str | None:
-    """Keep concise error metadata without persisting obvious credentials."""
-
     if value is None:
         return None
     if not isinstance(value, str):
         raise HistoryValidationError("error must be text or None")
     if not value:
         return None
-    sanitized = value
-    sanitized = _redact_escaped_fields(sanitized)
-    sanitized = _redact_auth_headers(sanitized)
-    sanitized = _SENSITIVE_FIELD_PATTERN.sub(_redact_field_match, sanitized)
-    sanitized = _SENSITIVE_BEARER_PATTERN.sub(r"\1 <redacted>", sanitized)
-    sanitized = _SENSITIVE_QUERY_PATTERN.sub(r"\1<redacted>", sanitized)
-    return sanitized
+    return value if value in _ERROR_CODES else "error"
 
 
 @dataclass(frozen=True, slots=True)
