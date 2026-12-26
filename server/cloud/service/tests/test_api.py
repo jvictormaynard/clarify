@@ -108,6 +108,12 @@ class AccountIsolationTests(TestCase):
         self.ca.delete("/_allauth/app/v1/auth/session")
         self.assertIn(self.ca.get(endpoint).status_code, (401, 403))
 
+    def test_signaling_uses_one_statement_for_each_rate_limit(self):
+        # Three rate limits and four session and account reads.
+        with self.assertNumQueries(7):
+            response = self.ca.get("/v1/account/signaling")
+        self.assertEqual(response.status_code, 200)
+
     def test_logout_revokes_session(self):
         self.assertEqual(self.ca.get("/v1/account").status_code, 200)
         self.ca.delete("/_allauth/app/v1/auth/session")

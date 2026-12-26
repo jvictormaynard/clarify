@@ -4,29 +4,35 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.files.uploadhandler import FileUploadHandler, StopUpload
-from django.db import transaction
+from django.db import connection
 from django.http import JsonResponse
 from django.utils import timezone
 
-from .models import RateBucket
-
 
 def take_rate(namespace, identity, limit, seconds=60):
+    if limit <= 0:
+        return False
     now = timezone.now()
     window = int(time.time()) // seconds
     key = hashlib.sha256(
         f"{settings.SECRET_KEY}:{namespace}:{identity}:{window}".encode()
     ).hexdigest()
-    with transaction.atomic():
-        RateBucket.objects.get_or_create(
-            key=key, defaults={"expires_at": now + timedelta(seconds=seconds * 2)}
+    expires_at = connection.ops.adapt_datetimefield_value(
+        now + timedelta(seconds=seconds * 2)
+    )
+    # One atomic statement. A full bucket fails the WHERE clause and returns no row.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO service_ratebucket (key, count, expires_at)
+            VALUES (%s, 1, %s)
+            ON CONFLICT (key) DO UPDATE SET count = service_ratebucket.count + 1
+            WHERE service_ratebucket.count < %s
+            RETURNING count
+            """,
+            [key, expires_at, limit],
         )
-        bucket = RateBucket.objects.select_for_update().get(key=key)
-        if bucket.count >= limit:
-            return False
-        bucket.count += 1
-        bucket.save(update_fields=["count"])
-    return True
+        return cursor.fetchone() is not None
 
 
 class RequestLimits:
