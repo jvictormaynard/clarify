@@ -15,7 +15,6 @@ from array import array
 from dataclasses import dataclass, field, replace
 from contextlib import nullcontext
 import io
-from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -53,19 +52,16 @@ class UnsupportedDictionarySchemaError(OSError):
     """Raised when a save would downgrade a newer profile document."""
 
 
-def _spoken_trigger_key(
-    value: str, *, case_sensitive: bool, limit: int | None = None
-) -> str:
+def _spoken_trigger_key(value: str, *, case_sensitive: bool) -> str:
     """Ignore dictation punctuation and spacing for a whole-utterance match."""
     value = unicodedata.normalize("NFC", value)
     if not case_sensitive:
         value = value.casefold()
-    characters = (
+    return "".join(
         char
         for char in value
         if not char.isspace() and unicodedata.category(char)[0] not in {"P", "S"}
     )
-    return "".join(characters if limit is None else islice(characters, limit))
 
 
 def _text(
@@ -675,17 +671,10 @@ class DictionarySnippetService:
     def _expand_spoken_trigger(
         self, text: str, candidates: list[tuple[int, Snippet]]
     ) -> str | None:
-        limit = None
-        if candidates and len(text) > MAX_TRIGGER_LENGTH:
-            # Filtering punctuation and spaces can only shorten an NFC trigger.
-            # Keep one extra character to reject a matching prefix.
-            longest = max(
-                len(s.trigger) if s.case_sensitive else len(s.trigger.casefold())
-                for _, s in candidates
-            )
-            limit = longest + 1
+        # A trigger spoken alone outputs only the saved text, without the
+        # recognizer's quotes, terminal period, or surrounding whitespace.
         spoken_keys = {
-            mode: _spoken_trigger_key(text, case_sensitive=mode, limit=limit)
+            mode: _spoken_trigger_key(text, case_sensitive=mode)
             for mode in {snippet.case_sensitive for _index, snippet in candidates}
         }
         for _rule_index, snippet in candidates:
