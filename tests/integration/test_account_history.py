@@ -1,6 +1,7 @@
 """Isolated account history ownership, durability and wire contracts."""
 
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import Mock, patch
 import uuid
 
 from clarify_account import AccountService, AccountError
-from history_store import HistoryRecord, HistoryStore
+from history_store import HistoryRecord, HistoryStore, HistoryStoreError
 from secret_store import PlaintextFileSecretStore
 
 
@@ -391,3 +392,71 @@ class AccountHistoryTests(unittest.TestCase):
         with patch("account_history._atomic_write_text") as write:
             self.history.sync(force=True)
             write.assert_not_called()
+
+    def test_idle_poll_reuses_the_cursor_until_remote_history_changes(self):
+        owner = self.sign_in()
+        self.page(cursor=1)
+        self.history.sync()
+        with patch.object(self.history, "_read", wraps=self.history._read) as read:
+            self.now += 60
+            self.history.sync()
+            read.assert_called_once_with(owner)
+            read.reset_mock()
+            self.now += 60
+            self.history.sync()
+            read.assert_not_called()
+            self.assertEqual(self.http.call_count, 3)
+            self.assertEqual(
+                self.http.call_args.kwargs["json"],
+                {"cursor": 1, "upserts": [], "deletes": []},
+            )
+            self.page(cursor=2, deleted=["remote"])
+            self.history.sync(force=True)
+            read.assert_called_once_with(owner)
+        state = self.history._read(owner)
+        self.assertEqual(state["cursor"], 2)
+        self.assertEqual(state["tombstones"], ["remote"])
+
+    def warm_history(self):
+        owner = self.sign_in()
+        self.page(cursor=1)
+        self.history.sync()
+        self.history.sync(force=True)
+        return owner
+
+    def test_idle_poll_drains_a_local_edit_made_during_the_request(self):
+        owner = self.warm_history()
+        record = self.record()
+
+        def append(*args, **kwargs):
+            read.assert_not_called()
+            self.history.append(record, owner)
+            self.http.side_effect = None
+            return self.http.return_value
+
+        self.http.side_effect = append
+        with patch.object(self.history, "_read", wraps=self.history._read) as read:
+            self.history.sync(force=True)
+        submitted = self.http.call_args.kwargs["json"]["upserts"]
+        self.assertEqual([item["id"] for item in submitted], [record.id])
+        self.assertFalse(self.history._read(owner)["pending"])
+
+    def test_idle_poll_rejects_a_replacement_with_a_newer_schema(self):
+        owner = self.warm_history()
+        path = self.history._path(owner)
+        stamp = path.stat()
+        replacement = path.with_suffix(".new")
+        future = path.read_bytes().replace(b'"version": 1', b'"version": 2')
+        replacement.write_bytes(future)
+        os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+        def replace(*args, **kwargs):
+            read.assert_not_called()
+            replacement.replace(path)
+            return self.http.return_value
+
+        self.http.side_effect = replace
+        with patch.object(self.history, "_read", wraps=self.history._read) as read:
+            with self.assertRaises(HistoryStoreError):
+                self.history.sync(force=True)
+        self.assertEqual(path.read_bytes(), future)
