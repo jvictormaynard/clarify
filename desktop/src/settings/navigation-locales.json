@@ -1,4 +1,9 @@
 {
+  "recording_stops_soon": {
+    "pt": "A gravação vai parar em breve.",
+    "en": "Recording will stop soon.",
+    "es": "La grabación se detendrá pronto."
+  },
   "chatgpt_speed": {
     "pt": "Velocidade do modelo",
     "en": "Model speed",

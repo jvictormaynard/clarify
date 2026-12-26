@@ -142,17 +142,21 @@ function CaptureWave({level, active, bars: count = 17}: {level: number; active: 
   return <div ref={bars} className="pill-meter" aria-hidden="true">{Array.from({length: count}, (_, index) => <i key={index} />)}</div>;
 }
 
-function LiveTranscript({text}: {text: string}) {
+function RecordingNotice({text, warning}: {text?: string; warning?: boolean}) {
   const transcript = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const node = transcript.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [text]);
-  return <div className="pill-live-transcript" role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}><span ref={transcript}>{text}</span></div>;
+  return <div className="pill-live-transcript">
+    {warning && <output><strong>{t('recording_stops_soon')}</strong></output>}
+    {text && <span ref={transcript} role="status" aria-live="polite" aria-atomic="true" aria-label={t('Transcrição ao vivo')}>{text}</span>}
+  </div>;
 }
 
 export interface WorkflowState {
   liveTranscript?: string;
+  durationWarning?: boolean;
   surface: string; status: string; result: string; busy: boolean; recording: boolean;
   showRecordingStop: boolean; refinementFailed: boolean; canShowResult: boolean;
   recoveryResultVisible: boolean; canRetryTranscription: boolean; failureSetupPage?: string; cancellationVisible: boolean; canUndoCancellation: boolean;
@@ -518,7 +522,8 @@ export function Pill() {
     </section>
     {meeting && <PillOverlay key={meetingId}>{assistant.showCard && <PillCard assistant={assistant} />}</PillOverlay>}
     {meeting && <PillOverlay>{assistant.showPrompts && <PillPrompts assistant={assistant} />}</PillOverlay>}
-    <PillOverlay>{capture && state.recording && state.liveTranscript && <LiveTranscript text={state.liveTranscript} />}</PillOverlay>
+    <PillOverlay>{capture && listening && (state.liveTranscript || state.durationWarning) &&
+      <RecordingNotice text={state.liveTranscript} warning={state.durationWarning} />}</PillOverlay>
     <PillOverlay>{languageMenu && <nav ref={outputMenu} onKeyDown={event => moveButtonFocus(event)} data-pill-interactive className="pill-menu pill-language-menu" onPointerEnter={dock.pointerEnter} onPointerLeave={dock.pointerLeave} aria-label={t('Idioma de saída')}>
       {['auto', 'en', 'pt', 'es', 'de', 'ru'].map(code => <button key={code} aria-pressed={(state.language || "auto") === code} onClick={event => {
         if (event.detail === 0) outputTrigger.current?.focus();
