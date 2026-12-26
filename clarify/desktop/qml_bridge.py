@@ -1307,7 +1307,12 @@ class QmlWorkflowBridge(QObject):
 
     @Slot()
     def openFiles(self) -> None:
-        if self.busy or self._state.phase is not WorkflowPhase.READY:
+        if self.busy or self.start_pending:
+            return
+        if self._state.phase is WorkflowPhase.COMPLETED:
+            self._run_when_ready(self.openFiles)
+            return
+        if self._state.phase is not WorkflowPhase.READY:
             return
         self._settings_visible = False
         self._files_visible = True
