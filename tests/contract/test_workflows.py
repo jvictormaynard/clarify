@@ -811,6 +811,30 @@ class WorkflowServiceTests(WorkflowFixture, unittest.TestCase):
         self.assertFalse(hasattr(self.provider, "transcription_request"))
         self.assertEqual(self.statistics.dictations, [])
 
+    def test_delayed_device_loss_cannot_stop_a_new_dictation(self):
+        from unittest.mock import patch
+
+        from microphone_controls import RecordingBoundaryReason
+
+        callbacks = []
+        self.audio.set_boundary_callback = callbacks.append
+        start = StartDictation(None, "transcription", "pt")
+        self.assertTrue(self.service.dispatch(start))
+        stop = self.service._stop_dictation
+
+        def restart_before_stop(*args, **kwargs):
+            # The user cancels and restarts before the worker gets the lock.
+            self.assertTrue(self.service.dispatch(CancelDictation()))
+            self.assertTrue(self.service.dispatch(start))
+            return stop(*args, **kwargs)
+
+        with patch.object(self.service, "_stop_dictation", restart_before_stop):
+            callbacks[0](RecordingBoundaryReason.DEVICE_UNAVAILABLE)
+        self.assertEqual(self.audio.started, 2)
+        self.assertEqual(self.audio.stopped, 0)
+        self.assertEqual(self.service.state.phase, WorkflowPhase.RECORDING)
+        self.assertFalse(hasattr(self.provider, "transcription_request"))
+
     def test_cancel_during_blocked_startup_prevents_late_stop_or_provider(self):
         scheduler = ThreadScheduler()
         self.audio = BlockingAudio()

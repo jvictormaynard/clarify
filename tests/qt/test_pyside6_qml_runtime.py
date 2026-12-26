@@ -302,6 +302,75 @@ class QtRecordingSessionTests(unittest.TestCase):
                         self._drain_readiness(recorder)
                 self.assertEqual(events, ["capture", "start", "closed", "stop"])
 
+    def test_sox_exit_stops_once_and_preserves_partial_audio_for_recovery(self):
+        from clarify.desktop import qml_runtime
+        from microphone_controls import RecordingBoundaryReason
+        from recording_recovery import RecordingRecovery
+        from tests.support.audio_history import wav_bytes
+
+        ended = threading.Event()
+        reasons = []
+        process = Mock()
+        process.poll.return_value = None
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
+            patch.object(qml_runtime.platform, "system", return_value="Windows"),
+            patch.object(qml_runtime.subprocess, "Popen", return_value=process),
+        ):
+            recorder = QtRecorder()
+            recorder.sox = "sox"
+            session = QtRecordingSession(recorder)
+            session.set_boundary_callback(
+                lambda reason: (reasons.append(reason), ended.set())
+            )
+            try:
+                session.start()
+                session.audio_path.write_bytes(wav_bytes())
+                self.assertTrue(recorder._capture.ready.wait(UNBLOCKED_WAIT))
+                process.poll.return_value = 1
+                self.assertTrue(ended.wait(UNBLOCKED_WAIT))
+                self.assertFalse(recorder.capture_active)
+                with self.assertRaises(MicrophoneUnavailableError):
+                    session.stop()
+                self.assertEqual(reasons, [RecordingBoundaryReason.DEVICE_UNAVAILABLE])
+                recovery = RecordingRecovery(Path(directory))
+                self.assertEqual(
+                    recovery.metadata(session.recovery_id)["status"], "failed"
+                )
+                self.assertEqual(
+                    recovery.path(session.recovery_id).read_bytes(), wav_bytes()
+                )
+                self.assertFalse(session.audio_path.exists())
+            finally:
+                session.cancel()
+                self._drain_readiness(recorder)
+            process.terminate.assert_not_called()
+
+    def test_manual_stop_rejects_exited_sox_before_readiness_worker_notices(self):
+        from clarify.desktop import qml_runtime
+        from tests.support.audio_history import wav_bytes
+
+        process = Mock()
+        process.poll.return_value = None
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
+            patch.object(qml_runtime.subprocess, "Popen", return_value=process),
+        ):
+            recorder = QtRecorder()
+            recorder.sox = "sox"
+            session = QtRecordingSession(recorder)
+            with patch.object(recorder, "_ensure_readiness_worker"):
+                try:
+                    session.start()
+                    session.audio_path.write_bytes(wav_bytes())
+                    process.poll.return_value = 0
+                    with self.assertRaises(MicrophoneUnavailableError):
+                        session.stop()
+                finally:
+                    session.cancel()
+
     def test_cancel_or_exit_before_pcm_readiness_does_not_play_cues(self):
         from clarify.desktop import qml_runtime
 
