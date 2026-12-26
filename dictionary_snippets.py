@@ -15,6 +15,7 @@ from array import array
 from dataclasses import dataclass, field, replace
 from contextlib import nullcontext
 import io
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,7 @@ MAX_TRIGGER_LENGTH = 256
 MAX_REPLACEMENT_LENGTH = 4096
 MAX_CONTEXT_CHARS = 4096
 MAX_EXPANSION_CHARS = 1_000_000
+_MAX_PREFILTER_SNIPPETS = 16
 
 
 class DictionarySnippetsError(ValueError):
@@ -51,16 +53,19 @@ class UnsupportedDictionarySchemaError(OSError):
     """Raised when a save would downgrade a newer profile document."""
 
 
-def _spoken_trigger_key(value: str, *, case_sensitive: bool) -> str:
+def _spoken_trigger_key(
+    value: str, *, case_sensitive: bool, limit: int | None = None
+) -> str:
     """Ignore dictation punctuation and spacing for a whole-utterance match."""
     value = unicodedata.normalize("NFC", value)
     if not case_sensitive:
         value = value.casefold()
-    return "".join(
+    characters = (
         char
         for char in value
         if not char.isspace() and unicodedata.category(char)[0] not in {"P", "S"}
     )
+    return "".join(characters if limit is None else islice(characters, limit))
 
 
 def _text(
@@ -411,6 +416,26 @@ def _snippet_sort_key(item: tuple[int, Snippet]) -> tuple[int, int]:
     return (-len(snippet.trigger.casefold()), index)
 
 
+def _may_contain_trigger(text: str, candidates: list[tuple[int, Snippet]]) -> bool:
+    # Bound the number of substring scans. For NFC input each cluster is
+    # already NFC, and case folding gives the same text across clusters.
+    if len(candidates) > _MAX_PREFILTER_SNIPPETS or not unicodedata.is_normalized(
+        "NFC", text
+    ):
+        return True
+    folded = None
+    for _, snippet in candidates:
+        if snippet.case_sensitive:
+            if snippet.trigger in text:
+                return True
+        else:
+            if folded is None:
+                folded = text.casefold()
+            if snippet.trigger.casefold() in folded:
+                return True
+    return False
+
+
 @dataclass
 class _SnippetTrieNode:
     children: dict[str, "_SnippetTrieNode"] = field(default_factory=dict)
@@ -650,10 +675,17 @@ class DictionarySnippetService:
     def _expand_spoken_trigger(
         self, text: str, candidates: list[tuple[int, Snippet]]
     ) -> str | None:
-        # A trigger spoken alone outputs only the saved text, without the
-        # recognizer's quotes, terminal period, or surrounding whitespace.
+        limit = None
+        if candidates and len(text) > MAX_TRIGGER_LENGTH:
+            # Filtering punctuation and spaces can only shorten an NFC trigger.
+            # Keep one extra character to reject a matching prefix.
+            longest = max(
+                len(s.trigger) if s.case_sensitive else len(s.trigger.casefold())
+                for _, s in candidates
+            )
+            limit = longest + 1
         spoken_keys = {
-            mode: _spoken_trigger_key(text, case_sensitive=mode)
+            mode: _spoken_trigger_key(text, case_sensitive=mode, limit=limit)
             for mode in {snippet.case_sensitive for _index, snippet in candidates}
         }
         for _rule_index, snippet in candidates:
@@ -682,6 +714,8 @@ class DictionarySnippetService:
         standalone = self._expand_spoken_trigger(text, candidates)
         if standalone is not None:
             return standalone
+        if not _may_contain_trigger(text, candidates):
+            return text
         required_modes = {snippet.case_sensitive for _index, snippet in candidates}
         canonical = {
             mode: _canonical_text(text, casefold=not mode) for mode in required_modes

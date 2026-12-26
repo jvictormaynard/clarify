@@ -170,6 +170,25 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
         service.replace(DictionarySnippets(snippets=(Snippet(composed, "rai"),)))
         self.assertEqual(service.expand(starter * 2), "rai")
 
+    def test_absent_triggers_skip_offset_maps_for_nfc_text(self):
+        service = DictionarySnippetService(self.repository)
+        service.replace(
+            DictionarySnippets(
+                snippets=(
+                    Snippet("ID", "identifier", case_sensitive=True),
+                    Snippet("straße", "street"),
+                )
+            )
+        )
+        standalone = "…" * 300 + "STR-ASSE!"
+        text = standalone + " Résumé with id." * 512
+        with patch(
+            "dictionary_snippets._canonical_text",
+            side_effect=AssertionError("unexpected offset map"),
+        ):
+            self.assertEqual(service.expand(standalone), "street")
+            self.assertEqual(service.expand(text), text)
+
     def test_trie_prefix_index_avoids_boundary_checks_for_unmatched_prefixes(self):
         service = DictionarySnippetService(self.repository)
         service.replace(
