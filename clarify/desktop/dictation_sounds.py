@@ -123,6 +123,14 @@ class DictationCuePlayer:
                 self._discard_stream()
                 raise
 
+    def reset_devices(self, reset) -> None:
+        """Release the idle output and prevent playback until the device table is ready."""
+        with self._lock:
+            if self._stream is not None:
+                self._stream.close()
+                self._stream = None
+            reset()
+
     def _discard_stream(self) -> None:
         stream, self._stream = self._stream, None
         if stream is not None:

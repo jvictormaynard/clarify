@@ -17,6 +17,7 @@ from scripts import local_asr_harness
 
 
 from tests.support.local_asr import (
+    FakeInstaller,
     FakeResponse,
     InstallerFixture,
     FakeProcess,
@@ -850,6 +851,48 @@ class LocalASRSidecarTests(LocalASRSidecarFixture, unittest.TestCase):
 
             self.assertEqual(factory.calls[0][1]["creationflags"], 0x08000000)
             manager.shutdown()
+
+    def test_model_removal_keeps_other_dictation_and_allows_reinstall(self):
+        from local_asr_catalog import EnginePool, ModelInstaller
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audio = root / "input.wav"
+            audio.write_bytes(b"RIFF-audio")
+            small, _, session, _ = self._manager(root / "small")
+            session.post_results.append(FakeResponse(payload={"text": "second clip"}))
+            pool = EnginePool(small)
+            self.addCleanup(pool.shutdown)
+            self.assertEqual(small.transcribe(audio), "local text")
+            packs = {}
+
+            def installer(model, device):
+                if device not in packs:
+                    pack = FakeInstaller(root / device.replace(":", "-"))
+                    pack.remove = Mock(return_value=True)
+                    packs[device] = pack
+                return packs[device]
+
+            with patch("local_asr_catalog.installer_for", side_effect=installer):
+                cpu = pool.get("ggml-medium", "cpu")
+                gpu = pool.get("ggml-medium", "cuda:0")
+
+                def check_during_removal(_cancel):
+                    with self.assertRaises(local_asr.LocalASRSidecarError):
+                        pool.get("ggml-medium", "cpu")
+                    self.assertIs(pool.get("ggml-small", "cpu"), small)
+                    return True
+
+                packs["cpu"].remove.side_effect = check_during_removal
+                ModelInstaller("ggml-medium", pool).remove()
+                self.assertEqual(
+                    pool.get("ggml-small", "cpu").transcribe(audio), "second clip"
+                )
+                for device, old in (("cpu", cpu), ("cuda:0", gpu)):
+                    packs[device].remove.assert_called_once_with(None)
+                    self.assertIsNot(pool.get("ggml-medium", device), old)
+                    with self.assertRaises(local_asr.LocalASRCancelledError):
+                        old.transcribe(audio)
 
     def test_transcribe_posts_only_to_loopback(self):
         with tempfile.TemporaryDirectory() as directory:

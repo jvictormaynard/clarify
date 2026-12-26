@@ -4,7 +4,7 @@ import json
 from unittest.mock import patch
 
 from clarify_account import AccountError, merge_snippets
-from dictionary_snippets import Snippet
+from dictionary_snippets import DictionaryEntry, Snippet
 import tests.support.account as fixture
 
 
@@ -75,6 +75,106 @@ class AccountSnippetTests(unittest.TestCase):
         with self.assertRaises(AccountError):
             self.account.sync_snippets(self.service)
         self.assertEqual(self.service.state.snippets[0].replacement, "local edit")
+
+    def test_retry_after_edit_keeps_other_device_additions_and_local_deletions(self):
+        for section, sync, item in (
+            ("dictionary", self.account.sync_dictionary, DictionaryEntry),
+            ("snippets", self.account.sync_snippets, lambda key: Snippet(key, key)),
+        ):
+            with self.subTest(section=section):
+                self.request.side_effect = None
+                self.signed_in()
+                self.service.reload()
+
+                def edit(*keys):
+                    values = tuple(item(key) for key in keys)
+                    self.service.replace(
+                        replace(self.service.state, **{section: values})
+                    )
+
+                edit("first")
+                remote = [item("other").to_mapping()]
+                writes = []
+
+                def respond(method, url, **kwargs):
+                    if method == "PUT":
+                        body = (
+                            kwargs["json"]
+                            if "json" in kwargs
+                            else json.loads(kwargs["data"])
+                        )
+                        self.assertEqual(body["revision"], len(writes))
+                        writes.append(body["entries"])
+                        remote[:] = body["entries"]
+                        if len(writes) == 1:
+                            edit("second")
+                    return self.response(
+                        {"revision": len(writes), "entries": list(remote)}
+                    )
+
+                self.request.side_effect = respond
+                with self.assertRaises(AccountError):
+                    sync(self.service)
+                self.service.reload()
+                sync(self.service)
+                self.service.reload()
+                self.assertCountEqual(
+                    getattr(self.service.state, section),
+                    [item("other"), item("second")],
+                )
+                self.assertCountEqual(
+                    remote, [item(key).to_mapping() for key in ("other", "second")]
+                )
+
+    def test_incomplete_account_cache_cannot_publish_deletions(self):
+        self.signed_in()
+        self.service.reload()
+        for sync, path, item in (
+            (
+                self.account.sync_dictionary,
+                self.service.repository.path,
+                DictionaryEntry("Local"),
+            ),
+            (
+                self.account.sync_snippets,
+                self.account.snippet_path(),
+                Snippet("remote", "text"),
+            ),
+        ):
+            self.request.return_value = self.response(
+                {"revision": 1, "entries": [item.to_mapping()]}
+            )
+            sync(self.service)
+            original = path.read_bytes()
+            future = json.dumps(
+                {**json.loads(original), "schema_version": 999}
+            ).encode()
+            for data in (b"{", b"{}", future, None):
+                with self.subTest(cache=path.name, data=data):
+                    if data is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(data)
+                    self.service.reload()
+                    self.request.reset_mock()
+                    try:
+                        with self.assertRaises(AccountError):
+                            sync(self.service)
+                        self.request.assert_not_called()
+                        with self.assertRaises(AccountError):
+                            self.service.replace(
+                                replace(
+                                    self.service.state,
+                                    dictionary=(DictionaryEntry("new"),),
+                                    snippets=(Snippet("new", "text"),),
+                                )
+                            )
+                        self.assertEqual(
+                            path.read_bytes() if path.exists() else None, data
+                        )
+                    finally:
+                        path.write_bytes(original)
+                        self.service.reload()
 
     def test_invalid_server_library_preserves_local_edits(self):
         self.signed_in()
