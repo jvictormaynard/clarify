@@ -84,8 +84,8 @@ computer's public key; signaling cannot replace it. The signaling operator store
 bounded host enrollment and revocation metadata. Audio and text travel inside the
 encrypted peer connection. The TURN operator can see network addresses, connection
 times and traffic volume. Account sessions stay in native code, outside the
-hidden transport page and keyboard extension. New hosts do not allocate Cloudflare
-tunnels. Existing stored routes and their compatibility modules remain readable.
+hidden transport page and keyboard extension. The desktop does not create Cloudflare
+tunnels.
 Internet access stays disabled without an operator-configured signaling endpoint.
 
 ## Account information and security

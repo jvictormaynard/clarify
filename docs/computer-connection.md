@@ -164,8 +164,9 @@ opens its ticket while the hidden page loads. The computer and the phone send
 `wait` to the signaling service, which then holds the request until an offer or
 answer arrives. An app or service without `wait` support uses repeated polls.
 
-The older Cloudflare and TLS relay modules remain for stored-route compatibility
-and historical tests. They are not the new host's default connection path.
+The desktop host accepts local TLS connections and WebRTC. Builds with a
+configured TLS relay can also advertise that relay. The desktop does not
+install or start a Cloudflare Tunnel connector.
 
 ## Processing API
 
@@ -330,6 +331,6 @@ server. The phone never writes to the account library directly.
 ## Delivery evidence
 
 This protocol describes the implementation boundary. It does not establish
-Windows package acceptance, iPhone network acceptance, internet tunnel
+Windows package acceptance, iPhone network acceptance, relay
 availability or TestFlight availability. Those gates require evidence from the
 exact delivered candidate.

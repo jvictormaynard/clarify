@@ -780,7 +780,6 @@ def create_computer_controller(runtime, parent=None):
                 computer_name=controller.computer_name(),
                 address_provider=computer_addresses,
                 allow_port_fallback=True,
-                cloudflare_config=None,
                 **relay_configuration(),
             ),
             remote,
