@@ -205,10 +205,10 @@ class RecordingRecovery:
             finally:
                 temporary.unlink(missing_ok=True)
 
-    def linked(self) -> dict[str, dict]:
-        return {
-            row["history_id"]: row for row in self.entries() if row.get("history_id")
-        }
+    def linked(self, entries: list[dict] | None = None) -> dict[str, dict]:
+        if entries is None:
+            entries = self.entries()
+        return {row["history_id"]: row for row in entries if row.get("history_id")}
 
     def audio_chunk(self, token: str, offset: int) -> dict:
         if type(offset) is not int or offset < 0:

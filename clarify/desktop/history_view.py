@@ -25,7 +25,9 @@ class HistoryView:
 
     def snapshot(self):
         """Only stat files; regular Settings polling never parses transcripts."""
-        snapshot = self.history.snapshot_stamp(self._salt)
+        return self._include_recording_revision(self.history.snapshot_stamp(self._salt))
+
+    def _include_recording_revision(self, snapshot):
         if self.recordings is not None:
             snapshot["revision"] = hashlib.sha256(
                 (snapshot["revision"] + self.recordings.revision()).encode()
@@ -55,6 +57,59 @@ class HistoryView:
             else record.raw_text or ""
         )
 
+    def _load_rows(self, current):
+        if (current["context"], current["revision"]) == self._key:
+            return current, None
+        # A legacy migration can replace the document once. Never cache the
+        # previous file's rows under the revision of its replacement.
+        before = self.history.snapshot_stamp(self._salt)
+        for _ in range(2):
+            items = self.history.list_items(display=True)
+            after = self.history.snapshot_stamp(self._salt)
+            if after["context"] != current["context"]:
+                raise ValueError(_CHANGED)
+            if before == after:
+                break
+            before = after
+        else:
+            raise ValueError(_CHANGED)
+        rows = [
+            (uuid.uuid4().hex, prefix + record.id, record) for prefix, record in items
+        ]
+        current = self._include_recording_revision(after)
+        entries = self.recordings.entries() if self.recordings is not None else []
+        self._recordings = (
+            self.recordings.linked(entries) if self.recordings is not None else {}
+        )
+        self._rows = rows
+        self._items = {token: (item_id, record) for token, item_id, record in rows}
+        self._cursors = {}
+        self._key = (current["context"], current["revision"])
+        return current, entries
+
+    def unlinked_recordings(self, entries):
+        if not any(row.get("history_id") for row in entries):
+            return entries
+        with (
+            self.history.account.snapshot_guard(),
+            self._lock,
+            self.history.read_guard(),
+        ):
+            _, refreshed = self._load_rows(self.snapshot())
+            # A working recording can be discarded during the history read.
+            if refreshed is not None:
+                entries = refreshed
+            missing = {row["history_id"] for row in entries if row.get("history_id")}
+            for _, _, record in self._rows:
+                missing.discard(record.id)
+                if not missing:
+                    break
+            return [
+                row
+                for row in entries
+                if not row.get("history_id") or row["history_id"] in missing
+            ]
+
     def page(self, context, cursor, query=""):
         if not isinstance(cursor, str) or (cursor and not _HEX.fullmatch(cursor)):
             raise ValueError("Invalid history cursor")
@@ -66,23 +121,7 @@ class HistoryView:
             self._lock,
             self.history.read_guard(),
         ):
-            current = self._check(context)
-            key = (current["context"], current["revision"])
-            if key != self._key:
-                self._rows = [
-                    (uuid.uuid4().hex, prefix + record.id, record)
-                    for prefix, record in self.history.list_items(display=True)
-                ]
-                # Legacy migration can replace the local document once.
-                current = self.snapshot()
-                self._recordings = (
-                    self.recordings.linked() if self.recordings is not None else {}
-                )
-                self._key = (current["context"], current["revision"])
-                self._items = {
-                    token: (item_id, record) for token, item_id, record in self._rows
-                }
-                self._cursors = {}
+            current, _ = self._load_rows(self._check(context))
             if cursor:
                 if cursor not in self._cursors:
                     raise ValueError(_CHANGED)
