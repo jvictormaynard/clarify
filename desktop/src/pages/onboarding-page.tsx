@@ -65,6 +65,7 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
   const preparedProvider = useRef<string | null>(null);
   const setupChoice = ["openai", "groq", "gemini"].includes(provider) ? "openai" : provider;
   const [saving, setSaving] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
   const [endpointOpen, setEndpointOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [connectionOpen, setConnectionOpen] = useState(false);
@@ -96,6 +97,9 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
   const pending = busy || !!setup?.busy || saving || state.providerBusy || controller.validatingProvider ||
     (step === "account" && accountBusy) ||
     (["speech", "install"].includes(step) && (state.localAsrBusy || state.localBenchmarkBusy));
+  // These choices change only this page. Do not lock them during the background
+  // account refresh: a button that is disabled between press and release gets no click.
+  const choicesLocked = saving || advancing;
   const installed = state.localAsrStatus === "installed" && browsedSpeechMatches;
   const priority = recommendation?.priority ?? "balanced";
   const textModelId = model || selected?.modelId || "";
@@ -136,6 +140,10 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
   };
   const next = async () => {
     if (pending) return;
+    setAdvancing(true);
+    try { return await advance(); } finally { setAdvancing(false); }
+  };
+  const advance = async () => {
     switch (action) {
       case "purpose": return setStep("purpose");
       case "devices": return purpose && setStep("devices");
@@ -214,14 +222,14 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
           {setupFeatures.map(({ id, title, hint, Icon }) => <label key={id} className="setup-choice">
             <span className="setup-provider-brand"><Icon size={20} aria-hidden="true" /></span>
             <span><strong>{t(title)}</strong><small id={hint}>{t(hint)}</small></span>
-            <Checkbox aria-label={t(title)} aria-describedby={hint} disabled={pending}
+            <Checkbox aria-label={t(title)} aria-describedby={hint} disabled={choicesLocked}
               checked={features[id]} onChange={event => {
                 const checked = event.currentTarget.checked;
                 setFeatures(current => ({ ...current, [id]: checked }));
               }} />
           </label>)}
         </div>}
-        {step === "devices" && <DeviceChoice device={device} onChange={setDevice} disabled={pending} />}
+        {step === "devices" && <DeviceChoice device={device} onChange={setDevice} disabled={choicesLocked} />}
         {step === "account" && <div className={accountAccepted ? "setup-phone signed-in" : "setup-phone"}>
           <IPhoneDownload />
           <div className="setup-account-form">
@@ -254,7 +262,7 @@ export function OnboardingPage({ controller, onChooseSetup, onCloudSpeechSetup }
             { id: "opencode", title: "setup_free_choice", hint: "setup_free", icon: () => <ProviderBrandIcon provider="OpenCode" /> },
             { id: "chatgpt", title: "setup_subscription_choice", hint: "setup_subscription", icon: () => <ProviderBrandIcon provider="ChatGPT" /> },
             { id: "openai", title: "setup_personal_choice", hint: "setup_key_hint", icon: () => <KeyRound aria-hidden="true" size={20} /> },
-          ].map(({ id, title, hint, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={setupChoice === id} disabled={pending}
+          ].map(({ id, title, hint, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={setupChoice === id} disabled={choicesLocked}
             className="setup-choice" onClick={() => setProvider(id === "openai" && setupChoice === "openai" ? provider : id)}><span className="setup-provider-brand"><Icon /></span><span><strong>{t(title)}</strong><small>{t(hint)}</small></span><span className="setup-radio" aria-hidden="true">{setupChoice === id && <Check size={12} />}</span></button>)}
         </div>}
         {step === "speech" && !cloudSpeechSetup && <>

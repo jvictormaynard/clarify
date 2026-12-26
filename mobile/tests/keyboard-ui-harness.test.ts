@@ -43,11 +43,11 @@ function run(root: string, options: Options = {}) {
   class Exit extends Error {}
   const spawnSync = (command: string, args: string[], settings: { cwd?: string }) => {
     calls.push({ command, args: Array.from(args), cwd: settings.cwd });
-    const operation = command === 'xcrun' ? args[1] : command;
+    const operation = command === 'xcrun' ? args[1] : command === 'xcodebuild' ? args[0] : command;
     const status = options.failure === operation ? options.status ?? null
       : operation === 'export' ? options.exportStatus ?? 0
       : command === 'zip' ? options.zipStatus ?? 0 : 0;
-    if (command === 'xcodebuild' && options.bundle !== false) {
+    if (operation === 'test-without-building' && options.bundle !== false) {
       const result = args[args.indexOf('-resultBundlePath') + 1];
       fs.mkdirSync(result, { recursive: true });
       fs.writeFileSync(path.join(result, 'test-log.txt'), 'test evidence');
@@ -92,21 +92,26 @@ test('UIKit CLI uses explicit cache paths and requests the full suite and build 
     CLARIFY_IOS_UI_FIXTURE_ROOT: w.fixture, CLARIFY_IOS_UI_DERIVED_DATA: w.derived,
   } });
   assert.equal(result.exitCode, 0);
-  const build = result.calls.find(call => call.command === 'xcodebuild')!;
-  assert.equal(build.cwd, w.fixture);
-  assert.equal(build.args[build.args.indexOf('-derivedDataPath') + 1], w.derived);
+  // The boot starts before the build and the tests wait for its end.
+  assert.deepEqual(result.calls.map(call => call.command === 'zip' ? 'zip' : call.args[call.command === 'xcrun' ? 1 : 0])
+    .filter(name => ['boot', 'build-for-testing', 'bootstatus', 'test-without-building'].includes(name)),
+  ['boot', 'build-for-testing', 'bootstatus', 'test-without-building']);
+  const [build, tests] = result.calls.filter(call => call.command === 'xcodebuild');
+  for (const call of [build, tests]) {
+    assert.equal(call.cwd, w.fixture);
+    assert.equal(call.args[call.args.indexOf('-derivedDataPath') + 1], w.derived);
+    assert.equal(call.args[call.args.indexOf('-scheme') + 1], 'KeyboardUI');
+    assert.ok(!call.args.some(argument => /only-testing|skip-testing/.test(argument)));
+  }
   assert.ok(build.args.includes('-showBuildTimingSummary'));
-  assert.equal(build.args[0], 'test');
-  assert.equal(build.args[build.args.indexOf('-scheme') + 1], 'KeyboardUI');
-  assert.equal(build.args[build.args.indexOf('-parallel-testing-enabled') + 1], 'NO');
-  assert.ok(!build.args.some(argument => /only-testing|skip-testing/.test(argument)));
+  assert.equal(tests.args[tests.args.indexOf('-parallel-testing-enabled') + 1], 'NO');
   const evidence = timings(w.root);
   assert.equal(evidence.schema, 1);
   assert.equal(evidence.exitCode, 0);
   assert.equal(evidence.fixtureRoot, w.fixture);
   assert.equal(evidence.derivedDataPath, w.derived);
-  assert.deepEqual(evidence.stages.slice(0, 5).map((stage: { name: string }) => stage.name),
-    ['fixture', 'simulator-lock', 'simulator-selection', 'simulator-boot', 'xcodebuild-test']);
+  assert.deepEqual(evidence.stages.slice(0, 6).map((stage: { name: string }) => stage.name),
+    ['fixture', 'simulator-lock', 'simulator-selection', 'xcodebuild-build', 'simulator-boot', 'xcodebuild-test']);
   for (const stage of evidence.stages) {
     assert.ok(Number.isFinite(stage.durationSeconds) && stage.durationSeconds >= 0);
     assert.ok(Number.isFinite(Date.parse(stage.startedAt)));
@@ -144,11 +149,11 @@ test('a reused fixture removes stale build inputs, refreshes changes and preserv
 });
 
 test('UIKit setup failures retain the command exit code and do not start tests', (t) => {
-  for (const [failure, status] of [['defaults', 9], ['list', 10], ['bootstatus', 11]] as const) {
+  for (const [failure, status] of [['defaults', 9], ['list', 10], ['bootstatus', 11], ['build-for-testing', 12]] as const) {
     const w = workspace(t);
     const result = run(w.root, { failure, status });
     assert.equal(result.exitCode, status, failure);
-    assert.ok(!result.calls.some(call => call.command === 'xcodebuild'));
+    assert.ok(!result.calls.some(call => call.args[0] === 'test-without-building'));
     const evidence = timings(w.root);
     assert.equal(evidence.exitCode, status);
     assert.equal(evidence.stages.at(-1).exitCode, status);
@@ -157,7 +162,7 @@ test('UIKit setup failures retain the command exit code and do not start tests',
 
 test('failed tests retain the xcresult and partial attachments even when artifact commands fail', (t) => {
   const w = workspace(t);
-  const result = run(w.root, { failure: 'xcodebuild', status: 65, exportStatus: 12, zipStatus: 13 });
+  const result = run(w.root, { failure: 'test-without-building', status: 65, exportStatus: 12, zipStatus: 13 });
   assert.equal(result.exitCode, 65);
   assert.ok(result.calls.some(call => call.command === 'xcrun' && call.args[0] === 'xcresulttool'));
   assert.ok(result.calls.some(call => call.command === 'zip'));
@@ -180,7 +185,7 @@ test('artifact failures cannot turn a successful test command into a successful 
 
 test('a terminated test command fails and saves timings without requiring an xcresult', (t) => {
   const w = workspace(t);
-  const result = run(w.root, { failure: 'xcodebuild', status: null, bundle: false });
+  const result = run(w.root, { failure: 'test-without-building', status: null, bundle: false });
   assert.equal(result.exitCode, 1);
   assert.ok(!result.calls.some(call => call.command === 'zip'));
   assert.equal(timings(w.root).exitCode, 1);
