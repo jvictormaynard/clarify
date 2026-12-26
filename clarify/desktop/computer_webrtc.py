@@ -3,12 +3,14 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from queue import Empty, SimpleQueue
 import threading
 import time
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
+from cloud_defaults import DEFAULT_CLOUD_URL
 from connect.webrtc.account import NoRedirect
 from connect.webrtc.bridge import ComputerBridge
 
@@ -23,13 +25,12 @@ BINDING_FRESHNESS = 12
 STATUS_FRESHNESS = 15
 
 
-def configuration():
-    # Internet access is the standard path. CLARIFY_WEBRTC_SIGNAL_URL replaces
-    # the endpoint for a test or private deployment; an empty value disables it.
-    # Invitations cannot override this trust boundary.
-    import os
-
-    url = os.environ.get("CLARIFY_WEBRTC_SIGNAL_URL", DEFAULT_SIGNAL_URL)
+def configuration(account):
+    # The official deployment has a dedicated signaling service. Private
+    # deployments can opt in by serving /signal on their account origin.
+    origin = account.snapshot()["endpoint"] if account is not None else ""
+    default = DEFAULT_SIGNAL_URL if origin == DEFAULT_CLOUD_URL else ""
+    url = os.environ.get("CLARIFY_WEBRTC_SIGNAL_URL", default)
     if not url:
         return None
     parsed = urlsplit(url)
@@ -43,7 +44,9 @@ def configuration():
         or parsed.path != "/signal"
     ):
         raise ValueError("Invalid WebRTC configuration")
-    return url
+    if url == default or url == origin + "/signal":
+        return url
+    return None
 
 
 class ComputerWebRTC:
@@ -77,7 +80,7 @@ class ComputerWebRTC:
         connecting, failed, disabled: internet access is not available yet.
         """
         try:
-            url = configuration()
+            url = configuration(self.account)
         except ValueError:
             url = None
         if not url:
@@ -96,8 +99,11 @@ class ComputerWebRTC:
             return "connecting"
 
     def start(self, host):
-        url = configuration()
-        if not url or self.account is None or not self.account.signed_in:
+        if self.account is None:
+            return
+        stamp = self.account.context_stamp()
+        url = configuration(self.account)
+        if not url or not self.account.signed_in:
             return
         with self.lock:
             identity = json.loads(host.secret_store.get("clarify_computer"))
@@ -130,7 +136,7 @@ class ComputerWebRTC:
             self.host = host
             self.config = dict(host=identity["computer_id"], privateJwk=jwk)
             self.url = url
-            self.stamp = self.account.context_stamp()
+            self.stamp = stamp
             self.signal(
                 "enroll", {"public_key": {k: jwk[k] for k in ("kty", "crv", "x", "y")}}
             )
@@ -139,20 +145,19 @@ class ComputerWebRTC:
     def signal(self, action, fields):
         if action not in {"enroll", "pending", "poll", "turn", "answer", "close"}:
             raise ValueError("Invalid signaling action")
-        epoch = self.epoch
-        if (
-            not self.config
-            or not self.account.signed_in
-            or self.account.context_stamp() != self.stamp
-        ):
-            raise ValueError("Account changed")
-        stamp = self.stamp
-        token = self.account.secrets.get("clarify_account")
+        with self.lock, self.account.snapshot_guard():
+            if (
+                not self.config
+                or not self.account.signed_in
+                or self.account.context_stamp() != self.stamp
+            ):
+                raise ValueError("Account changed")
+            epoch, stamp = self.epoch, self.stamp
+            token = self.account.secrets.get("clarify_account")
+            url, host = self.url, self.config["host"]
         request = Request(
-            self.url,
-            data=json.dumps(
-                {**fields, "action": action, "host": self.config["host"]}
-            ).encode(),
+            url,
+            data=json.dumps({**fields, "action": action, "host": host}).encode(),
             headers={
                 "Authorization": "Bearer " + token,
                 "Content-Type": "application/json",
