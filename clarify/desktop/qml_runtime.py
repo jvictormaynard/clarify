@@ -553,6 +553,7 @@ class _RecorderCapture:
     cue_started: bool = False
     vad_policy: RecordingBoundaryPolicy | None = None
     duration_warning: bool = False
+    on_device_lost: Callable[[RecordingBoundaryReason], None] | None = None
 
 
 class QtRecorder:
@@ -667,14 +668,25 @@ class QtRecorder:
             if ready:
                 active = self._capture_is_live(capture)
                 ready = active
+            on_device_lost = None
             with self._lock:
                 if self._capture is capture and not capture.stopped.is_set():
                     if ready:
                         capture.ready.set()
                     else:
                         capture.ready.clear()
-                        if native_capture is not None and not active:
+                        if not active:
                             self.mic_level = 0.0
+                            on_device_lost = capture.on_device_lost
+                            if on_device_lost is not None:
+                                capture.on_device_lost = None
+            if on_device_lost is not None:
+                # A stop can re-enter the recorder. Keep the shared reader alive
+                # even if a workflow is shutting down and rejects the callback.
+                try:
+                    on_device_lost(RecordingBoundaryReason.DEVICE_UNAVAILABLE)
+                except Exception:
+                    pass
             if ready:
                 # PCM from the recording WAV confirms capture.
                 with self._cue_lock:
@@ -1165,6 +1177,9 @@ class QtRecorder:
             self.mic_level = 0.0
             process = capture.process
             self.process = None
+        # Stop can beat the readiness worker. Check before we terminate SoX,
+        # while an exit still means the recording ended unexpectedly.
+        exited = process is not None and process.poll() is not None
         if capture.core_audio is None:
             self._terminate_process(process)
         else:
@@ -1176,7 +1191,9 @@ class QtRecorder:
             if capture.cue_started:
                 capture.cue_started = False
                 self._play_cue(False)
-        return capture.core_audio is not None and capture.core_audio.interrupted
+        return exited or (
+            capture.core_audio is not None and capture.core_audio.interrupted
+        )
 
     @staticmethod
     def _terminate_process(process: Any) -> None:
@@ -1241,7 +1258,7 @@ class QtRecordingSession(RecordingSessionGateway):
         self.boundary_reason = RecordingBoundaryReason.NONE
 
     def set_boundary_callback(self, callback: Callable[[Any], None] | None) -> None:
-        """Register the workflow stop callback for duration or silence."""
+        """Register the workflow stop callback for duration, silence or input loss."""
 
         if callback is not None and not callable(callback):
             raise TypeError("recording boundary callback must be callable")
@@ -1267,6 +1284,20 @@ class QtRecordingSession(RecordingSessionGateway):
             self.boundary_reason = RecordingBoundaryReason.NONE
         return controls
 
+    def _notify_boundary(self, reason: RecordingBoundaryReason) -> None:
+        # Capture loss, silence and the time limit can arrive together.
+        with self._lock:
+            if (
+                self._boundary_stop.is_set()
+                or self.cancel_event.is_set()
+                or self.boundary_reason is not RecordingBoundaryReason.NONE
+            ):
+                return
+            self.boundary_reason = reason
+            callback = self._boundary_callback
+        if callback is not None:
+            callback(reason)
+
     def _start_boundary_monitor(
         self, controls: RecordingControls, capture: _RecorderCapture | None
     ) -> None:
@@ -1275,6 +1306,8 @@ class QtRecordingSession(RecordingSessionGateway):
             callback = self._boundary_callback
         if policy is None or callback is None:
             return
+        if capture is not None:
+            capture.on_device_lost = self._notify_boundary
         if controls.vad.enabled and capture is not None:
             capture.vad_policy = policy
             self.monitors_input_levels = True
@@ -1291,11 +1324,7 @@ class QtRecordingSession(RecordingSessionGateway):
                         )
                     if not decision.should_stop:
                         continue
-                    with self._lock:
-                        callback = self._boundary_callback
-                        self.boundary_reason = decision.reason
-                    if not self._boundary_stop.is_set() and callback is not None:
-                        callback(decision.reason)
+                    self._notify_boundary(decision.reason)
                     return
             except Exception:
                 # The recording lifecycle remains authoritative if a clock or
@@ -1400,7 +1429,12 @@ class QtRecordingSession(RecordingSessionGateway):
         stopped_at = time.monotonic()
         if self._recovered_audio is not None:
             return self._recovered_audio
-        if self.recorder.stop() is True and finalize_stream:
+        interrupted = self.recorder.stop() is True
+        if finalize_stream and (
+            interrupted
+            or self.boundary_reason is RecordingBoundaryReason.DEVICE_UNAVAILABLE
+        ):
+            self.boundary_reason = RecordingBoundaryReason.DEVICE_UNAVAILABLE
             error = MicrophoneUnavailableError(
                 "Microphone recording stopped unexpectedly"
             )

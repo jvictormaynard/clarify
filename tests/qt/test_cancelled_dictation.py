@@ -187,9 +187,13 @@ class CancelledDictationTests(unittest.TestCase):
         from clarify.desktop.qml_runtime import QtRecordingAudioGateway
 
         payload = b"RIFF" + b"0" * 1196
+
+        def start(path, _event):
+            path.write_bytes(payload)
+
         recorder = SimpleNamespace(
             sox=True,
-            start=lambda path, _event: path.write_bytes(payload),
+            start=start,
             stop=Mock(),
             cancel=Mock(),
         )
