@@ -60,7 +60,6 @@ def verify_computer_payload(executable: Path) -> None:
     modules = archive.open_embedded_archive(names[0]).toc
     required = {
         "computer_host",
-        "computer_cloudflare",
         "computer_library",
         "computer_processing",
         "computer_relay_client",
@@ -77,13 +76,6 @@ def verify_computer_payload(executable: Path) -> None:
     if len(matches) != 1 or archive.extract(matches[0]) != expected:
         raise ValueError(
             "Packaged computer relay configuration differs from the build input"
-        )
-    config = "shared/computer_cloudflare.json"
-    matches = [entry for entry in archive.toc if entry.replace("\\", "/") == config]
-    expected = (Path(__file__).resolve().parents[1] / config).read_bytes()
-    if len(matches) != 1 or archive.extract(matches[0]) != expected:
-        raise ValueError(
-            "Packaged Cloudflare configuration differs from the build input"
         )
     name = "licenses/qrcode-BSD.txt"
     matches = [entry for entry in archive.toc if entry.replace("\\", "/") == name]

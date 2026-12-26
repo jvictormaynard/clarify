@@ -33,11 +33,6 @@ The release SBOM records cryptography and its statically linked OpenSSL.
 PyInstaller is a build dependency. Its bootloader becomes part of the portable
 executable under PyInstaller's documented exception.
 
-Internet computer access downloads Cloudflare's `cloudflared` 2026.10.4 connector
-on demand. Clarify verifies the pinned download hash before execution. This
-separate process is licensed under [Apache-2.0](https://github.com/cloudflare/cloudflared/blob/2026.10.4/LICENSE).
-It is not part of the bundled Windows executable.
-
 Google, Microsoft, GitHub and ChatGPT marks identify their sign-in or connection
 actions. Their trademark and brand-use terms remain separate from Clarify's MIT
 license. Sources, revisions and preserved code notices are recorded in

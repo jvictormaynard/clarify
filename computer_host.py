@@ -53,7 +53,6 @@ from computer_processing import (
     PreparedTextAction,
     PreparedDictation,
 )
-import computer_cloudflare as cloudflare
 from computer_relay_protocol import RelayIdentity, dns_name, namespace, port_number
 from provider_http import CancellationToken, ProviderCancelledError
 from secret_store import SecretStore, SecretStoreCorruptedError
@@ -308,13 +307,13 @@ class _Server(ThreadingMixIn, HTTPServer):
     allow_reuse_address = os.name != "nt"
     request_queue_size = 8
 
-    def __init__(self, owner, context, workers, timeout, *, address=None, handler=None):
+    def __init__(self, owner, context, workers, timeout, *, address=None):
         self.owner, self.context, self.read_timeout = owner, context, timeout
         self.slots = threading.BoundedSemaphore(workers)
         self.connections: dict[socket.socket, threading.Timer | None] = {}
         self.guard = threading.Lock()
         self.stopping = False
-        super().__init__(address or (owner.host, owner.port), handler or _Handler)
+        super().__init__(address or (owner.host, owner.port), _Handler)
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):
@@ -333,17 +332,15 @@ class _Server(ThreadingMixIn, HTTPServer):
             with self.guard:
                 if self.stopping:
                     return
-                if self.context is not None:
-                    secured = self.context.wrap_socket(
-                        request, server_side=True, do_handshake_on_connect=False
-                    )
+                secured = self.context.wrap_socket(
+                    request, server_side=True, do_handshake_on_connect=False
+                )
                 secured.settimeout(self.read_timeout)
                 timer = threading.Timer(self.read_timeout, _close_socket, (secured,))
                 timer.daemon = True
                 self.connections[secured] = timer
                 timer.start()
-            if self.context is not None:
-                secured.do_handshake()
+            secured.do_handshake()
             self.finish_request(secured, client_address)
         except Exception:
             # This is the outer connection boundary. Never let an unexpected
@@ -464,61 +461,6 @@ class _Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_DELETE = do_PUT = do_PATCH = do_HEAD = do_OPTIONS = _handle
 
 
-class _SealedHandler(_Handler):
-    """Loopback-only origin. An HTTP reverse proxy never sees API plaintext."""
-
-    def _handle(self):
-        if self.command != "POST" or self.path != "/v1/computer/sealed":
-            self._reply(404, {"error": "not_found"})
-            return
-        owner = self.server.owner
-        try:
-            if self.headers.get_all("Authorization", []):
-                raise ValueError
-            outer = self._body(cloudflare.MAX_WIRE)
-            request = cloudflare.SealedRequest(
-                cloudflare.packed(outer),
-                cloudflare.decode(owner._identity["hpke_private_key"], 32),
-                owner.clock(),
-            )
-        except Exception:
-            self._reply(400, {"error": "invalid_request"})
-            return
-
-        def reply(status, body):
-            try:
-                encoded = request.response(status, body)
-            except Exception:
-                encoded = request.response(500, {"error": "internal_error"})
-            self._reply(200, json.loads(encoded))
-
-        def read_body(limit):
-            body = request.value["body"]
-            if limit is not None and (
-                not isinstance(body, dict) or len(_json(body)) > limit
-            ):
-                raise _APIError(400, "invalid_request")
-            return body
-
-        try:
-            owner._dispatch(
-                request.value["method"],
-                request.value["path"],
-                [request.value["authorization"]]
-                if request.value["authorization"]
-                else [],
-                read_body,
-                reply,
-                allow_remote=False,
-            )
-        except _APIError as error:
-            reply(error.status, {"error": error.code})
-        except Exception:
-            reply(500, {"error": "internal_error"})
-
-    do_GET = do_POST = do_DELETE = do_PUT = do_PATCH = do_HEAD = do_OPTIONS = _handle
-
-
 @dataclass
 class _Running:
     device_id: str
@@ -551,9 +493,6 @@ class ComputerHost:
         relay_host: str | None = None,
         relay_port: int = 443,
         relay_client_factory: _RelayClientFactory | None = None,
-        cloudflare_config: dict | None = None,
-        cloudflare_factory=None,
-        cloudflare_claim=None,
         max_handlers=8,
         max_concurrent_operations=2,
         read_timeout=10.0,
@@ -590,29 +529,11 @@ class ComputerHost:
         )
         self._relay: _RelayClient | None = None
         self._relay_stop_failed = False
-        self._cloudflare_config = cloudflare_config
-        if cloudflare_config is not None:
-            if set(cloudflare_config) != {"control_url", "tunnel_domain"}:
-                raise ValueError("Invalid Cloudflare configuration")
-            cloudflare.hostname(
-                cloudflare.encode(bytes(32)), cloudflare_config["tunnel_domain"]
-            )
-            if (
-                cloudflare_config["control_url"]
-                != "https://clarify-connect." + cloudflare_config["tunnel_domain"]
-            ):
-                raise ValueError("Invalid Cloudflare configuration")
-        self._cloudflare_factory = cloudflare_factory or cloudflare.CloudflareConnector
-        self._cloudflare_claim = cloudflare_claim or cloudflare.claim
-        self._tunnel_server = self._tunnel_thread = self._tunnel = None
-        self._tunnel_settings = None
-        self._tunnel_stop_failed = False
         self.address_provider = address_provider or _local_addresses
         self._max_handlers, self._read_timeout = max_handlers, read_timeout
         self._capacity = threading.BoundedSemaphore(max_concurrent_operations)
         self._lock = threading.RLock()
         self._lifecycle = threading.Lock()
-        self._remote_admission = threading.Lock()
         self._server = self._thread = self._db = None
         self._identity = None
         self._pairing = None
@@ -694,25 +615,6 @@ class ComputerHost:
             identity["certificate_sha256"] = certificate.fingerprint(
                 hashes.SHA256()
             ).hex()
-            if self._cloudflare_config is not None:
-                from cryptography.hazmat.primitives.asymmetric import x25519
-
-                if "hpke_private_key" not in identity:
-                    identity["hpke_private_key"] = cloudflare.encode(
-                        x25519.X25519PrivateKey.generate().private_bytes_raw()
-                    )
-                    saved = dict(identity)
-                    saved.pop("certificate_sha256", None)
-                    value = json.dumps(saved)
-                    self.secret_store.set("clarify_computer", value)
-                    if self.secret_store.get("clarify_computer") != value:
-                        raise ValueError
-                key = x25519.X25519PrivateKey.from_private_bytes(
-                    cloudflare.decode(identity["hpke_private_key"], 32)
-                )
-                identity["hpke_public_key"] = cloudflare.encode(
-                    key.public_key().public_bytes_raw()
-                )
             return identity
         except (ValueError, KeyError, TypeError, AttributeError, _APIError):
             raise SecretStoreCorruptedError("Computer identity is invalid") from None
@@ -777,8 +679,6 @@ class ComputerHost:
     def start(self):
         with self._lifecycle:
             with self._lock:
-                if self._tunnel_stop_failed:
-                    raise RuntimeError("Cloudflare connector drain not confirmed")
                 if self._relay is not None and (
                     self._relay_stop_failed or self._server is None
                 ):
@@ -852,13 +752,6 @@ class ComputerHost:
                     except Exception:
                         pass
                     raise RuntimeError("Computer relay start failed") from None
-            if self._cloudflare_config is not None:
-                try:
-                    self._start_cloudflare()
-                except Exception:
-                    # Keep an explicitly enabled LAN host available. No automatic
-                    # claim, registration retry or alternate provider is selected.
-                    self._tunnel_settings = None
 
     def _start_relay(self):
         certificate = x509.load_pem_x509_certificate(
@@ -920,7 +813,6 @@ class ComputerHost:
                 server.server_close()
                 thread.join()
         finally:
-            cloudflare_drained = self._stop_cloudflare()
             # Drain local workers even when the relay cannot confirm shutdown.
             # Keep an uncertain client so a later stop can retry without a server.
             relay = self._relay
@@ -935,158 +827,14 @@ class ComputerHost:
                         self._relay = None
                 if not drained:
                     raise RuntimeError("Computer relay drain not confirmed") from None
-            if not cloudflare_drained:
-                raise RuntimeError("Cloudflare connector drain not confirmed") from None
 
-    def _start_cloudflare(self):
-        cached = self.secret_store.get("clarify_computer_tunnel")
-        settings = cloudflare.document(cached.encode(), 16384) if cached else None
-        public_key = self._identity["hpke_public_key"]
-        expected_host = cloudflare.hostname(
-            public_key, self._cloudflare_config["tunnel_domain"]
-        )
-        if settings is not None:
-            if (
-                set(settings) != {"schema_version", "hostname", "token", "origin_port"}
-                or type(settings["schema_version"]) is not int
-                or settings["schema_version"] != 1
-                or settings["hostname"] != expected_host
-                or type(settings["origin_port"]) is not int
-                or not 1 <= settings["origin_port"] <= 65535
-                or not isinstance(settings["token"], str)
-                or not re.fullmatch(r"[A-Za-z0-9+/=_-]{32,8192}", settings["token"])
-            ):
-                raise ValueError("Invalid Cloudflare connector state")
-        server = _Server(
-            self,
-            None,
-            self._max_handlers,
-            self._read_timeout,
-            address=("127.0.0.1", settings["origin_port"] if settings else 0),
-            handler=_SealedHandler,
-        )
-        thread = threading.Thread(
-            target=server.serve_forever,
-            kwargs={"poll_interval": 0.05},
-            name="clarify-sealed-origin",
-            daemon=True,
-        )
-        self._tunnel_server, self._tunnel_thread = server, thread
-        try:
-            thread.start()
-        except BaseException:
-            server.server_close()
-            self._tunnel_server = self._tunnel_thread = None
-            raise
-        if settings is not None:
-            self._tunnel_settings = settings
-            connector = self._cloudflare_factory(
-                settings["token"], self.state_path.parent / "connect-tools"
-            )
-            self._tunnel = connector
-            connector.start()
-
-    def _stop_cloudflare(self):
-        # Close the only origin before draining an uncertain connector process.
-        server, thread = self._tunnel_server, self._tunnel_thread
-        if server is not None:
-            server.close_connections()
-            server.shutdown()
-            server.server_close()
-            thread.join()
-            self._tunnel_server = self._tunnel_thread = None
-        drained = True
-        if self._tunnel is not None:
-            try:
-                drained = self._tunnel.stop(timeout=5.0) is True
-            except Exception:
-                drained = False
-            if drained:
-                self._tunnel = None
-        self._tunnel_stop_failed = not drained
-        return drained
-
-    def _cloudflare_route(self):
-        return {
-            "url": "https://" + self._tunnel_settings["hostname"],
-            "certificate_sha256": None,
-            "hpke_public_key": self._identity["hpke_public_key"],
-        }
-
-    def _registration_info(self):
-        if self._tunnel_server is None or self._tunnel_settings is not None:
-            return None
-        return {
-            "control_url": self._cloudflare_config["control_url"],
-            "origin_port": self._tunnel_server.server_address[1],
-            "certificate_sha256": self._identity["certificate_sha256"],
-            "hpke_public_key": self._identity["hpke_public_key"],
-        }
-
-    def _enable_remote(self, device, body):
-        if not isinstance(body, dict) or set(body) != {"control_url", "grant"}:
-            raise _APIError(400, "invalid_request")
-        if not self._remote_admission.acquire(blocking=False):
-            raise _APIError(409, "operation_conflict")
-        try:
-            with self._lock:
-                self._require_started()
-                if (
-                    self._tunnel_server is None
-                    or self._tunnel_stop_failed
-                    or body["control_url"] != self._cloudflare_config["control_url"]
-                ):
-                    raise _APIError(409, "relay_unavailable")
-                if self._tunnel_settings is not None:
-                    raise _APIError(409, "operation_conflict")
-                try:
-                    cloudflare.decode(body["grant"], 32)
-                except ValueError:
-                    raise _APIError(400, "invalid_request") from None
-            # Claim is one-use; an uncertain reply cannot cause a second claim.
-            settings = self._cloudflare_claim(self._cloudflare_config, body["grant"])
-            with self._lock:
-                self._require_started()
-                if (
-                    self._db.execute(
-                        "SELECT 1 FROM devices WHERE device_id=?", (device,)
-                    ).fetchone()
-                    is None
-                ):
-                    raise _APIError(401, "unauthorized")
-                expected = cloudflare.hostname(
-                    self._identity["hpke_public_key"],
-                    self._cloudflare_config["tunnel_domain"],
-                )
-                if (
-                    settings["hostname"] != expected
-                    or settings["origin_port"] != self._tunnel_server.server_address[1]
-                ):
-                    raise _APIError(409, "relay_unavailable")
-                encoded = cloudflare.packed(settings).decode()
-                self.secret_store.set("clarify_computer_tunnel", encoded)
-                if self.secret_store.get("clarify_computer_tunnel") != encoded:
-                    raise _APIError(503, "relay_unavailable")
-                self._tunnel_settings = settings
-            connector = self._cloudflare_factory(
-                settings["token"], self.state_path.parent / "connect-tools"
-            )
-            self._tunnel = connector
-            connector.start()
-            return {"schema_version": 1, "route": self._cloudflare_route()}
-        finally:
-            self._remote_admission.release()
-
-    def _dispatch(
-        self, method, path, authorization, read_body, reply, *, allow_remote=True
-    ):
+    def _dispatch(self, method, path, authorization, read_body, reply):
         routes = {
             "pair": "POST",
             "status": "GET",
             "dictations": "POST",
             "text": "POST",
             "session": "DELETE",
-            "remote": "POST",
             "library": "GET",
             "library/dictionary": ("GET", "PUT"),
             "library/snippets": ("GET", "PUT"),
@@ -1107,11 +855,7 @@ class ComputerHost:
         else:
             auth = authorization
             device = self._authenticate(auth[0] if len(auth) == 1 else "")
-            if route == "remote":
-                if not allow_remote:
-                    raise _APIError(404, "not_found")
-                result = self._enable_remote(device, read_body(4096))
-            elif route in {"dictations", "text"}:
+            if route in {"dictations", "text"}:
                 body = read_body(MAX_BODY_BYTES)
                 result = self._process(device, route, body)
             elif route.startswith("library"):
@@ -1171,9 +915,7 @@ class ComputerHost:
         try:
             if not isinstance(method, str) or not isinstance(path, str):
                 raise _APIError(400, "invalid_request")
-            self._dispatch(
-                method, path, [authorization], read_body, reply, allow_remote=False
-            )
+            self._dispatch(method, path, [authorization], read_body, reply)
         except _APIError as error:
             reply(error.status, {"error": error.code})
         except Exception:
@@ -1207,9 +949,8 @@ class ComputerHost:
         with self._lock:
             self._require_started()
             loopback = ipaddress.IPv4Address(self.host).is_loopback
-            automatic_cloudflare = routes is None and self._tunnel_settings is not None
             automatic_relay = routes is None and self._relay_host is not None
-            reserved = int(automatic_relay) + int(automatic_cloudflare)
+            reserved = int(automatic_relay)
             if routes is None:
                 addresses = (
                     [self.host] if self.host != "0.0.0.0" else self.address_provider()
@@ -1272,8 +1013,6 @@ class ComputerHost:
                     }
                 )
             token = secrets.token_urlsafe(32)
-            if automatic_cloudflare:
-                canonical.append(self._cloudflare_route())
             expires = self.clock() + PAIRING_SECONDS
             expires_at = (
                 datetime.fromtimestamp(expires, timezone.utc)
@@ -1282,7 +1021,7 @@ class ComputerHost:
             )
             self._pairing = [_digest(token), expires, PAIRING_ATTEMPTS]
             payload = {
-                "schema_version": 2 if automatic_cloudflare else 1,
+                "schema_version": 1,
                 "computer_id": self._identity["computer_id"],
                 "computer_name": self.computer_name,
                 "routes": canonical,
@@ -1331,12 +1070,6 @@ class ComputerHost:
             binding = self.webrtc_binding() if callable(self.webrtc_binding) else None
             if binding:
                 result["webrtc"] = binding
-            if self._tunnel_settings is not None:
-                result["remote_route"] = self._cloudflare_route()
-            else:
-                registration = self._registration_info()
-                if registration is not None:
-                    result["remote_registration"] = registration
             return result
 
     def rename(self, computer_name: str):
@@ -1419,13 +1152,9 @@ class ComputerHost:
                 "port": self.port,
                 "devices": devices,
                 "active_operations": len(self._running),
-                "relay_configured": self._relay_host is not None
-                or self._cloudflare_config is not None,
-                "relay_connected": relay_connected
-                or bool(self._tunnel is not None and self._tunnel.connected),
+                "relay_configured": self._relay_host is not None,
+                "relay_connected": relay_connected,
                 "relay_status": relay_status,
-                "cloudflare_configured": self._cloudflare_config is not None,
-                "cloudflare_registered": self._tunnel_settings is not None,
             }
 
     def _pair(self, body):
@@ -1465,9 +1194,6 @@ class ComputerHost:
                 "device_id": device_id,
                 "session_token": session,
             }
-            registration = self._registration_info()
-            if registration is not None:
-                result["remote_registration"] = registration
             return result
 
     def _authenticate(self, header):

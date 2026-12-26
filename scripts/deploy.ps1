@@ -271,7 +271,6 @@ foreach ($backendModule in @(
     "computer_host.py",
     "computer_library.py",
     "computer_live.py",
-    "computer_cloudflare.py",
     "computer_processing.py",
     "computer_relay_client.py",
     "computer_relay_protocol.py",
@@ -326,7 +325,7 @@ foreach ($backendModule in @(
     Copy-Item (Join-Path $repoRoot $backendModule) $backendTarget -Force
 }
 New-Item (Join-Path $sourceDir "shared") -ItemType Directory -Force | Out-Null
-foreach ($catalogFile in @("__init__.py", "localization.py", "ui_strings.json", "dictation_policy.py", "writing_style_policy.py", "output_preferences.py", "rewrite_prompts.py", "text_preservation.py", "processing_contract.py", "computer_connect.py", "computer_connect.json", "computer_cloudflare.json")) {
+foreach ($catalogFile in @("__init__.py", "localization.py", "ui_strings.json", "dictation_policy.py", "writing_style_policy.py", "output_preferences.py", "rewrite_prompts.py", "text_preservation.py", "processing_contract.py", "computer_connect.py", "computer_connect.json")) {
     Copy-Item (Join-Path $repoRoot "shared\$catalogFile") (Join-Path $sourceDir "shared") -Force
 }
 Copy-Item $repoQml $qml -Recurse -Force
@@ -378,7 +377,6 @@ $pyinstallerArgs = @(
     "--add-data", "${qml};qml",
     "--add-data", "$(Join-Path $sourceDir 'shared\ui_strings.json');shared",
     "--add-data", "$(Join-Path $sourceDir 'shared\computer_connect.json');shared",
-    "--add-data", "$(Join-Path $sourceDir 'shared\computer_cloudflare.json');shared",
     "--add-data", "${localAsrManifest};.",
     "--add-data", "${localAsrLicenses};licenses",
     "--hidden-import", "version",

@@ -26,7 +26,6 @@ SUPPORTED_SECRET_IDS = (
     "clarify_account",
     "chatgpt",
     "clarify_computer",
-    "clarify_computer_tunnel",
 )
 
 
