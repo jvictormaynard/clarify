@@ -17,6 +17,11 @@ from connect.webrtc.bridge import ComputerBridge
 # (ClarifyWebRTCSignalURL in mobile/app.json); a contract test keeps them equal.
 DEFAULT_SIGNAL_URL = "https://clarify-signaling-production.up.railway.app/signal"
 
+# An idle computer can wait 8 seconds for one signaling reply. These limits, in
+# seconds, must be longer, or a healthy idle computer would look offline.
+BINDING_FRESHNESS = 12
+STATUS_FRESHNESS = 15
+
 
 def configuration():
     # Internet access is the standard path. CLARIFY_WEBRTC_SIGNAL_URL replaces
@@ -48,9 +53,10 @@ class ComputerWebRTC:
         self.events = SimpleQueue()
         self.workers = ThreadPoolExecutor(8, thread_name_prefix="ComputerRTC")
         self.controls = ThreadPoolExecutor(2, thread_name_prefix="ComputerRTCCancel")
-        # One lookup waits here for a phone. It must not use a worker that an
-        # active request needs, and quitting must not wait for it.
-        self.lookups = ThreadPoolExecutor(1, thread_name_prefix="ComputerRTCLookup")
+        # Epochs with a lookup that waits for a phone, at most one for each. The
+        # lookup has its own daemon thread: it must not use a worker that an
+        # active request needs, and a restart or quit must not wait for it.
+        self.lookups = set()
         self.slots = threading.BoundedSemaphore(32)
         self.control_slots = threading.BoundedSemaphore(8)
         self.retired = set()
@@ -84,7 +90,7 @@ class ComputerWebRTC:
             if (
                 self.config
                 and self.connected
-                and time.monotonic() - self.last_signal <= 10
+                and time.monotonic() - self.last_signal <= STATUS_FRESHNESS
             ):
                 return "ready"
             return "connecting"
@@ -133,12 +139,14 @@ class ComputerWebRTC:
     def signal(self, action, fields):
         if action not in {"enroll", "pending", "poll", "turn", "answer", "close"}:
             raise ValueError("Invalid signaling action")
+        epoch = self.epoch
         if (
             not self.config
             or not self.account.signed_in
             or self.account.context_stamp() != self.stamp
         ):
             raise ValueError("Account changed")
+        stamp = self.stamp
         token = self.account.secrets.get("clarify_account")
         request = Request(
             self.url,
@@ -154,7 +162,10 @@ class ComputerWebRTC:
             raw = response.read(131073)
             if response.status != 200 or len(raw) > 131072:
                 raise ValueError("Signaling rejected")
-            self.last_signal = time.monotonic()
+            with self.lock:
+                # A late reply does not show that the current session is live.
+                if epoch == self.epoch and self.account.context_stamp() == stamp:
+                    self.last_signal = time.monotonic()
             return json.loads(raw)
 
     def binding(self):
@@ -162,7 +173,7 @@ class ComputerWebRTC:
             if (
                 not self.config
                 or not self.connected
-                or time.monotonic() - self.last_signal > 5
+                or time.monotonic() - self.last_signal > BINDING_FRESHNESS
                 or not self.account.signed_in
                 or self.account.context_stamp() != self.stamp
             ):
@@ -198,9 +209,14 @@ class ComputerWebRTC:
                 or request.get("recognition") == "cancel"
             )
         )
+        lookup = (
+            kind == "signal"
+            and isinstance(value, dict)
+            and value.get("action") == "pending"
+        )
 
         slots = self.control_slots if cancel else self.slots
-        if not slots.acquire(False):
+        if (lookup and epoch in self.lookups) or not slots.acquire(False):
             self.events.put(
                 {
                     "event": "computer-webrtc-reply",
@@ -251,16 +267,19 @@ class ComputerWebRTC:
             except Exception:
                 reply = {"error": "Computer connection unavailable"}
             finally:
+                if lookup:
+                    self.lookups.discard(epoch)
                 slots.release()
             if epoch == self.epoch:
                 self.events.put(
                     {"event": "computer-webrtc-reply", "requestID": request_id, **reply}
                 )
 
-        lookup = kind == "signal" and value.get("action") == "pending"
-        (self.controls if cancel else self.lookups if lookup else self.workers).submit(
-            run
-        )
+        if lookup:
+            self.lookups.add(epoch)
+            threading.Thread(target=run, name="ComputerRTCLookup", daemon=True).start()
+        else:
+            (self.controls if cancel else self.workers).submit(run)
 
     def stop(self):
         with self.lock:
@@ -275,7 +294,6 @@ class ComputerWebRTC:
 
     def shutdown(self):
         self.stop()
-        self.lookups.shutdown(wait=False, cancel_futures=True)
         self.workers.shutdown(wait=True)
         self.controls.shutdown(wait=True)
 

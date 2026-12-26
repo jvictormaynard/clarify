@@ -7,6 +7,7 @@ from contextlib import closing
 import hashlib
 import hmac
 import json
+import math
 import secrets
 import threading
 import time
@@ -18,10 +19,22 @@ TURN_TTL = 900
 # A caller that sends `wait` can hold one request this long for a new offer or
 # answer. Keep it below the deadlines of the proxy and both apps.
 LONG_POLL = 2
+# A computer without peers can ask for a longer `hold`. This limit includes the
+# account validation, so the reply stays below the 10-second deadlines of the
+# proxy and the desktop app.
+MAX_HOLD = 8
 
 
 class Rejected(ValueError):
     pass
+
+
+def _pending_hold(value, arrived):
+    hold = value.get("hold")
+    # The comparison also refuses NaN. An invalid value counts as absent.
+    if type(hold) not in (int, float) or not abs(hold) < math.inf:
+        return LONG_POLL
+    return max(LONG_POLL, min(hold, MAX_HOLD) - (time.monotonic() - arrived))
 
 
 class Control:
@@ -87,22 +100,23 @@ class Control:
                 )
 
     def call(self, bearer, value):
+        arrived = time.monotonic()
         if not isinstance(value, dict) or len(json.dumps(value).encode()) > 131072:
             raise Rejected("invalid_request")
         owner = self.account(bearer)
         if not owner:
             raise Rejected("unauthorized")
-        result = self._call(owner, value)
+        result = self._call(owner, value, arrived)
         if value.get("action") == "create" and value.get("turn") is True:
             # Save the phone one round trip. It asks again if this fails.
             request = dict(action="turn", host=value["host"], ticket=result["ticket"])
             try:
-                result["iceServers"] = self._call(owner, request)["iceServers"]
+                result["iceServers"] = self._call(owner, request, arrived)["iceServers"]
             except Rejected:
                 pass
         return result
 
-    def _call(self, owner, value):
+    def _call(self, owner, value, arrived):
         with self.lock:
             now = self.clock()
             self.sessions = {
@@ -172,7 +186,8 @@ class Control:
 
                 if value.get("wait") is True:
                     self.changed.wait_for(
-                        lambda: tickets() or key not in self.hosts, LONG_POLL
+                        lambda: tickets() or key not in self.hosts,
+                        _pending_hold(value, arrived),
                     )
                     if key not in self.hosts:
                         raise Rejected("host_revoked")

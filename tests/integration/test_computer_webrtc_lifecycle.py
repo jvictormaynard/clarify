@@ -4,12 +4,13 @@ import base64
 import json
 import sqlite3
 from pathlib import Path
+from queue import SimpleQueue
 import tempfile
 import threading
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from clarify.desktop.computer_webrtc import ComputerWebRTC, WebRTCHost
 from connect.webrtc.control import Control, Rejected
@@ -149,6 +150,66 @@ class LifecycleTests(ComputerHostFixture, unittest.TestCase):
             remote.stop()
             remote.workers.shutdown(wait=True)
             remote.controls.shutdown(wait=True)
+
+    def test_a_held_lookup_does_not_block_a_restart_or_renew_the_new_session(self):
+        stamp = [1]
+        account = SimpleNamespace(
+            signed_in=True,
+            context_stamp=lambda: stamp[0],
+            secrets=SimpleNamespace(get=lambda _name: "session"),
+        )
+        remote = ComputerWebRTC(account)
+        held = SimpleQueue()
+
+        class Opener:
+            def open(self, request, timeout):
+                if json.loads(request.data)["action"] == "pending":
+                    release = threading.Event()
+                    held.put((threading.current_thread(), release))
+                    release.wait(5)
+                reply = MagicMock(status=200)
+                reply.__enter__.return_value = reply
+                reply.read.return_value = b'{"tickets": []}'
+                return reply
+
+        def lookup(request_id):
+            value = {"action": "pending", "fields": {"wait": True}}
+            remote.submit(dict(requestID=request_id, kind="signal", value=value))
+
+        def finish(thread, release):
+            remote.last_signal = 0.0
+            release.set()
+            thread.join(5)
+            replies = [x for x in remote.drain() if "requestID" in x]
+            return remote.last_signal > 0, [x["requestID"] for x in replies]
+
+        with (
+            patch(
+                "clarify.desktop.computer_webrtc.configuration",
+                return_value="https://signal.example/signal",
+            ),
+            patch("clarify.desktop.computer_webrtc.build_opener", lambda *_: Opener()),
+        ):
+            try:
+                remote.start(self.host)
+                lookup(1)
+                old = held.get(timeout=2)
+                # The interpreter joins every other kind of thread when it exits.
+                self.assertTrue(old[0].daemon)
+                lookup(2)
+                self.assertIn("error", list(remote.drain())[-1])
+                remote.stop()
+                remote.start(self.host)
+                lookup(3)
+                current = held.get(timeout=2)
+                self.assertEqual(finish(*old), (False, []))
+                self.assertEqual(finish(*current), (True, [3]))
+                lookup(4)
+                changed = held.get(timeout=2)
+                stamp[0] = 2
+                self.assertFalse(finish(*changed)[0])
+            finally:
+                remote.shutdown()
 
 
 class ConfigurationTests(unittest.TestCase):
