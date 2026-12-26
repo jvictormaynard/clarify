@@ -840,12 +840,8 @@ class WorkflowService:
         if callable(set_boundary_callback):
             operation_id = session.operation_id
 
-            def automatic_stop(_reason=None, operation_id=operation_id):
-                # The recording owner invokes this from its lifecycle worker;
-                # re-check the operation before enqueueing processing so a
-                # late VAD callback cannot stop a newer dictation.
-                if self._is_current(operation_id):
-                    self._stop_dictation()
+            def automatic_stop(_reason=None):
+                self._stop_dictation(operation_id)
 
             set_boundary_callback(automatic_stop)
         if recovered:
@@ -903,11 +899,12 @@ class WorkflowService:
                 except Exception:
                     pass
 
-    def _stop_dictation(self) -> bool:
+    def _stop_dictation(self, operation_id: int | None = None) -> bool:
         with self._lock:
             session = self._session
             if (
                 session is None
+                or (operation_id is not None and session.operation_id != operation_id)
                 or session.kind is not WorkflowKind.DICTATION
                 or self._state.phase is not WorkflowPhase.RECORDING
                 or session.recording is None
