@@ -1,6 +1,6 @@
 # Clarify privacy notice
 
-Source notice updated: 13 December 2026. Deployment of this source is a separate step.
+Source notice updated: 25 December 2026. Deployment of this source is a separate step.
 
 Clarify is an open-source app maintained by João Victor Maynard Mota. This
 notice describes the optional account service at `clarify-api.victormaynard.com`
@@ -35,6 +35,20 @@ remain on the original device and are not uploaded. Snippets created while signe
 in synchronize with that account. Guest snippets are not imported automatically. Choose Continue without an
 account to keep vocabulary and history local. Earlier app versions do not
 synchronize history.
+
+## iPhone keyboard typing
+
+The Clarify keyboard corrects and suggests words on the iPhone. It reads the
+text near the cursor for this purpose and keeps it only in memory. Typing sends
+nothing over the network. Text leaves the keyboard only when you dictate or run
+an action on text that you selected.
+
+Personalize suggestions is off until you turn it on. While it is on, the keyboard
+counts dictionary words and word pairs that you type again. It keeps at most 384
+counts in a file on this iPhone, and does not synchronize them. It counts nothing
+in password, code, email, web address, search and number fields, or in fields
+where the app turns correction off. Clear learning data deletes the file. Turning the
+setting off deletes it too.
 
 ## Paired computer access
 

@@ -157,6 +157,74 @@ final class TypingCorrectionTests: XCTestCase {
     other = field; other.before = "ainda está, semana"
     XCTAssertNil(engine.waitingWord(in: other))
   }
+  func testAWordThatTheUserChoseStaysAsTypedUntilAReset() {
+    // By the undo chip.
+    var engine = TypingCorrection()
+    var field = context("na secretaria")
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "secretária", separator: " ", automatic: true))
+    field.before = "na secretária "
+    XCTAssertNotNil(engine.revert(in: field, keepSeparator: true))
+    // By the typed word in the row.
+    field.before = "na secretaria teh"
+    XCTAssertNotNil(engine.keepOriginal(in: field))
+    for _ in 0..<2 {
+      field.before = "na secretaria teh da"
+      XCTAssertNil(engine.replacement(in: field, candidate: "da", separator: " ", automatic: true))
+      field.before = "na secretaria teh da secretaria"
+      XCTAssertNil(engine.replacement(in: field, candidate: "secretária", separator: " ", automatic: true), "Another word does not end it")
+      field.before = "na secretaria teh da secretaria e teh"
+      XCTAssertNil(engine.replacement(in: field, candidate: "the", separator: " ", automatic: true))
+    }
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "the", separator: " ", automatic: false), "A tap still replaces it")
+    engine.reset()
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "the", separator: " ", automatic: true))
+  }
+  func testBackspaceAfterACorrectionStillOffersTheTypedWord() {
+    for separator in [" ", "."] {
+      var engine = TypingCorrection()
+      var field = context("a teh")
+      XCTAssertNotNil(engine.replacement(in: field, candidate: "the", separator: separator, automatic: true))
+      field.before = "a the" + separator
+      engine.delete(in: field); field.before.removeLast()
+      XCTAssertEqual(engine.original(in: field), "teh", "The separator is gone, and the correction is still there")
+      var later = field; later.before = "a th"
+      XCTAssertNil(engine.original(in: later))
+      later.before = "a thex"
+      XCTAssertNil(engine.original(in: later))
+      XCTAssertEqual(engine.revert(in: field, keepSeparator: true), TypingEdit(deleteCount: 3, text: "teh"))
+      XCTAssertNil(engine.replacement(in: context("a teh"), candidate: "the", separator: " ", automatic: true))
+    }
+  }
+  func testAWindowThatStartsInsideTheEarlierWordDoesNotRewriteIt() {
+    // The host shows only the last 5 characters of "eu não sei".
+    var engine = TypingCorrection()
+    var field = context("u nao")
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "não", separator: " ", automatic: true))
+    field.before = "u não "; engine.wait(in: field)
+    field.before = "o sei"
+    XCTAssertNil(engine.waitingWord(in: field), "Only the last letter of the word is there")
+    // A window that starts at the word, or before it, has the whole word.
+    field.before = "não sei"
+    XCTAssertEqual(engine.waitingWord(in: field)?.typed, "nao")
+    field.before = " não sei"
+    XCTAssertEqual(engine.waitingWord(in: field)?.written, "não")
+  }
+  func testALetterDirectlyAfterADotReturnsTheWordToItsTypedForm() {
+    var engine = TypingCorrection()
+    var field = context("o google")
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "Google", separator: ".", automatic: true))
+    field.before = "o Google."
+    XCTAssertEqual(engine.revertLabel(in: field), TypingEdit(deleteCount: 7, text: "google."))
+    XCTAssertNil(engine.revertLabel(in: field), "Only one time")
+    XCTAssertNotNil(engine.replacement(in: context("o google"), candidate: "Google", separator: " ", automatic: true), "The word is not refused")
+    // A space, or a text that changed, is no address.
+    field.before = "o Google "
+    XCTAssertNil(engine.revertLabel(in: field))
+    field.before = "o google"
+    XCTAssertNotNil(engine.replacement(in: field, candidate: "Google", separator: ".", automatic: true))
+    field.before = "o Google. "
+    XCTAssertNil(engine.revertLabel(in: field))
+  }
   func testCorrectionUndoSurvivesTheDocumentProxyContextLimit() {
     var engine = TypingCorrection()
     var field = context(String(repeating: "a ", count: 23) + "teh")

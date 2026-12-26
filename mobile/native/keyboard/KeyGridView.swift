@@ -651,6 +651,7 @@ final class KeyGridView: UIView {
   // VoiceOver and other assistive input act on a key without a touch.
   func activate(_ key: KeyButton) {
     guard cursor == nil, key.isEnabled else { return }
+    onKeyPress?()
     switch key.kind {
     case .character, .space, .enter: insert(key.text)
     case .delete: onDelete?()

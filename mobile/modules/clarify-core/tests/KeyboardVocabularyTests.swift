@@ -24,6 +24,24 @@ final class KeyboardVocabularyTests: XCTestCase {
     XCTAssertNil(store.learningToken())
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Library/Caches/keyboard-counts.json").path))
   }
+  func testOneEntryOutsideTheLimitsDoesNotVoidTheLearnedCounts() throws {
+    let (root, store, _) = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try store.resetLearning(enabled: true)
+    let token = try XCTUnwrap(store.learningToken())
+    try store.saveLearnedCounts(["bom dia": 3, String(repeating: "x", count: 66): 2, "oi": 300], for: token)
+    XCTAssertEqual(store.learnedCounts(for: token), ["bom dia": 3])
+  }
+  func testDictatedWordsStayApartFromTheWordBeforeThem() {
+    for context in ["Hello.", "word", "ok!", "(a)", "10"] {
+      XCTAssertTrue(KeyboardState.needsSpace(after: context, before: "How are you"), context)
+    }
+    for context in ["", "Hello. ", "line\n", "(", "“", "user@", "a-"] {
+      XCTAssertFalse(KeyboardState.needsSpace(after: context, before: "How are you"), context)
+    }
+    XCTAssertFalse(KeyboardState.needsSpace(after: "word", before: ", and more"))
+    XCTAssertFalse(KeyboardState.needsSpace(after: "word", before: ""))
+  }
   func testUpToFiveWordsWithinCharacterLimitAreOfferedAndUnicodeIsPreserved() {
     let invalid: [String?] = [nil, "", " \n ", "+ …", "one two three four five six", String(repeating: "a", count: 257)]
     for selection in invalid {

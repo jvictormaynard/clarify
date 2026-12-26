@@ -438,6 +438,87 @@ final class LexiconRankerTests: XCTestCase {
     }
   }
 
+  func testACapitalBeforeAListedWordIsNotATapOnShift() {
+    let pt = FrequencyLexicon(language: "pt_BR", text: "amor 199565\namigo 214659\nagora 1900000\nmor 257")
+    let en = FrequencyLexicon(language: "en", text: "and 10572938\nnd 1184\nmor 688")
+    let model = LexiconRanker(lexicons: [pt, en])
+    // "Mor" is in the lists, and "migo" is a chat word.
+    for word in ["Mor", "Migo"] { XCTAssertNotEqual(model.choose(word, before: "oi ")?.automatic, true, word) }
+    for (word, expected) in [("Gora", "agora"), ("Nd", "and")] {
+      XCTAssertEqual(model.choose(word, before: "vem ")?.candidates.first, expected)
+    }
+  }
+
+  func testAnAbbreviationChangesOnlyForASlipOfTheFinger() {
+    let pt = FrequencyLexicon(language: "pt_BR", text: "que 17000000\nme 3000000\nbem 2000000\ndos 900000\nok 500000\nmas 4000000")
+    let en = FrequencyLexicon(language: "en", text: "the 22000000\nno 5000000\ngot 2000000\nup 3000000")
+    let portuguese = LexiconRanker(lexicons: [pt, en], validate: { _, _ in false })
+    let english = LexiconRanker(lexicons: [en, pt], validate: { _, _ in false })
+    for (model, word, offered) in [(portuguese, "kk", "ok"), (portuguese, "mn", "me"), (portuguese, "dms", "dos"), (portuguese, "mts", "mas"),
+                                   (portuguese, "ue", "que"), (portuguese, "oks", "ok"), (english, "np", "no"), (english, "ux", "up")] {
+      let choice = model.choose(word, before: "tudo bem ")
+      XCTAssertEqual(choice?.automatic, false, word)
+      XCTAssertEqual(choice?.candidates.contains(offered), true, "The row still offers \(offered) for \(word)")
+    }
+    XCTAssertNotEqual(english.choose("gpt", before: "the ")?.automatic, true, "A chat word of the list")
+    // The same letters, one letter from the key beside the right one, or a letter that is not there.
+    for (word, expected) in [("teh", "the"), ("qeu", "que"), ("bme", "bem"), ("wue", "que"), ("bsm", "bem"), ("qu", nil), ("be", nil), ("bm", nil)]
+      as [(String, String?)] {
+      let choice = portuguese.choose(word, before: "tudo bem ")
+      XCTAssertEqual(choice?.automatic == true ? choice?.candidates.first : nil, expected, word)
+    }
+    // The finger landed near the border of O.
+    let choice = portuguese.choose("kk", before: "tudo bem ", doubts: [["o": 0.5], [:]])
+    XCTAssertEqual(choice, CorrectionChoice(candidates: ["ok"], automatic: true, fromTaps: true))
+  }
+
+  func testANounWithTwoFormsAVerbAfterItsSubjectAndACryAreNotForced() {
+    let pt = FrequencyLexicon(language: "pt_BR", text: """
+      que 17000000
+      a 14000000
+      eu 5000000
+      na 2000000
+      aí 356470
+      ai 58304
+      médico 72650
+      secretária 10211
+      secretaria 1195
+      medico 642
+      medicar 203
+      """, context: "a secretaria\tsecretária\n", accents: Self.weights)
+    let model = LexiconRanker(lexicons: [pt, FrequencyLexicon(language: "en", text: "the 22000000")])
+    let automatic = { (word: String, before: String, following: String?) -> String? in
+      let choice = model.choose(word, before: before, following: following)
+      return choice?.automatic == true ? choice?.candidates.first : nil
+    }
+    // "A secretaria da escola" and "a secretária" are both usual.
+    for before in ["", "a ", "na ", "fui na "] {
+      XCTAssertNil(automatic("secretaria", before, nil), before)
+      XCTAssertNil(automatic("secretaria", before, "da"), before)
+      XCTAssertEqual(model.choose("secretaria", before: before)?.candidates.first, "secretária", "The row still offers it")
+    }
+    XCTAssertNil(automatic("medico", "eu ", nil), "The list has the verb \"medicar\"")
+    XCTAssertNil(automatic("medico", "eu não ", "isso"))
+    XCTAssertEqual(automatic("medico", "o ", nil), "médico")
+    XCTAssertEqual(automatic("medico", "", nil), "médico")
+    for (before, following) in [("", "que"), ("", "ai"), ("nossa, ", "que")] {
+      XCTAssertEqual(model.choose("ai", before: before)?.waits, true)
+      XCTAssertNotEqual(model.choose("ai", before: before)?.automatic, true)
+      XCTAssertNil(automatic("ai", before, following), before + "ai " + following)
+    }
+    XCTAssertEqual(automatic("ai", "", "sim"), "aí")
+    XCTAssertEqual(automatic("ai", "e ", "sim"), "aí")
+  }
+
+  func testALoneIInsideAPortugueseTextStaysSmall() {
+    for before in ["fui lá ", "eu ", "tudo bem. "] {
+      XCTAssertNil(automatic("i", before), before)
+      XCTAssertNil(automatic("i", before, "it"), "The next word does not show it inside a text")
+    }
+    XCTAssertEqual(automatic("i", ""), "I")
+    XCTAssertEqual(automatic("i", "we know "), "I")
+  }
+
   func testATextStartsInTheLanguageOfTheLastText() {
     let en = FrequencyLexicon(language: "en", text: "you 28000000\nthe 22000000\nwant 5000000")
     let pt = FrequencyLexicon(language: "pt_BR", text: "quem 900000\nsabe 500000\nvou 1000000\nchegar 90000")

@@ -50,8 +50,11 @@ struct TypingCorrection {
   private var undo: Undo?
   // The text up to a word that waits for the next one.
   private var waiting: TypingContext?
-  // Words that stay as typed, until the user has used them and goes on to another word.
+  // Words that the user chose to keep as typed. They stay until the next reset.
   private var refused: Set<String> = []
+  // Words that the user deleted and typed again. They stay as typed, until the user has used them and goes on to
+  // another word.
+  private var retyped: Set<String> = []
   private var usedRefusal = false
 
   // The characters since the last space, without an opening quote or bracket.
@@ -136,8 +139,8 @@ struct TypingCorrection {
                             fromTaps: Bool = false, joins: String? = nil,
                             earlier: (written: String, word: String)? = nil) -> TypingEdit? {
     guard let token = Self.token(in: context) else { return nil }
-    if usedRefusal, !isRefused(token) { refused = []; usedRefusal = false }
-    if isRefused(token) { usedRefusal = true }
+    if usedRefusal, !retyped.contains(token.lowercased()) { retyped = []; usedRefusal = false }
+    if retyped.contains(token.lowercased()) { usedRefusal = true }
     if let joins { return replace(joins + " " + token, with: candidate, separator: separator, in: context) }
     var text = token
     if !automatic || !isRefused(token), !candidate.isEmpty {
@@ -157,7 +160,7 @@ struct TypingCorrection {
     return replace(String(context.before.suffix(length + token.count)), with: start + text, separator: separator, in: context)
   }
 
-  func isRefused(_ word: String) -> Bool { refused.contains(word.lowercased()) }
+  func isRefused(_ word: String) -> Bool { refused.contains(word.lowercased()) || retyped.contains(word.lowercased()) }
 
   // Keeps the place of a word that the next one can change.
   mutating func wait(in context: TypingContext?) { waiting = context }
@@ -170,6 +173,10 @@ struct TypingCorrection {
     guard earlier.before.last == " ", Self.haveSameEnd(earlier.before[...], waiting.before[...]) else { return nil }
     earlier.before.removeLast()
     guard let word = Self.word(in: earlier) ?? Self.compound(in: earlier) else { return nil }
+    // A host can show only the end of the text. If that part starts inside this word, its letters are not all here.
+    let known = waiting.before.dropLast()
+    if !earlier.before.contains(where: \.isWhitespace), known.count > earlier.before.count, known.hasSuffix(earlier.before),
+       known.dropLast(earlier.before.count).last?.isWhitespace == false { return nil }
     var typed = word
     // "Tomesta" has become two words.
     if let undo, undo.context == waiting, undo.original.filter({ $0 == " " }).count == undo.replacement.filter({ $0 == " " }).count {
@@ -211,16 +218,31 @@ struct TypingCorrection {
     // "Naose" has become two words.
     if undo.original.filter({ $0 == " " }).count != written.filter({ $0 == " " }).count { pairs = [(undo.original[...], written)] }
     for (typed, word) in pairs where typed != word && Self.haveSameEnd(context.before[...], text[..<word.endIndex]) {
-      refuse(typed, used: false)
+      retyped.formUnion(typed.lowercased().split(separator: " ").map(String.init)); usedRefusal = false
     }
   }
-  private mutating func refuse(_ words: Substring, used: Bool) {
-    refused.formUnion(words.lowercased().split(separator: " ").map(String.init)); usedRefusal = used
+  private mutating func refuse(_ words: Substring) {
+    refused.formUnion(words.lowercased().split(separator: " ").map(String.init))
   }
 
   func original(in context: TypingContext) -> String? {
-    guard let undo, matchesUndo(undo, context: context) else { return nil }
+    guard let undo, matchesUndo(undo, context: context) || matchesUndo(withoutSeparator(undo), context: context) else { return nil }
     return undo.original
+  }
+
+  // Backspace removed the separator, and the correction is still there.
+  private func withoutSeparator(_ undo: Undo) -> Undo {
+    var undo = undo
+    undo.context.before.removeLast(min(undo.separator.count, undo.context.before.count)); undo.separator = ""
+    return undo
+  }
+
+  // A letter directly after a dot shows an address or a file name: "google.com", "nao.txt". The word
+  // before the dot returns to its typed form, and it can still be corrected in another place.
+  mutating func revertLabel(in context: TypingContext) -> TypingEdit? {
+    guard let undo, undo.separator == ".", !undo.isShortcut, matchesUndo(undo, context: context) else { return nil }
+    self.undo = nil
+    return TypingEdit(deleteCount: undo.replacement.count + 1, text: undo.original + ".")
   }
 
   private func matchesUndo(_ undo: Undo, context: TypingContext) -> Bool {
@@ -242,8 +264,12 @@ struct TypingCorrection {
 
   mutating func revert(in context: TypingContext, keepSeparator: Bool = false) -> TypingEdit? {
     defer { undo = nil }
-    guard let undo = undo, matchesUndo(undo, context: context) else { return nil }
-    refuse(undo.original[...], used: true)
+    guard var undo = undo else { return nil }
+    if !matchesUndo(undo, context: context) {
+      undo = withoutSeparator(undo)
+      guard matchesUndo(undo, context: context) else { return nil }
+    }
+    refuse(undo.original[...])
     return TypingEdit(deleteCount: undo.replacement.count + undo.separator.count,
       text: undo.original + (keepSeparator ? undo.separator : ""))
   }
@@ -252,7 +278,7 @@ struct TypingCorrection {
 
   mutating func keepOriginal(in context: TypingContext) -> TypingEdit? {
     guard let word = Self.token(in: context) else { return nil }
-    undo = nil; refuse(word[...], used: true)
+    undo = nil; refuse(word[...])
     return TypingEdit(deleteCount: 0, text: " ")
   }
 }

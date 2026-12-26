@@ -258,6 +258,8 @@ struct SharedState {
 
   func saveLearnedCounts(_ counts: [String: Int], for token: UUID) throws {
     try coordinateLearning {
+      // The reader refuses the whole file for one entry outside its limits.
+      let counts = counts.filter { (1...255).contains($0.value) && $0.key.count <= 65 }
       guard token == learningToken(), counts.count <= 384 else { return }
       try FileManager.default.createDirectory(at: learningCache.deletingLastPathComponent(), withIntermediateDirectories: true)
       var options: Data.WritingOptions = .atomic
