@@ -93,6 +93,12 @@ struct KeyboardState {
     guard sentence.last == ".", let word = sentence.split(whereSeparator: \.isWhitespace).last else { return false }
     return !word.hasSuffix("..") && !shortForms.contains(word.lowercased())
   }
+  // Dictated words that follow a word or a closed sentence need a space first.
+  // An opening quote or bracket, a line start and a space already separate them.
+  static func needsSpace(after context: String, before text: String) -> Bool {
+    guard let last = context.last, let first = text.first, first.isLetter || first.isNumber else { return false }
+    return !last.isWhitespace && !"([{“‘\"'¿¡/@#-–—".contains(last)
+  }
   // The variants of the Brazilian Portuguese system keyboard. The key itself is
   // first. The others keep their order from left to right.
   static func accents(for key: String) -> [String] {

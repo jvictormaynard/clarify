@@ -313,6 +313,8 @@ class KeyboardViewController: UIInputViewController {
   private lazy var keysTrailing = keys.trailingAnchor.constraint(equalTo: view.trailingAnchor)
   private var turning = false
   private var requestedNumbersAndPunctuation = false
+  private struct ShiftPlace: Equatable { let document: UUID?, before: String?, after: String? }
+  private var manualShiftPlace: ShiftPlace?
   private var inputDocument: UUID?
   private var learningToken: UUID?
   private static let learningQueue = DispatchQueue(label: "clarify.keyboard.learning", qos: .utility)
@@ -620,7 +622,8 @@ class KeyboardViewController: UIInputViewController {
     let document = textDocumentProxy.openDocument
     if let inputDocument, inputDocument != document { keys.fieldDidChange() }
     inputDocument = document
-    let numeric = textDocumentProxy.keyboardType == .numbersAndPunctuation
+    let numeric = [.numbersAndPunctuation, .numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad]
+      .contains(textDocumentProxy.keyboardType ?? .default)
     if requestedNumbersAndPunctuation != numeric {
       requestedNumbersAndPunctuation = numeric
       keys.model.page = numeric ? .numbers : .letters
@@ -641,8 +644,18 @@ class KeyboardViewController: UIInputViewController {
   private func updateCapitalization(edited: Bool = false) {
     if edited { keys.model.didChangeText() }
     let proxy = textDocumentProxy
+    if keys.model.shiftIsManual, keys.model.shift != .caps {
+      // A tap on Shift is for the place where the cursor was. A late message about
+      // the same text keeps it. A cursor that the host moved does not.
+      let place = ShiftPlace(document: proxy.openDocument, before: proxy.documentContextBeforeInput, after: proxy.documentContextAfterInput)
+      if let manualShiftPlace, manualShiftPlace != place { keys.model.didChangeText() }
+      else { manualShiftPlace = place }
+    }
+    if !keys.model.shiftIsManual { manualShiftPlace = nil }
     guard !keys.model.shiftIsManual else { return }
-    let type = proxy.autocapitalizationType ?? .sentences
+    // The system keyboard starts an address with a small letter.
+    let address = proxy.keyboardType == .emailAddress || proxy.keyboardType == .URL
+    let type = address ? .none : proxy.autocapitalizationType ?? .sentences
     let next: KeyboardState.Shift
     switch type {
     case .none: next = .off
@@ -672,7 +685,6 @@ class KeyboardViewController: UIInputViewController {
     dictationEdit = nil; undoDictation.isHidden = true
     invalidateActivationSource()
     typing.reset()
-    suggestions.arrangedSubviews.forEach { $0.removeFromSuperview() }
     // A tapped recording continues while switching apps/keyboards. Publication
     // still requires the original attached document or an explicit Insert tap.
     ClarifyKeyboardHeightDidDisappear(self)
@@ -774,6 +786,8 @@ class KeyboardViewController: UIInputViewController {
       // original document. The explicit Insert action remains available later.
       operationID = state.operationID; documentID = nil; recordingRequest.reset()
     }
+    // Some hosts clear the field after Send and send no message about it.
+    if attached { updateCapitalization(); updateReturnAvailability() }
     let available = fullAccess && state.configured
     mic.isEnabled = available && state.isLive && !state.phase.busy && recordingRequest.action == nil
     updateRecordingPanel()
@@ -998,8 +1012,13 @@ class KeyboardViewController: UIInputViewController {
     // Claim publication before insertion, so repeated polling cannot insert twice.
     do { try store.acknowledge(id) } catch { return }
     let proxy = textDocumentProxy, replaced = textDocumentProxy.selectedText ?? ""
-    typing.reset(); dictationEdit = nil; proxy.insertText(text)
-    dictationEdit = DictationEdit(text: text, replaced: replaced, proxy: proxy)
+    // As system dictation does, keep the new words apart from the word before them.
+    let address = proxy.keyboardType == .emailAddress || proxy.keyboardType == .URL
+    let joins = !state.textOperation && replaced.isEmpty && !address &&
+      KeyboardState.needsSpace(after: proxy.documentContextBeforeInput ?? "", before: text)
+    let inserted = joins ? " " + text : text
+    typing.reset(); dictationEdit = nil; proxy.insertText(inserted)
+    dictationEdit = DictationEdit(text: inserted, replaced: replaced, proxy: proxy)
     if state.phase == .error { dismissError() }
     updateRecordingPanel()
     updateCapitalization(edited: true); updateSuggestions()
@@ -1014,6 +1033,9 @@ class KeyboardViewController: UIInputViewController {
   // Parsing takes about 0.1 s. iOS makes a new controller for each opening in the
   // same process, so the parsed lists stay for the next one.
   private static var frequencyLists: (language: String, lexicons: [FrequencyLexicon])?
+  // A keyboard that opens again during the parse waits for it. A second parse
+  // would double the memory peak of the extension.
+  private static var frequencyListWaiters: [String: [([FrequencyLexicon]) -> Void]] = [:]
   private func loadFrequencyLists() {
     let language = ClarifyLocale.language
     guard frequencyListLanguage != language else { return }
@@ -1024,12 +1046,17 @@ class KeyboardViewController: UIInputViewController {
     typing.ranker = nil
     typing.awaitsLexicons = FrequencyLists.isBundled(for: language, bundle: .main)
     guard typing.awaitsLexicons else { return }
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+    let use: ([FrequencyLexicon]) -> Void = { [weak self] lexicons in
+      guard let self, self.frequencyListLanguage == language else { return }
+      self.typing.useLexicons(lexicons); self.updateSuggestions()
+    }
+    if Self.frequencyListWaiters[language] != nil { Self.frequencyListWaiters[language]?.append(use); return }
+    Self.frequencyListWaiters[language] = [use]
+    DispatchQueue.global(qos: .userInitiated).async {
       let lexicons = FrequencyLists.load(for: language, bundle: .main) ?? []
       DispatchQueue.main.async {
         if !lexicons.isEmpty { Self.frequencyLists = (language, lexicons) }
-        guard let self, self.frequencyListLanguage == language else { return }
-        self.typing.useLexicons(lexicons); self.updateSuggestions()
+        for waiter in Self.frequencyListWaiters.removeValue(forKey: language) ?? [] { waiter(lexicons) }
       }
     }
   }

@@ -1226,6 +1226,165 @@ final class KeyboardUITests: XCTestCase {
     }
   }
   @MainActor
+  func testAWindowThatStartsInsideTheWordLeavesTheWordAsTyped() {
+    let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+    assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "você 7800000\nque 17000000\ntambém 580000\noceano 9000")])
+    field.contextLimit = 3
+    for key in "voce" { assistant.insert(String(key), into: field) }
+    XCTAssertTrue(assistant.suggestions(field).isEmpty, "The host shows only \"oce\"")
+    assistant.insert(" ", into: field)
+    XCTAssertEqual(field.before, "voce ", "Before the repair: \"vvocê \"")
+    field.before = ""; field.contextLimit = 8; assistant.reset()
+    for key in "que voce tambem " { assistant.insert(String(key), into: field) }
+    XCTAssertEqual(field.before, "que você também ", "Before the repair: \"que vocvocê também \"")
+  }
+
+  @MainActor
+  func testALetterDirectlyAfterADotKeepsTheFirstLabelAsTyped() {
+    let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+    assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "não 12000000\no 15000000\narquivo 30000\ncom 9000000")])
+    for key in "o arquivo nao.txt " { assistant.insert(String(key), into: field) }
+    XCTAssertEqual(field.before, "o arquivo nao.txt ", "Before the repair: \"não.txt\"")
+    field.before = ""; assistant.reset()
+    for key in "google.com " { assistant.insert(String(key), into: field) }
+    XCTAssertEqual(field.before, "google.com ", "Before the repair: \"Google.com\"")
+    field.before = ""; assistant.reset()
+    for key in "nao. " { assistant.insert(String(key), into: field) }
+    XCTAssertEqual(field.before, "não. ", "A dot before a space still corrects the word")
+  }
+
+  @MainActor
+  func testBackspaceAfterACorrectionOffersTheTypedWordFirst() throws {
+    let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+    assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "também 580000\nele 3000000\né 9000000")])
+    for key in "ele tambem " { assistant.insert(String(key), into: field) }
+    XCTAssertEqual(field.before, "ele também ")
+    assistant.delete(in: field)
+    let undo = try XCTUnwrap(assistant.suggestions(field).first)
+    XCTAssertTrue(undo.undo); XCTAssertEqual(undo.value, "tambem")
+    assistant.choose(undo, in: field)
+    XCTAssertEqual(field.before, "ele tambem")
+    for key in " e tambem " { assistant.insert(String(key), into: field) }
+    XCTAssertEqual(field.before, "ele tambem e tambem ", "The refused word stays until a reset")
+  }
+
+  @MainActor
+  func testTheKeyIsInsertedWhenTheHostStillReportsTheOldText() {
+    // The host reports the text from before deleteBackward one time.
+    final class SlowField: Field {
+      var stale: String?
+      override var documentContextBeforeInput: String? { if let old = stale { stale = nil; return old }; return super.documentContextBeforeInput }
+      override func deleteBackward() { stale = before; super.deleteBackward() }
+    }
+    var clock: TimeInterval = 100
+    let field = SlowField(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]), now: { clock })
+    field.before = "oi"
+    assistant.insert(" ", into: field); clock += 0.2; assistant.insert(" ", into: field)
+    XCTAssertEqual(field.before, "oi ", "Before the repair the second Space and the first one were both gone: \"oi\"")
+  }
+
+  @MainActor
+  func testALearnedPairHasOnlyTwoWordsOfLetters() {
+    let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]))
+    assistant.useLexicons([FrequencyLexicon(language: "pt_BR", text: "bom 2000000\ndia 1500000")])
+    var saved: [String: Int] = [:]
+    assistant.configureLearning { saved = $0 }
+    for key in "x\nbom dia " { assistant.insert(String(key), into: field) }
+    XCTAssertEqual(saved, ["bom": 1, "dia": 1, "bom dia": 1], "Before the repair the pair was \"x\\nbom dia\"")
+    XCTAssertTrue(saved.keys.allSatisfy { $0.count <= 65 })
+  }
+
+  @MainActor
+  func testTheRowIsRankedOnceForTheSameFieldAndChangesWithEveryCall() {
+    struct Counting: CorrectionRanker {
+      let calls: () -> Void
+      func choose(_ word: String, before: String, following: String?, doubts: [TapDoubts]) -> CorrectionChoice? {
+        calls(); return CorrectionChoice(candidates: ["você"], automatic: true)
+      }
+    }
+    var calls = 0, clock: TimeInterval = 100
+    let field = Field(), assistant = TypingAssistant(spelling: FixedSpelling(guesses: [:]), now: { clock })
+    assistant.ranker = Counting { calls += 1 }
+    field.before = "voce"
+    for _ in 0..<3 { XCTAssertEqual(assistant.suggestions(field).last?.value, "você") }
+    XCTAssertEqual(calls, 1)
+    field.after = "x"; XCTAssertTrue(assistant.suggestions(field).isEmpty, "The text after the cursor is a part of the key")
+    field.after = ""; field.autocorrectionType = .no; XCTAssertTrue(assistant.suggestions(field).isEmpty)
+    field.autocorrectionType = .yes
+    calls = 0
+    assistant.protectVocabulary(["voce"]); XCTAssertEqual(assistant.suggestions(field).map(\.value), ["voce"])
+    assistant.protectVocabulary([]); _ = assistant.suggestions(field); XCTAssertEqual(calls, 1)
+    assistant.insert("s", into: field); _ = assistant.suggestions(field); XCTAssertEqual(calls, 2)
+    assistant.delete(in: field); _ = assistant.suggestions(field); XCTAssertEqual(calls, 3)
+    assistant.reset(); _ = assistant.suggestions(field); XCTAssertEqual(calls, 4)
+    clock += 1; _ = assistant.suggestions(field); XCTAssertEqual(calls, 5, "The row is kept for half a second at most")
+  }
+  @MainActor
+  func testDictationStaysApartFromTheWordBeforeItAndUndoRemovesTheSpace() throws {
+    let (keyboard, store, window) = try makeDictationFixture()
+    defer {
+      keyboard.beginAppearanceTransition(false, animated: false); keyboard.endAppearanceTransition()
+      window.isHidden = true; try? FileManager.default.removeItem(at: store.root)
+    }
+    let edit = try XCTUnwrap(descendants(keyboard.view).compactMap { $0 as? UIButton }
+      .first { $0.accessibilityIdentifier == "clarify.undo-dictation" })
+    keyboard.field.before = "Hello."
+    try publish("How are you", to: keyboard, store: store)
+    XCTAssertEqual(keyboard.field.before, "Hello. How are you")
+    edit.sendActions(for: .touchUpInside); XCTAssertEqual(keyboard.field.before, "Hello.")
+    edit.sendActions(for: .touchUpInside); XCTAssertEqual(keyboard.field.before, "Hello. How are you")
+    keyboard.field.before = "Hello. "
+    try publish("Fine", to: keyboard, store: store)
+    XCTAssertEqual(keyboard.field.before, "Hello. Fine", "A space that is already there is enough")
+    keyboard.field.before = "user"; keyboard.field.keyboardType = .emailAddress
+    try publish("name", to: keyboard, store: store)
+    XCTAssertEqual(keyboard.field.before, "username", "An address has no spaces")
+  }
+  @MainActor
+  func testShiftFollowsAddressFieldsACursorThatTheHostMovesAndASilentClear() throws {
+    let (keyboard, store, window) = try makeDictationFixture()
+    defer {
+      keyboard.beginAppearanceTransition(false, animated: false); keyboard.endAppearanceTransition()
+      window.isHidden = true; try? FileManager.default.removeItem(at: store.root)
+    }
+    keyboard.view.layoutIfNeeded()
+    let grid = try XCTUnwrap(descendants(keyboard.view).compactMap { $0 as? KeyGridView }.first)
+    func tap(_ label: String) throws {
+      let key = try XCTUnwrap(descendants(grid).first { $0.accessibilityLabel == label }, label)
+      let point = key.convert(CGPoint(x: key.bounds.midX, y: key.bounds.midY), to: grid)
+      grid.beginPress(label, at: point); grid.endPress(label, at: point)
+    }
+    for type in [UIKeyboardType.emailAddress, .URL] {
+      keyboard.field.keyboardType = type; keyboard.textDidChange(nil)
+      XCTAssertEqual(grid.model.shift, .off, "An address starts with a small letter")
+    }
+    keyboard.field.keyboardType = .default; keyboard.textDidChange(nil)
+    XCTAssertEqual(grid.model.shift, .once)
+    keyboard.field.before = "hello wor"; keyboard.textDidChange(nil)
+    XCTAssertEqual(grid.model.shift, .off)
+    try tap(L("Maiúsculas")); keyboard.textDidChange(nil)
+    XCTAssertEqual(keyboard.field.before, "hello wor"); XCTAssertTrue(grid.model.shiftIsManual)
+    XCTAssertEqual(grid.model.shift, .once, "A late host message must not undo a tap on Shift")
+    keyboard.field.before = "hello "; keyboard.field.after = "wor"; keyboard.selectionDidChange(nil)
+    XCTAssertEqual(grid.model.shift, .off, "The tap on Shift was for the old place of the cursor")
+    keyboard.field.before = "Ok"; keyboard.field.after = ""; keyboard.textDidChange(nil)
+    XCTAssertEqual(grid.model.shift, .off)
+    keyboard.field.before = ""; keyboard.refreshFromStore()
+    XCTAssertEqual(grid.model.shift, .once, "A host can clear the field after Send and send no message")
+  }
+  @MainActor
+  func testAKeyboardThatAppearsAgainKeepsItsSuggestionSlots() throws {
+    let (keyboard, store, window) = try makeDictationFixture()
+    defer {
+      keyboard.beginAppearanceTransition(false, animated: false); keyboard.endAppearanceTransition()
+      window.isHidden = true; try? FileManager.default.removeItem(at: store.root)
+    }
+    keyboard.beginAppearanceTransition(false, animated: false); keyboard.endAppearanceTransition()
+    keyboard.beginAppearanceTransition(true, animated: false); keyboard.endAppearanceTransition()
+    let row = try XCTUnwrap(descendants(keyboard.view).first { $0.accessibilityIdentifier == "clarify.keyboard.suggestions" } as? UIStackView)
+    XCTAssertEqual(row.arrangedSubviews.compactMap { $0 as? SuggestionButton }.count, 3)
+  }
+  @MainActor
   func testDictationAndUndoRefreshSentenceCasingWithoutAHostNotification() async throws {
     let (keyboard, store, window) = try makeDictationFixture()
     defer {
@@ -1967,10 +2126,10 @@ final class KeyboardUITests: XCTestCase {
         let next = try XCTUnwrap(store.receipt()); XCTAssertNotEqual(next, id)
         keyboard = try self.replaceKeyboard(keyboard, store: store, window: window)
         self.attemptExplicitInsertion(keyboard); keyboard.refreshFromStore()
-        XCTAssertEqual(keyboard.field.before, "Keep thisNew result", "The new operation inserts exactly once")
+        XCTAssertEqual(keyboard.field.before, "Keep this New result", "The new operation inserts exactly once")
         result.heartbeat = Date().timeIntervalSince1970
         try store.write(result, to: "state.json"); keyboard.refreshFromStore(); self.attemptExplicitInsertion(keyboard)
-        XCTAssertEqual(keyboard.field.before, "Keep thisNew result", delivery)
+        XCTAssertEqual(keyboard.field.before, "Keep this New result", delivery)
         XCTAssertEqual(store.receipt(), next, "A cancelled operation cannot replace the new receipt")
       }
     }
@@ -1998,7 +2157,7 @@ final class KeyboardUITests: XCTestCase {
       XCTAssertTrue(store.isCancelled(id)); XCTAssertFalse(store.isCancelled(next))
       XCTAssertEqual(store.receipt(), "previous")
       self.attemptExplicitInsertion(keyboard); keyboard.refreshFromStore(); self.attemptExplicitInsertion(keyboard)
-      XCTAssertEqual(keyboard.field.before, "Keep thisNew result")
+      XCTAssertEqual(keyboard.field.before, "Keep this New result")
       XCTAssertEqual(keyboard.field.after, " and this")
       XCTAssertEqual(store.receipt(), next, "Cancelling the owned operation must not cancel the newer result")
     }

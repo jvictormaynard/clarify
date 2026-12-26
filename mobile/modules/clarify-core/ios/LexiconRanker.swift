@@ -312,11 +312,11 @@ struct FrequencyLexicon {
   // "hj" as "hi" and "mto" as "to". They stay as typed, and never replace a word.
   private static let chatWords = [
     "pt_BR": """
-      adm affs afs agr amg amnh apps aq blz bjs cmg ctg ctt ctz devs dm dps eae fds flw fzr gnt hj kkkk mds mengão migo mlk msm \
-      mta mto naum neh ngm nn obg obrigadão oq pdc pfv pfvr pprt pras pse qdo qlqr qm qnd qndo qq qr qro rsrs sdds sla slk smp \
-      soh sqn tbm td tda tdas tdo tds tlgd tmj vdd vlw vsf wpp zueira
+      adm afe affs afs agr amg amnh apps aq blz bjs cmg ctg ctt ctz devs dm dps eae eai fds flw fzr gnt hj kkkk kra mds mengão migo \
+      mlk msm mta mto naum neh ngm nn obg obrigadão oq pdc pfv pfvr pprt pras pse qdo qlqr qm qnd qndo qq qr qro rsrs sdds sla slk \
+      smp soh sqn tbm td tda tdas tdo tds tlgd tmj vdd vlw vsf wpp zueira
       """,
-    "en": "af apps brb btw devs dm fyi gtg hbu idc idk ikr imo irl lmao lmk ngl nvm obv ofc omg pls ppl smh tbh thx tldr tmrw ttyl wtf"
+    "en": "af apps brb btw devs dm fyi gpt gtg hbu idc idk ikr imo irl lmao lmk ngl nvm obv ofc omg pls ppl smh tbh thx tldr tmrw ttyl wtf"
   ]
 
   static func plain(_ word: String) -> String {
@@ -659,12 +659,18 @@ struct LexiconRanker: CorrectionRanker {
           }), let accent = lexicons[index].accents.accent(of: typed), word.dropFirst() == typed.dropFirst(),
           word == typed || word.first == accent.first || Self.startsSentence(after: before) else { return nil }
     let list = lexicons[index], isEnglishWord = list.language == "en"
+    let form = word == typed ? accent : accent.prefix(1).uppercased() + accent.dropFirst()
+    // "Ai que dor" and "ai ai" are cries. The next word shows them, so the word waits for it.
+    if typed == "ai", !isEnglishWord, before.last(where: { $0 != " " }).map({ !$0.isLetter && !$0.isNumber }) ?? true {
+      guard let next = Self.firstWord(following) else { return (form, false, true) }
+      if ["que", "ai"].contains(next) { return nil }
+    }
     // English has "a", "as" and "to" too.
     if !isEnglishWord, languageIndex(for: typed) != index, isEnglish(previous) || isEnglish(Self.firstWord(following)) { return nil }
     let odds = list.accents.odds(of: typed, before: before, following: following)
     let isSure = odds >= (following == nil ? 100 : isEnglishWord ? 60 : 40) ||
       odds >= 0 && PortugueseAccent.contextual(typed, before: before, in: list) == accent
-    return (word == typed ? accent : accent.prefix(1).uppercased() + accent.dropFirst(), isSure, following == nil || !isSure && odds >= 0)
+    return (form, isSure, following == nil || !isSure && odds >= 0)
   }
 
   // A finger that misses A or Z can hit Shift: "it wS" is "it was", and "you Nd me" is "you and me".
@@ -679,9 +685,11 @@ struct LexiconRanker: CorrectionRanker {
         list.forms(of: letters)?.first.map { (form: $0, score: (list.priors[$0] ?? 0) - penalty) }
       }.max { $0.score < $1.score }
     }
+    // A list has the typed word too, also as a chat word: "Mor", "Migo". Then the other word must be 1,000 times as frequent.
+    let stay = zip(lexicons, penalty).compactMap { list, penalty in list.priors[typed].map { $0 - penalty } }.max().map { $0 + 3 } ?? 0
     guard let hidden = ["a", "z"].compactMap({ best(start + $0 + typed.dropFirst(start.count)) }).max(by: { $0.score < $1.score }),
           // Most words with a capital are names, so "Lex" is not "Alex".
-          hidden.score >= (start.isEmpty ? max(4.7, (best(typed)?.score ?? 0) + 2) : 4) else { return nil }
+          hidden.score >= (start.isEmpty ? max(4.7, stay) : 4) else { return nil }
     return hidden.form
   }
 
@@ -760,7 +768,15 @@ struct LexiconRanker: CorrectionRanker {
        let letter = doubts.first.flatMap({ letter(typed, doubts: $0, before: before, in: list) }) {
       return CorrectionChoice(candidates: [match(letter)], automatic: true, fromTaps: true)
     }
-    if let form = EnglishContraction.form(of: typed, english: english) {
+    // "I" can start a text in any language of the keyboard, and the next word shows if it is "i" in
+    // Portuguese. Inside a text, only the words before it show that it is English: "fui lá i voltei".
+    var isEnglishForm = english
+    if typed == "i" {
+      let startsText = !before.contains(where: \.isLetter)
+      isEnglishForm = startsText ? english || following == nil : english && (isEnglish(previous) || Self.endsWithContraction(before) ||
+        penalties(before: before).firstIndex(of: 0).map { lexicons[$0].language == "en" } == true)
+    }
+    if let form = EnglishContraction.form(of: typed, english: isEnglishForm) {
       return CorrectionChoice(candidates: [match(form)], automatic: true)
     }
     guard typed.count > 1 else {
@@ -882,6 +898,7 @@ struct LexiconRanker: CorrectionRanker {
       if !far.isEmpty, !isKnown(word) { best.merge(far) { max($0, $1) } }
     }
     let ranked = best.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+    let isVerb = word == typed && isFirstPersonVerb(typed, after: before)
     let near = Array(ranked.lazy.filter { $0.value >= stay - settings.offerRange && isTrusted($0.key) }.prefix(3))
     let offered = Array(near.filter { !RudeWords.contains($0.key) }.prefix(2))
     // Context can promote an accent variant, never a different spelling.
@@ -915,7 +932,12 @@ struct LexiconRanker: CorrectionRanker {
     let least = (accepted && fromTaps ? min(stay, 2) : stay) + required
     // An unlisted capitalised word inside a sentence is probably a name. A slip
     // in a word that is never offered must not become a different word.
-    let automatic = offered.first.map { $0.value >= least && $0.key == near.first?.key } ?? false &&
+    // A short word, or one without a vowel, that no list has is often an abbreviation: "kk", "mn", "dms".
+    // Only a usual slip of the finger changes it.
+    let isAbbreviation = !listed && (plain.count <= 3 || !plain.contains(where: "aeiou".contains)) && !fromTaps &&
+      offered.first.map { Self.isSlip(plain, to: $0.key) } != true
+    let automatic = offered.first.map { $0.value >= least && $0.key == near.first?.key } ?? false && !isAbbreviation &&
+      !(isVerb && offered.first.map { FrequencyLexicon.plain($0.key) == typed } == true) &&
       !(capitalised && !sentenceStart && !listed && !fromTaps) &&
       // An accent needs a long press, so a word with one is typed with care: "obrigadão" is not "obrigado", and "tô" is not "to".
       (typedCharacters == plain || !lexicons.contains { ($0.priors[typed] ?? 0) >= 3.5 } &&
@@ -943,6 +965,29 @@ struct LexiconRanker: CorrectionRanker {
       return CorrectionChoice(candidates: [match(accent)] + others, automatic: true, contextualAccent: true)
     }
     return CorrectionChoice(candidates: candidates, automatic: automatic, fromTaps: fromTaps)
+  }
+
+  // The same letters in another order, one letter from the key beside the right one, one vowel for another, or a
+  // letter that is not there: "teh", "bsm", "im", "voc". Two taps on the key beside the right one count
+  // too: "fwwl". The marks do not count. Two letters without a vowel show too little: "kk", "np".
+  private static func isSlip(_ typed: [Character], to candidate: String) -> Bool {
+    let intended = Array(FrequencyLexicon.plain(candidate).filter(\.isLetter)), isVowel = { (letter: Character) in "aeiou".contains(letter) }
+    if intended.count == typed.count + 1, typed.count > 2, typed.contains(where: isVowel) {
+      return intended.indices.contains { index in var letters = intended; letters.remove(at: index); return letters == typed }
+    }
+    guard intended.count == typed.count else { return false }
+    let wrong = typed.indices.filter { typed[$0] != intended[$0] }
+    if wrong.isEmpty || typed.sorted() == intended.sorted() { return true }
+    guard let first = wrong.first, wrong.allSatisfy({ Qwerty.neighbours[typed[$0]]?.contains(intended[$0]) == true })
+            || wrong.count == 1 && isVowel(typed[first]) && isVowel(intended[first]) else { return false }
+    if wrong.count == 1 { return typed.count > 2 || typed.contains(where: isVowel) }
+    return typed.count > 3 && wrong == [first, first + 1] && typed[first] == typed[first + 1] && intended[first] == intended[first + 1]
+  }
+
+  // "Eu medico" and "eu publico": after its subject the plain form is a verb, if a list has "medicar".
+  private func isFirstPersonVerb(_ typed: String, after before: String) -> Bool {
+    typed.count > 4 && PortugueseAccent.isFirstPerson(typed, after: before) &&
+      lexicons.contains { $0.language == "pt_BR" && $0.priors[typed.dropLast() + "ar"] != nil }
   }
 
   // A letter alone is rare, but for the words "a", "e", "o" and "I".
@@ -1016,7 +1061,8 @@ struct LexiconRanker: CorrectionRanker {
   // The form with an accent, and if it is sure without the next word.
   private func missingAccent(_ typed: String, in list: FrequencyLexicon, stay: Float, before: String,
                              following: String?) -> (form: String, isSure: Bool)? {
-    if list.accents.accent(of: typed) != nil || ProperNames.isOrdinary(typed, after: before) { return nil }
+    if list.accents.accent(of: typed) != nil || ProperNames.isOrdinary(typed, after: before) ||
+        isFirstPersonVerb(typed, after: before) { return nil }
     guard let forms = list.forms(of: typed) else {
       return lexicons.contains { $0.priors[typed] != nil } ? nil : rareAccent(typed).map { ($0, true) }
     }
@@ -1026,6 +1072,8 @@ struct LexiconRanker: CorrectionRanker {
           forms.dropFirst().allSatisfy({ $0 == typed || list.priors[$0]! < prior - 0.5 }),
           // "Eu deposito", but "o depósito".
           !(PortugueseAccent.isFirstPerson(typed, after: before) && validate?(typed, "pt_BR") == true) else { return nil }
+    // No word before or after it shows which noun it is.
+    if PortugueseAccent.isNoun(typed) { return (accent, false) }
     switch PortugueseAccent.isMissing(from: typed, before: before, following: Self.firstWord(following)) {
     case true?: return (accent, true)
     case false?: return nil
@@ -1180,12 +1228,12 @@ enum EnglishContraction {
   }
   // The letters have no other meaning in the two languages.
   private static let certain = table("""
-    I don't doesn't didn't isn't aren't wasn't weren't hasn't haven't hadn't couldn't wouldn't shouldn't mustn't \
+    don't doesn't didn't isn't aren't wasn't weren't hasn't haven't hadn't couldn't wouldn't shouldn't mustn't \
     needn't could've should've would've might've must've you're you'll you've you'd they're they'll they've they'd \
     we've he'd it'll it'd that's that'll that'd there's there'll there'd this'll here's where's where'd who'll who'd \
     who've what're what'll what'd how'd how've why'd o'clock y'all y'know ma'am
     """)
-  private static let english = table("I'm I've can't won't ain't he's she's what's who's how's when's")
+  private static let english = table("I I'm I've can't won't ain't he's she's what's who's how's when's")
   // The plural has other letters: "my wifes car", "todays news".
   private static let possessive = table("""
     anybody's anyone's army's baby's body's century's children's city's company's country's county's daddy's enemy's \
@@ -1518,6 +1566,9 @@ private enum PortugueseAccent {
     "publica", "publico", "renuncia", "replica", "valida", "vomito"
   ]
   private static let adjectives: Set<String> = ["critica", "liquida", "pratica", "previa", "publica", "valida"]
+  // The plain form of these words is a noun too, so the words before it do not show the accent: "a secretaria da escola".
+  private static let nouns: Set<String> = ["secretaria", "secretarias"]
+  static func isNoun(_ word: String) -> Bool { nouns.contains(word) }
   private static let objects: Set<String> = [
     "o", "a", "os", "as", "um", "uma", "isso", "isto", "aquilo", "tudo", "nada", "esse", "essa", "este", "esta", "esses", "essas",
     "ele", "ela", "eles", "elas", "meu", "minha", "meus", "minhas", "seu", "sua", "seus", "suas", "teu", "tua", "que", "e", "no", "na"
@@ -1545,7 +1596,7 @@ private enum PortugueseAccent {
 
   static func preferred(for word: String, before: String, lexicons: [FrequencyLexicon]) -> String? {
     let words = clause(before)
-    guard let last = words.last else { return nil }
+    guard let last = words.last, !nouns.contains(word) else { return nil }
     if let choice = grammaticalChoice(word, words: words, last: last, lexicons: lexicons) { return choice }
     return lexicons.first { $0.language == "pt_BR" }?.contextualVariant(word, after: words)
   }
