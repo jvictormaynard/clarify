@@ -309,14 +309,17 @@ class AccountService:
         self.history = None
         self.meeting_sync = None
         try:
-            endpoint(self._state.get("endpoint", self.default_endpoint))
+            # Save the effective account origin with pending and active sessions.
+            self._state["endpoint"] = endpoint(
+                self._state.get("endpoint", self.default_endpoint)
+            )
             if self._state.get("user_id"):
                 uuid.UUID(self._state["user_id"])
                 # Existing signed-in profiles use account processing immediately.
                 # Keep the marker after expiry so personal keys are not used.
                 self._state["mode"] = "hosted"
         except (TypeError, ValueError, AccountError):
-            self._state = {}
+            self._state = {"endpoint": self.default_endpoint}
 
     @staticmethod
     def _read(path, default):

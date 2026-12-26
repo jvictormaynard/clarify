@@ -10,9 +10,10 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from clarify.desktop.computer_webrtc import ComputerWebRTC, WebRTCHost
+from cloud_defaults import DEFAULT_CLOUD_URL
 from connect.webrtc.control import Control, Rejected
 from tests.support.computer_host import ComputerHostFixture
 
@@ -156,6 +157,7 @@ class LifecycleTests(ComputerHostFixture, unittest.TestCase):
         account = SimpleNamespace(
             signed_in=True,
             context_stamp=lambda: stamp[0],
+            snapshot_guard=threading.RLock,
             secrets=SimpleNamespace(get=lambda _name: "session"),
         )
         remote = ComputerWebRTC(account)
@@ -216,6 +218,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_internet_access_uses_the_iphone_signal_url_by_default(self):
         from clarify.desktop import computer_webrtc
 
+        account = SimpleNamespace(snapshot=lambda: {"endpoint": DEFAULT_CLOUD_URL})
         app = json.loads(
             (Path(__file__).resolve().parents[2] / "mobile" / "app.json").read_text()
         )
@@ -226,18 +229,67 @@ class ConfigurationTests(unittest.TestCase):
         )
         with patch.dict("os.environ", {}, clear=True):
             self.assertEqual(
-                computer_webrtc.configuration(), computer_webrtc.DEFAULT_SIGNAL_URL
+                computer_webrtc.configuration(account),
+                computer_webrtc.DEFAULT_SIGNAL_URL,
             )
         with patch.dict("os.environ", {"CLARIFY_WEBRTC_SIGNAL_URL": ""}):
-            self.assertIsNone(computer_webrtc.configuration())
+            self.assertIsNone(computer_webrtc.configuration(account))
         with patch.dict(
             "os.environ", {"CLARIFY_WEBRTC_SIGNAL_URL": "http://signal.example/signal"}
         ):
             with self.assertRaises(ValueError):
-                computer_webrtc.configuration()
+                computer_webrtc.configuration(account)
 
 
 class InternetStatusTests(ComputerHostFixture, unittest.TestCase):
+    def test_private_account_uses_lan_until_its_own_signal_route_is_configured(self):
+        origin = "https://accounts.example"
+        account = SimpleNamespace(
+            signed_in=True,
+            snapshot=lambda: {"endpoint": origin},
+            context_stamp=lambda: (1,),
+            snapshot_guard=threading.RLock,
+            secrets=Mock(),
+        )
+        account.secrets.get.return_value = "test-session"
+        remote = ComputerWebRTC(account)
+        self.addCleanup(remote.shutdown)
+        owner = WebRTCHost(self.host, remote)
+        with (
+            patch.dict("os.environ", {}, clear=True) as env,
+            patch("clarify.desktop.computer_webrtc.build_opener") as opener,
+        ):
+            request = opener.return_value.open
+            response = request.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b"{}"
+            for url in (None, "https://other.example/signal", ""):
+                if url is not None:
+                    env["CLARIFY_WEBRTC_SIGNAL_URL"] = url
+                owner.start()
+                try:
+                    self.assertTrue(owner.snapshot()["enabled"])
+                    self.assertEqual(owner.snapshot()["internet"], "disabled")
+                    account.secrets.get.assert_not_called()
+                    request.assert_not_called()
+                finally:
+                    owner.stop()
+            env["CLARIFY_WEBRTC_SIGNAL_URL"] = origin + "/signal"
+            owner.start()
+            try:
+                request.assert_called_once()
+                sent = request.call_args.args[0]
+                self.assertEqual(sent.full_url, origin + "/signal")
+                self.assertEqual(
+                    sent.get_header("Authorization"), "Bearer test-session"
+                )
+                account.context_stamp = lambda: (2,)
+                with self.assertRaises(ValueError):
+                    remote.signal("poll", {})
+                request.assert_called_once()
+            finally:
+                owner.stop()
+
     def test_status_names_one_connection_state(self):
         account = SimpleNamespace(signed_in=False, context_stamp=lambda: (1,))
         remote = ComputerWebRTC(account)

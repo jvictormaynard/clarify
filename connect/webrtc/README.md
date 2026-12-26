@@ -57,11 +57,9 @@ There is no provider API, recorder, or inference implementation here.
    `qml_computer` wraps the personal host with `WebRTCHost`; `qml_electron`
    drains its private-pipe messages after the computer controller is bound.
    `host.cjs` creates and stops the hidden peer through `webrtc-main.cjs`.
-   The desktop uses the production `/signal` URL by default, the same URL as
-   the iOS app. Set `CLARIFY_WEBRTC_SIGNAL_URL` to another exact HTTPS `/signal`
-   URL to replace it, or to an empty value to disable internet access. A
-   signed-in account is required for internet access; LAN pairing still works
-   without an account.
+   The desktop selects the [signaling URL](../../docs/computer-connection.md#internet-access-through-webrtc)
+   for the account server. Internet access requires a signed-in account.
+   LAN pairing also works without an account.
    The private JWK extends the existing protected `clarify_computer` identity.
    The explicit QR includes only its public key and the configured signal URL.
    New hosts do not start a Cloudflare tunnel.

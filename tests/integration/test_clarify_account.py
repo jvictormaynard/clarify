@@ -4,6 +4,7 @@ import uuid
 
 from clarify_account import (
     AccountError,
+    AccountService,
     endpoint,
     merge_dictionary,
 )
@@ -21,6 +22,23 @@ from tests.support.account import (
 
 
 class AccountTests(AccountFixture, unittest.TestCase):
+    def test_saved_session_keeps_its_account_server_when_the_default_changes(self):
+        self.request.return_value = self.response(
+            {"meta": {"session_token": "pending-session"}}, 401
+        )
+        self.account.authenticate("login", "user@example.test")
+        for signed_in in (False, True):
+            if signed_in:
+                self.signed_in()
+            reopened = AccountService(
+                self.root,
+                secrets=self.account.secrets,
+                request=self.request,
+                default_endpoint="https://another.example",
+            )
+            self.assertEqual(reopened.signed_in, signed_in)
+            self.assertEqual(reopened.snapshot()["endpoint"], "https://clarify.example")
+
     def test_construction_and_snapshot_make_no_network_calls_or_expose_session(self):
         self.assertFalse(self.account.snapshot()["signedIn"])
         self.request.assert_not_called()

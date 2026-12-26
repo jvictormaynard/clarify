@@ -94,12 +94,15 @@ mode for the user to choose. The iPhone uses the first path that answers. New ho
 They do not create Cloudflare tunnels. Mobile access itself stays opt-in on the
 desktop. The computer must remain awake and run Clarify.
 
-Both apps use the production signaling URL by default:
+For a Clarify account, both apps use the production signaling URL by default:
 `ClarifyWebRTCSignalURL` in `mobile/app.json` and `DEFAULT_SIGNAL_URL` in
 `clarify/desktop/computer_webrtc.py`. A contract test keeps them equal.
-`CLARIFY_WEBRTC_SIGNAL_URL` replaces the desktop endpoint for a test or private
-deployment; an empty value disables internet access. Relay (TURN) traffic is an
-operating cost of every signed-in user.
+For a private account server, desktop pairing uses the local network by default.
+To enable internet access, serve `/signal` on the same HTTPS origin as the
+account server and set `CLARIFY_WEBRTC_SIGNAL_URL` to that exact URL. Use the
+same URL for `ClarifyWebRTCSignalURL` in the iPhone app.
+An empty value disables internet access for all accounts. Relay (TURN)
+traffic is an operating cost of every signed-in user.
 
 A verified account authorizes signaling and short-lived TURN access. The phone
 and the computer must use the same Clarify account. Without an account, the
