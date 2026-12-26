@@ -126,11 +126,22 @@ def synchronize(user, payload):
         cursor, upserts, deletes = validate(payload)
     except _INVALID:
         raise exceptions.ValidationError() from None
+    if not upserts and not deletes:
+        # Writers commit rows and revision together, so an equal committed
+        # revision proves that there is no newer row. Other cases take the lock.
+        revision = (
+            MeetingSyncState.objects.filter(user=user)
+            .values_list("revision", flat=True)
+            .first()
+        )
+        if revision == cursor:
+            return {"cursor": cursor, "hasMore": False, "entries": [], "deleted": []}
     with transaction.atomic():
         _lock_owner(user)
         state, _ = MeetingSyncState.objects.get_or_create(user=user)
         if cursor > state.revision:
             raise exceptions.ValidationError()
+        locked_revision = state.revision
         ids = [item["id"] for item in upserts] + deletes
         existing = {
             str(row.record_id): row
@@ -179,7 +190,8 @@ def synchronize(user, payload):
                 or rows.count() > MAX_ACCOUNT_ROWS
             ):
                 raise Capacity()  # Roll back the whole batch.
-        state.save(update_fields=["revision"])
+        if state.revision != locked_revision:
+            state.save(update_fields=["revision"])
         rows = list(
             MeetingRecord.objects.filter(user=user, revision__gt=cursor).order_by(
                 "revision"
