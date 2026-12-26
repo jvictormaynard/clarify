@@ -250,8 +250,11 @@ hardcoded checklist of historical jobs.
 <a id="local-validation"></a>
 ## Local execution and evidence
 
-`--plan` needs Python and Git. For execution, activate the locked Python
-environment and install the always-required policy tool dependencies:
+`--plan` needs Python and Git. For execution, start the command with
+`python3 scripts/locked.py`, for example `python3 scripts/locked.py scripts/ci.py --quick`.
+It finds uv, on `PATH` or in the mise tool directory, and builds or reuses the locked
+Python environment. An activated locked environment also works. Then install the
+always-required policy tool dependencies:
 
 ```sh
 cd ci

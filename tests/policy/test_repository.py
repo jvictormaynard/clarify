@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -210,6 +211,21 @@ class RepositorySafetyTests(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn(f"\nruff=={tools['ruff']}\n", lock)
+
+    def test_locked_python_finds_the_pinned_uv_outside_path(self):
+        from scripts import locked
+
+        version = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))[
+            "tools"
+        ]["uv"]
+        name = "uv.exe" if sys.platform == "win32" else "uv"
+        with tempfile.TemporaryDirectory() as directory:
+            for installed in ("0.0.1", version):
+                tool = Path(directory, "installs", "uv", installed, "uv-target", name)
+                tool.parent.mkdir(parents=True)
+                tool.touch()
+            environment = {"PATH": "", "MISE_DATA_DIR": directory}
+            self.assertEqual(locked.find_uv(environment, directory), str(tool))
 
     def test_signature_verification_requires_independent_rfc3161_check(self):
         content = (ROOT / "scripts" / "verify-signature.ps1").read_text(
