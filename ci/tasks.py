@@ -9,6 +9,8 @@ from pathlib import Path
 import shutil
 import sys
 
+from scripts.test_suites import parse_shard
+
 # One job runs these small checks for every change and lists all failures.
 CHECKS = ("policy", "static", "settings_unit")
 JOBS = (
@@ -134,8 +136,12 @@ def commands(task, repo=ROOT, shard=None):
                 "Browser process supervision requires Linux or Windows.",
             )
             return checks
-        npm("build", "desktop")
-        npm("test:boot", "desktop")
+        # Only the boot tests use the production build. The last shard has
+        # the shortest browser suite on both platforms.
+        number, count = parse_shard(shard) if shard else (1, 1)
+        if number == count:
+            npm("build", "desktop")
+            npm("test:boot", "desktop")
         npm("test:browser", "desktop", shard)
     elif task == "desktop_shell":
         if sys.platform != "win32":
