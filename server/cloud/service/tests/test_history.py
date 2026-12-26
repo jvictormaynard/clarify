@@ -68,6 +68,18 @@ class HistorySyncTests(TestCase):
         model = apps.get_model("service", "HistoryEntry")
         self.assertEqual(model.objects.filter(user=self.a).count(), 1)
 
+    def test_idle_sync_reads_only_the_revision(self):
+        from cloud.service import history
+
+        cursor = self.ok(upserts=[entry()])["cursor"]
+        idle = {"cursor": cursor, "upserts": [], "deletes": []}
+        with self.assertNumQueries(1):
+            result = history.synchronize(self.a, idle)
+        self.assertEqual(
+            result,
+            {"cursor": cursor, "hasMore": False, "entries": [], "deleted": []},
+        )
+
     def test_conflicting_id_rejects_entire_batch(self):
         self.ok(upserts=[entry()])
         response = self.sync(upserts=[entry("new"), entry(text="Different text")])

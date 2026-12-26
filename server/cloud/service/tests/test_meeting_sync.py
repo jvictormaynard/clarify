@@ -68,6 +68,18 @@ class MeetingSyncTests(TestCase):
         self.assertEqual(self.ok(cursor=cursor)["cursor"], cursor)
         self.assertEqual(self.sync(cursor=48).status_code, 400)
 
+    def test_idle_sync_reads_only_the_revision(self):
+        from cloud.service import meeting_sync
+
+        cursor = self.ok(upserts=[record()])["cursor"]
+        idle = {"cursor": cursor, "upserts": [], "deletes": []}
+        with self.assertNumQueries(1):
+            result = meeting_sync.synchronize(self.a, idle)
+        self.assertEqual(
+            result,
+            {"cursor": cursor, "hasMore": False, "entries": [], "deleted": []},
+        )
+
     def test_tombstone_unknown_delete_and_revive(self):
         item = record()
         created = self.ok(upserts=[item])

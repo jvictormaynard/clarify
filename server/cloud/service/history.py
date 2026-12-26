@@ -101,6 +101,16 @@ def synchronize(user, payload):
         cursor, upserts, deletes, clear_id = validate(payload)
     except (KeyError, TypeError, ValueError, UnicodeError, OverflowError):
         raise exceptions.ValidationError() from None
+    if not upserts and not deletes and clear_id is None:
+        # Writers commit rows and revision together, so an equal committed
+        # revision proves that there is no newer row. Other cases take the lock.
+        revision = (
+            HistoryState.objects.filter(user=user)
+            .values_list("revision", flat=True)
+            .first()
+        )
+        if revision == cursor:
+            return {"cursor": cursor, "hasMore": False, "entries": [], "deleted": []}
     with transaction.atomic():
         # Lock the existing account before get_or_create: this also serializes a
         # first sync and account deletion. Do not recreate a deleted account.
@@ -114,6 +124,7 @@ def synchronize(user, payload):
         state, _ = HistoryState.objects.get_or_create(user=user)
         if cursor > state.revision:
             raise exceptions.ValidationError()
+        locked_revision = state.revision
         if clear_id is not None:
             _, fresh = HistoryClear.objects.get_or_create(
                 user=user, operation_id=clear_id
@@ -180,7 +191,8 @@ def synchronize(user, payload):
                     "count"
                 ] > MAX_ACCOUNT_IDS:
                     raise Capacity()
-        state.save(update_fields=["revision"])
+        if state.revision != locked_revision:
+            state.save(update_fields=["revision"])
         rows = list(
             HistoryEntry.objects.filter(user=user, revision__gt=cursor).order_by(
                 "revision"
