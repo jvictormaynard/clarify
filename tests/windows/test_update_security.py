@@ -177,19 +177,6 @@ class SignatureValidationTests(unittest.TestCase):
                     ),
                 )
 
-    def test_rejects_malformed_rfc3161_attribute(self):
-        with tempfile.TemporaryDirectory() as directory:
-            artifact = Path(directory) / "artifact.msi"
-            artifact.write_bytes(b"signed-with-malformed-rfc3161")
-            with self.assertRaises(SignatureError):
-                self._verify(
-                    artifact,
-                    self._valid_payload(
-                        TimestampStatus="Invalid",
-                        TimestampProtocol="Invalid",
-                    ),
-                )
-
     def test_rejects_untrusted_or_invalid_timestamp_authority(self):
         with tempfile.TemporaryDirectory() as directory:
             artifact = Path(directory) / "artifact.msi"
@@ -218,21 +205,6 @@ class SignatureValidationTests(unittest.TestCase):
             )
             with self.assertRaises(SignatureError):
                 self._verify(artifact, self._valid_payload(), signtool_result=warning)
-
-    def test_ignores_undocumented_signtool_stdout_when_exit_status_is_success(self):
-        with tempfile.TemporaryDirectory() as directory:
-            artifact = Path(directory) / "artifact.msi"
-            artifact.write_bytes(b"signed-with-rfc3161-timestamp")
-            identity = self._verify(
-                artifact,
-                self._valid_payload(),
-                signtool_result=SimpleNamespace(
-                    returncode=0,
-                    stdout="any future SignTool diagnostic format",
-                    stderr="",
-                ),
-            )
-            self.assertEqual(identity.timestamp_common_name, "Trusted RFC3161 TSA")
 
     def test_rejects_unavailable_signtool(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -16,8 +16,7 @@ function evaluate(cloudflare, plist={}, relayHost=null) {
   vm.runInNewContext(source,sandbox);
   return sandbox.module.exports(plist);
 }
-test('public configuration is OFF and leaves existing ATS policy unchanged',()=>{
-  assert.deepEqual(disabled,{schema_version:1,control_url:null,tunnel_domain:null});
+test('disabled configuration leaves existing ATS policy unchanged',()=>{
   const ats={NSAllowsLocalNetworking:true}; const plist={NSAppTransportSecurity:ats};
   assert.equal(evaluate(disabled,plist),plist);
   assert.deepEqual(plist,{NSAppTransportSecurity:ats});

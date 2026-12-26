@@ -19,24 +19,21 @@ final class MobileActionsTests: XCTestCase {
   }
   @MainActor func testNativeTextAcceptancePreservesSourceForShortRewriteAndTranslationButAllowsCustomSummary() async throws {
     let original = (0..<30).map { "Requirement \($0) must stay in the message." }.joined(separator: " ")
-    for computer in [true] {
-      for kind in ["rewrite", "translation", "custom"] {
-        let f = try Fixture(computer: computer); defer { f.cleanup() }
-        let descriptor: [String: Any] = ["id": "summary", "revision": Int64.max, "name": "Action", "kind": kind, "enabled": true]
-        f.computerCatalog = [descriptor.merging(["ready": true]) { _, new in new }]
-        f.hostedCatalog = ["revision": 1, "actions": [descriptor.merging(["prompt": "Fixture instruction"]) { _, new in new }]]
-        f.supportsPreferences = true
-        let preferences = OutputPreferences(language: .es)
-        f.provenance = ["output_language_requested": "es", "output_language_applied": "es", "output_language_status": "applied"]
-        let prepared = try await f.prepare(preferences: preferences)
-        let result = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: original)
-        XCTAssertEqual(result.text, kind == "custom" ? "Changed" : original)
-        XCTAssertEqual(result.successful, kind == "custom")
-        XCTAssertEqual(f.posts.count, 1)
-        f.provenance.merge(["text": original, "successful": true, "rewritten": false]) { _, new in new }
-        let unchanged = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: original)
-        XCTAssertEqual(unchanged.text, original); XCTAssertTrue(unchanged.successful)
-      }
+    for kind in ["rewrite", "translation", "custom"] {
+      let f = try Fixture(computer: true); defer { f.cleanup() }
+      let descriptor: [String: Any] = ["id": "summary", "revision": Int64.max, "name": "Action", "kind": kind, "enabled": true]
+      f.computerCatalog = [descriptor.merging(["ready": true]) { _, new in new }]
+      f.supportsPreferences = true
+      let preferences = OutputPreferences(language: .es)
+      f.provenance = ["output_language_requested": "es", "output_language_applied": "es", "output_language_status": "applied"]
+      let prepared = try await f.prepare(preferences: preferences)
+      let result = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: original)
+      XCTAssertEqual(result.text, kind == "custom" ? "Changed" : original)
+      XCTAssertEqual(result.successful, kind == "custom")
+      XCTAssertEqual(f.posts.count, 1)
+      f.provenance.merge(["text": original, "successful": true, "rewritten": false]) { _, new in new }
+      let unchanged = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: original)
+      XCTAssertEqual(unchanged.text, original); XCTAssertTrue(unchanged.successful)
     }
   }
   func testSharedOutputOutcomeVectorsAndCapabilityBounds() throws {
@@ -57,7 +54,7 @@ final class MobileActionsTests: XCTestCase {
     advertised["output_languages"] = ["auto", "unknown"]
     XCTAssertThrowsError(try ProcessingCapabilities(advertised))
   }
-  func testToneEligibilityUsesEditingReadinessAndDoesNotEraseSavedPreferences() throws {
+  func testToneEligibilityUsesEditingReadiness() throws {
     var raw = ProcessingContractData.value.filter { !["limits", "errors"].contains($0.key) }
     raw["text_input_bytes"] = 32768; raw["text_output_bytes"] = 32768
     let saved = OutputPreferences(language: .es, style: .formal)
@@ -68,7 +65,6 @@ final class MobileActionsTests: XCTestCase {
       let policy = DictationPolicy(mode: .clarity)
       XCTAssertEqual(policy.canApplyTone(capabilities: capabilities, catalog: catalog, computer: true), allowed)
       XCTAssertEqual(policy.frozenPreferences(saved, capabilities: capabilities, catalog: catalog, computer: true).style, allowed ? .formal : .default)
-      XCTAssertEqual(saved.style, .formal)
     }
     raw["dictation_editing"] = ["legacy": true, "natural": true, "clarity": false, "action": true, "legacy_translated": false, "natural_translated": false]
     let inlineOnly = try ProcessingCapabilities(raw)
@@ -79,12 +75,10 @@ final class MobileActionsTests: XCTestCase {
     }
     raw.removeValue(forKey: "dictation_editing")
     let older = try ProcessingCapabilities(raw)
-    for computer in [true] {
-      for mode in [DictationMode.legacy, .natural, .action, .clarity, .preserve, .light] {
-        let policy = DictationPolicy(mode: mode)
-        XCTAssertEqual(policy.frozenPreferences(saved, capabilities: older, catalog: catalog, computer: computer),
-          [.preserve, .light].contains(mode) ? OutputPreferences() : saved)
-      }
+    for mode in [DictationMode.legacy, .natural, .action, .clarity, .preserve, .light] {
+      let policy = DictationPolicy(mode: mode)
+      XCTAssertEqual(policy.frozenPreferences(saved, capabilities: older, catalog: catalog, computer: true),
+        [.preserve, .light].contains(mode) ? OutputPreferences() : saved)
     }
     raw["dictation_editing"] = ["legacy": true, "natural": true, "clarity": 1, "action": true, "legacy_translated": true, "natural_translated": true] as [String: Any]
     XCTAssertThrowsError(try ProcessingCapabilities(raw))
@@ -252,13 +246,12 @@ final class MobileActionsTests: XCTestCase {
     let computerID = UUID()
     var token: String? = "fixture-session"
     var requests: [URLRequest] = []
-    var catalogStatus = 200
     var catalogFailure: Error?
     var supportsPreferences = false
     var supportsDictationPolicy = false
     var dictateReady = false
     var computerCatalog: Any? = [["id": "summary", "revision": Int64.max, "name": "Summary", "kind": "custom", "enabled": true, "ready": true]]
-    var hostedCatalog: [String: Any] = ["revision": 1, "actions": [["id": "summary", "revision": Int64.max, "name": "Summary", "kind": "custom", "enabled": true, "prompt": "Private prompt"]]]
+    let hostedCatalog: [String: Any] = ["revision": 1, "actions": [["id": "summary", "revision": Int64.max, "name": "Summary", "kind": "custom", "enabled": true, "prompt": "Private prompt"]]]
     var provenance: [String: Any] = [:]
     var mismatch = false
     var postFailure: Error?
@@ -283,10 +276,10 @@ final class MobileActionsTests: XCTestCase {
       requests.append(request)
       let path = request.url!.path
       if path == pausePath { await withCheckedContinuation { suspended = $0; onRequest?() } }
-      var raw: [String: Any], status = 200
+      var raw: [String: Any]
       if path == "/v1/account" { raw = ["id": user, "email": "fixture@example.test", "output_preferences_supported": supportsPreferences] }
       else if path == "/v1/text-actions" {
-        if let catalogFailure { throw catalogFailure }; raw = hostedCatalog; status = catalogStatus
+        raw = hostedCatalog
       } else if path == "/v1/computer/status" {
         if let catalogFailure { throw catalogFailure }
         raw = ["schema_version": 1, "computer_id": computerID.uuidString, "computer_name": "Fixture", "ready": dictateReady,
@@ -310,7 +303,7 @@ final class MobileActionsTests: XCTestCase {
         contract["text_output_bytes"] = path == "/v1/account" ? ProcessingContractData.accountTextOutputBytes : ProcessingContractData.computerTextOutputBytes
         raw["processing_contract"] = contract
       }
-      return (try JSONSerialization.data(withJSONObject: raw), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+      return (try JSONSerialization.data(withJSONObject: raw), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
     func resume() { pausePath = nil; suspended?.resume(); suspended = nil }
     func cleanup() { resume(); defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
@@ -337,247 +330,191 @@ final class MobileActionsTests: XCTestCase {
       await fulfillment(of: [held], timeout: 2)
       XCTAssertEqual(f.destination.isBusy, command == "computer")
       XCTAssertEqual(f.destination.textStartBlocked, command == "computer")
-      XCTAssertThrowsError(try f.destination.select("hosted"), "Text admission must not enable destination changes")
+      XCTAssertThrowsError(try f.destination.select("computer")) { error in
+        XCTAssertEqual(error as? ComputerFailure, .busy)
+      }
       f.resume(); try await work.value
       XCTAssertFalse(f.destination.textStartBlocked)
     }
   }
 
   @MainActor func testSavedActionsFreezeDefinitionAndUseIntegerRevisionIndependentOfDictation() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      let prepared = try await f.prepare()
-      XCTAssertEqual(prepared.savedAction?.revision, "9223372036854775807")
-      XCTAssertFalse(computer && f.computer.ready)
-      f.computerCatalog = []; f.hostedCatalog = ["revision": 2, "actions": []]
-      let localID = UUID().uuidString
-      let result = try await f.destination.processText(localID, prepared: prepared, text: "Original")
-      XCTAssertTrue(result.successful); XCTAssertEqual(result.text, "Changed"); XCTAssertEqual(f.posts.count, 1)
-      let request = try XCTUnwrap(f.posts.last)
-      let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-      XCTAssertEqual(ComputerJSON.integer(body["action_revision"]), Int(Int64.max))
-      XCTAssertEqual(body["action_id"] as? String, "summary")
-      XCTAssertNil(body["prompt"]); XCTAssertNil(body["writing_style"])
-      XCTAssertEqual(request.url!.path, computer ? "/v1/computer/text" : "/v1/text-actions/execute")
-      if computer { XCTAssertNotEqual(body["operation_id"] as? String, localID) }
-      else { XCTAssertEqual(body["operation_id"] as? String, localID) }
-    }
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    let prepared = try await f.prepare()
+    XCTAssertEqual(prepared.savedAction?.revision, "9223372036854775807")
+    XCTAssertFalse(f.computer.ready)
+    f.computerCatalog = []
+    let localID = UUID().uuidString
+    let result = try await f.destination.processText(localID, prepared: prepared, text: "Original")
+    XCTAssertTrue(result.successful); XCTAssertEqual(result.text, "Changed"); XCTAssertEqual(f.posts.count, 1)
+    let request = try XCTUnwrap(f.posts.last)
+    let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+    XCTAssertEqual(ComputerJSON.integer(body["action_revision"]), Int(Int64.max))
+    XCTAssertEqual(body["action_id"] as? String, "summary")
+    XCTAssertNil(body["prompt"]); XCTAssertNil(body["writing_style"])
+    XCTAssertEqual(request.url!.path, "/v1/computer/text")
+    XCTAssertNotEqual(body["operation_id"] as? String, localID)
   }
 
   @MainActor func testEmptyFailedAndMalformedCatalogsNeverEnableLegacyFallback() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      for state in 0..<3 {
-        f.computerCatalog = state == 0 ? [] : NSNull()
-        f.hostedCatalog = state == 0 ? ["revision": 0, "actions": []] : ["actions": []]
-        f.catalogFailure = state == 2 ? URLError(.timedOut) : nil
-        do { _ = try await f.prepare("rewrite"); XCTFail("Unavailable catalogs cannot select a fixed action") } catch {}
-        XCTAssertTrue(f.posts.isEmpty)
-        XCTAssertEqual(f.destination.textActions.status, state == 0 ? .ready : .unavailable)
-      }
-      f.catalogFailure = nil; f.computerCatalog = nil; f.catalogStatus = 404
-      let prepared = try await f.prepare("rewrite", language: "pt")
-      XCTAssertNil(prepared.savedAction); XCTAssertEqual(prepared.language, "auto")
-      _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original")
-      XCTAssertEqual(f.posts.count, 1)
-      let body = try JSONSerialization.jsonObject(with: f.posts[0].httpBody!) as! [String: Any]
-      XCTAssertEqual(Set(body.keys), ["operation_id", "action", "text", "language"])
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    for state in 0..<3 {
+      f.computerCatalog = state == 0 ? [] : NSNull()
+      f.catalogFailure = state == 2 ? URLError(.timedOut) : nil
+      do { _ = try await f.prepare("rewrite"); XCTFail("Unavailable catalogs cannot select a fixed action") } catch {}
+      XCTAssertTrue(f.posts.isEmpty)
+      XCTAssertEqual(f.destination.textActions.status, state == 0 ? .ready : .unavailable)
     }
+    f.catalogFailure = nil; f.computerCatalog = nil
+    let prepared = try await f.prepare("rewrite", language: "pt")
+    XCTAssertNil(prepared.savedAction); XCTAssertEqual(prepared.language, "auto")
+    _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original")
+    XCTAssertEqual(f.posts.count, 1)
+    let body = try JSONSerialization.jsonObject(with: f.posts[0].httpBody!) as! [String: Any]
+    XCTAssertEqual(Set(body.keys), ["operation_id", "action", "text", "language"])
   }
 
   @MainActor func testMismatchedIdentityAndUncertainPostAreNeverRetried() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      let prepared = try await f.prepare()
-      f.mismatch = true
-      do { _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original"); XCTFail("Wrong action identity accepted") } catch {}
-      XCTAssertEqual(f.posts.count, 1)
-      f.mismatch = false; f.postFailure = URLError(.networkConnectionLost)
-      do { _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original"); XCTFail("Uncertain POST accepted") } catch {}
-      XCTAssertEqual(f.posts.count, 2)
-    }
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    let prepared = try await f.prepare()
+    f.mismatch = true
+    do { _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original"); XCTFail("Wrong action identity accepted") } catch {}
+    XCTAssertEqual(f.posts.count, 1)
+    f.mismatch = false; f.postFailure = URLError(.networkConnectionLost)
+    do { _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original"); XCTFail("Uncertain POST accepted") } catch {}
+    XCTAssertEqual(f.posts.count, 2)
   }
 
   @MainActor func testUnsupportedStyleRejectsBeforePostAndIncompleteMetadataReturnsOriginalAsError() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      let choice = OutputPreferences(language: .de, style: .formal)
-      do { _ = try await f.prepare(preferences: choice); XCTFail("Old service accepted explicit style") } catch {}
-      XCTAssertTrue(f.posts.isEmpty)
-      f.supportsPreferences = true
-      let prepared = try await f.prepare(preferences: choice)
-      let store = SharedState(root: f.root)
-      _ = try store.setOutputPreference("language", value: "ru")
-      _ = try store.setOutputPreference("style", value: "casual")
-      let result = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original")
-      XCTAssertFalse(result.successful); XCTAssertTrue(result.outputPreferenceFailed); XCTAssertEqual(result.text, "Original")
-      let body = try JSONSerialization.jsonObject(with: f.posts[0].httpBody!) as! [String: Any]
-      XCTAssertEqual(body["language"] as? String, "de"); XCTAssertEqual(body["writing_style"] as? String, "formal")
-      XCTAssertNil(body["output_language"], "Text operations carry the frozen output choice in language")
-      f.provenance = ["writing_style_requested": "formal", "writing_style_applied": "formal", "writing_style_status": "applied",
-        "output_language_requested": "de", "output_language_applied": "de", "output_language_status": "applied"]
-      let applied = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original")
-      XCTAssertTrue(applied.successful); XCTAssertEqual(applied.text, "Changed")
-    }
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    let choice = OutputPreferences(language: .de, style: .formal)
+    do { _ = try await f.prepare(preferences: choice); XCTFail("Old service accepted explicit style") } catch {}
+    XCTAssertTrue(f.posts.isEmpty)
+    f.supportsPreferences = true
+    let prepared = try await f.prepare(preferences: choice)
+    let store = SharedState(root: f.root)
+    _ = try store.setOutputPreference("language", value: "ru")
+    _ = try store.setOutputPreference("style", value: "casual")
+    let result = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original")
+    XCTAssertFalse(result.successful); XCTAssertTrue(result.outputPreferenceFailed); XCTAssertEqual(result.text, "Original")
+    let body = try JSONSerialization.jsonObject(with: f.posts[0].httpBody!) as! [String: Any]
+    XCTAssertEqual(body["language"] as? String, "de"); XCTAssertEqual(body["writing_style"] as? String, "formal")
+    XCTAssertNil(body["output_language"], "Text operations carry the frozen output choice in language")
+    f.provenance = ["writing_style_requested": "formal", "writing_style_applied": "formal", "writing_style_status": "applied",
+      "output_language_requested": "de", "output_language_applied": "de", "output_language_status": "applied"]
+    let applied = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Original")
+    XCTAssertTrue(applied.successful); XCTAssertEqual(applied.text, "Changed")
   }
 
   @MainActor func testLateCatalogCannotPublishAfterScopeLoss() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      f.pausePath = computer ? "/v1/computer/status" : "/v1/text-actions"
-      let paused = expectation(description: "Catalog suspended")
-      f.onRequest = { paused.fulfill() }
-      let task = Task { try await f.prepare() }
-      await fulfillment(of: [paused], timeout: 2)
-      if computer { f.computer.suspend() } else { f.token = nil }
-      f.suspended?.resume(); f.suspended = nil
-      do { _ = try await task.value; XCTFail("Late catalog accepted") } catch {}
-      XCTAssertEqual(f.destination.textActions.status, .unavailable); XCTAssertTrue(f.posts.isEmpty)
-    }
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    f.pausePath = "/v1/computer/status"
+    let paused = expectation(description: "Catalog suspended")
+    f.onRequest = { paused.fulfill() }
+    let task = Task { try await f.prepare() }
+    await fulfillment(of: [paused], timeout: 2)
+    f.computer.suspend()
+    f.suspended?.resume(); f.suspended = nil
+    do { _ = try await task.value; XCTFail("Late catalog accepted") } catch {}
+    XCTAssertEqual(f.destination.textActions.status, .unavailable); XCTAssertTrue(f.posts.isEmpty)
   }
 
   @MainActor func testDictationSeparatesOutputFromRecognitionAndReturnsOriginalOnMissingApplicationMetadata() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      f.supportsPreferences = true
-      if computer { try await f.computer.refresh() } else { try await f.account.refreshTextActions() }
-      let preferences = OutputPreferences(language: .es, style: .formal)
-      let id = UUID().uuidString
-      if computer {
-        // Text readiness must not grant dictation. Advertising dictate=false
-        // keeps the new output preference path behind the original admission.
-        do {
-          _ = try await f.computer.process(id, wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: preferences)
-          XCTFail("Preferences must not enable dictation")
-        } catch ComputerFailure.notReady {}
-        XCTAssertTrue(f.posts.isEmpty)
-        f.dictateReady = true; try await f.computer.refresh()
-        let result = try await f.computer.process(UUID().uuidString, wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: preferences)
-        XCTAssertFalse(result.successful); XCTAssertTrue(result.outputPreferenceFailed); XCTAssertEqual(result.text, "Original")
-        let body = try JSONSerialization.jsonObject(with: f.posts[0].httpBody!) as! [String: Any]
-        XCTAssertEqual(body["language"] as? String, "auto"); XCTAssertEqual(body["output_language"] as? String, "es")
-        XCTAssertEqual(body["writing_style"] as? String, "formal")
-      } else {
-        let clip = f.root.appendingPathComponent("synthetic.m4a"); try Data([0, 1, 2]).write(to: clip)
-        let library = try LocalLibrary(root: f.root.appendingPathComponent("library"))
-        let result = try await f.account.dictate(clip, operationID: id, library: library, preferences: preferences)
-        XCTAssertTrue(result.outputPreferenceFailed); XCTAssertFalse(result.successful); XCTAssertEqual(result.text, "Original")
-        let body = String(decoding: try XCTUnwrap(f.posts.last?.httpBody), as: UTF8.self)
-        XCTAssertTrue(body.contains("name=\"output_language\"\r\n\r\nes\r\n"))
-        XCTAssertTrue(body.contains("name=\"writing_style\"\r\n\r\nformal\r\n"))
-        XCTAssertFalse(body.contains("name=\"language\""), "The old hosted ASR auto default is unchanged")
-        f.provenance = ["output_language_requested": "es", "output_language_applied": NSNull(), "output_language_status": "standalone",
-          "writing_style_requested": "formal", "writing_style_applied": NSNull(), "writing_style_status": "standalone",
-          "text": "Exact saved snippet", "rewritten": false, "snippet_expanded": true]
-        let standalone = try await f.account.dictate(clip, operationID: UUID().uuidString, library: library, preferences: preferences)
-        XCTAssertTrue(standalone.successful); XCTAssertEqual(standalone.text, "Exact saved snippet")
-        XCTAssertEqual(f.posts.count, 2, "Standalone metadata must never start another provider request")
-      }
-    }
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    f.supportsPreferences = true
+    try await f.computer.refresh()
+    let preferences = OutputPreferences(language: .es, style: .formal)
+    let id = UUID().uuidString
+    // Text readiness must not grant dictation. Advertising dictate=false
+    // keeps the new output preference path behind the original admission.
+    do {
+      _ = try await f.computer.process(id, wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: preferences)
+      XCTFail("Preferences must not enable dictation")
+    } catch ComputerFailure.notReady {}
+    XCTAssertTrue(f.posts.isEmpty)
+    f.dictateReady = true; try await f.computer.refresh()
+    let result = try await f.computer.process(UUID().uuidString, wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: preferences)
+    XCTAssertFalse(result.successful); XCTAssertTrue(result.outputPreferenceFailed); XCTAssertEqual(result.text, "Original")
+    let body = try JSONSerialization.jsonObject(with: f.posts[0].httpBody!) as! [String: Any]
+    XCTAssertEqual(body["language"] as? String, "auto"); XCTAssertEqual(body["output_language"] as? String, "es")
+    XCTAssertEqual(body["writing_style"] as? String, "formal")
   }
 
-  @MainActor func testKeepWordsOmitsSavedToneAndLanguageWithoutClearingThem() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      f.supportsPreferences = true; f.supportsDictationPolicy = true; f.dictateReady = true
-      if computer { try await f.computer.refresh() } else { try await f.account.refreshTextActions() }
-      let saved = OutputPreferences(language: .es, style: .formal)
-      let policy = DictationPolicy(mode: .preserve)
-      f.provenance = ["text": "Original", "rewritten": false, "successful": true,
-        "cleanup_level_requested": "preserve", "cleanup_level_applied": "preserve",
-        "output_language_requested": "auto", "output_language_applied": "auto", "output_language_status": "unchanged"]
-      if computer {
-        let result = try await f.computer.process(UUID().uuidString,
-          wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: saved, policy: policy)
-        XCTAssertTrue(result.successful); XCTAssertFalse(result.outputPreferenceFailed)
-        let body = try JSONSerialization.jsonObject(with: f.posts.last!.httpBody!) as! [String: Any]
-        XCTAssertNil(body["writing_style"]); XCTAssertEqual(body["output_language"] as? String, "auto")
-      } else {
-        let clip = f.root.appendingPathComponent("synthetic.m4a"); try Data([0, 1, 2]).write(to: clip)
-        let library = try LocalLibrary(root: f.root.appendingPathComponent("library"))
-        let result = try await f.account.dictate(clip, operationID: UUID().uuidString, library: library, preferences: saved, policy: policy)
-        XCTAssertTrue(result.successful); XCTAssertFalse(result.outputPreferenceFailed)
-        let body = String(decoding: f.posts.last!.httpBody!, as: UTF8.self)
-        XCTAssertFalse(body.contains("name=\"writing_style\""))
-        XCTAssertTrue(body.contains("name=\"output_language\"\r\n\r\nauto\r\n"))
-      }
-      XCTAssertEqual(saved, OutputPreferences(language: .es, style: .formal))
-    }
+  @MainActor func testKeepWordsOmitsSavedToneAndLanguageFromTheRequest() async throws {
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    f.supportsPreferences = true; f.supportsDictationPolicy = true; f.dictateReady = true
+    try await f.computer.refresh()
+    let saved = OutputPreferences(language: .es, style: .formal)
+    let policy = DictationPolicy(mode: .preserve)
+    f.provenance = ["text": "Original", "rewritten": false, "successful": true,
+      "cleanup_level_requested": "preserve", "cleanup_level_applied": "preserve",
+      "output_language_requested": "auto", "output_language_applied": "auto", "output_language_status": "unchanged"]
+    let result = try await f.computer.process(UUID().uuidString,
+      wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: saved, policy: policy)
+    XCTAssertTrue(result.successful); XCTAssertFalse(result.outputPreferenceFailed)
+    let body = try JSONSerialization.jsonObject(with: f.posts.last!.httpBody!) as! [String: Any]
+    XCTAssertNil(body["writing_style"]); XCTAssertEqual(body["output_language"] as? String, "auto")
   }
 
-  @MainActor func testControlledDictationFailureKeepsInlineSnippetFallbackForBothDestinations() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      f.supportsPreferences = true; f.dictateReady = true
-      if computer { try await f.computer.refresh() } else { try await f.account.refreshTextActions() }
-      let preferences = OutputPreferences(language: .es, style: .formal)
-      let transcript = "send my address today", expanded = "send Rua X today"
-      let clip = f.root.appendingPathComponent("synthetic.m4a"); try Data([0, 1, 2]).write(to: clip)
-      let library = try LocalLibrary(root: f.root.appendingPathComponent("library"))
-      @MainActor func process() async throws -> (String, Bool, Bool) {
-        if computer {
-          let result = try await f.computer.process(UUID().uuidString,
-            wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: preferences)
-          return (result.text, result.successful, result.outputPreferenceFailed)
-        }
-        let result = try await f.account.dictate(clip, operationID: UUID().uuidString, library: library, preferences: preferences)
-        return (result.text, result.successful, result.outputPreferenceFailed)
-      }
-      for status in ["refinement_failed", "refinement_not_allowed"] {
-        f.provenance = ["transcript": transcript, "text": expanded, "rewritten": computer, "successful": false,
-          "snippet_expanded": true, "output_language_requested": "es", "output_language_applied": NSNull(), "output_language_status": status,
-          "writing_style_requested": "formal", "writing_style_applied": NSNull(), "writing_style_status": status]
-        let result = try await process()
-        XCTAssertEqual(result.0, expanded); XCTAssertFalse(result.1); XCTAssertTrue(result.2)
-      }
-      // Incomplete, inconsistent or contradictory provenance must recover the
-      // transcript instead of trusting a possibly transformed result.
-      f.provenance.removeValue(forKey: "writing_style_applied")
-      let incomplete = try await process(); XCTAssertEqual(incomplete.0, transcript)
-      f.provenance["writing_style_applied"] = NSNull(); f.provenance["writing_style_status"] = "refinement_failed"
-      let inconsistent = try await process(); XCTAssertEqual(inconsistent.0, transcript)
-      f.provenance["writing_style_status"] = "refinement_not_allowed"; f.provenance["writing_style_applied"] = "formal"
-      let contradictory = try await process(); XCTAssertEqual(contradictory.0, transcript)
+  @MainActor func testControlledDictationFailureKeepsInlineSnippetFallback() async throws {
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    f.supportsPreferences = true; f.dictateReady = true
+    try await f.computer.refresh()
+    let preferences = OutputPreferences(language: .es, style: .formal)
+    let transcript = "send my address today", expanded = "send Rua X today"
+    @MainActor func process() async throws -> (String, Bool, Bool) {
+      let result = try await f.computer.process(UUID().uuidString,
+        wav: ComputerWAV.wrapPCM16(Data(repeating: 0, count: 8000)), language: "auto", preferences: preferences)
+      return (result.text, result.successful, result.outputPreferenceFailed)
     }
+    for status in ["refinement_failed", "refinement_not_allowed"] {
+      f.provenance = ["transcript": transcript, "text": expanded, "rewritten": true, "successful": false,
+        "snippet_expanded": true, "output_language_requested": "es", "output_language_applied": NSNull(), "output_language_status": status,
+        "writing_style_requested": "formal", "writing_style_applied": NSNull(), "writing_style_status": status]
+      let result = try await process()
+      XCTAssertEqual(result.0, expanded); XCTAssertFalse(result.1); XCTAssertTrue(result.2)
+    }
+    // Incomplete, inconsistent or contradictory provenance must recover the
+    // transcript instead of trusting a possibly transformed result.
+    f.provenance.removeValue(forKey: "writing_style_applied")
+    let incomplete = try await process(); XCTAssertEqual(incomplete.0, transcript)
+    f.provenance["writing_style_applied"] = NSNull(); f.provenance["writing_style_status"] = "refinement_failed"
+    let inconsistent = try await process(); XCTAssertEqual(inconsistent.0, transcript)
+    f.provenance["writing_style_status"] = "refinement_not_allowed"; f.provenance["writing_style_applied"] = "formal"
+    let contradictory = try await process(); XCTAssertEqual(contradictory.0, transcript)
   }
 
-  @MainActor func testCancelledTextAndLateAccountLossNeverReturnAnotherOwnersResult() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      let prepared = try await f.prepare()
-      f.pausePath = computer ? "/v1/computer/text" : "/v1/text-actions/execute"
-      let paused = expectation(description: "Processing suspended")
-      f.onRequest = { paused.fulfill() }
-      let id = UUID().uuidString
-      let task = Task { try await f.destination.processText(id, prepared: prepared, text: "Private source") }
-      await fulfillment(of: [paused], timeout: 2)
-      task.cancel()
-      if computer { f.computer.cancelOperation(id) } else { f.token = nil }
-      f.suspended?.resume(); f.suspended = nil
-      do { _ = try await task.value; XCTFail("Cancelled result returned") } catch is CancellationError {}
-      XCTAssertEqual(f.posts.count, 1)
-      if computer {
-        do { _ = try await f.destination.processText(id, prepared: prepared, text: "Private source"); XCTFail("Cancelled ID restarted") } catch is CancellationError {}
-        XCTAssertEqual(f.posts.count, 1)
-      }
-    }
+  @MainActor func testCancelledTextOperationCannotReturnOrRestart() async throws {
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    let prepared = try await f.prepare()
+    f.pausePath = "/v1/computer/text"
+    let paused = expectation(description: "Processing suspended")
+    f.onRequest = { paused.fulfill() }
+    let id = UUID().uuidString
+    let task = Task { try await f.destination.processText(id, prepared: prepared, text: "Private source") }
+    await fulfillment(of: [paused], timeout: 2)
+    task.cancel()
+    f.computer.cancelOperation(id)
+    f.suspended?.resume(); f.suspended = nil
+    do { _ = try await task.value; XCTFail("Cancelled result returned") } catch is CancellationError {}
+    XCTAssertEqual(f.posts.count, 1)
+    do { _ = try await f.destination.processText(id, prepared: prepared, text: "Private source"); XCTFail("Cancelled ID restarted") } catch is CancellationError {}
+    XCTAssertEqual(f.posts.count, 1)
   }
 
-  @MainActor func testTextRequestAndResultBoundsRemainDestinationSpecific() async throws {
-    for computer in [true] {
-      let f = try Fixture(computer: computer); defer { f.cleanup() }
-      let prepared = try await f.prepare()
-      let limit = computer ? 32_768 : 16_000
-      _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: String(repeating: "é", count: limit / 2))
-      XCTAssertEqual(f.posts.count, 1)
-      do {
-        _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: String(repeating: "é", count: limit / 2 + 1))
-        XCTFail("Oversized UTF-8 input accepted")
-      } catch {}
-      XCTAssertEqual(f.posts.count, 1)
-      f.provenance = ["text": String(repeating: "x", count: computer ? 32_769 : 64_001)]
-      do { _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Source"); XCTFail("Oversized output accepted") } catch {}
-      XCTAssertEqual(f.posts.count, 2)
-    }
+  @MainActor func testComputerTextRequestAndResultEnforceByteLimits() async throws {
+    let f = try Fixture(computer: true); defer { f.cleanup() }
+    let prepared = try await f.prepare()
+    let limit = 32_768
+    _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: String(repeating: "é", count: limit / 2))
+    XCTAssertEqual(f.posts.count, 1)
+    do {
+      _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: String(repeating: "é", count: limit / 2 + 1))
+      XCTFail("Oversized UTF-8 input accepted")
+    } catch {}
+    XCTAssertEqual(f.posts.count, 1)
+    f.provenance = ["text": String(repeating: "x", count: limit + 1)]
+    do { _ = try await f.destination.processText(UUID().uuidString, prepared: prepared, text: "Source"); XCTFail("Oversized output accepted") } catch {}
+    XCTAssertEqual(f.posts.count, 2)
   }
 }

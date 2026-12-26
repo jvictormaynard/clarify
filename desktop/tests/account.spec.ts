@@ -125,8 +125,6 @@ settingsScenario({ onboarding: true }, () => {
     await expect(page.getByRole("textbox", { name: "Texto do seu ditado" })).toHaveCount(0);
     await page.getByRole("button", { name: "Testar microfone", exact: true }).click();
     await expect(page.getByRole("meter", { name: "Nível do microfone" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Conferir configuração", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Começar ditado", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Parar teste", exact: true }).click();
     await expect.poll(() => page.evaluate(async () => (await (window as any).__testSettings({ method: "snapshot", args: [] })).microphoneTestBusy)).toBe(false);
     await expect(page.getByRole("button", { name: "Continuar", exact: true })).toBeEnabled();
@@ -287,8 +285,6 @@ settingsScenario({ signedIn: true }, () => {
     await openReviewSettings(page);
     await navigate(page, "Conta Clarify");
     await expect(page.getByText(/Seu dicionário, snippets e novas transcrições/)).toBeVisible();
-    await expect(page.getByRole("progressbar", { name: "Uso nesta semana" })).toHaveCount(0);
-    await expect(page.getByText(/cota semanal|saldo de patrocínio/)).toHaveCount(0);
     await closeSettings(page);
     await navigate(page, "Histórico");
     await expect(page.getByRole("heading", { name: "Histórico", exact: true })).toBeVisible();

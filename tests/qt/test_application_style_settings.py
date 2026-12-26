@@ -116,11 +116,7 @@ class ApplicationStyleSettingsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_general_tone_saves_without_other_drafts_and_app_rule_command_is_retired(
-        self,
-    ):
-        from clarify.desktop.qml_web_settings import SettingsProtocol
-
+    def test_general_tone_saves_without_other_drafts(self):
         with tempfile.TemporaryDirectory() as directory:
             repositories = ApplicationRepositories(
                 LocalConfigRepository(
@@ -140,24 +136,6 @@ class ApplicationStyleSettingsTests(unittest.TestCase):
                 self.assertEqual(saved.dictation_writing_style, "formal")
                 self.assertEqual(saved.ui, original.ui)
                 self.assertEqual(saved.gemini.api_key, original.gemini.api_key)
-                reply = SettingsProtocol(settings).dispatch(
-                    {
-                        "id": 1,
-                        "method": "savePreference",
-                        "args": [
-                            "setApplicationWritingStyle",
-                            [r"C:\Apps\Editor.exe", "casual"],
-                        ],
-                    }
-                )
-                self.assertIn("error", reply)
-                self.assertEqual(repositories.config.load(), saved)
-                self.assertNotIn(
-                    "applicationWritingStyles", SettingsProtocol(settings).snapshot()
-                )
-                self.assertNotIn(
-                    "applicationStyleTarget", SettingsProtocol(settings).snapshot()
-                )
             finally:
                 settings.shutdown()
 

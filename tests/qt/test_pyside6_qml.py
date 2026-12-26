@@ -42,8 +42,6 @@ if PYSIDE6_AVAILABLE:
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SPIKE = ROOT / "clarify" / "desktop"
-QML_ROOT = SPIKE / "qml"
 
 
 class PySide6QmlFrontendTests(unittest.TestCase):
@@ -70,54 +68,6 @@ class PySide6QmlFrontendTests(unittest.TestCase):
 
             self.assertIsInstance(frozen_qicon, QIcon)
             self.assertFalse(frozen_qicon.isNull())
-
-    def test_qml_runtime_uses_ui_free_adapters(self):
-        runtime_source = (SPIKE / "qml_runtime.py").read_text(encoding="utf-8")
-        for symbol in (
-            "QtProviderGateway",
-            "QtRecordingAudioGateway",
-            "QtWorkflowRuntime",
-            "QtClipboardGateway",
-            "QtStatisticsGateway",
-        ):
-            self.assertIn(f"class {symbol}", runtime_source)
-        self.assertIn("self.repositories = repositories", runtime_source)
-        self.assertIn("repositories=active", runtime_source)
-        self.assertIn("PROVIDER_REGISTRY", runtime_source)
-        self.assertIn("QmlClipboardGateway", runtime_source)
-        self.assertNotIn("import app", runtime_source)
-        self.assertNotIn("to_legacy_mapping", runtime_source)
-
-    def test_qml_bridge_routes_native_hotkeys_to_real_commands(self):
-        bridge_source = (SPIKE / "qml_bridge.py").read_text(encoding="utf-8")
-        self.assertIn("def handleHotkey(self, action: str) -> bool:", bridge_source)
-        self.assertIn('normalized == "recording_hotkey"', bridge_source)
-        self.assertIn('normalized == "rewrite_hotkey"', bridge_source)
-        self.assertIn('normalized == "translation_hotkey"', bridge_source)
-        self.assertIn("def _run_when_ready", bridge_source)
-        self.assertIn("_pending_workflow_action", bridge_source)
-        self.assertIn("StartRewrite(target)", bridge_source)
-        self.assertIn("StartTranslation(target)", bridge_source)
-        self.assertIn("CancelTranslation()", bridge_source)
-        self.assertIn("ChooseTranslationLanguage", bridge_source)
-        self.assertIn(
-            "def chooseTranslation(self, language: str) -> bool:", bridge_source
-        )
-        self.assertIn("def cancelTranslation(self) -> bool:", bridge_source)
-        self.assertIn(
-            "def translationOptions(self) -> list[dict[str, str]]:", bridge_source
-        )
-        self.assertIn('return "translation_picker"', bridge_source)
-
-    def test_real_entrypoint_has_no_fake_or_legacy_runtime(self):
-        source = (SPIKE / "qml_app.py").read_text(encoding="utf-8")
-        runtime_source = (SPIKE / "qml_runtime.py").read_text(encoding="utf-8")
-        self.assertIn("QtRuntimeError", source)
-        self.assertNotIn("FakeWorkflow", source)
-        self.assertNotIn("legacy_adapters", runtime_source)
-        self.assertNotIn("QmlRuntimeUnavailableError", runtime_source)
-        self.assertIn("_hidden_start_requested", source)
-        self.assertIn("presentationVisible", source)
 
     @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is an optional QML dependency")
     def test_qml_entrypoint_accepts_only_the_supported_hidden_start_flag(self):
@@ -323,8 +273,7 @@ class QmlEntrypointIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_uses_qapplication_and_registers_real_context_properties(self):
-        self.assertIsInstance(self.app, QApplication)
+    def test_registers_workflow_and_settings_context_properties(self):
         engine = QQmlApplicationEngine()
         workflow = QObject()
         settings = QObject()

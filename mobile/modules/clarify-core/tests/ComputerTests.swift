@@ -1569,7 +1569,7 @@ final class ComputerTests: XCTestCase {
     XCTAssertEqual(prepared, 1); XCTAssertEqual(activated, 1)
     XCTAssertTrue(f.requests.allSatisfy { $0.httpMethod == "GET" })
   }
-  @MainActor func testComputerActivationRejectsModeChangeDuringPermissionWait() async throws {
+  @MainActor func testComputerActivationRejectsReselectionDuringPermissionWait() async throws {
     let defaults = temporaryDefaults()
     let f = Fixture()
     let account = CloudAccount(defaults: defaults, transport: { _ in throw ComputerFailure.invalidResponse }, readCredential: { nil }, saveCredential: { _ in })
@@ -1577,9 +1577,9 @@ final class ComputerTests: XCTestCase {
     try destination.select("computer")
     var activated = false
     do {
-      try await destination.withActivation(prepare: { try destination.select("hosted") }, activate: { activated = true })
-      XCTFail("Activation adopted another mode")
-    } catch {}
+      try await destination.withActivation(prepare: { try destination.select("computer") }, activate: { activated = true })
+      XCTFail("Activation used a stale destination")
+    } catch is CancellationError {}
     XCTAssertFalse(activated)
     XCTAssertTrue(f.requests.allSatisfy { $0.url?.path == "/v1/computer/status" })
   }

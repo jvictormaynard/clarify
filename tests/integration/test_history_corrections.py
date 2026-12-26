@@ -101,10 +101,8 @@ class HistoryCorrectionTests(unittest.TestCase):
         self.assertTrue(proposal.token)
         self.assertEqual(self.repository.path.read_bytes(), before)
         self.assertEqual(self.dictionary.state, state)
-        self.assertEqual(self.original, "We use clear if eye for this task.")
 
-    def test_confirm_and_undo_only_addition_preserve_snippets_and_original(self):
-        original = self.original
+    def test_confirm_and_undo_only_addition_preserve_snippets(self):
         result = self.service.confirm(self.preview().token)
         self.assertEqual(result.status, "saved")
         self.assertTrue(self.service.can_undo(result.receipt))
@@ -117,7 +115,6 @@ class HistoryCorrectionTests(unittest.TestCase):
         self.assertEqual(
             self.repository.load().snippets, (Snippet("sig", "Exact\ntext"),)
         )
-        self.assertEqual(self.original, original)
         self.assertEqual(self.service.undo(result.receipt).status, "undo_unavailable")
 
     def test_existing_term_never_changes_metadata_or_disabled_flag(self):

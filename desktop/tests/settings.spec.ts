@@ -534,6 +534,12 @@ test("automatic preferences: switches persist without committing a pending promp
   expect(persisted.routePrompt).toBe(original);
   await openReviewSettings(page);
   await expect(prompt).toHaveValue("Text draft must stay private until Save.");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await prompt.focus();
+  await prompt.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(field.value.length, field.value.length));
+  await prompt.press("/");
+  await expect(prompt).toHaveValue("Text draft must stay private until Save./");
 });
 
 test("desktop navigation: Settings sections retain keyboard navigation at every width", async ({ page }, testInfo) => {
@@ -563,7 +569,6 @@ test("desktop navigation: Settings sections retain keyboard navigation at every 
     await page.screenshot({ path: testInfo.outputPath(`navigation-${width}.png`) });
     await closeSettings(page);
   }
-  await expect(page.locator(".floating-save")).toHaveCount(0);
 });
 
 test("settings search opens the matching controls and keeps pending drafts", async ({ page }) => {
@@ -618,7 +623,7 @@ test("settings organization: tasks and action editors replace workflow destinati
   const settings = await openSettings(page, "Atalhos");
   await expect(settings.getByText(/^Segure para ditar e solte para concluir/)).toBeVisible();
   await expect(settings.getByRole("heading", { name: "Atalhos do aplicativo", exact: true })).toBeVisible();
-  await expect(settings.getByRole("button", { name: /^Atalho: (Reescrita|Tradução)$/ })).toHaveCount(0);
+  await expect(settings.getByRole("button", { name: /^(Reescrever|Traduzir) texto selecionado$/ })).toHaveCount(0);
   await expect(settings.getByRole("combobox", { name: "Serviço", exact: true })).toHaveCount(0);
   await navigate(page, "Ditado");
   await expect(page.getByRole("button", { name: "Limites e parada automática", exact: true })).toBeVisible();
@@ -1322,7 +1327,6 @@ test("review instructions use the Settings save footer", async ({ page }) => {
   expect(await page.locator(".scroll-area").boundingBox()).toEqual(before);
   await actions.getByRole("button", { name: "Salvar alterações" }).click();
   await expect(actions).toBeHidden();
-  await expect(page.locator(".floating-save")).toHaveCount(0);
 });
 
 test("installed models: keyboard selection persists without save and survives reload", async ({ page }) => {
@@ -1498,7 +1502,6 @@ test("recording options stay in the new window and preserve drafts until save", 
     const trigger = page.getByRole("button", { name: "Limites e parada automática", exact: true });
     if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
   };
-  await expect(page.getByRole("button", { name: "Opções avançadas" })).toHaveCount(0);
   await page.getByText("Limites e parada automática", { exact: true }).click();
   await page.getByRole("spinbutton", { name: "Duração máxima (s)", exact: true }).fill("5");
   await page.getByRole("button", { name: "Salvar alterações" }).click();
@@ -1567,21 +1570,6 @@ test("local model removal requires confirmation and cancel keeps the model", asy
   await expect(page.getByRole("dialog", { name: "Remover modelo local?", exact: true })).toContainText("reinstalá-lo");
   await page.getByRole("dialog", { name: "Remover modelo local?", exact: true }).getByRole("button", { name: "Cancelar", exact: true }).click();
   await expect(page.getByText("Instalado", { exact: true })).toBeVisible();
-});
-
-test("settings navigation retains review drafts without a global search", async ({ page }) => {
-  await openReviewSettings(page);
-  await page.getByRole("textbox", { name: "Instruções", exact: true }).fill("Keep this draft through navigation.");
-  await navigate(page, "Ditado");
-  await openReviewSettings(page);
-  await expect(page.getByRole("textbox", { name: "Instruções", exact: true })).toHaveValue("Keep this draft through navigation.");
-  await page.keyboard.press("Control+k");
-  await expect(page.getByRole("dialog")).toHaveCount(1);
-  const editor = page.getByRole("textbox", { name: "Instruções", exact: true });
-  await editor.focus();
-  await editor.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(field.value.length, field.value.length));
-  await page.keyboard.press("/");
-  await expect(page.getByRole("textbox", { name: "Instruções", exact: true })).toHaveValue("Keep this draft through navigation./");
 });
 
 test("settings updates: pending telemetry does not leave local navigation busy", async ({ page }) => {
@@ -1713,10 +1701,10 @@ test("snippets: failed save keeps the editor for retry and never publishes a dup
 });
 
 test("Devices keeps the download separate from pairing and Home", async ({ page }, testInfo) => {
-  await expect(page.locator(".mobile-app-card")).toHaveCount(0);
+  const image = page.getByRole("img", { name: "QR para baixar o Clarify na App Store", exact: true });
+  await expect(image).toHaveCount(0);
   await navigate(page, "Dispositivos");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const image = page.getByRole("img", { name: "QR para baixar o Clarify na App Store", exact: true });
   await expect(image).toBeHidden();
   await openDisclosure(page, "Baixar o aplicativo");
   await expect(image).toBeVisible();

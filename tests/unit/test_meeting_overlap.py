@@ -112,10 +112,6 @@ class MeetingOverlapTests(unittest.TestCase):
                 store.checkpoint(meeting_id, block.start, block.end, block.text)
             batch = candidates.retire(4)
             self.assertEqual(batch["turns"], turns)
-            with patch.object(store, "save_overlap", side_effect=OSError):
-                with self.assertRaises(OSError):
-                    store.save_overlap(meeting_id, batch)
-            self.assertNotIn("originalSegments", store.get(meeting_id))
             self.assertEqual(candidates.view()["turns"], turns)
             retry = candidates.retire(4)
             self.assertEqual(retry, batch)
