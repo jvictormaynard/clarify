@@ -44,6 +44,9 @@ def _stream_chunks(response, read_size):
     if (
         type(raw) is not urllib3.HTTPResponse
         or response.headers.get("Content-Encoding")
+        or type(getattr(raw, "chunked", None)) is not bool
+        # Only use the private chunk reader on the version tested here.
+        or (raw.chunked and getattr(urllib3, "__version__", None) != "2.8.0")
         or type(getattr(raw, "_fp", None)) is not HTTPResponse
         or raw.closed
         or not callable(getattr(raw, "read1", None))
@@ -65,7 +68,7 @@ def _stream_chunks(response, read_size):
     # read1 can return a chunk's last byte before the trailing CRLF arrives.
     # Leave both ends to requests. Let urllib3 consume only buffered bytes
     # between them so a peer can pause in the middle of a chunk.
-    peek = getattr(raw._fp.fp, "peek", None)
+    peek = getattr(getattr(raw._fp, "fp", None), "peek", None)
     consume = getattr(raw, "_handle_chunk", None)
     if not callable(peek) or not callable(consume) or not hasattr(raw, "chunk_left"):
         yield from response.iter_content(chunk_size=1)
