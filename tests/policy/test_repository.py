@@ -238,7 +238,7 @@ class RepositorySafetyTests(unittest.TestCase):
             io.TextIOWrapper(io.BytesIO()) as output,
             contextlib.redirect_stdout(output),
         ):
-            code = locked.run(["--tail", "2", "-u", "-c", script], "uv")
+            code = locked.run(["--tail", "2", "-c", script], "uv")
             self.assertEqual(code, 23)
             self.assertEqual(
                 output.buffer.getvalue().splitlines(), [b"last stdout", b"last stderr"]

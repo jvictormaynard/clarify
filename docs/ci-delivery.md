@@ -262,10 +262,13 @@ It finds uv, on `PATH` or in the mise tool directory, and builds or reuses the l
 Python environment. An activated locked environment also works. On Windows,
 use `py -3` in place of `python3` if needed.
 
-For a short log, run `python3 scripts/locked.py --tail 20 scripts/ci.py --quick`.
-The launcher prints the last 20 lines of combined output when the check ends
-and returns its exit code. Omit `--tail 20` for live output or a complete JSON
-report. In a PowerShell script, check `$LASTEXITCODE` immediately after the command.
+For a short text log, run
+`python3 scripts/locked.py --tail 20 scripts/run_tests.py tests.policy.test_repository -v`.
+The launcher prints the last 20 lines of combined output when the check ends.
+It returns the check's exit code. Earlier errors can fall outside those lines.
+Use the full output for diagnosis and JSON reports, including `--quick`.
+In a PowerShell script, clear `$LASTEXITCODE` before the command. Read it
+immediately afterwards. Treat a missing code as a failure.
 
 Install the required policy tool dependencies.
 

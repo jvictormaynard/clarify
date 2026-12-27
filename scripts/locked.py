@@ -77,9 +77,11 @@ def run(arguments, uv):
             "Expected --tail N followed by Python arguments (N > 0)"
         ) from None
 
-    # Keep the check's return code even when its last lines look successful.
+    # Otherwise buffered stdout can arrive after the final error on stderr.
     with subprocess.Popen(
-        command(arguments[2:], uv), stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        command(["-u", *arguments[2:]], uv),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     ) as process:
         try:
             tail = deque(process.stdout, maxlen=lines)

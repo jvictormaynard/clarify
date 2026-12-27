@@ -14,8 +14,9 @@ providers, storage and workflows), an Electron/React Settings window
   real profiles, keys, microphones or recordings.
 - Quick local check: `python3 scripts/locked.py scripts/ci.py --quick`. It needs no
   active virtual environment. On Windows, use `py -3` if needed. Start other
-  repository Python the same way. Do not run `pip install`. For short logs, put
-  `--tail 20` immediately after `scripts/locked.py` to keep the check's exit code.
+  repository Python the same way. Do not run `pip install`. For short text logs,
+  put `--tail 20` after `scripts/locked.py` and check the exit code. Keep JSON
+  reports intact.
   Complete validation runs in remote CI. Keep a new test only if it
   fails before the fix and covers a gap.
 - Keep scratch files, captures and logs outside the repository. Commit, push,
