@@ -346,6 +346,10 @@ async function startHost(
       if (wasActive !== !!meetingState.active) syncPillFocus();
       return;
     }
+    if (message.event === 'workflow-level') {
+      if (!workflowState || !Number.isFinite(message.level)) return;
+      message = {event: 'workflow', state: {...workflowState, level: message.level}};
+    }
     if (message.event === 'settings' && message.state && typeof message.state === 'object') settingsPatch = {...settingsPatch, ...message.state};
     else if (message.event === 'workflow' && message.state && typeof message.state === 'object') {
       const previous = workflowState?.surface;
@@ -660,7 +664,10 @@ async function startHost(
     }
     else if (wantsVisible[surface]) applyWindow(surface + '-show');
     if (surface === 'pill') syncPill();
-    if (loaded.has(windows.settings) && loaded.has(windows.pill) && !ready) { ready = true; bridge.send({event: 'ready'}); }
+    if (loaded.has(windows.settings) && loaded.has(windows.pill) && !ready) {
+      ready = true;
+      bridge.send({event: 'ready', workflowLevel: true});
+    }
   });
   ipcMain.handle('clarify:window', (event, method, value) => {
     if (method === 'dismissPermissionGuide' && guideSender(event)) {

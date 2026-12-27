@@ -9,8 +9,9 @@ from pathlib import Path
 import platform
 import sys
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Slot
 
+from clarify.desktop.qt_wakeup import queued_wakeup
 from shared.localization import translate
 
 try:
@@ -160,11 +161,7 @@ class ElectronDesktopProcess(QObject):
         self._meetings_timer = QTimer(self)
         self._meetings_timer.setInterval(250)
         self._meetings_timer.timeout.connect(self._publish_meetings)
-        self._webrtc = getattr(getattr(settings, "_computer", None), "webrtc", None)
-        self._webrtc_timer = QTimer(self)
-        self._webrtc_timer.setInterval(20)
-        self._webrtc_timer.timeout.connect(self._flush_webrtc)
-        self._webrtc_timer.start()
+        self._webrtc = None
         self.process = QProcess(self)
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.readyReadStandardError.connect(self.process.readAllStandardError)
@@ -197,6 +194,7 @@ class ElectronDesktopProcess(QObject):
         self._last_workflow = None
         self._last_settings = None
         self._ready = False
+        self._supports_workflow_level = False
         self._pending_setup_page = ""
         self._accepted_close = True
         self._pill_settings = None
@@ -229,6 +227,8 @@ class ElectronDesktopProcess(QObject):
         self._connect_notifications(
             settings, (*PROPERTIES, "quickMicrophoneId"), self._mark_settings
         )
+        settings.computerStateChanged.connect(self._bind_webrtc)
+        self._bind_webrtc()
 
     def _connect_notifications(self, owner, names, callback):
         meta = owner.metaObject()
@@ -494,15 +494,24 @@ class ElectronDesktopProcess(QObject):
             return
         if self._workflow_dirty:
             state = self.workflow_snapshot()
-            if state != self._last_workflow:
-                previous_surface = (self._last_workflow or {}).get("surface")
+            previous = self._last_workflow
+            if state != previous:
+                previous_surface = (previous or {}).get("surface")
                 if (
                     state["surface"] == "translation_picker"
                     and previous_surface != "translation_picker"
                 ):
                     self._allow_electron_activation()
                 self._last_workflow = state
-                self._send({"event": "workflow", "state": state})
+                level = state["level"]
+                if (
+                    self._supports_workflow_level
+                    and previous is not None
+                    and state == {**previous, "level": level}
+                ):
+                    self._send({"event": "workflow-level", "level": level})
+                else:
+                    self._send({"event": "workflow", "state": state})
             self._workflow_dirty = False
         if self._visible and self._settings_dirty:
             self._publish_settings()
@@ -580,11 +589,20 @@ class ElectronDesktopProcess(QObject):
         except Exception:
             return {**reply, "error": "Could not apply desktop command"}
 
+    @Slot()
+    def _bind_webrtc(self):
+        # Startup can bind the computer after constructing this process.
+        if self._webrtc is None and not self._shutting_down:
+            self._flush_webrtc()
+
+    @Slot()
     def _flush_webrtc(self):
         if self._webrtc is None:
             self._webrtc = getattr(
                 getattr(self.settings, "_computer", None), "webrtc", None
             )
+            if hasattr(self._webrtc, "on_event"):
+                self._webrtc.on_event = queued_wakeup(self, self._flush_webrtc)
         if self._webrtc is not None and self._ready:
             for message in self._webrtc.drain():
                 self._send(message)
@@ -632,6 +650,7 @@ class ElectronDesktopProcess(QObject):
             if self._recovering or self.failed or self._shutting_down:
                 self._ready = False
                 return
+            self._supports_workflow_level = request.get("workflowLevel") is True
             self.startup_timer.stop()
             self.health_timer.start()
             if self._visible:
@@ -645,6 +664,8 @@ class ElectronDesktopProcess(QObject):
                 self._last_meetings = None
                 self._publish_meetings()
                 self._meetings_timer.start()
+            # A notification can arrive before the first ready or during a restart.
+            self._flush_webrtc()
             return
         if event == "meetings-open" and self.meetings is not None:
             self._publish_meetings()
@@ -780,6 +801,8 @@ class ElectronDesktopProcess(QObject):
     def shutdown(self):
         self._shutting_down = True
         self._ready = False
+        if self._webrtc is not None:
+            self._webrtc.on_event = None
         self._meetings_timer.stop()
         for timer in (
             self.startup_timer,

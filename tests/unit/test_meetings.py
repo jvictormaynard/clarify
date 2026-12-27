@@ -1,8 +1,10 @@
 """Meeting capture and save contracts with isolated text and fake PCM."""
 
 import base64
+import cProfile
 import sqlite3
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -34,6 +36,9 @@ from provider_http import CancellationToken
 from repositories import AppConfig
 from workflow_config import WorkflowRoute, WorkflowScope
 from workflows import SelectionDisposition
+
+
+WINDOWS = SimpleNamespace(platform="win32", byteorder=sys.byteorder)
 
 
 class FakeLive:
@@ -143,7 +148,7 @@ class MeetingsTests(unittest.TestCase):
         controller.allowed = Mock(return_value=False)
 
         with (
-            patch.object(meetings, "sys", SimpleNamespace(platform="win32")),
+            patch.object(meetings, "sys", WINDOWS),
             patch.object(meetings, "windows_cpu_count", return_value=2),
         ):
             result = controller.dispatch({"id": 1, "method": "state", "args": []})
@@ -269,7 +274,7 @@ class MeetingsTests(unittest.TestCase):
             isolated_decoder=lambda _, **__: decoder("mic"),
         )
         with (
-            patch.object(meetings, "sys", SimpleNamespace(platform="win32")),
+            patch.object(meetings, "sys", WINDOWS),
             patch.object(meetings, "windows_cpu_count", return_value=4),
         ):
             lease = controller.start(meeting_id, "system")["captureId"]
@@ -347,7 +352,7 @@ class MeetingsTests(unittest.TestCase):
         )
         controller.backend = lambda: engine
         with (
-            patch.object(meetings, "sys", SimpleNamespace(platform="win32")),
+            patch.object(meetings, "sys", WINDOWS),
             patch.object(meetings, "windows_cpu_count", return_value=2),
             patch.object(controller, "speakers_ready", return_value=True),
         ):
@@ -418,7 +423,7 @@ class MeetingsTests(unittest.TestCase):
                 controller.feed_channels(meeting, packet, packet, lease)
 
         with (
-            patch.object(meetings, "sys", SimpleNamespace(platform="win32")),
+            patch.object(meetings, "sys", WINDOWS),
             patch.object(meetings, "windows_cpu_count", return_value=2),
         ):
             lease = controller.start(meeting, source)["captureId"]
@@ -446,6 +451,44 @@ class MeetingsTests(unittest.TestCase):
         self.assertAlmostEqual(saved["duration"], 31 * meetings.MAX_PACKET / (2 * RATE))
         self.assertEqual(session.samples, 31 * meetings.MAX_PACKET // 2)
         self.assertEqual(saved["segments"][0]["text"], "A decision.")
+
+    def test_feed_peak_preserves_pcm_without_per_sample_calls(self):
+        controller = self.controller
+        capture = Capture("m", "en", 0, "draft", windows_channels=True)
+        active = {"id": "m", "status": "recording", "source": "system", "duration": 0}
+        self.enterContext(patch.object(controller, "capture", capture))
+        self.enterContext(patch.object(controller, "active", active))
+        self.enterContext(patch.object(controller, "media_lease", capture.lease_id))
+        frames = 0
+
+        def send(mic, system, peak):
+            nonlocal frames
+            inputs = [base64.b64encode(pcm).decode() for pcm in (mic, system)]
+            with cProfile.Profile() as profile:
+                controller.feed_channels("m", *inputs, capture.lease_id)
+            frames += len(mic) // 2
+            self.assertEqual(capture.packets.get_nowait()[:3], (system, mic, 0))
+            self.assertEqual(capture.received_frames, frames)
+            state = controller.state()
+            self.assertEqual(state["level"], peak / 32768)
+            self.assertEqual(state["active"]["duration"], frames // RATE)
+            return sum(entry.callcount for entry in profile.getstats())
+
+        # Finish signal detection before comparing calls for short and full packets.
+        send(bytes(320), struct.pack("<h", -328) * 160, 328)
+        self.assertTrue(controller.active["systemAudio"])
+        low, high = struct.pack("<h", -32768), struct.pack("<h", 32767)
+        short = send(bytes(2), high, 32767)
+        send(low, high, 32768)
+        send(b"\x01\x00", b"\xfe\xff", 2)
+        silence = bytes(meetings.MAX_PACKET)
+        full = send(silence, silence[:-2] + high, 32767)
+        send(silence, silence, 0)
+        send(low + silence[2:], silence, 32768)
+        send(silence, silence, 0)
+        self.assertTrue(capture.packets.empty())
+        if sys.byteorder == "little":
+            self.assertLess(full, 2 * short)
 
     def test_live_duration_does_not_repeat_finalized_blocks(self):
         # Use short windows so a single packet can straddle two blocks.
@@ -744,7 +787,7 @@ class MeetingsTests(unittest.TestCase):
             isolated_decoder=lambda _, **__: nullcontext(open_mic),
         )
         with (
-            patch.object(meetings, "sys", SimpleNamespace(platform="win32")),
+            patch.object(meetings, "sys", WINDOWS),
             patch.object(meetings, "windows_cpu_count", return_value=4),
             patch.object(controller, "speakers_ready", return_value=True),
             patch.object(controller.speaker_assets, "verify"),
@@ -1308,7 +1351,7 @@ class MeetingsTests(unittest.TestCase):
             isolated_decoder=open_sibling,
         )
         with (
-            patch.object(meetings, "sys", SimpleNamespace(platform="win32")),
+            patch.object(meetings, "sys", WINDOWS),
             patch.object(meetings, "windows_cpu_count", return_value=4),
         ):
             for previous in ("draft", "paused"):

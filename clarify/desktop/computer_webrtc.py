@@ -54,6 +54,7 @@ class ComputerWebRTC:
         self.account = account
         self.lock = threading.RLock()
         self.events = SimpleQueue()
+        self.on_event = None
         self.workers = ThreadPoolExecutor(8, thread_name_prefix="ComputerRTC")
         self.controls = ThreadPoolExecutor(2, thread_name_prefix="ComputerRTCCancel")
         # Epochs with a lookup that waits for a phone, at most one for each. The
@@ -71,6 +72,12 @@ class ComputerWebRTC:
         self.epoch = 0
         self.recognition_factory = None
         self.failed = False
+
+    def _post(self, message):
+        self.events.put(message)
+        notify = self.on_event
+        if notify is not None:
+            notify()
 
     def status(self):
         """One word for Settings: how a phone reaches this computer off the LAN.
@@ -140,7 +147,7 @@ class ComputerWebRTC:
             self.signal(
                 "enroll", {"public_key": {k: jwk[k] for k in ("kty", "crv", "x", "y")}}
             )
-            self.events.put({"event": "computer-webrtc-config", "config": self.config})
+            self._post({"event": "computer-webrtc-config", "config": self.config})
 
     def signal(self, action, fields):
         if action not in {"enroll", "pending", "poll", "turn", "answer", "close"}:
@@ -198,7 +205,7 @@ class ComputerWebRTC:
         kind, value = message.get("kind"), message.get("value")
         request = value.get("request") if isinstance(value, dict) else None
         if kind == "dispatch" and not isinstance(request, dict):
-            self.events.put(
+            self._post(
                 {
                     "event": "computer-webrtc-reply",
                     "requestID": request_id,
@@ -222,7 +229,7 @@ class ComputerWebRTC:
 
         slots = self.control_slots if cancel else self.slots
         if (lookup and epoch in self.lookups) or not slots.acquire(False):
-            self.events.put(
+            self._post(
                 {
                     "event": "computer-webrtc-reply",
                     "requestID": request_id,
@@ -276,7 +283,7 @@ class ComputerWebRTC:
                     self.lookups.discard(epoch)
                 slots.release()
             if epoch == self.epoch:
-                self.events.put(
+                self._post(
                     {"event": "computer-webrtc-reply", "requestID": request_id, **reply}
                 )
 
@@ -293,7 +300,7 @@ class ComputerWebRTC:
             bridges, self.bridges = self.bridges, {}
             self.host = self.config = None
             self.connected = False
-            self.events.put({"event": "computer-webrtc-config", "config": None})
+            self._post({"event": "computer-webrtc-config", "config": None})
         for bridge in bridges.values():
             bridge.close()
 

@@ -170,6 +170,29 @@ class DictionarySnippetTests(DictionaryFixture, unittest.TestCase):
         service.replace(DictionarySnippets(snippets=(Snippet(composed, "rai"),)))
         self.assertEqual(service.expand(starter * 2), "rai")
 
+    def test_snippet_prefilter_skips_offset_maps_only_for_definite_misses(self):
+        service = DictionarySnippetService(self.repository, max_expansion_chars=16)
+        service.replace(
+            DictionarySnippets(
+                snippets=(
+                    Snippet("ID", "identifier", case_sensitive=True),
+                    Snippet("straße", "street"),
+                    Snippet("café", "coffee"),
+                )
+            )
+        )
+        with patch(
+            "dictionary_snippets._canonical_text",
+            side_effect=AssertionError("unexpected offset map"),
+        ):
+            self.assertEqual(service.expand("STR-ASSE!"), "street")
+            self.assertEqual(service.expand("Résumé with id."), "Résumé with id.")
+
+        self.assertEqual(service.expand("xSTRASSE STRASSE"), "xSTRASSE street")
+        self.assertEqual(service.expand("Hot cafe\u0301."), "Hot coffee.")
+        with self.assertRaisesRegex(DictionarySnippetsError, "expanded text"):
+            service.expand("ID ID")
+
     def test_trie_prefix_index_avoids_boundary_checks_for_unmatched_prefixes(self):
         service = DictionarySnippetService(self.repository)
         service.replace(

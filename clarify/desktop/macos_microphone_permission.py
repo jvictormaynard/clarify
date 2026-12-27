@@ -12,6 +12,7 @@ def _av_capture():
         "ClarifyAVFoundation",
         symbols,
         bundle_path="/System/Library/Frameworks/AVFoundation.framework",
+        scan_classes=False,
     )
     objc.loadBundleVariables(framework, symbols, [("AVMediaTypeAudio", b"@")])
     # PyObjC needs the completion block signature when loading AVFoundation

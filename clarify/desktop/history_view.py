@@ -55,6 +55,45 @@ class HistoryView:
             else record.raw_text or ""
         )
 
+    def _load_rows(self, current, entries=None):
+        if (current["context"], current["revision"]) == self._key:
+            return current, entries
+        # A migration can replace the file once. Check the history stamp
+        # around both the read and the revision we will publish.
+        for _ in range(2):
+            before = self.history.snapshot_stamp(self._salt)
+            rows = [
+                (uuid.uuid4().hex, prefix + record.id, record)
+                for prefix, record in self.history.list_items(display=True)
+            ]
+            current = self._check(current["context"])
+            if before == self.history.snapshot_stamp(self._salt):
+                break
+        else:
+            raise ValueError(_CHANGED)
+        if self.recordings is not None:
+            # A working recording can be discarded during the history read.
+            entries = self.recordings.entries()
+            self._recordings = self.recordings.linked(entries)
+        self._rows = rows
+        self._items = {token: (item_id, record) for token, item_id, record in rows}
+        self._cursors = {}
+        self._key = (current["context"], current["revision"])
+        return current, entries
+
+    def unlinked_recordings(self):
+        with (
+            self.history.account.snapshot_guard(),
+            self._lock,
+            self.history.read_guard(),
+        ):
+            entries = self.recordings.entries()
+            if not any(row.get("history_id") for row in entries):
+                return entries
+            _, entries = self._load_rows(self.snapshot(), entries)
+            visible = {record.id for _, _, record in self._rows}
+            return [row for row in entries if row.get("history_id") not in visible]
+
     def page(self, context, cursor, query=""):
         if not isinstance(cursor, str) or (cursor and not _HEX.fullmatch(cursor)):
             raise ValueError("Invalid history cursor")
@@ -66,23 +105,7 @@ class HistoryView:
             self._lock,
             self.history.read_guard(),
         ):
-            current = self._check(context)
-            key = (current["context"], current["revision"])
-            if key != self._key:
-                self._rows = [
-                    (uuid.uuid4().hex, prefix + record.id, record)
-                    for prefix, record in self.history.list_items(display=True)
-                ]
-                # Legacy migration can replace the local document once.
-                current = self.snapshot()
-                self._recordings = (
-                    self.recordings.linked() if self.recordings is not None else {}
-                )
-                self._key = (current["context"], current["revision"])
-                self._items = {
-                    token: (item_id, record) for token, item_id, record in self._rows
-                }
-                self._cursors = {}
+            current, _ = self._load_rows(self._check(context))
             if cursor:
                 if cursor not in self._cursors:
                     raise ValueError(_CHANGED)

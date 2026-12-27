@@ -194,6 +194,11 @@ export const assistantSetMe = (id: string, speaker: number) => call<void>("assis
 let capture: MeetingCapture | null = null;
 let finishing = false;
 
+function encodePcm(buffer: ArrayBuffer) {
+  const bytes: Uint8Array & { toBase64?: () => string } = new Uint8Array(buffer);
+  return typeof bytes.toBase64 === "function" ? bytes.toBase64() : btoa(String.fromCharCode(...bytes));
+}
+
 class MeetingCapture {
   readonly context = new AudioContext({ sampleRate: 16000, latencyHint: "interactive" });
   readonly streams: MediaStream[] = [];
@@ -395,9 +400,8 @@ class MeetingCapture {
     this.queued++;
     this.pending = this.pending.then(async () => {
       if (!this.closed) {
-        const encode = (buffer: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
-        if (system) await call("feedChannels", this.id, encode(pcm), encode(system), this.captureId);
-        else await call("feed", this.id, encode(pcm), false, this.captureId);
+        if (system) await call("feedChannels", this.id, encodePcm(pcm), encodePcm(system), this.captureId);
+        else await call("feed", this.id, encodePcm(pcm), false, this.captureId);
         this.node?.port.postMessage("ack");
       }
     }).catch(error => {
