@@ -29,6 +29,7 @@ from account_history import AccountHistory
 from history_store import HistoryStore
 from recording_recovery import RecordingRecovery
 from clarify.desktop.history_view import HistoryView
+from clarify.desktop.qt_wakeup import queued_wakeup
 from cloud_defaults import DEFAULT_CLOUD_URL
 import computer_library
 from computer_library import ComputerLibraryError
@@ -452,10 +453,11 @@ def _read_microphone_inventory(backend, source, *, refresh):
 
 
 class _SettingsMailbox:
-    """Coalesce worker data without giving a worker a Qt object reference."""
+    """Keep the latest publication per kind without retaining the controller."""
 
-    def __init__(self):
+    def __init__(self, notify):
         self._lock = threading.Lock()
+        self._notify = notify
         self._closed = False
         self._pending: dict[str, tuple[int, Any]] = {}
 
@@ -464,8 +466,10 @@ class _SettingsMailbox:
             if self._closed:
                 return
             previous = self._pending.get(kind)
-            if previous is None or generation >= previous[0]:
-                self._pending[kind] = (generation, payload)
+            if previous is not None and generation < previous[0]:
+                return
+            self._pending[kind] = (generation, payload)
+        self._notify()
 
     def take(self) -> dict[str, tuple[int, Any]]:
         with self._lock:
@@ -594,10 +598,9 @@ class QmlSettingsController(QObject):
         recording_reprocessor=None,
     ) -> None:
         super().__init__(parent)
-        self._background_mailbox = _SettingsMailbox()
-        self._background_timer = QTimer(self)
-        self._background_timer.setInterval(25)
-        self._background_timer.timeout.connect(self._drain_background_publications)
+        self._background_mailbox = _SettingsMailbox(
+            queued_wakeup(self, self._drain_background_publications)
+        )
         self._updates = None
         self._practice = None
         self._practice_unsubscribe = None
@@ -906,7 +909,6 @@ class QmlSettingsController(QObject):
         else:
             self._local_product.refresh_async()
         self.refreshMicrophoneInventory()
-        self._background_timer.start()
         if self._text_actions.account_owned():
             self.refreshTextActions()
 
@@ -4299,7 +4301,6 @@ class QmlSettingsController(QObject):
         self._history_corrections.clear()
         self._personal_setup_cancel.cancel()
         self._background_mailbox.close()
-        self._background_timer.stop()
         self._microphone_inventory_shutdown = True
         self._microphone_inventory_generation += 1
         self._microphone_inventory_busy = False

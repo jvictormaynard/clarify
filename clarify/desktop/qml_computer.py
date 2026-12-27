@@ -27,6 +27,7 @@ from typing import Callable, Protocol
 from PySide6.QtCore import QObject, Property, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtNetwork import QAbstractSocket, QNetworkInterface
 
+from clarify.desktop.qt_wakeup import queued_wakeup
 from computer_library import ComputerLibraryError
 
 
@@ -296,10 +297,7 @@ class QmlComputerController(QObject):
         self._expires = 0.0
         self._panel_generation = 0
         self._results: SimpleQueue[dict] = SimpleQueue()
-        self._result_timer = QTimer(self)
-        self._result_timer.setInterval(25)
-        self._result_timer.timeout.connect(self._drain)
-        self._result_timer.start()
+        self._results_ready = queued_wakeup(self, self._drain)
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self.refresh)
@@ -627,6 +625,7 @@ class QmlComputerController(QObject):
                     except Exception:
                         result["status"] = {}
             self._results.put(result)
+            self._results_ready()
             return result
 
         return self._worker.submit(run)
@@ -652,6 +651,7 @@ class QmlComputerController(QObject):
             return False
         return True
 
+    @Slot()
     def _drain(self):
         while True:
             try:
@@ -714,7 +714,6 @@ class QmlComputerController(QObject):
         self._owner_calls.close()
         self._authorized.clear()
         self._timer.stop()
-        self._result_timer.stop()
         self._clear_pairing()
 
         def stop():
