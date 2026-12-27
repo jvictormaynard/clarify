@@ -60,6 +60,9 @@ def probe(shell, mode, sample):
             encoding="utf-8",
         )
         env = {k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ}
+        if os.name == "nt":
+            # PowerShell needs PATHEXT even for a fully qualified python.exe.
+            env["PATHEXT"] = ".EXE"
         for key in (
             "HOME",
             "USERPROFILE",

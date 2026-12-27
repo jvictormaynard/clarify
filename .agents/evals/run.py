@@ -137,6 +137,8 @@ def command(root):
     env = {
         k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR") if k in os.environ
     }
+    if os.name == "nt":
+        env["PATHEXT"] = ".EXE"
     env.update(profile(root))
     # Only the CLI needs its existing login. Never copy credentials or fall
     # back to a different profile when the selected one cannot authenticate.
