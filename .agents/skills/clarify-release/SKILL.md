@@ -42,11 +42,13 @@ future rollout gates in `docs/windows-distribution.md`.
    changelog and desktop version values can differ from the prepared source.
    Review scope, notes, notices and relevant documentation. Update only documents
    whose owned behavior changed. Never include secrets, local config or audio.
-5. Complete applicable checks under `docs/ci-delivery.md`, including policy tests
-   with `python scripts/run_tests.py --suite policy`, and the read-only preflight:
+5. Complete applicable checks under `docs/ci-delivery.md`. Run the policy tests
+   and the read-only preflight with the locked environment. On Windows, use
+   `py -3` in place of `python3` if needed.
 
    ```sh
-   python .agents/skills/clarify-release/scripts/release_preflight.py --repo . --version X.Y.Z --channel stable
+   python3 scripts/locked.py scripts/run_tests.py --suite policy
+   python3 scripts/locked.py .agents/skills/clarify-release/scripts/release_preflight.py --repo . --version X.Y.Z --channel stable
    git diff --check
    ```
 

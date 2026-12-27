@@ -259,8 +259,15 @@ hardcoded checklist of historical jobs.
 `--plan` needs Python and Git. For execution, start the command with
 `python3 scripts/locked.py`, for example `python3 scripts/locked.py scripts/ci.py --quick`.
 It finds uv, on `PATH` or in the mise tool directory, and builds or reuses the locked
-Python environment. An activated locked environment also works. Then install the
-always-required policy tool dependencies:
+Python environment. An activated locked environment also works. On Windows,
+use `py -3` in place of `python3` if needed.
+
+For a short log, run `python3 scripts/locked.py --tail 20 scripts/ci.py --quick`.
+The launcher prints the last 20 lines of combined output when the check ends
+and returns its exit code. Omit `--tail 20` for live output or a complete JSON
+report. In a PowerShell script, check `$LASTEXITCODE` immediately after the command.
+
+Install the required policy tool dependencies.
 
 ```sh
 cd ci
