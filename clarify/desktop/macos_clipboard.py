@@ -35,9 +35,63 @@ def _appkit():
 
 @cache
 def _quartz():
-    import Quartz
+    try:
+        return _paste_events()
+    except Exception:
+        # Fall back only during binding. Never retry a paste or a posted event.
+        import Quartz
 
-    return Quartz
+        return Quartz
+
+
+def _paste_events():
+    # Importing Quartz also loads unrelated frameworks on the first paste.
+    import objc
+
+    functions = {}
+    framework = objc.loadBundle(
+        "ClarifyCoreGraphics",
+        functions,
+        bundle_path="/System/Library/Frameworks/CoreGraphics.framework",
+        scan_classes=False,
+    )
+    objc.loadBundleFunctions(
+        framework,
+        functions,
+        [
+            ("CGEventGetTypeID", b"Q"),
+            ("CGEventSourceGetTypeID", b"Q"),
+            ("CGPreflightPostEventAccess", b"B"),
+            ("CGEventSourceFlagsState", b"Qi"),
+            (
+                "CGEventCreateKeyboardEvent",
+                b"^{__CGEvent=}^{__CGEventSource=}SB",
+                "",
+                {"retval": {"already_cfretained": True}},
+            ),
+            ("CGEventSetFlags", b"v^{__CGEvent=}Q"),
+            ("CGEventPostToPid", b"vi^{__CGEvent=}"),
+        ],
+        skip_undefined=False,
+    )
+    # Use the same CF types as Quartz so either module can load first.
+    objc.registerCFSignature(
+        "CGEventRef", b"^{__CGEvent=}", functions["CGEventGetTypeID"]()
+    )
+    objc.registerCFSignature(
+        "CGEventSourceRef",
+        b"^{__CGEventSource=}",
+        functions["CGEventSourceGetTypeID"](),
+    )
+    return SimpleNamespace(
+        **functions,
+        kCGEventSourceStateCombinedSessionState=0,
+        kCGEventFlagMaskShift=1 << 17,
+        kCGEventFlagMaskControl=1 << 18,
+        kCGEventFlagMaskAlternate=1 << 19,
+        kCGEventFlagMaskCommand=1 << 20,
+        kCGEventFlagMaskSecondaryFn=1 << 23,
+    )
 
 
 @cache
