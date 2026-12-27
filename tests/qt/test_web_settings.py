@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from tests.support.settings import _repositories
 from local_asr_product import LocalASRProductState
+from microphone_controls import MicrophoneInventory
 from clarify.desktop.qml_settings import QmlSettingsController
 from clarify.desktop.qml_web_settings import SettingsProtocol
 
@@ -28,6 +29,9 @@ class WebSettingsTests(unittest.TestCase):
         self.directory = TemporaryDirectory()
         self.settings = QmlSettingsController(
             _repositories(self.directory.name),
+            microphone_inventory_source=Mock(
+                snapshot=Mock(return_value=MicrophoneInventory.unavailable("test"))
+            ),
             local_product=Mock(state=LocalASRProductState("missing"), busy=False),
         )
         self.protocol = SettingsProtocol(self.settings)
@@ -124,6 +128,80 @@ class WebSettingsTests(unittest.TestCase):
                 "00000000-0000-4000-8000-000000000001"
             )
             self.assertIn("error", export(target, self.settings.historyState))
+
+    def test_recovery_and_pages_share_history_but_recheck_recordings(self):
+        from tests.support.audio_history import wav_bytes
+
+        history = self.settings._history
+        legacy = [
+            {"id": f"item{i}", "text": str(i), "time": f"2025-01-01T00:00:{i:02}Z"}
+            for i in range(21)
+        ]
+        history.local.path.write_text(json.dumps({"history": legacy}), encoding="utf-8")
+        # Finish the one-time migration before counting reads of a stable file.
+        history.local.list_preserved_records()
+        recordings = self.settings._recording_recovery
+        audio = wav_bytes()
+        stranded = Path(self.directory.name) / "clarify-recording-12345678.wav"
+        stranded.write_bytes(audio)
+
+        def recovery_ids():
+            rows = self.request("recordingRecovery", "list", "")["result"]["entries"]
+            return [row["id"] for row in rows]
+
+        guard = history.read_guard
+
+        def cancel_before_read():
+            # A discard marker does not change the recording revision.
+            recordings.defer_delete(stranded)
+            return guard()
+
+        with patch.object(history, "list_items", wraps=history.list_items) as reads:
+            self.assertEqual(recovery_ids(), [stranded.name])
+            reads.assert_not_called()
+            tokens = [recordings.save(audio) for _ in range(2)]
+            for token in tokens:
+                recordings.update(token, history_id="item0")
+            context = self.settings.historyState["context"]
+            self.assertEqual(recovery_ids(), [stranded.name])
+            first = self.request("getHistoryPage", context, "")["result"]
+            with patch.object(history, "read_guard", cancel_before_read):
+                self.assertEqual(recovery_ids(), [])
+            second = self.request("getHistoryPage", context, first["cursor"])["result"]
+            self.assertIn(second["entries"][0]["recording"]["id"], tokens)
+            reads.assert_called_once_with(display=True)
+
+            history.local.delete("item0")
+            self.assertCountEqual(recovery_ids(), tokens)
+            self.assertIn(
+                "error", self.request("getHistoryPage", context, first["cursor"])
+            )
+
+    def test_recovery_rejects_a_history_replacement_during_the_read(self):
+        from tests.support.audio_history import wav_bytes
+
+        history = self.settings._history
+        path = history.local.path
+        path.write_text('{"history":[{"id":"item","text":"old"}]}', encoding="utf-8")
+        history.local.list_preserved_records()
+        recordings = self.settings._recording_recovery
+        recordings.update(recordings.save(wav_bytes()), history_id="item")
+        context = self.settings.historyState["context"]
+        read = history.list_items
+        future = b'{"schema_version":99}'
+
+        def replace(**kwargs):
+            rows = read(**kwargs)
+            newer = path.with_suffix(".new")
+            newer.write_bytes(future)
+            newer.replace(path)
+            return rows
+
+        with patch.object(history, "list_items", side_effect=replace):
+            result = self.request("recordingRecovery", "list", "")
+        self.assertIn("error", self.request("getHistoryPage", context, ""))
+        self.assertIn("error", result)
+        self.assertEqual(path.read_bytes(), future)
 
     def test_audio_links_to_one_history_item_and_original_override_stays_local(self):
         from history_store import HistoryRecord

@@ -4518,18 +4518,12 @@ class QmlSettingsController(QObject):
 
     def recordingRecovery(self, action, token=""):
         if action == "list":
-            visible = (
-                {record.id for _, record in self._history.list_items(display=True)}
-                if self._history is not None
-                else set()
+            entries = (
+                self._history_view.unlinked_recordings()
+                if self._history_view is not None
+                else self._recording_recovery.entries()
             )
-            return {
-                "entries": [
-                    row
-                    for row in self._recording_recovery.entries()
-                    if row.get("history_id") not in visible
-                ]
-            }
+            return {"entries": entries}
         if action == "undo":
             self._recording_recovery.update(token, use_original=True)
             self.accountStateChanged.emit()
