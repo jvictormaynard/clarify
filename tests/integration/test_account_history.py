@@ -400,7 +400,7 @@ class AccountHistoryTests(unittest.TestCase):
         with patch.object(self.history, "_read", wraps=self.history._read) as read:
             self.now += 60
             self.history.sync()
-            read.assert_called_once_with(owner)
+            read.assert_called_once_with(owner, for_sync=True)
             read.reset_mock()
             self.now += 60
             self.history.sync()
@@ -484,4 +484,29 @@ class AccountHistoryTests(unittest.TestCase):
         with patch.object(self.history, "_read", wraps=self.history._read) as read:
             with self.assertRaises(HistoryStoreError):
                 self.history.sync(force=True)
+        self.assertEqual(path.read_bytes(), future)
+
+    def test_idle_poll_checks_an_in_place_edit_with_unchanged_file_times(self):
+        owner = self.warm_history()
+        path = self.history._path(owner)
+        with path.open("r+b") as stream:
+            stamp = os.fstat(stream.fileno())
+            future = stream.read().replace(b'"version": 1', b'"version": 2')
+            stream.seek(0)
+            stream.write(future)
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        fstat = os.fstat
+
+        def unchanged_times(fd):
+            current = fstat(fd)
+            # On Windows, ctime can still report the original creation time.
+            if os.path.samestat(current, stamp) and current.st_size == stamp.st_size:
+                return stamp
+            return current
+
+        self.http.reset_mock()
+        with patch("os.fstat", unchanged_times):
+            with self.assertRaises(HistoryStoreError):
+                self.history.sync(force=True)
+        self.http.assert_not_called()
         self.assertEqual(path.read_bytes(), future)

@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
-import os
 import re
 import threading
 import time
@@ -30,16 +29,6 @@ _ID = re.compile(r"[a-zA-Z0-9_-]{1,128}\Z")
 
 def _file_stamp(stat):
     return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_dev, stat.st_ino
-
-
-def _cursor_stamp(stream):
-    # Use the open file for both stamps. On Windows, path and handle
-    # timestamps can differ even when the file has not changed.
-    try:
-        stat = os.fstat(stream.fileno())
-    except OSError:
-        return None
-    return _file_stamp(stat) if stat.st_ino else None
 
 
 def _wire(value):
@@ -96,7 +85,7 @@ def _entry(record, final_text=None):
 @dataclass(frozen=True)
 class _CleanCursor:
     owner: HistoryIdentity
-    stamp: tuple[int, ...]
+    digest: bytes
     cursor: int
 
 
@@ -145,14 +134,19 @@ class AccountHistory:
         ).hexdigest()
         return self.account.directory / "account-history" / key / "history.json"
 
-    def _read(self, owner):
-        self._clean_cursor = None
+    def _read(self, owner, *, for_sync=False):
         path = self._path(owner)
         try:
-            with path.open(encoding="utf-8") as stream:
-                # The path can be replaced while we validate the open file.
-                stamp = _cursor_stamp(stream)
-                value = json.load(stream)
+            if for_sync:
+                # Hash the same bytes we validate. json.loads(bytes) also accepts UTF-16.
+                raw = path.read_bytes()
+                digest = hashlib.sha256(raw).digest()
+                text = raw.decode("utf-8")
+                del raw
+            else:
+                text = path.read_text(encoding="utf-8")
+            value = json.loads(text)
+            del text
         except FileNotFoundError:
             return {
                 "version": 1,
@@ -216,10 +210,8 @@ class AccountHistory:
                 uuid.UUID(value["clearID"])
         except (KeyError, TypeError, ValueError) as error:
             raise HistoryStoreError("Invalid account history document") from error
-        if stamp is not None and not (
-            value["pending"] or value["deleted"] or value["clearID"]
-        ):
-            self._clean_cursor = _CleanCursor(owner, stamp, value["cursor"])
+        if for_sync and not (value["pending"] or value["deleted"] or value["clearID"]):
+            self._clean_cursor = _CleanCursor(owner, digest, value["cursor"])
         return value
 
     def _save(self, owner, value):
@@ -334,7 +326,7 @@ class AccountHistory:
         if clean is not None and clean.owner == owner:
             try:
                 with self._path(owner).open("rb") as stream:
-                    if clean.stamp == _cursor_stamp(stream):
+                    if clean.digest == hashlib.file_digest(stream, "sha256").digest():
                         return clean
             except OSError:
                 pass
@@ -345,7 +337,7 @@ class AccountHistory:
         clean = self._cached_cursor(owner)
         if clean is not None:
             return {"cursor": clean.cursor, "upserts": [], "deletes": []}
-        state = self._read(owner)
+        state = self._read(owner, for_sync=True)
         batch = {"cursor": state["cursor"], "upserts": [], "deletes": []}
         if state["clearID"]:
             batch["clearID"] = state["clearID"]
