@@ -1018,12 +1018,19 @@ class Meetings:
                 )
                 capture.received_frames += len(pcm) // 2
                 capture.last_input = received
-                peak = max(
-                    abs(sample)
-                    for channel in (pcm, microphone)
-                    if channel is not None
-                    for (sample,) in struct.iter_unpack("<h", channel)
-                )
+                channels = (pcm,) if microphone is None else (pcm, microphone)
+                # The view uses native byte order. PCM is always little-endian.
+                if sys.byteorder == "little":
+                    peak = 0
+                    for channel in channels:
+                        samples = memoryview(channel).cast("h")
+                        peak = max(peak, max(samples), -min(samples))
+                else:
+                    peak = max(
+                        abs(sample)
+                        for channel in channels
+                        for (sample,) in struct.iter_unpack("<h", channel)
+                    )
                 capture.level = peak / 32768
                 if (
                     self.active["source"] == "system"
