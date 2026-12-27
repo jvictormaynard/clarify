@@ -8,8 +8,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from clarify.desktop.meeting_store import MeetingStore
+from clarify.mcp import MeetingTools
 
 
 class ClarifyMcpTests(unittest.TestCase):
@@ -206,6 +208,27 @@ class ClarifyMcpTests(unittest.TestCase):
             self.call("get_meeting", meeting_id=newest)["error_code"],
             "MEETING_NOT_FOUND",
         )
+
+    def test_search_stops_after_filling_a_page(self):
+        store = MeetingStore(self.path)
+        with closing(store.connect()) as db, db:
+            # Each pair has the same meeting time. The draft uses its creation time.
+            db.executemany(
+                """INSERT INTO meetings (id, title, created_at, updated_at, started_at)
+                   VALUES (?, 'Plan', ?, 0, ?)""",
+                ((str(i), i, i - 1 if i % 2 else None) for i in range(1000)),
+            )
+
+        tools = MeetingTools(self.path)
+        db = tools.reader._connect()
+        # A full scan exceeds this instruction budget even when every title matches.
+        db.set_progress_handler(lambda: True, 5000)
+        with patch.object(tools.reader, "_connect", return_value=db):
+            page = tools.search_meetings("plan", limit=2, offset=1)
+        self.assertEqual(
+            [row["meeting_id"] for row in page["meetings"]], ["999", "996"]
+        )
+        self.assertEqual(page["next_offset"], 3)
 
     def test_modern_discovery_and_protocol_errors(self):
         MeetingStore(self.path)

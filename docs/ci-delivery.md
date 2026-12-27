@@ -227,11 +227,13 @@ Native builds use `scripts/build-desktop.ps1 -Python <path> -SkipInstall` after
 The portable build embeds that directory through `-DesktopShellDirectory`.
 The Settings browser job runs on Linux. When CI selects Windows packaging, it
 also runs the Windows browser and startup checks in parallel with the package
-job. Three shards split the browser tests on each platform, and a workflow
-contract fails when a shard is missing. The tests use one development bundle,
-which keeps the React warnings. The Vite dev server is too slow for parallel
-pages. The browser action does not repeat the independent Settings unit lane. The package
-job does not repeat the Electron suite from the required shell lane.
+job. Three shards split the browser tests on each platform. The last shard
+also builds the production bundle and runs the boot tests. An unsharded run
+does both. A workflow contract fails when a shard is missing. Each shard
+uses a development bundle that keeps the React warnings. The Vite dev server
+is too slow for parallel pages. The browser action does not repeat the
+independent Settings unit lane. The package job does not repeat the Electron
+suite from the required shell lane.
 Release candidates run native packaged smoke after building their shell.
 Electron downloads are cached by exact runtime version, platform and
 architecture. Browser-only jobs skip the unused Electron binary download.
