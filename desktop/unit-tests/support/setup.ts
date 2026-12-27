@@ -10,6 +10,7 @@ vi.mock("../../src/platform", async () => {
       window: windowCall, onWindow, subscribe, ready: async () => {},
     }),
     nativeWindow: () => true,
+    isMacDesktop: () => false,
     windowAction: windowCall,
   };
 });
