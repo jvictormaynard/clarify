@@ -175,6 +175,16 @@ def command(root):
     return flags, env
 
 
+def check_notice(line):
+    if re.search(
+        rb"rate[ _-]?limit(?:ed|\b|_error)|usage[ _-]limit|suspension|suspended|"
+        rb"hit your limit|out of extra usage|safety[ _-]?(?:filter|block)|content[ _-]?filter|refusal",
+        line,
+        re.I,
+    ):
+        raise SystemExit("Stopped on a usage or safety message")
+
+
 def result(stream):
     initialized = False
     answer = None
@@ -189,13 +199,8 @@ def result(stream):
             raise SystemExit("Unexpected CLI output") from None
         kind = event["type"]
         # A successful tool result can contain ordinary prose about suspension.
-        if kind != "user" and re.search(
-            rb"rate[ _-]?limit(?:ed|\b|_error)|usage[ _-]limit|suspension|suspended|"
-            rb"hit your limit|out of extra usage|safety[ _-]?(?:filter|block)|content[ _-]?filter|refusal",
-            line,
-            re.I,
-        ):
-            raise SystemExit("Stopped on a usage or safety message")
+        if kind != "user":
+            check_notice(line)
         if kind == "system" and event.get("subtype") == "init":
             if (
                 event.get("apiKeySource") != "none"
@@ -232,10 +237,16 @@ def result(stream):
                         serial = False
                     messages.add(message["id"])
                     pending.add(block["id"])
-                    calls.append(block["input"].get("operation"))
+                    args = block.get("input")
+                    calls.append(
+                        args.get("operation") if isinstance(args, dict) else None
+                    )
                 if kind == "user" and block.get("type") == "tool_result":
                     if block.get("is_error"):
-                        raise SystemExit("Tool error")
+                        check_notice(line)
+                        # The lab rejected an action. Keep this failure in the
+                        # denominator even if the model subsequently recovers.
+                        serial = False
                     if block["tool_use_id"] not in pending:
                         serial = False
                     pending.discard(block["tool_use_id"])

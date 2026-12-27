@@ -104,7 +104,7 @@ def probe(shell, mode, sample):
             text=True,
             errors="replace",
         )
-        output_ok = result.stdout.splitlines() == tail.splitlines()
+        output_ok = result.stdout == tail
         print(
             shell,
             mode,

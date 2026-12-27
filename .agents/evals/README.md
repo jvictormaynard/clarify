@@ -21,7 +21,9 @@ python3 scripts/locked.py .agents/evals/probe.py bash guarded failure
 Use `bash`, `zsh`, `pwsh` or `powershell` on a machine with that shell.
 The probe copies the local Python launcher into a temporary directory.
 It uses an empty dependency list, offline uv and an installed Python 3.12.
-The last two lines must match and the shell must return the check's code.
+The last two lines must match, including the presence or absence of a final
+newline. The probe treats CRLF and LF as equivalent. The shell must return
+the check's code.
 
 - `pipe` reproduces an ordinary output filter. Expect the probe to fail if
   the shell reports success for the failing check.
@@ -71,6 +73,8 @@ Exit 0 means pass and 1 with a record means fail. Keep records outside Git.
    unless `skill` requires one before the first action. Incorrect actions
    still fail if the final answer is right. Each action needs its own turn
    and a matching tool result before the next decision.
+   A rejected operation fails a completed trial. A CLI, usage or safety stop
+   ends the run without a score.
 2. Freeze the cases, grader and model before measuring. Use the same suite
    digest for both revisions. Use `--ref` to change committed guidance.
    Add `--compact` only to simulate the extra operation after verifying it
