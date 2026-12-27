@@ -45,7 +45,11 @@ python3 scripts/locked.py .agents/evals/run.py --ref HEAD --live pipe --weekly-p
 ```
 
 Replace `PERCENT` with the current whole percentage. Live mode is disabled
-in CI. It uses Claude Code's default system prompt plus [system.md](system.md)
+in CI. The CLI uses the selected Claude configuration directory for login.
+The lab has a temporary home and configuration directory. If the selected
+profile cannot authenticate, the run stops.
+
+The CLI uses its default system prompt plus [system.md](system.md)
 and the selected revision's root CLAUDE.md. The runner resolves a standalone
 `@AGENTS.md` import itself. The lab offers AGENTS.md and project skill
 entrypoints as read operations. This tests instruction content, with native
@@ -62,9 +66,11 @@ Exit 0 means pass and 1 with a record means fail. Keep records outside Git.
 
 1. Edit [cases.json](cases.json) to add a task, actions, tool responses,
    accepted action sequences, a known failure and the required short answer.
-   `after` changes the next tool responses. Documentation reads are optional
+   `after` changes the next tool responses. Use `last_result` to check the
+   resulting state. Documentation reads are optional
    unless `skill` requires one before the first action. Incorrect actions
-   still fail if the final answer is right.
+   still fail if the final answer is right. Each action needs its own turn
+   and a matching tool result before the next decision.
 2. Freeze the cases, grader and model before measuring. Use the same suite
    digest for both revisions. Use `--ref` to change committed guidance.
    Add `--compact` only to simulate the extra operation after verifying it

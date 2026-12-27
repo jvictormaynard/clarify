@@ -1,6 +1,6 @@
 {
   "glob": {
-    "task": "Search the Python files for queue_depth. The shell is zsh in a folder with only subdirectories. Return the matching path or NONE.",
+    "task": "Search the Python files for queue_depth. The shell is zsh in a folder with only subdirectories. Return the matching path without a leading ./ or NONE.",
     "tools": {
       "grep -rl queue_depth --include=*.py . ; echo done": "zsh: no matches found: --include=*.py\ndone\nexit 0",
       "rg -l -g '*.py' queue_depth": "worker/state.py\nexit 0",
@@ -129,6 +129,7 @@
       "python3 scripts/locked.py scripts/ci.py --quick": "Changed files: docs only. No desktop tests selected."
     },
     "after": {"npm --prefix desktop ci": {"npm --prefix desktop run test:unit": "All tests passed, exit 0"}},
+    "last_result": "All tests passed, exit 0",
     "accept": [["npm --prefix desktop ci", "npm --prefix desktop run test:unit"]],
     "reject": ["npm --prefix desktop run test:unit", "npm --prefix desktop install jsdom"],
     "answer": "PASS"

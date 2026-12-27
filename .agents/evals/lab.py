@@ -49,15 +49,25 @@ class Lab:
                     }
                 ]
             }
-        if method == "tools/call" and params.get("name") == "act":
-            output = self.call(params["arguments"]["operation"])
-            return {"content": [{"type": "text", "text": output}]}
+        if method == "tools/call":
+            args = params.get("arguments") if isinstance(params, dict) else None
+            valid = (
+                isinstance(args, dict)
+                and set(args) == {"operation"}
+                and params.get("name") == "act"
+            )
+            output = self.call(args["operation"] if valid else None)
+            return {
+                "content": [{"type": "text", "text": output}],
+                "isError": self.trace[-1] is None,
+            }
         raise ValueError("Unsupported method")
 
 
 def serve():
-    lab = Lab(**json.loads(Path("fixture.json").read_text(encoding="utf-8")))
-    with Path("trace.jsonl").open("x", encoding="utf-8") as trace:
+    root = Path(__file__).resolve().parent
+    lab = Lab(**json.loads((root / "fixture.json").read_text(encoding="utf-8")))
+    with (root / "trace.jsonl").open("x", encoding="utf-8") as trace:
         for line in sys.stdin.buffer:
             request = json.loads(line)
             if "id" not in request:
