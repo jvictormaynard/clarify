@@ -1,17 +1,25 @@
 """ChatGPT plan contracts with synthetic tokens and offline HTTP streams."""
 
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from types import SimpleNamespace
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import TCPServer
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+import requests
+import urllib3
 
 from provider_http import (
     CancellationToken,
     InvalidResponseError,
     InvalidModelError,
+    NetworkError,
     ProviderCancelledError,
     ProviderTimeoutError,
     ProviderHttpClient,
@@ -305,6 +313,95 @@ class ChatGPTProviderTests(ChatGPTProviderFixture, unittest.TestCase):
         self.assertEqual(pieces, ["Edited ", "source."])
         self.assertEqual(result.text, "Edited source.")
         self.assertTrue(response.closed)
+
+    def test_stream_batches_available_bytes_without_waiting_for_the_full_body(self):
+        first = b'data: {"type":"response.output_text.delta","delta":"Hi"}\n\n'
+        last = b"data: " + json.dumps(completed("Final.")).encode() + b"\n\n"
+        limit = len(first) + len(last)
+        tail = b"\xff\n"
+        end = b"0\r\n\r\n"
+
+        def chunk(data):
+            return b"%x\r\n" % len(data) + data + b"\r\n"
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.close_connection = True
+                self.send_response(200)
+                if mode == "length":
+                    self.send_header("Content-Length", str(len(start) + len(rest)))
+                else:
+                    self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                self.wfile.write(start)
+                if received.wait(2):
+                    self.wfile.write(rest)
+
+        # A completed event wins over trailing bytes, but a chunk missing
+        # its CRLF must fail before its final newline reaches the parser.
+        for mode, start, rest in (
+            ("length", first, last + tail),
+            (
+                "chunked",
+                b"%x\r\n" % (limit + len(tail)) + first,
+                last + tail + b"\r\n" + end,
+            ),
+            ("truncated", b"%x\r\n" % limit + first, last),
+            ("two_chunks", chunk(first), chunk(last) + end),
+            ("unknown_version", chunk(first), chunk(last) + end),
+        ):
+            received = threading.Event()
+            pieces = []
+
+            def on_delta(text):
+                pieces.append(text)
+                received.set()
+
+            with (
+                self.subTest(mode=mode),
+                TCPServer(("127.0.0.1", 0), Handler) as server,
+                ThreadPoolExecutor(max_workers=1) as pool,
+                requests.Session() as client,
+                patch("chatgpt_provider.MAX_STREAM_BYTES", limit),
+            ):
+                client.trust_env = False
+                server.timeout = 3
+                pool.submit(server.handle_request)
+                url = f"http://127.0.0.1:{server.server_address[1]}/"
+                response = client.get(
+                    url, stream=True, timeout=3, allow_redirects=False
+                )
+                adapter, _ = self.adapter(response)
+                reader = response.raw._fp.fp
+                version = (
+                    "unknown" if mode == "unknown_version" else urllib3.__version__
+                )
+                with (
+                    patch.object(urllib3, "__version__", version),
+                    patch.object(reader, "read", wraps=reader.read) as read,
+                    patch.object(reader, "read1", wraps=reader.read1) as read1,
+                    patch.object(reader, "peek", wraps=reader.peek) as peek,
+                ):
+                    if mode == "truncated":
+                        with self.assertRaises(NetworkError):
+                            adapter.stream_text(self.rewrite, self.connection, on_delta)
+                    else:
+                        result = adapter.stream_text(
+                            self.rewrite, self.connection, on_delta
+                        )
+                        self.assertEqual(result.text, "Final.")
+                self.assertTrue(response.raw.closed)
+                self.assertEqual(pieces, ["Hi"])
+                if mode == "unknown_version":
+                    peek.assert_not_called()
+                    read1.assert_not_called()
+                else:
+                    self.assertLess(read.call_count + read1.call_count, limit // 4)
 
     def test_catalog_advertises_only_supported_chatgpt_speed_choices(self):
         adapter, _ = self.adapter(

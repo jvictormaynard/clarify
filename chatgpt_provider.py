@@ -6,8 +6,10 @@ import base64
 import json
 import time
 from collections.abc import Mapping
+from http.client import HTTPResponse, IncompleteRead
 
 import requests
+import urllib3
 
 from provider_adapters import ProviderAdapter, _invalid_response_error
 from provider_http import (
@@ -34,6 +36,54 @@ CHATGPT_BASE_URL = "https://api.openai.com/v1"
 MAX_STREAM_BYTES = 4 * 1024 * 1024
 MAX_EVENT_BYTES = 1024 * 1024
 MAX_STREAM_SECONDS = 120.0
+
+
+def _stream_chunks(response, read_size):
+    # Keep requests in charge of decoding and nonstandard transports.
+    raw = response.raw if type(response) is requests.Response else None
+    if (
+        type(raw) is not urllib3.HTTPResponse
+        or response.headers.get("Content-Encoding")
+        or type(getattr(raw, "chunked", None)) is not bool
+        # Only use the private chunk reader on the version tested here.
+        or (raw.chunked and getattr(urllib3, "__version__", None) != "2.8.0")
+        or type(getattr(raw, "_fp", None)) is not HTTPResponse
+        or raw.closed
+        or not callable(getattr(raw, "read1", None))
+    ):
+        yield from response.iter_content(chunk_size=1)
+        return
+
+    if not raw.chunked:
+        # A larger iter_content read can wait for the full body. read1 returns
+        # as soon as any bytes arrive, even without a newline.
+        try:
+            while chunk := raw.read1(read_size()):
+                yield chunk
+        except urllib3.exceptions.HTTPError as error:
+            # iter_content also maps a socket read timeout to ConnectionError.
+            raise requests.ConnectionError(error) from error
+        return
+
+    # read1 can return a chunk's last byte before the trailing CRLF arrives.
+    # Leave both ends to requests. Let urllib3 consume only buffered bytes
+    # between them so a peer can pause in the middle of a chunk.
+    peek = getattr(getattr(raw._fp, "fp", None), "peek", None)
+    consume = getattr(raw, "_handle_chunk", None)
+    if not callable(peek) or not callable(consume) or not hasattr(raw, "chunk_left"):
+        yield from response.iter_content(chunk_size=1)
+        return
+    for byte in response.iter_content(chunk_size=1):
+        yield byte
+        while raw.chunk_left and raw.chunk_left > 1:
+            try:
+                available = len(peek(1))
+                if not available:
+                    break
+                chunk = consume(min(available, raw.chunk_left - 1, read_size()))
+            except (OSError, IncompleteRead) as error:
+                raise requests.ConnectionError(error) from error
+            yield chunk
 
 
 class ChatGPTPlanAdapter(ProviderAdapter):
@@ -276,9 +326,16 @@ class ChatGPTPlanAdapter(ProviderAdapter):
         def bounded_lines():
             nonlocal total
             pending = bytearray()
-            # A one-byte read returns even when a peer drips bytes without a
-            # newline. Larger iter_content reads can wait for a complete chunk.
-            for chunk in response.iter_content(chunk_size=1):
+
+            def read_size():
+                # Bytes past a completed event must not push it over the limit.
+                return min(
+                    4096,
+                    max(1, MAX_STREAM_BYTES - total),
+                    MAX_EVENT_BYTES - len(pending) + 1,
+                )
+
+            for chunk in _stream_chunks(response, read_size):
                 check(force_session=False)
                 if not isinstance(chunk, bytes):
                     raise invalid()
@@ -289,6 +346,7 @@ class ChatGPTPlanAdapter(ProviderAdapter):
                     if byte == 10:
                         yield pending.rstrip(b"\r").decode("utf-8")
                         pending.clear()
+                        check(force_session=False)
                     else:
                         pending.append(byte)
                         if len(pending) > MAX_EVENT_BYTES:
