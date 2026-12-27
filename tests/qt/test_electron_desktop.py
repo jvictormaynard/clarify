@@ -19,10 +19,12 @@ from workflows import WorkflowPhase, WorkflowState
 
 class _Status(QObject):
     changed = Signal()
+    level = 0.25
+    icon = ""
 
     @Property(float, notify=changed)
     def audioLevel(self):
-        return 0.25
+        return self.level
 
     @Property(bool, notify=changed)
     def recordingReady(self):
@@ -30,7 +32,7 @@ class _Status(QObject):
 
     @Property(str, notify=changed)
     def targetIcon(self):
-        return ""
+        return self.icon
 
 
 class ElectronDesktopTests(unittest.TestCase):
@@ -285,6 +287,37 @@ class ElectronDesktopTests(unittest.TestCase):
         self.assertEqual(len(self.messages), 1)
         self.assertEqual(self.messages[0]["event"], "workflow")
         self.assertEqual(self.messages[0]["state"]["level"], 0.25)
+
+    def test_only_level_changes_use_compact_messages(self):
+        def publish(level):
+            self.status.level = level
+            self.host._mark_workflow({"audioLevel"})
+            self.host._flush()
+            return self.host.workflow_snapshot()
+
+        self.host._receive({"event": "ready", "workflowLevel": True})
+        initial = self.host.workflow_snapshot()
+        self.assertEqual(self.messages[-1], {"event": "workflow", "state": initial})
+        self.messages.clear()
+        publish(0.0)
+        publish(0.0)
+        self.status.icon = "new-icon"
+        with_icon = publish(0.75)
+        self.status.liveTranscript = "ação"
+        with_text = publish(0.25)
+        self.assertEqual(
+            self.messages,
+            [
+                {"event": "workflow-level", "level": 0.0},
+                {"event": "workflow", "state": with_icon},
+                {"event": "workflow", "state": with_text},
+            ],
+        )
+
+        self.host._receive({"event": "ready"})
+        self.messages.clear()
+        legacy = publish(0.5)
+        self.assertEqual(self.messages, [{"event": "workflow", "state": legacy}])
 
     def test_continuous_meter_notifications_publish_before_producer_stops(self):
         self.host._ready = True

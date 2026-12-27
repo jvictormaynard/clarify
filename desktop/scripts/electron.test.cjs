@@ -347,6 +347,33 @@ async function windowsMeetingHost() {
   return {...e, windows, bridge, commands, ready, command, call, send, reply, sender};
 }
 
+test('level messages preserve the full workflow on delivery and renderer reload', async t => {
+  const {app, windows: {pill}, ready, send} = await windowsMeetingHost();
+  t.after(() => app.emit('before-quit'));
+  ready(pill);
+  send({event: 'workflow-level', level: 0.1});
+  assert.deepEqual(pill.messages, []);
+
+  const first = {event: 'workflow', state: {
+    surface: 'translation_picker', level: 0.5, targetIcon: 'icon', liveTranscript: 'ação', textActions: [{id: 'one'}],
+  }};
+  const delivered = () => pill.messages.filter(m => m.topic === 'clarify:state').map(m => m.value);
+  const focus = t.mock.method(pill, 'focus');
+  send(first);
+  send({event: 'workflow-level', level: null});
+  send({event: 'workflow-level', level: 0});
+  ready(pill);
+  const silent = {event: 'workflow', state: {...first.state, level: 0}};
+  assert.deepEqual(delivered(), [first, silent, silent]);
+  assert.equal(focus.mock.callCount(), 1);
+
+  const next = {event: 'workflow', state: {surface: 'recording', level: 0.2}};
+  send(next);
+  send({event: 'workflow-level', level: 0.3});
+  assert.deepEqual(delivered().slice(-2), [next, {event: 'workflow', state: {surface: 'recording', level: 0.3}}]);
+  assert.equal(pill.focusable, false);
+});
+
 test('Windows keeps clicks passive and returns focus only after the pill is back on screen', async t => {
   const {windows: {pill}, bridge, ready, command, send, passiveWindow} = await windowsMeetingHost();
   try {
@@ -690,7 +717,7 @@ test('host retains settings until accepted close, resets each reopen and keeps p
   assert.equal(contentResult.cancel, true);
 
   e.handlers['clarify:renderer-ready'](event(settings)); e.handlers['clarify:renderer-ready'](event(pill));
-  assert.equal(sent, '{"event":"ready"}\n');
+  assert.deepEqual(JSON.parse(sent), {event: 'ready', workflowLevel: true});
   input.write('{"window":"settings-show"}\n{"window":"pill-show"}\n');
   assert.equal(settings.visible, true); assert.equal(pill.inactive, true); assert.equal(pill.focused, undefined);
   assert.equal(pill.options.focusable, false); assert.equal(pill.options.webPreferences.sandbox, true);

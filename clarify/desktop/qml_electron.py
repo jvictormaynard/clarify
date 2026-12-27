@@ -194,6 +194,7 @@ class ElectronDesktopProcess(QObject):
         self._last_workflow = None
         self._last_settings = None
         self._ready = False
+        self._supports_workflow_level = False
         self._pending_setup_page = ""
         self._accepted_close = True
         self._pill_settings = None
@@ -493,15 +494,24 @@ class ElectronDesktopProcess(QObject):
             return
         if self._workflow_dirty:
             state = self.workflow_snapshot()
-            if state != self._last_workflow:
-                previous_surface = (self._last_workflow or {}).get("surface")
+            previous = self._last_workflow
+            if state != previous:
+                previous_surface = (previous or {}).get("surface")
                 if (
                     state["surface"] == "translation_picker"
                     and previous_surface != "translation_picker"
                 ):
                     self._allow_electron_activation()
                 self._last_workflow = state
-                self._send({"event": "workflow", "state": state})
+                level = state["level"]
+                if (
+                    self._supports_workflow_level
+                    and previous is not None
+                    and state == {**previous, "level": level}
+                ):
+                    self._send({"event": "workflow-level", "level": level})
+                else:
+                    self._send({"event": "workflow", "state": state})
             self._workflow_dirty = False
         if self._visible and self._settings_dirty:
             self._publish_settings()
@@ -640,6 +650,7 @@ class ElectronDesktopProcess(QObject):
             if self._recovering or self.failed or self._shutting_down:
                 self._ready = False
                 return
+            self._supports_workflow_level = request.get("workflowLevel") is True
             self.startup_timer.stop()
             self.health_timer.start()
             if self._visible:
