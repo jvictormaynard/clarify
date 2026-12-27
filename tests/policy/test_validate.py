@@ -167,6 +167,24 @@ class ValidationPlanTests(unittest.TestCase):
             ids.index("desktop-test:boot"), ids.index("desktop-test:browser")
         )
 
+    def test_settings_build_and_boot_run_once_per_platform_across_browser_shards(self):
+        for platform in ("linux", "win32"):
+            with (
+                self.subTest(platform=platform),
+                patch("ci.tasks.sys", platform=platform),
+            ):
+                for number in range(1, 4):
+                    shard = f"{number}/3"
+                    checks = validate.commands("settings_browser", self.repo, shard)
+                    expected = (
+                        ["desktop-build", "desktop-test:boot"] if number == 3 else []
+                    )
+                    self.assertEqual(
+                        [check["id"] for check in checks],
+                        [*expected, "desktop-test:browser"],
+                    )
+                    self.assertEqual(checks[-1]["argv"][-1], f"--shard={shard}")
+
     def test_quick_keeps_remote_obligations_without_starting_native_or_browser_work(
         self,
     ):
