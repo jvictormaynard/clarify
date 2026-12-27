@@ -38,7 +38,7 @@ class CoreAudioCapture:
         self._finished = threading.Event()
         self._interrupted = threading.Event()
         self._stream_lock = threading.Lock()
-        self._blocks: queue.Queue[bytes] = queue.Queue(maxsize=256)
+        self._blocks: queue.Queue[bytes | None] = queue.Queue(maxsize=256)
         self._writer: threading.Thread | None = None
 
         def receive(indata, _frames, _time_info, status):
@@ -104,11 +104,11 @@ class CoreAudioCapture:
                 wav.setframerate(16000)
                 while True:
                     try:
-                        block = self._blocks.get(timeout=0.05)
+                        block = self._blocks.get(block=not self._finished.is_set())
                     except queue.Empty:
-                        if self._finished.is_set():
-                            return
-                        continue
+                        return
+                    if block is None:
+                        return
                     wav.writeframesraw(block)
                     self._on_level(pcm_level(block))
         except OSError:
@@ -133,4 +133,9 @@ class CoreAudioCapture:
         finally:
             self._finished.set()
             if self._writer is not None:
+                try:
+                    self._blocks.put_nowait(None)
+                except queue.Full:
+                    # The writer can drain the queue without waiting, or has failed.
+                    pass
                 self._writer.join()
