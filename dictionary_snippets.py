@@ -41,6 +41,7 @@ MAX_TRIGGER_LENGTH = 256
 MAX_REPLACEMENT_LENGTH = 4096
 MAX_CONTEXT_CHARS = 4096
 MAX_EXPANSION_CHARS = 1_000_000
+_MAX_PREFILTER_SNIPPETS = 16
 
 
 class DictionarySnippetsError(ValueError):
@@ -411,6 +412,26 @@ def _snippet_sort_key(item: tuple[int, Snippet]) -> tuple[int, int]:
     return (-len(snippet.trigger.casefold()), index)
 
 
+def _may_contain_trigger(text: str, candidates: list[tuple[int, Snippet]]) -> bool:
+    # Bound the number of substring scans. For NFC input each cluster is
+    # already NFC, and case folding gives the same text across clusters.
+    if len(candidates) > _MAX_PREFILTER_SNIPPETS or not unicodedata.is_normalized(
+        "NFC", text
+    ):
+        return True
+    folded = None
+    for _, snippet in candidates:
+        if snippet.case_sensitive:
+            if snippet.trigger in text:
+                return True
+        else:
+            if folded is None:
+                folded = text.casefold()
+            if snippet.trigger.casefold() in folded:
+                return True
+    return False
+
+
 @dataclass
 class _SnippetTrieNode:
     children: dict[str, "_SnippetTrieNode"] = field(default_factory=dict)
@@ -682,6 +703,8 @@ class DictionarySnippetService:
         standalone = self._expand_spoken_trigger(text, candidates)
         if standalone is not None:
             return standalone
+        if not _may_contain_trigger(text, candidates):
+            return text
         required_modes = {snippet.case_sensitive for _index, snippet in candidates}
         canonical = {
             mode: _canonical_text(text, casefold=not mode) for mode in required_modes
