@@ -14,6 +14,7 @@ from history_store import (
     HistoryRecord,
     HistoryStore,
     HistoryStoreError,
+    HistoryValidationError,
     UnsupportedHistorySchemaVersionError,
     migrate_history_payload,
 )
@@ -121,6 +122,42 @@ class HistoryStoreTests(unittest.TestCase):
             self.assertNotIn(
                 "live-secret", Path(store.path).read_text(encoding="utf-8")
             )
+
+    def test_from_mapping_only_generates_missing_ids_and_timestamps(self):
+        current = {"id": "saved", "timestamp": NOW.isoformat()}
+        legacy = {"record_id": "saved", "time": NOW.isoformat()}
+        with (
+            patch.object(history_store, "_new_record_id", return_value="new") as new_id,
+            patch.object(history_store, "_utc_now", return_value=NOW) as now,
+        ):
+            for payload in (
+                current,
+                legacy,
+                {**current, "record_id": None, "time": None},
+            ):
+                record = HistoryRecord.from_mapping(payload)
+                self.assertEqual((record.id, record.timestamp), ("saved", NOW))
+
+            for key in ("id", "record_id", "timestamp", "time"):
+                for value in (None, "", 0):
+                    with self.subTest(key=key, value=value):
+                        with self.assertRaises(HistoryValidationError):
+                            HistoryRecord.from_mapping({**legacy, key: value})
+            new_id.assert_not_called()
+            now.assert_not_called()
+
+            for payload, expected_id, id_calls, time_calls in (
+                ({"record_id": "saved"}, "saved", 0, 1),
+                ({"time": NOW.isoformat()}, "new", 1, 0),
+                ({}, "new", 1, 1),
+            ):
+                with self.subTest(payload=payload):
+                    new_id.reset_mock()
+                    now.reset_mock()
+                    record = HistoryRecord.from_mapping(payload)
+                    self.assertEqual((record.id, record.timestamp), (expected_id, NOW))
+                    self.assertEqual(new_id.call_count, id_calls)
+                    self.assertEqual(now.call_count, time_calls)
 
     def test_v0_migration_is_idempotent_and_drops_unsupported_fields(self):
         with tempfile.TemporaryDirectory() as directory:

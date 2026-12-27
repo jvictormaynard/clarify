@@ -7,7 +7,7 @@ No network or profile access occurs at import time.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -25,6 +25,10 @@ from history_store import HistoryRecord, HistoryStoreError, _atomic_write_text
 MAX_BATCH_BYTES = 400 * 1024
 MAX_BURST = 5
 _ID = re.compile(r"[a-zA-Z0-9_-]{1,128}\Z")
+
+
+def _file_stamp(stat):
+    return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_dev, stat.st_ino
 
 
 def _wire(value):
@@ -78,6 +82,13 @@ def _entry(record, final_text=None):
     )
 
 
+@dataclass(frozen=True)
+class _CleanCursor:
+    owner: HistoryIdentity
+    digest: bytes
+    cursor: int
+
+
 class AccountHistory:
     def __init__(self, account, local, *, clock=time.monotonic):
         self.account, self.local = account, local
@@ -86,6 +97,7 @@ class AccountHistory:
         self._sync_lock = threading.Lock()
         self._last_attempt = {}
         self._retry_after = {}
+        self._clean_cursor = None
 
     @contextmanager
     def read_guard(self):
@@ -106,16 +118,7 @@ class AccountHistory:
             stamps = []
             for path in paths:
                 try:
-                    stat = path.stat()
-                    stamps.append(
-                        [
-                            stat.st_mtime_ns,
-                            stat.st_ctime_ns,
-                            stat.st_size,
-                            stat.st_dev,
-                            stat.st_ino,
-                        ]
-                    )
+                    stamps.append(_file_stamp(path.stat()))
                 except FileNotFoundError:
                     stamps.append(None)
                 except OSError:
@@ -131,10 +134,19 @@ class AccountHistory:
         ).hexdigest()
         return self.account.directory / "account-history" / key / "history.json"
 
-    def _read(self, owner):
+    def _read(self, owner, *, for_sync=False):
         path = self._path(owner)
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            if for_sync:
+                # Hash the same bytes we validate. json.loads(bytes) also accepts UTF-16.
+                raw = path.read_bytes()
+                digest = hashlib.sha256(raw).digest()
+                text = raw.decode("utf-8")
+                del raw
+            else:
+                text = path.read_text(encoding="utf-8")
+            value = json.loads(text)
+            del text
         except FileNotFoundError:
             return {
                 "version": 1,
@@ -198,9 +210,12 @@ class AccountHistory:
                 uuid.UUID(value["clearID"])
         except (KeyError, TypeError, ValueError) as error:
             raise HistoryStoreError("Invalid account history document") from error
+        if for_sync and not (value["pending"] or value["deleted"] or value["clearID"]):
+            self._clean_cursor = _CleanCursor(owner, digest, value["cursor"])
         return value
 
     def _save(self, owner, value):
+        self._clean_cursor = None
         _atomic_write_text(
             self._path(owner), json.dumps(value, ensure_ascii=False) + "\n"
         )
@@ -292,6 +307,7 @@ class AccountHistory:
     def remove_account(self, owner):
         if owner is not None:
             with self._lock:
+                self._clean_cursor = None
                 path = self._path(owner)
                 try:
                     candidates = list(path.parent.iterdir())
@@ -305,8 +321,23 @@ class AccountHistory:
                 # Keep the committed document until all owned snapshots are gone.
                 path.unlink(missing_ok=True)
 
-    @staticmethod
-    def _batch(state):
+    def _cached_cursor(self, owner):
+        clean = self._clean_cursor
+        if clean is not None and clean.owner == owner:
+            try:
+                with self._path(owner).open("rb") as stream:
+                    if clean.digest == hashlib.file_digest(stream, "sha256").digest():
+                        return clean
+            except OSError:
+                pass
+        self._clean_cursor = None
+        return None
+
+    def _batch(self, owner):
+        clean = self._cached_cursor(owner)
+        if clean is not None:
+            return {"cursor": clean.cursor, "upserts": [], "deletes": []}
+        state = self._read(owner, for_sync=True)
         batch = {"cursor": state["cursor"], "upserts": [], "deletes": []}
         if state["clearID"]:
             batch["clearID"] = state["clearID"]
@@ -369,7 +400,8 @@ class AccountHistory:
                 with self.account.snapshot_guard(), self._lock:
                     if owner != self.account.history_identity():
                         raise AccountError("A conta mudou. O resultado foi descartado.")
-                    batch = self._batch(self._read(owner))
+                    batch = self._batch(owner)
+                    clean = self._clean_cursor
                 code, result = self.account._request(
                     "POST", "/v1/history/sync", expected_identity=owner, json=batch
                 )
@@ -379,7 +411,18 @@ class AccountHistory:
                 with self.account.snapshot_guard(), self._lock:
                     if owner != self.account.history_identity():
                         raise AccountError("A conta mudou. O resultado foi descartado.")
+                    # _page requires a cursor advance for any changes or more pages.
+                    if (
+                        clean is not None
+                        and cursor == clean.cursor
+                        and clean == self._cached_cursor(owner)
+                    ):
+                        break
                     state = self._read(owner)
+                    if state["cursor"] != batch["cursor"]:
+                        # Another writer advanced or reset the cursor during HTTP.
+                        # Retry from the current file within the same burst limit.
+                        continue
                     changed = bool(
                         batch.get("clearID")
                         or batch["upserts"]

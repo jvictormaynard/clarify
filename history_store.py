@@ -41,6 +41,7 @@ HISTORY_STATUSES: frozenset[str] = frozenset(
         "cancelled",
     }
 )
+_MISSING = object()
 
 
 class HistoryStoreError(OSError):
@@ -268,11 +269,15 @@ class HistoryRecord:
         if not isinstance(payload, Mapping):
             raise HistoryValidationError("history record must be an object")
 
-        record_id = payload.get("id", payload.get("record_id", _new_record_id()))
+        record_id = payload.get("id", payload.get("record_id", _MISSING))
+        if record_id is _MISSING:
+            record_id = _new_record_id()
         raw_text = payload.get("raw_text", payload.get("raw", payload.get("text")))
         refined_text = payload.get("refined_text", payload.get("refined"))
         workflow = payload.get("workflow", payload.get("mode", "transcription"))
-        timestamp = payload.get("timestamp", payload.get("time", _utc_now()))
+        timestamp = payload.get("timestamp", payload.get("time", _MISSING))
+        if timestamp is _MISSING:
+            timestamp = _utc_now()
         provider = payload.get("provider", "")
         model = payload.get("model", "")
         refinement_provider = payload.get("refinement_provider")
