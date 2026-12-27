@@ -146,10 +146,18 @@ class HistoryStoreTests(unittest.TestCase):
             new_id.assert_not_called()
             now.assert_not_called()
 
-            record = HistoryRecord.from_mapping({})
-            self.assertEqual((record.id, record.timestamp), ("new", NOW))
-            new_id.assert_called_once_with()
-            now.assert_called_once_with()
+            for payload, expected_id, id_calls, time_calls in (
+                ({"record_id": "saved"}, "saved", 0, 1),
+                ({"time": NOW.isoformat()}, "new", 1, 0),
+                ({}, "new", 1, 1),
+            ):
+                with self.subTest(payload=payload):
+                    new_id.reset_mock()
+                    now.reset_mock()
+                    record = HistoryRecord.from_mapping(payload)
+                    self.assertEqual((record.id, record.timestamp), (expected_id, NOW))
+                    self.assertEqual(new_id.call_count, id_calls)
+                    self.assertEqual(now.call_count, time_calls)
 
     def test_v0_migration_is_idempotent_and_drops_unsupported_fields(self):
         with tempfile.TemporaryDirectory() as directory:
