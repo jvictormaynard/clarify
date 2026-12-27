@@ -54,6 +54,7 @@ def _accessibility():
             "/System/Library/Frameworks/ApplicationServices.framework/"
             "Frameworks/HIServices.framework"
         ),
+        scan_classes=False,
     )
     objc.loadBundleFunctions(
         framework,
