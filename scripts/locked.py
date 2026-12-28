@@ -2,9 +2,11 @@
 
 uv builds the environment on the first run and then reuses it. A clone or a
 worktree needs no setup step before its Git hooks can run. Any Python 3 can
-start this script, and uv does not need to be on PATH.
+start this script, and uv does not need to be on PATH. Put --tail N before
+the Python arguments to show only the last N lines of combined output.
 """
 
+from collections import deque
 import os
 from pathlib import Path
 import re
@@ -62,8 +64,37 @@ def command(arguments, uv="uv"):
     ]
 
 
+def run(arguments, uv):
+    if arguments[:1] != ["--tail"]:
+        return subprocess.run(command(arguments, uv), check=False).returncode
+
+    try:
+        lines = int(arguments[1])
+        if not 0 < lines <= sys.maxsize or len(arguments) < 3:
+            raise ValueError
+    except (IndexError, ValueError):
+        raise SystemExit(
+            "Expected --tail N followed by Python arguments (N > 0)"
+        ) from None
+
+    # Otherwise buffered stdout can arrive after the final error on stderr.
+    with subprocess.Popen(
+        command(["-u", *arguments[2:]], uv),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    ) as process:
+        try:
+            tail = deque(process.stdout, maxlen=lines)
+            code = process.wait()
+        except BaseException:
+            process.kill()
+            raise
+    sys.stdout.buffer.writelines(tail)
+    return code
+
+
 if __name__ == "__main__":
     uv = find_uv()
     if uv is None:
         raise SystemExit(MISSING_UV)
-    raise SystemExit(subprocess.run(command(sys.argv[1:], uv), check=False).returncode)
+    raise SystemExit(run(sys.argv[1:], uv))

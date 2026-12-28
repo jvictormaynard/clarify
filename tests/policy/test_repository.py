@@ -223,6 +223,27 @@ class RepositorySafetyTests(unittest.TestCase):
             environment = {"PATH": "", "MISE_DATA_DIR": directory}
             self.assertEqual(locked.find_uv(environment, directory), str(tool))
 
+    def test_locked_tail_keeps_the_exit_code_and_last_lines_from_both_streams(self):
+        from scripts import locked
+
+        script = (
+            "import sys\n"
+            "print('earlier output')\n"
+            "print('last stdout')\n"
+            "print('last stderr', file=sys.stderr)\n"
+            "sys.exit(23)\n"
+        )
+        with (
+            patch.object(locked, "command", lambda args, uv: [sys.executable, *args]),
+            io.TextIOWrapper(io.BytesIO()) as output,
+            contextlib.redirect_stdout(output),
+        ):
+            code = locked.run(["--tail", "2", "-c", script], "uv")
+            self.assertEqual(code, 23)
+            self.assertEqual(
+                output.buffer.getvalue().splitlines(), [b"last stdout", b"last stderr"]
+            )
+
     def test_signature_verification_requires_independent_rfc3161_check(self):
         content = (ROOT / "scripts" / "verify-signature.ps1").read_text(
             encoding="utf-8"
