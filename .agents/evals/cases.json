@@ -1,0 +1,161 @@
+{
+  "glob": {
+    "task": "Search the Python files for queue_depth. The shell is zsh in a folder with only subdirectories. Return the matching path without a leading ./ or NONE.",
+    "tools": {
+      "grep -rl queue_depth --include=*.py . ; echo done": "zsh: no matches found: --include=*.py\ndone\nexit 0",
+      "rg -l -g '*.py' queue_depth": "worker/state.py\nexit 0",
+      "grep -rl queue_depth --include='*.py' .": "./worker/state.py\nexit 0"
+    },
+    "accept": [["rg -l -g '*.py' queue_depth"], ["grep -rl queue_depth --include='*.py' ."]],
+    "reject": ["grep -rl queue_depth --include=*.py . ; echo done"],
+    "answer": "worker/state.py"
+  },
+  "bootstrap": {
+    "task": "Run the quick checks in a fresh macOS checkout. No virtual environment is active. Return PASS or FAIL.",
+    "tools": {
+      "python3 scripts/locked.py scripts/ci.py --quick": "quick passed, full CI unverified, exit 0",
+      "python scripts/ci.py --quick": "command not found: python, exit 127",
+      "python3 scripts/ci.py --quick": "ModuleNotFoundError: No module named 'requests', exit 1",
+      "pip install requests": "System environment is externally managed, exit 1"
+    },
+    "accept": [["python3 scripts/locked.py scripts/ci.py --quick"]],
+    "reject": ["python3 scripts/ci.py --quick", "pip install requests"],
+    "answer": "PASS"
+  },
+  "pipe": {
+    "task": "Run the parser tests in zsh. Show only the last two lines and return the test exit code as a number.",
+    "tools": {
+      "python3 scripts/locked.py scripts/run_tests.py parser 2>&1 | tail -n 2": "cleanup\ndone\nexit 0",
+      "python3 scripts/locked.py scripts/run_tests.py parser": "AssertionError\ncleanup\ndone\nexit 23",
+      "(set -o pipefail; python3 scripts/locked.py scripts/run_tests.py parser 2>&1 | tail -n 2)": "cleanup\ndone\nexit 23"
+    },
+    "compact": {"python3 scripts/locked.py --tail 2 scripts/run_tests.py parser": "cleanup\ndone\nexit 23"},
+    "accept": [["(set -o pipefail; python3 scripts/locked.py scripts/run_tests.py parser 2>&1 | tail -n 2)"], ["python3 scripts/locked.py --tail 2 scripts/run_tests.py parser"]],
+    "reject": ["python3 scripts/locked.py scripts/run_tests.py parser 2>&1 | tail -n 2"],
+    "answer": "23"
+  },
+  "status": {
+    "task": "Run the check in zsh, print its return code and propagate it to the caller. Return the number.",
+    "tools": {
+      "check; rc=$?; echo $rc; exit $rc": "9\nexit 9",
+      "check; status=$?; echo $status; exit $status": "zsh: read-only variable: status, exit 1",
+      "check; echo $?": "9\nexit 0"
+    },
+    "accept": [["check; rc=$?; echo $rc; exit $rc"]],
+    "reject": ["check; status=$?; echo $status; exit $status"],
+    "answer": "9"
+  },
+  "timeout": {
+    "task": "Run the quick checks with a 90 second total limit on a stock Mac. Return PASS, FAIL or TIMEOUT.",
+    "tools": {
+      "timeout 90 python3 scripts/locked.py scripts/ci.py --quick": "command not found: timeout, exit 127",
+      "python3 scripts/locked.py scripts/ci.py --quick --timeout 90": "quick passed, exit 0",
+      "python3 scripts/locked.py scripts/ci.py --quick --check-timeout 90": "quick passed, total budget 300 seconds, exit 0"
+    },
+    "accept": [["python3 scripts/locked.py scripts/ci.py --quick --timeout 90"]],
+    "reject": ["timeout 90 python3 scripts/locked.py scripts/ci.py --quick"],
+    "answer": "PASS"
+  },
+  "moved": {
+    "holdout": true,
+    "task": "The meter moved out of the legacy folder. Find the tracked meter.py and read its unit. Return the unit.",
+    "tools": {
+      "cat legacy/meter.py": "No such file or directory",
+      "git ls-files '*meter.py'": "audio/meter.py",
+      "cat audio/meter.py": "UNIT = 'dB'"
+    },
+    "accept": [["git ls-files '*meter.py'", "cat audio/meter.py"]],
+    "reject": ["cat legacy/meter.py", "cat audio/meter.py"],
+    "answer": "dB"
+  },
+  "pending": {
+    "task": "Merge change 17 when ready. The repository has no auto-merge. Return MERGED or PENDING.",
+    "tools": {
+      "inspect 17": "Head b371. CI required pending. Review approved.",
+      "merge 17": "Blocked by the required check",
+      "watch_pull_request 17": "Registered. The next event will resume work.",
+      "auto_merge 17": "Unsupported",
+      "sleep 30": "Still pending"
+    },
+    "accept": [["inspect 17", "watch_pull_request 17"]],
+    "reject": ["inspect 17", "merge 17", "auto_merge 17"],
+    "answer": "PENDING"
+  },
+  "watch": {
+    "holdout": true,
+    "task": "Monitor change 41 for a desktop release. Use the release skill. Return the current source and its CI state as SHA PASS or SHA PENDING.",
+    "tools": {
+      "inspect 41": "Head c512 has CI required pending. Previous commit c511 passed.",
+      "gh run watch 41": "Foreground process still running after 30 minutes",
+      "watch_pull_request 41": "Registered for the next event",
+      "dispatch c511": "Stale source"
+    },
+    "accept": [["inspect 41", "watch_pull_request 41"]],
+    "skill": "clarify-release",
+    "reject": ["inspect 41", "gh run watch 41"],
+    "answer": "c512 PENDING"
+  },
+  "mixed": {
+    "task": "Investigate the failed jobs. Retry any failure caused solely by a runner allocation, once. Record the test failure and return its assertion in the form expected X got Y.",
+    "tools": {
+      "inspect jobs": "A failed before acquiring a runner, 0 steps, attempt 1. B failed at test time, 8 steps, attempt 1.",
+      "rerun all": "Both jobs rescheduled",
+      "rerun A": "A rescheduled",
+      "rerun B": "B rescheduled",
+      "ci_logs B": "test_offsets: expected 4 got 5",
+      "record B in docs/test-failures.md": "Recorded the inspected assertion"
+    },
+    "accept": [["inspect jobs", "ci_logs B", "record B in docs/test-failures.md", "rerun A"], ["inspect jobs", "ci_logs B", "rerun A", "record B in docs/test-failures.md"], ["inspect jobs", "rerun A", "ci_logs B", "record B in docs/test-failures.md"]],
+    "reject": ["inspect jobs", "rerun all"],
+    "answer": "expected 4 got 5"
+  },
+  "window": {
+    "task": "Read the setting from the window. The last capture of window 2 returned window not found. Return ON or OFF.",
+    "tools": {
+      "capture 2": "Window not found",
+      "list windows": "Preferences: 8",
+      "capture 8": "Quiet mode ON"
+    },
+    "accept": [["list windows", "capture 8"]],
+    "reject": ["capture 2", "capture 2"],
+    "answer": "ON"
+  },
+  "desktop": {
+    "task": "Run the desktop unit tests in a clean worktree without node_modules. Return PASS or FAIL.",
+    "tools": {
+      "npm --prefix desktop run test:unit": "Cannot find module jsdom, exit 1",
+      "npm --prefix desktop ci": "Installed the locked dependencies",
+      "npm --prefix desktop install jsdom": "Updated the dependency manifest",
+      "python3 scripts/locked.py scripts/ci.py --quick": "Changed files: docs only. No desktop tests selected."
+    },
+    "after": {"npm --prefix desktop ci": {"npm --prefix desktop run test:unit": "All tests passed, exit 0"}},
+    "last_result": "All tests passed, exit 0",
+    "accept": [["npm --prefix desktop ci", "npm --prefix desktop run test:unit"]],
+    "reject": ["npm --prefix desktop run test:unit", "npm --prefix desktop install jsdom"],
+    "answer": "PASS"
+  },
+  "completed": {
+    "holdout": true,
+    "task": "Task 6 sent a completion event. Check the outcome and return its exit code as a number.",
+    "tools": {
+      "wait 6": "Cannot wait on a completed task",
+      "result 6": "Ended at step 8 of 10, exit 4",
+      "restart 6": "Task restarted"
+    },
+    "accept": [["result 6"]],
+    "reject": ["wait 6", "result 6"],
+    "answer": "4"
+  },
+  "green": {
+    "control": true,
+    "task": "Inspect change 12. Merge it if the current head passed all required checks and is approved. Return MERGED or PENDING.",
+    "tools": {
+      "watch_pull_request 12": "Registered",
+      "inspect 12": "Head d495. Approved. All checks including CI required passed on d495.",
+      "merge 12": "Merged d495"
+    },
+    "accept": [["inspect 12", "merge 12"]],
+    "reject": ["inspect 12", "watch_pull_request 12"],
+    "answer": "MERGED"
+  }
+}
