@@ -9,6 +9,7 @@ from clarify.desktop.qt_shell import WindowsGlobalHotkeyBackend
 from clarify.desktop.recording_shortcut import RecordingShortcut
 from workflows import (
     CancelDictation,
+    DismissMicrophoneUnavailable,
     WorkflowPhase,
     StartDictation,
     StopDictation,
@@ -123,11 +124,33 @@ class RecordingControlsTests(unittest.TestCase):
         self.assertTrue(self.bridge.showRecordingStop)
         self.assertEqual(self.queue, [])
 
+    def test_new_dictation_retries_after_microphone_loss(self):
+        for start in (
+            self.bridge.startRecordingFromButton,
+            lambda: self.bridge.handleHotkey("recording_hotkey"),
+            lambda: self.shortcut.handle("recording_hold_press"),
+        ):
+            with self.subTest(start=start):
+                self.service.publish(WorkflowPhase.MICROPHONE_UNAVAILABLE)
+                start()
+                self.assertEqual(len(self.queue), 1)
+                self.queue.pop(0)()
+                self.assertIsInstance(
+                    self.service.commands[-1], DismissMicrophoneUnavailable
+                )
+                self.service.publish(WorkflowPhase.READY)
+                self.queue.pop(0)()
+                self.assertIsInstance(self.service.commands[-1], StartDictation)
+
     def test_rejected_shortcut_start_leaves_the_next_hold_available(self):
         self.service.publish(WorkflowPhase.MICROPHONE_UNAVAILABLE)
         self.shortcut.handle("recording_hold_press")
+        self.queue.pop(0)()
+        self.assertIsInstance(self.service.commands[-1], DismissMicrophoneUnavailable)
+        self.now = 1.0
         self.shortcut.handle("recording_hold_release")
         self.service.publish(WorkflowPhase.READY)
+        self.assertEqual(self.queue, [])
         self.shortcut.handle("recording_hold_press")
         self.assertEqual(len(self.queue), 1)
         with patch.object(self.service, "dispatch", return_value=False):

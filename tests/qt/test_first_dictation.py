@@ -29,6 +29,7 @@ from local_asr_product import LocalASRProductState
 from microphone_controls import MicrophoneInventory, MicrophoneDevice
 from provider_registry import PROVIDER_REGISTRY
 from provider_types import ModelCatalog, RewriteResult, TranscriptionResult
+from tests.support.core_audio import BufferedInput
 from tests.support.clipboard import FakeClipboardAdapter
 from tests.support.native_hotkeys import _User32
 from tests.support.native_shell import FakeNativeEventTarget, FakeWindow
@@ -74,7 +75,7 @@ class FirstDictationTests(unittest.TestCase):
         self.enterContext(
             patch.object(qt, "platform", SimpleNamespace(system=lambda: "Darwin"))
         )
-        self.stream = Mock(return_value=Mock(active=True))
+        self.stream = Mock(return_value=BufferedInput())
         self.fake(
             "clarify.desktop.qml_runtime._load_sounddevice",
             SimpleNamespace(RawInputStream=self.stream, PortAudioError=OSError),
@@ -399,7 +400,7 @@ class FirstDictationTests(unittest.TestCase):
         self.events.installed[-1].nativeEventFilter(b"windows_generic_MSG", 0x5101)
         self.wait(lambda: self.stream.called and self.bridge.recording)
         self.assertIsNone(self.stream.call_args.kwargs.get("device"))
-        self.stream.call_args.kwargs["callback"](PCM, len(PCM) // 2, None, None)
+        self.stream.return_value.feed(PCM)
         self.wait(lambda: self.audio.recorder.capture_active)
         self.now += 1
         self.user32.GetAsyncKeyState.side_effect = None

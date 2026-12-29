@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.support.core_audio import BufferedInput
 from tests.support.workflow_bridge import DeterministicWorkflowService
 
 
@@ -111,7 +112,7 @@ class QtRecordingSessionTests(unittest.TestCase):
                 }
             )
         )
-        stream = Mock(active=True)
+        stream = BufferedInput()
         backend = SimpleNamespace(
             RawInputStream=Mock(return_value=stream), PortAudioError=OSError
         )
@@ -145,7 +146,7 @@ class QtRecordingSessionTests(unittest.TestCase):
                 )
                 self.assertFalse(recorder.capture_active)
                 cue.assert_not_called()
-                options["callback"](pcm, len(pcm), None, None)
+                stream.feed(pcm)
                 self.assertTrue(sounded.wait(1))
                 self.assertTrue(recorder.capture_active)
                 self.assertAlmostEqual(recorder.mic_level, 0.5)
@@ -166,11 +167,65 @@ class QtRecordingSessionTests(unittest.TestCase):
             )
             launch.assert_not_called()
 
+    def test_stalled_macos_input_reports_loss_even_when_stream_stays_active(self):
+        from clarify.desktop import qml_runtime
+        from microphone_controls import RecordingBoundaryReason
+
+        stream = BufferedInput()
+        backend = SimpleNamespace(RawInputStream=Mock(return_value=stream))
+        lost = threading.Event()
+        consumed = threading.Event()
+        boundary = Mock(side_effect=lambda reason: lost.set())
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
+            patch.object(qml_runtime.platform, "system", return_value="Darwin"),
+            patch.object(qml_runtime, "_sounddevice", backend),
+            patch("clarify.desktop.core_audio.monotonic", return_value=0) as clock,
+        ):
+            recorder = QtRecorder()
+            gateway = QtRecordingAudioGateway(recorder)
+            session = gateway.create_session()
+            session.set_boundary_callback(boundary)
+            self.enterContext(
+                patch.object(
+                    recorder, "_receive_level", side_effect=lambda *_: consumed.set()
+                )
+            )
+            try:
+                session.start()
+                for second in range(10):
+                    clock.return_value = second
+                    stream.feed(bytes(1024))
+                    self.assertTrue(consumed.wait(1))
+                    consumed.clear()
+                boundary.assert_not_called()
+                clock.return_value = 15
+                self.assertTrue(lost.wait(1))
+                boundary.assert_called_once_with(
+                    RecordingBoundaryReason.DEVICE_UNAVAILABLE
+                )
+                with self.assertRaises(MicrophoneUnavailableError):
+                    session.stop()
+                self.assertFalse(gateway.busy)
+                stream.abort.assert_called_once()
+                stream.close.assert_called_once()
+            finally:
+                if gateway.busy:
+                    session.cancel()
+                self._drain_readiness(recorder)
+            next_session = gateway.create_session()
+            try:
+                next_session.start()
+            finally:
+                next_session.cancel()
+                self._drain_readiness(recorder)
+
     def test_interrupted_macos_capture_saves_audio_without_returning_a_snapshot(self):
         from clarify.desktop import qml_runtime
         from recording_recovery import RecordingRecovery
 
-        stream = Mock(active=True)
+        stream = BufferedInput()
         backend = SimpleNamespace(RawInputStream=Mock(return_value=stream))
         ready = threading.Event()
         cue = Mock(side_effect=lambda starting: ready.set() if starting else None)
@@ -184,8 +239,7 @@ class QtRecordingSessionTests(unittest.TestCase):
             session = QtRecordingAudioGateway(recorder).create_session()
             try:
                 session.start()
-                receive = backend.RawInputStream.call_args.kwargs["callback"]
-                receive(b"\0" * 1024, 512, None, None)
+                stream.feed(bytes(1024))
                 self.assertTrue(ready.wait(1))
                 stream.active = False
                 with self.assertRaises(MicrophoneUnavailableError):
