@@ -24,7 +24,7 @@ class DictationMetricsTests(unittest.TestCase):
             )
             with (
                 patch("dictation_metrics.HTTPSConnection") as connect,
-                patch("dictation_metrics.sys.platform", "win32"),
+                patch("dictation_metrics.sys", platform="win32"),
             ):
                 metrics = DictationMetrics(path)
                 connect.return_value.getresponse.return_value.status = 204

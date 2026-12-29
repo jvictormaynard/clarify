@@ -153,7 +153,7 @@ class QmlSettingsControllerTests(unittest.TestCase):
 
         with (
             TemporaryDirectory() as directory,
-            patch("dictation_metrics.sys.platform", "win32"),
+            patch("dictation_metrics.sys", platform="win32"),
             patch("dictation_metrics.HTTPSConnection") as connect,
         ):
             controller = self._preference_controller(directory)
