@@ -274,8 +274,36 @@ class RecordingArchiveTests(unittest.TestCase):
                 store.path(store.entries()[0]["id"]).read_bytes(), wav_bytes()
             )
 
-    def test_reprocess_reuses_saved_audio_without_recording_or_deleting_original(self):
+    def test_reprocess_error_releases_dictation(self):
+        from clarify.desktop.qml_app import _reprocess_recording
         from clarify.desktop.qml_runtime import QtRecordingAudioGateway
+        from repositories import AppConfig
+        from unittest.mock import Mock
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(
+            patch("clarify.desktop.qml_runtime._data_directory", return_value=root)
+        )
+        path = root / "saved.wav"
+        path.write_bytes(wav_bytes())
+        gateway = QtRecordingAudioGateway(Mock(config=None))
+        service = Mock()
+        service.state.phase.value = "ready"
+        service.recover_dictation.side_effect = RuntimeError("Dispatch failed")
+        with self.assertRaisesRegex(RuntimeError, "Dispatch failed"):
+            _reprocess_recording(
+                service, gateway, SimpleNamespace(load=AppConfig), path
+            )
+        self.assertFalse(gateway.busy)
+        self.assertTrue(path.exists())
+
+    def test_reprocess_reuses_saved_audio_without_recording_or_deleting_original(self):
+        from clarify.desktop.qml_app import _reprocess_recording
+        from clarify.desktop.qml_runtime import (
+            QtRecordingAudioGateway,
+            QtHistoryRecorder,
+        )
+        from repositories import AppConfig
         from recording_recovery import RecordingRecovery
         from tests.support.workflows import WorkflowFixture
         from workflows import WorkflowPhase
@@ -293,27 +321,24 @@ class RecordingArchiveTests(unittest.TestCase):
             token = store.save(audio)
             recorder = Mock(sox=None, config=None)
             gateway = QtRecordingAudioGateway(recorder)
+            fixture = WorkflowFixture()
+            fixture.setUp()
+            config = SimpleNamespace(
+                path=root / "config.json",
+                load=lambda: AppConfig(history_enabled=True),
+            )
+            history = QtHistoryRecorder(
+                SimpleNamespace(config=config), fixture.scheduler
+            )
+            fixture.service.subscribe(history.on_state)
             with patch(
                 "clarify.desktop.qml_runtime._data_directory", return_value=root
             ):
-                recording = gateway.create_recovery_session(store.path(token))
-            self.assertIsNotNone(recording)
-            fixture = WorkflowFixture()
-            fixture.setUp()
-            from repositories import AppConfig
-            from clarify.desktop.qml_runtime import QtHistoryRecorder
-
-            history = QtHistoryRecorder(
-                SimpleNamespace(
-                    config=SimpleNamespace(
-                        path=root / "config.json",
-                        load=lambda: AppConfig(history_enabled=True),
+                self.assertTrue(
+                    _reprocess_recording(
+                        fixture.service, gateway, config, store.path(token)
                     )
-                ),
-                fixture.scheduler,
-            )
-            fixture.service.subscribe(history.on_state)
-            self.assertTrue(fixture.service.recover_dictation(recording, "auto"))
+                )
             self.assertEqual(
                 store.metadata(token)["history_id"], history.store.list_records()[0].id
             )
