@@ -24,6 +24,24 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
   private var timer: Timer?
   private var task: Task<Void, Never>?
   private var startedAt: Date?
+  private var metricAttempt: (computer: Bool, generation: Int)?
+  private func beginMetrics() {
+    metricAttempt = MainActor.assumeIsolated {
+      let metrics = UsageMetrics.shared
+      return metrics.enabled ? (ProcessingDestination.shared.computerMode, metrics.generation) : nil
+    }
+  }
+
+  private func finishMetrics(_ outcome: UsageMetrics.Outcome) {
+    guard let attempt = metricAttempt else { return }
+    metricAttempt = nil
+    MainActor.assumeIsolated {
+      let metrics = UsageMetrics.shared
+      guard metrics.generation == attempt.generation else { return }
+      metrics.record(outcome, computer: attempt.computer)
+      if UIApplication.shared.applicationState == .background { metrics.flush() }
+    }
+  }
   private var hasTap = false
   private var backgroundTask = UIBackgroundTaskIdentifier.invalid
   private lazy var libraryResult = Result { try LocalLibrary.openDefault() }
@@ -68,8 +86,14 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     try store.publishKeyboardDictionary(KeyboardDictionaryContext(scope: scope, words: words))
   }
 
+  @objc private func flushUsageMetrics() {
+    MainActor.assumeIsolated { UsageMetrics.shared.flush() }
+  }
+
   private override init() {
     super.init()
+    NotificationCenter.default.addObserver(self, selector: #selector(flushUsageMetrics),
+      name: UIApplication.didEnterBackgroundNotification, object: nil)
     CloudAccount.shared.setSessionInvalidationHandler { [weak self] in
       if !ProcessingDestination.shared.computerMode { self?.accountSessionInvalidated() }
     }
@@ -383,6 +407,7 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     startedAt = captureStart
     state.operationID = id
     state.textOperation = false
+    beginMetrics()
     state.phase = locked ? .locked : .recording
     state.text = nil; state.livePartial = nil; state.message = nil; state.errorRecovery = nil; state.errorCode = nil; state.errorPhase = nil; state.errorStatus = nil
     publish()
@@ -537,6 +562,8 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     let recoveryID = try? recoveryResult.get().id(for: url)
     if let recoveryID { processingRecordings.insert(recoveryID) }
     state.libraryRevision += 1
+    if ![.recording, .locked].contains(state.phase) { beginMetrics() }
+    let processingStarted = ProcessInfo.processInfo.systemUptime
     state.phase = .transcribing; publish()
     backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Clarify transcription") { [weak self] in
       guard let self, self.state.operationID == id else { return }
@@ -567,6 +594,8 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
         // original text remains available when rewriting fails. The audio has
         // independent device-only retention and never enters account sync.
         guard !Task.isCancelled, self.state.operationID == id, ProcessingDestination.shared.acceptsHistory(historyOwner) else { return }
+        let elapsed = ProcessInfo.processInfo.systemUptime - processingStarted
+        self.finishMetrics(outcome.successful ? .completed(seconds: elapsed) : .failed)
         do {
           try self.library().record(HistoryEntry(id: id, createdAt: recordedAt,
             transcript: transcript, text: self.state.text ?? transcript,
@@ -641,6 +670,7 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask); backgroundTask = .invalid }
   }
   func clearResult(publish: Bool = true) {
+    metricAttempt = nil
     keyboardRetry = nil
     state.livePartial = nil
     state.operationID = nil; state.textOperation = false; state.text = nil; state.phase = .idle; state.message = nil
@@ -664,6 +694,7 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     liveOperationID = nil
   }
   func cancel(preserveCapture: Bool = false) {
+    finishMetrics(.cancelled)
     cancelLiveCapture()
     state.livePartial = nil
     keyboardRetry = nil
@@ -689,6 +720,7 @@ final class ClarifyAudioSession: NSObject, AVAudioPlayerDelegate {
     publish()
   }
   private func fail(_ message: String, diagnostics: ClarifyError? = nil) {
+    finishMetrics(.failed)
     cancelLiveCapture()
     state.livePartial = nil
     if let id = state.operationID { MainActor.assumeIsolated { ComputerConnection.shared.cancelOperation(id) } }

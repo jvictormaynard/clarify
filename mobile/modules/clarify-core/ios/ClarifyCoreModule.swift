@@ -86,6 +86,12 @@ public class ClarifyCoreModule: Module {
       guard let store = SharedState() else { throw ClarifyError(L("Não foi possível acessar os dados do teclado.")) }
       try store.setKeyboardAutocorrectEnabled(enabled)
     }.runOnQueue(.main)
+    AsyncFunction("getUsageMetricsEnabled") { () async -> Bool in
+      await UsageMetrics.shared.enabled
+    }
+    AsyncFunction("setUsageMetricsEnabled") { (enabled: Bool) async in
+      await MainActor.run { UsageMetrics.shared.enabled = enabled }
+    }
     AsyncFunction("getKeyboardLearningEnabled") { () -> Bool in
       SharedState()?.learningToken() != nil
     }

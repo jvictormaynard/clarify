@@ -201,6 +201,43 @@ class Operation(models.Model):
         indexes = [models.Index(fields=["state", "lease_until"])]
 
 
+class UsageCounts(models.Model):
+    lt1 = models.PositiveBigIntegerField(default=0)
+    lt3 = models.PositiveBigIntegerField(default=0)
+    lt10 = models.PositiveBigIntegerField(default=0)
+    ge10 = models.PositiveBigIntegerField(default=0)
+    failed = models.PositiveBigIntegerField(default=0)
+    cancelled = models.PositiveBigIntegerField(default=0)
+    installed = models.PositiveBigIntegerField(default=0)
+    install_failed = models.PositiveBigIntegerField(default=0)
+    install_cancelled = models.PositiveBigIntegerField(default=0)
+    dictations = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        abstract = True
+
+
+class UsageMinute(UsageCounts):
+    """Short-lived service totals shared by all clients and all workers."""
+
+    minute = models.DateTimeField(primary_key=True)
+
+
+class UsageTotals(UsageCounts):
+    day = models.DateField()
+    platform = models.CharField(max_length=8)
+    model = models.CharField(max_length=24)
+    first_today = models.PositiveBigIntegerField(default=0)
+    first_this_month = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["day", "platform", "model"], name="usage_daily_bucket"
+            )
+        ]
+
+
 class RateBucket(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     count = models.PositiveIntegerField(default=0)

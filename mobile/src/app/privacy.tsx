@@ -1,14 +1,20 @@
 import { t } from '../i18n';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, ScrollView, Text } from 'react-native';
 import Core from '../../modules/clarify-core';
-import { ActionRow, Group, Section, ui, usePalette } from '../components/ui';
+import { ActionRow, Group, Section, ToggleRow, ui, usePalette } from '../components/ui';
 import { isBusy, report, useClarify } from '../state/clarify';
 
 export default function Details() {
   const c = usePalette();
   const { state, refresh, accountBusy, account } = useClarify();
   const [action, setAction] = useState('');
+  const [metrics, setMetrics] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    Core.getUsageMetricsEnabled().then(value => { if (active) setMetrics(value); }).catch(report);
+    return () => { active = false; };
+  }, []);
   const busy = isBusy(state) || accountBusy || !!account?.busy || !!action;
   async function perform(name: string, operation: () => Promise<unknown>) {
     setAction(name);
@@ -21,6 +27,15 @@ export default function Details() {
     </Section>
     <Group>
       <ActionRow title={t("Apagar histórico")} loading={action === 'history'} disabled={busy || !account} destructive onPress={() => Alert.alert(t("Apagar todo o histórico?"), account?.mode === 'computer' ? t('Esta ação apaga somente o histórico desta conexão neste iPhone.') : account?.historyAccount ? t("Esta ação apaga o histórico da conta em todos os dispositivos e os registros locais deste iPhone. Seu dicionário será mantido.") : t("Esta ação remove todos os textos salvos neste iPhone. Seu dicionário e sua chave serão mantidos."), [{ text: t("Cancelar"), style: 'cancel' }, { text: t("Apagar"), style: 'destructive', onPress: () => void perform('history', () => Core.clearHistory(account?.historyContext ?? '').then(refresh)) }])} />
+    </Group>
+    <Group>
+      <ToggleRow title={t('Compartilhar dados de uso')} value={metrics === true}
+        detail={t('Sem áudio, texto ou ID. Conta ditados, falhas e cancelamentos por modo de processamento. Mede a espera por faixas e o uso diário e mensal.')}
+        disabled={metrics === null || !!action}
+        onValueChange={value => void perform('metrics', async () => {
+          await Core.setUsageMetricsEnabled(value);
+          setMetrics(value);
+        })} />
     </Group>
   </ScrollView>;
 }

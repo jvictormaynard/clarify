@@ -33,6 +33,7 @@
   "checkForUpdates",
   "installUpdate",
   "setHistoryEnabled",
+  "setUsageMetricsEnabled",
   "setHistoryRetentionDays",
   "selectMicrophone",
   "refreshMicrophones",

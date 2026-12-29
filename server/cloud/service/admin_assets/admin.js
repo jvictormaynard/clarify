@@ -9,8 +9,18 @@
   const shortDate = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'UTC' });
   const fullDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeZone: 'UTC' });
   const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' });
-  const names = { overview: 'Visão geral', users: 'Usuários', usage: 'Uso e custos' };
-  const subtitles = { overview: 'O que está acontecendo com seu produto.', users: 'Conheça quem usa o Clarify e encontre oportunidades de ativação.', usage: 'Acompanhe volume, conclusão e orçamento com contexto.' };
+  const names = { overview: 'Visão geral', dictations: 'Ditados', users: 'Usuários', usage: 'Uso e custos' };
+  const subtitles = { overview: 'O que está acontecendo com seu produto.', dictations: 'Somente de quem aceitou compartilhar contagens, com ou sem conta.', users: 'Conheça quem usa o Clarify e encontre oportunidades de ativação.', usage: 'Acompanhe volume, conclusão e orçamento com contexto.' };
+  const modelNames = {
+    'cordel-1': 'Cordel 1', 'cordel-live': 'Cordel Live', 'whisper-base': 'Whisper Base',
+    'whisper-small': 'Whisper Small', 'whisper-medium': 'Whisper Medium', 'whisper-turbo': 'Whisper Turbo',
+    parakeet: 'Parakeet', granite: 'Granite', nemotron: 'Nemotron Streaming', 'other-local': 'Outros modelos locais',
+    'whisper-1': 'Whisper 1', 'gpt-4o-transcribe': 'GPT-4o Transcribe', 'gpt-4o-mini-transcribe': 'GPT-4o Mini Transcribe',
+    'whisper-large-v3': 'Whisper Large V3', 'whisper-large-v3-turbo': 'Whisper Large V3 Turbo',
+    'gemini-2.5-flash': 'Gemini 2.5 Flash', remote: 'Outros modelos remotos', computer: 'iPhone com computador',
+  };
+  let dictationData = null;
+  let dictationChart = 'dictations';
   const statusNames = { active: 'Ativo', inactive: 'Sem uso confirmado', unverified: 'Não verificado' };
   const allocationNames = { available: 'Cota atribuída', waiting: 'Aguardando cota', inactive: 'Sem acesso à cota', not_requested: 'Não solicitada', not_distributed: 'Ainda não distribuída' };
   const state = { page: 'overview', days: 30, userPage: 1, users: null, overview: null, chart: 'active_users', load: 0, userLoad: 0, detailLoad: 0, authEpoch: 0, signedIn: false, authBusy: false };
@@ -71,6 +81,7 @@
     state.signedIn = false;
     state.load += 1; state.userLoad += 1; state.detailLoad += 1;
     state.overview = null; state.users = null;
+    clearDictations();
     $('app').hidden = true; $('boot-screen').hidden = true; $('auth-screen').hidden = false;
     if ($('user-dialog').open) $('user-dialog').close();
     $('access-denied').hidden = reason !== 'denied';
@@ -139,7 +150,7 @@
     document.querySelectorAll('[data-page]').forEach((link) => {
       if (link.dataset.page === state.page) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     });
-    ['overview', 'users', 'usage'].forEach((key) => { $(`${key}-page`).hidden = key !== state.page; });
+    Object.keys(names).forEach((key) => { $(`${key}-page`).hidden = key !== state.page; });
     $('page-title').textContent = names[state.page]; $('breadcrumb-page').textContent = names[state.page];
     $('page-subtitle').textContent = subtitles[state.page];
     document.title = `${names[state.page]} · Clarify Admin`;
@@ -152,10 +163,16 @@
     state.userLoad += 1;
     $('global-error').hidden = true; $('loading').hidden = false; $('refresh').disabled = true;
     $('updated-at').textContent = 'Carregando dados do filtro selecionado…';
-    if (state.page === 'users') clearUsers(); else clearAnalytics();
+    if (state.page === 'users') clearUsers();
+    else if (state.page === 'dictations') clearDictations();
+    else clearAnalytics();
     try {
       if (state.page === 'users') {
         await loadUsers();
+      } else if (state.page === 'dictations') {
+        const data = await api(`/admin/api/dictations?days=${state.days}`);
+        if (version !== state.load || !state.signedIn) return;
+        renderDictations(data);
       } else {
         const data = await api(`/admin/api/overview?days=${state.days}`);
         if (version !== state.load || !state.signedIn) return;
@@ -249,6 +266,14 @@
   }
 
   function renderChart() {
+    if (state.page === 'dictations') {
+      if (!dictationData) return;
+      const label = dictationChart === 'active' ? 'Instalações ativas' : 'Ditados concluídos';
+      document.querySelectorAll('[data-dictation-chart]').forEach((button) =>
+        button.setAttribute('aria-pressed', String(button.dataset.dictationChart === dictationChart)));
+      drawTrend($('dictation-chart'), dictationData.trend, dictationChart, label);
+      return;
+    }
     if (!state.overview) return;
     const rows = state.overview.trend || []; const metrics = state.overview.metrics || {};
     const key = state.chart;
@@ -256,17 +281,21 @@
     $('chart-total').textContent = key === 'audio_minutes' ? fmt(metrics[key]) : count(metrics[key]);
     $('chart-total-label').textContent = labels[key];
     document.querySelectorAll('[data-chart]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.chart === key)));
-    const target = $('activity-chart'); target.replaceChildren();
+    drawTrend($('activity-chart'), rows, key, labels[key]);
+  }
+
+  function drawTrend(target, rows, key, description) {
+    target.replaceChildren();
     if (!rows.length || !rows.some((row) => num(row[key]) > 0)) {
-      target.append(el('p', 'empty-chart', 'O uso aparecerá aqui após a primeira operação no período.')); return;
+      target.append(el('p', 'empty-chart', 'Nenhum dado recebido neste período.')); return;
     }
     const width = Math.max(300, Math.min(800, target.clientWidth)); const height = 190; const pad = { left: 36, right: 12, top: 10, bottom: 30 };
     const availableW = width - pad.left - pad.right; const availableH = height - pad.top - pad.bottom;
     const max = Math.max(...rows.map((row) => num(row[key])), 1);
     const step = 10 ** Math.floor(Math.log10(max));
     const ceiling = Math.ceil(max / step) * step;
-    const chart = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `${labels[key]}. Gráfico diário do período selecionado.` });
-    const title = svgEl('title'); title.textContent = `Atividade diária: ${labels[key]}`; chart.append(title);
+    const chart = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `${description}. Gráfico diário do período selecionado.` });
+    const title = svgEl('title'); title.textContent = `Atividade diária: ${description}`; chart.append(title);
     for (let tick = 0; tick <= 4; tick += 1) {
       const y = pad.top + (tick / 4) * availableH;
       chart.append(svgEl('line', { x1: pad.left, x2: width - pad.right, y1: y, y2: y, class: 'chart-grid' }));
@@ -292,6 +321,81 @@
     return svg;
   }
 
+  function clearDictations() {
+    dictationData = null;
+    $('dictation-warnings').replaceChildren();
+    $('dictation-warnings').hidden = true;
+    ['dictation-kpis', 'dictation-chart', 'dictation-platforms', 'dictation-models', 'dictation-quality', 'dictation-installs'].forEach((id) => $(id).replaceChildren());
+  }
+
+  const platformNames = { windows: 'Windows', macos: 'macOS', ios: 'iOS' };
+
+  function resultTable(id, title, rows, columns) {
+    const target = $(id);
+    const results = rows.filter(row => columns.some(([key]) => row[key] > 0));
+    if (!results.length) {
+      target.append(el('p', 'chart-caption', 'Sem resultados neste período.'));
+      return;
+    }
+    const table = el('table', 'data-table result-table');
+    table.append(el('caption', 'sr-only', title));
+    const head = el('thead');
+    const heading = el('tr');
+    ['Modelo', 'Sistema', ...columns.map(([, label]) => label)].forEach((label, index) => {
+      const cell = el('th', index > 1 ? 'num' : '', label);
+      cell.scope = 'col';
+      heading.append(cell);
+    });
+    head.append(heading);
+    const body = el('tbody');
+    for (const row of results) {
+      const line = el('tr');
+      line.append(el('td', '', modelNames[row.model]), el('td', '', platformNames[row.platform]));
+      for (const [key, label] of columns) {
+        const cell = el('td', 'num', count(row[key]));
+        cell.dataset.label = label;
+        line.append(cell);
+      }
+      body.append(line);
+    }
+    table.append(head, body);
+    target.append(table);
+  }
+
+  function renderDictations(data) {
+    dictationData = data;
+    if (data.warnings?.length) {
+      const warnings = $('dictation-warnings');
+      renderInsights(data.warnings, warnings);
+      warnings.hidden = false;
+    }
+    const cards = $('dictation-kpis');
+    const today = data.trend.at(-1);
+    metric(cards, { label: 'Ditados no período', value: count(data.dictations), kind: 'operations', note: `Últimos ${state.days} dias` });
+    metric(cards, { label: 'Ditados hoje', value: count(today.dictations), kind: 'audio', note: 'Desde 00h UTC' });
+    metric(cards, { label: 'Instalações ativas hoje', value: count(today.active), kind: 'active', note: 'Estimativa diária' });
+    metric(cards, { label: 'Instalações ativas no mês', value: count(data.active_month), kind: 'active', note: 'Desde o primeiro dia do mês' });
+    function breakdown(target, rows, labels) {
+      if (!data.dictations) target.append(el('p', 'muted', 'Nenhum ditado recebido neste período.'));
+      Object.entries(rows).sort((a, b) => b[1] - a[1]).forEach(([key, value]) => {
+        const item = el('div', 'funnel-step'); const heading = el('div', 'funnel-step-label');
+        heading.append(el('span', '', labels[key]), el('strong', '', count(value)), el('small', '', `${fmt(value * 100 / data.dictations)}%`));
+        item.append(heading, bar(value, data.dictations, 'funnel-bar')); target.append(item);
+      });
+    }
+    breakdown($('dictation-platforms'), data.platforms, platformNames);
+    breakdown($('dictation-models'), data.models, modelNames);
+    resultTable('dictation-quality', 'Tempo até o resultado', data.quality, [
+      ['lt1', 'Menos de 1 s'], ['lt3', '1 a menos de 3 s'], ['lt10', '3 a menos de 10 s'], ['ge10', '10 s ou mais'],
+      ['failed', 'Falhas'], ['cancelled', 'Cancelados'],
+    ]);
+    resultTable('dictation-installs', 'Instalações de modelos', data.quality, [
+      ['installed', 'Concluídas'], ['install_failed', 'Falhas'], ['install_cancelled', 'Canceladas'],
+    ]);
+    renderChart();
+    updateTimestamp(data.updated_at);
+  }
+
   function renderFunnel(data) {
     const target = $('funnel'); target.replaceChildren();
     const steps = [['registered', 'Cadastro'], ['verified', 'E-mail verificado'], ['activated', 'Primeira conclusão'], ['returning', 'Retorno em outro dia']];
@@ -302,8 +406,8 @@
     });
   }
 
-  function renderInsights(insights) {
-    const target = $('insights'); target.replaceChildren();
+  function renderInsights(insights, target = $('insights')) {
+    target.replaceChildren();
     if (!insights.length) {
       const item = el('article', 'insight'); const symbol = el('span', 'insight-symbol', '↗');
       const text = el('div'); text.append(el('h3', '', 'Acompanhe os primeiros sinais'), el('p', '', 'As oportunidades aparecem à medida que os usuários começam a usar o Clarify.'));
@@ -468,6 +572,7 @@
   $('previous-page').addEventListener('click', () => { if (state.userPage > 1) { state.userPage -= 1; load(); } });
   $('next-page').addEventListener('click', () => { if (state.users && state.userPage < num(state.users.pages)) { state.userPage += 1; load(); } });
   document.querySelectorAll('[data-chart]').forEach((button) => button.addEventListener('click', () => { state.chart = button.dataset.chart; renderChart(); }));
+  document.querySelectorAll('[data-dictation-chart]').forEach((button) => button.addEventListener('click', () => { dictationChart = button.dataset.dictationChart; renderChart(); }));
   $('definitions-toggle').addEventListener('click', () => { const expanded = $('definitions').hidden; $('definitions').hidden = !expanded; $('definitions-toggle').setAttribute('aria-expanded', String(expanded)); });
   $('close-detail').addEventListener('click', closeDetail);
   $('user-dialog').addEventListener('cancel', (event) => { event.preventDefault(); closeDetail(); });
