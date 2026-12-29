@@ -8,6 +8,7 @@ from tests.support.workflow_bridge import DeterministicWorkflowService
 
 import sys
 import os
+from queue import Queue
 import io
 import subprocess
 import threading
@@ -167,93 +168,71 @@ class QtRecordingSessionTests(unittest.TestCase):
             )
             launch.assert_not_called()
 
-    def test_stalled_macos_input_reports_loss_even_when_stream_stays_active(self):
+    def _macos_recording(self):
         from clarify.desktop import qml_runtime
+
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        stream = BufferedInput()
+        backend = SimpleNamespace(RawInputStream=Mock(return_value=stream))
+        self.enterContext(
+            patch.object(qml_runtime, "_data_directory", return_value=directory)
+        )
+        self.enterContext(
+            patch.object(qml_runtime.platform, "system", return_value="Darwin")
+        )
+        self.enterContext(patch.object(qml_runtime, "_sounddevice", backend))
+        recorder = QtRecorder()
+        gateway = QtRecordingAudioGateway(recorder)
+        session = gateway.create_session()
+        self.addCleanup(self._drain_readiness, recorder)
+        self.addCleanup(session.cancel)
+        return gateway, session, stream
+
+    def test_stalled_macos_input_reports_loss_even_when_stream_stays_active(self):
         from microphone_controls import RecordingBoundaryReason
 
-        stream = BufferedInput()
-        backend = SimpleNamespace(RawInputStream=Mock(return_value=stream))
-        lost = threading.Event()
-        consumed = threading.Event()
-        boundary = Mock(side_effect=lambda reason: lost.set())
+        gateway, session, stream = self._macos_recording()
+        levels, lost = Queue(), Queue()
+        session.set_boundary_callback(lost.put)
         with (
-            TemporaryDirectory() as directory,
-            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
-            patch.object(qml_runtime.platform, "system", return_value="Darwin"),
-            patch.object(qml_runtime, "_sounddevice", backend),
             patch("clarify.desktop.core_audio.monotonic", return_value=0) as clock,
+            patch.object(
+                session.recorder, "_receive_level", lambda _, level: levels.put(level)
+            ),
         ):
-            recorder = QtRecorder()
-            gateway = QtRecordingAudioGateway(recorder)
-            session = gateway.create_session()
-            session.set_boundary_callback(boundary)
-            self.enterContext(
-                patch.object(
-                    recorder, "_receive_level", side_effect=lambda *_: consumed.set()
-                )
+            session.start()
+            for second in (0, 4, 8):
+                clock.return_value = second
+                stream.feed(bytes(1024))
+                self.assertEqual(levels.get(timeout=1), 0)
+            self.assertTrue(lost.empty())
+            clock.return_value = 13
+            self.assertEqual(
+                lost.get(timeout=1), RecordingBoundaryReason.DEVICE_UNAVAILABLE
             )
-            try:
-                session.start()
-                for second in range(10):
-                    clock.return_value = second
-                    stream.feed(bytes(1024))
-                    self.assertTrue(consumed.wait(1))
-                    consumed.clear()
-                boundary.assert_not_called()
-                clock.return_value = 15
-                self.assertTrue(lost.wait(1))
-                boundary.assert_called_once_with(
-                    RecordingBoundaryReason.DEVICE_UNAVAILABLE
-                )
-                with self.assertRaises(MicrophoneUnavailableError):
-                    session.stop()
-                self.assertFalse(gateway.busy)
-                stream.abort.assert_called_once()
-                stream.close.assert_called_once()
-            finally:
-                if gateway.busy:
-                    session.cancel()
-                self._drain_readiness(recorder)
-            next_session = gateway.create_session()
-            try:
-                next_session.start()
-            finally:
-                next_session.cancel()
-                self._drain_readiness(recorder)
+            with self.assertRaises(MicrophoneUnavailableError):
+                session.stop()
+        self.assertTrue(lost.empty())
+        stream.abort.assert_called_once()
+        stream.close.assert_called_once()
+        self.assertFalse(gateway.busy)
+        retry = gateway.create_session()
+        self.addCleanup(retry.cancel)
+        retry.start()
 
     def test_interrupted_macos_capture_saves_audio_without_returning_a_snapshot(self):
-        from clarify.desktop import qml_runtime
         from recording_recovery import RecordingRecovery
 
-        stream = BufferedInput()
-        backend = SimpleNamespace(RawInputStream=Mock(return_value=stream))
-        ready = threading.Event()
-        cue = Mock(side_effect=lambda starting: ready.set() if starting else None)
-        with (
-            TemporaryDirectory() as directory,
-            patch.object(qml_runtime, "_data_directory", return_value=Path(directory)),
-            patch.object(qml_runtime.platform, "system", return_value="Darwin"),
-            patch.object(qml_runtime, "_sounddevice", backend),
-        ):
-            recorder = QtRecorder(cue_player=cue)
-            session = QtRecordingAudioGateway(recorder).create_session()
-            try:
-                session.start()
-                stream.feed(bytes(1024))
-                self.assertTrue(ready.wait(1))
-                stream.active = False
-                with self.assertRaises(MicrophoneUnavailableError):
-                    session.stop()
-                self.assertEqual(
-                    RecordingRecovery(Path(directory)).metadata(session.recovery_id)[
-                        "status"
-                    ],
-                    "failed",
-                )
-            finally:
-                session.cancel()
-                self._drain_readiness(recorder)
-            stream.close.assert_called_once()
+        _, session, stream = self._macos_recording()
+        session.start()
+        stream.feed(bytes(1024))
+        self.assertTrue(session.recorder._capture.ready.wait(1))
+        stream.active = False
+        with self.assertRaises(MicrophoneUnavailableError):
+            session.stop()
+        recovery = RecordingRecovery(session.audio_path.parent)
+        self.assertEqual(recovery.metadata(session.recovery_id)["status"], "failed")
+        stream.close.assert_called_once()
 
     def test_macos_cancel_during_native_open_releases_late_stream(self):
         from clarify.desktop import qml_runtime

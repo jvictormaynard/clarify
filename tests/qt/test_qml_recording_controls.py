@@ -125,22 +125,18 @@ class RecordingControlsTests(unittest.TestCase):
         self.assertEqual(self.queue, [])
 
     def test_new_dictation_retries_after_microphone_loss(self):
-        for start in (
-            self.bridge.startRecordingFromButton,
-            lambda: self.bridge.handleHotkey("recording_hotkey"),
-            lambda: self.shortcut.handle("recording_hold_press"),
-        ):
-            with self.subTest(start=start):
-                self.service.publish(WorkflowPhase.MICROPHONE_UNAVAILABLE)
-                start()
-                self.assertEqual(len(self.queue), 1)
-                self.queue.pop(0)()
-                self.assertIsInstance(
-                    self.service.commands[-1], DismissMicrophoneUnavailable
-                )
-                self.service.publish(WorkflowPhase.READY)
-                self.queue.pop(0)()
-                self.assertIsInstance(self.service.commands[-1], StartDictation)
+        for action in ("button", "recording_hotkey", "recording_hold_press"):
+            with self.subTest(action=action):
+                service = Service()
+                bridge = QmlWorkflowBridge(service)
+                service.publish(WorkflowPhase.MICROPHONE_UNAVAILABLE)
+                if action == "button":
+                    bridge.startRecordingFromButton()
+                else:
+                    bridge.handleHotkey(action)
+                self.assertEqual(service.commands, [DismissMicrophoneUnavailable()])
+                service.publish(WorkflowPhase.READY)
+                self.assertIsInstance(service.commands[1], StartDictation)
 
     def test_rejected_shortcut_start_leaves_the_next_hold_available(self):
         self.service.publish(WorkflowPhase.MICROPHONE_UNAVAILABLE)
