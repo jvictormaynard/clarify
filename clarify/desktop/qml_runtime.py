@@ -341,11 +341,20 @@ class QtWorkflowConfig:
         return self.current().dictation_writing_style
 
     def recording_usage_context(self, mode: str) -> dict[str, Any]:
-        route = self.current().workflow(WorkflowScope.TRANSCRIPTION)
+        from dictation_metrics import metrics_for
+
+        config = self.current()
+        route = config.workflow(WorkflowScope.TRANSCRIPTION)
         return {
             "provider": route.provider_id,
             "model": route.model_id,
             "mode": str(mode),
+            "usage_metrics_enabled": config.usage_metrics_enabled,
+            "metrics_generation": metrics_for(
+                Path(self.repositories.config.path)
+            ).generation
+            if config.usage_metrics_enabled
+            else None,
         }
 
 
@@ -1952,8 +1961,9 @@ def _build_qt_voice_translation_usage_event(
 
 
 class QtStatisticsGateway:
-    def __init__(self, repositories: ApplicationRepositories) -> None:
+    def __init__(self, repositories: ApplicationRepositories, *, metrics=None) -> None:
         self.repositories = repositories
+        self._metrics = metrics
 
     def _record(self, event: dict[str, Any]) -> None:
         self.repositories.usage_stats.append(event)
@@ -1965,6 +1975,21 @@ class QtStatisticsGateway:
         result: str,
     ) -> None:
         self._record(_build_qt_recording_usage_event(context, duration_seconds, result))
+        if self._metrics is not None and context.get("usage_metrics_enabled") is True:
+            if context.get("metrics_generation") == self._metrics.generation:
+                self._metrics.completed(
+                    context["provider"],
+                    context["model"],
+                    context.get("latency_ms", {}).get("stop_to_delivery_ms"),
+                )
+
+    def unsuccessful(self, context: dict[str, Any], outcome: str) -> None:
+        if (
+            self._metrics is not None
+            and context.get("usage_metrics_enabled") is True
+            and context.get("metrics_generation") == self._metrics.generation
+        ):
+            self._metrics.outcome(context["provider"], context["model"], outcome)
 
     def record_rewrite(
         self, provider: str, model: str, source: str, result: str
@@ -2364,12 +2389,14 @@ def create_real_workflow_runtime(
     audio_batch_service = AudioFileBatchService(audio_batch_gateway)
     history_recorder = QtHistoryRecorder(active, scheduler, account=account)
     account.history = AccountHistory(account, history_recorder.store)
+    from dictation_metrics import metrics_for
+
     service = WorkflowService(
         provider,
         recording_audio,
         clipboard,
         config,
-        QtStatisticsGateway(active),
+        QtStatisticsGateway(active, metrics=metrics_for(Path(active.config.path))),
         scheduler,
         operation_started=history_recorder.capture_operation,
     )

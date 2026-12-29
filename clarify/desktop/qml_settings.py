@@ -698,7 +698,11 @@ class QmlSettingsController(QObject):
         self._libraryPreferenceSynced.connect(
             self._finish_library_preference_sync, Qt.ConnectionType.QueuedConnection
         )
+        from dictation_metrics import metrics_for
+
         self._config_repository: ConfigRepository = repositories.config
+        self._usage_metrics = metrics_for(Path(repositories.config.path))
+        self._install_metric: str | None = None
         self._dictionary_service = dictionary_service or DictionarySnippetService(
             LocalDictionarySnippetsRepository(
                 Path(repositories.config.path).parent / "dictionary.json"
@@ -2324,6 +2328,10 @@ class QmlSettingsController(QObject):
     def historyEnabled(self, value: bool) -> None:
         self.setHistoryEnabled(value)
 
+    @Property(bool, notify=configChanged)
+    def usageMetricsEnabled(self) -> bool:
+        return self._config.usage_metrics_enabled
+
     def bindUpdates(self, updates) -> None:
         """Bind the composition-owned updater; draft edits have no side effects."""
         self._updates = updates
@@ -3125,6 +3133,12 @@ class QmlSettingsController(QObject):
     @Slot(bool, result=bool)
     def setHistoryEnabled(self, value: bool) -> bool:
         return self._update_config(replace(self._config, history_enabled=bool(value)))
+
+    @Slot(bool, result=bool)
+    def setUsageMetricsEnabled(self, value: bool) -> bool:
+        return self._update_config(
+            replace(self._config, usage_metrics_enabled=value is True)
+        )
 
     @Slot("QVariant", result=bool)
     def setHistoryRetentionDays(self, value: object) -> bool:
@@ -3949,6 +3963,7 @@ class QmlSettingsController(QObject):
         self._unsubscribe_local_state()
         self._local_product.cancel()
         self._local_product = product
+        self._install_metric = None
         self._local_state = product.state
         self._local_state_listener = self._local_state_callback(generation)
         product.subscribe(self._local_state_listener)
@@ -5724,6 +5739,7 @@ class QmlSettingsController(QObject):
         """Small explicit write set; text, credentials and libraries are excluded."""
         bool_fields = {
             "setHistoryEnabled": "history_enabled",
+            "setUsageMetricsEnabled": "usage_metrics_enabled",
             "setAutomaticUpdates": "automatic_updates",
             "setLocalStreaming": "local_asr_streaming",
             "setLocalAsrCloudRefinement": "local_asr_cloud_refinement",
@@ -6396,6 +6412,22 @@ class QmlSettingsController(QObject):
             if generation != self._local_generation:
                 return
         if isinstance(state, LocalASRProductState):
+            if (
+                state.status == "installing"
+                and self._local_state.status != "installing"
+            ):
+                self._install_metric = (
+                    self._local_profile if self._config.usage_metrics_enabled else None
+                )
+            elif state.status != "installing" and self._install_metric is not None:
+                model, self._install_metric = self._install_metric, None
+                result = {
+                    "installed": "installed",
+                    "error": "install_failed",
+                    "cancelled": "install_cancelled",
+                }.get(state.status)
+                if result and self._config.usage_metrics_enabled:
+                    self._usage_metrics.outcome("local_asr", model, result)
             self._local_state = state
             if state.status != "installed":
                 self._local_speed = {}
@@ -6604,6 +6636,9 @@ class QmlSettingsController(QObject):
 
     def _update_config(self, config: AppConfig) -> bool:
         self._set_error(None)
+        if self._config.usage_metrics_enabled and not config.usage_metrics_enabled:
+            self._usage_metrics.discard()
+            self._install_metric = None
         if config == self._config:
             return True
         config = self._text_actions.sync_legacy_routes(config, self._config)

@@ -26,6 +26,7 @@ urlpatterns = [
     path("admin/api/session", admin_views.session),
     path("admin/api/logout", admin_views.sign_out),
     path("admin/api/overview", admin_views.overview),
+    path("admin/api/dictations", admin_views.dictations),
     path("admin/api/users", admin_views.users),
     path("admin/api/users/<uuid:user_id>", admin_views.user_detail),
     path(

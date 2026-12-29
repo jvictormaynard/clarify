@@ -9,6 +9,7 @@ Its comparison has the same elapsed duration, shifted back by ``days``.
 """
 
 import calendar
+from collections import Counter
 import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
@@ -20,7 +21,8 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from .funding import week_bounds
-from .models import Budget, FundingPeriod, Operation, User, WeeklyQuota
+from .observability import quality_rates
+from .models import Budget, FundingPeriod, Operation, UsageTotals, User, WeeklyQuota
 
 PAGE_SIZE = 25
 RETENTION_DAYS = 31
@@ -34,6 +36,87 @@ def _window(days):
     now = timezone.now().astimezone(UTC)
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     return days, midnight - timedelta(days=days - 1), now
+
+
+def _quality_warnings(now):
+    rates = quality_rates(now)
+    rules = (
+        (
+            "dictation.slow_pct",
+            25,
+            "Espera de 3 segundos ou mais",
+            "dos ditados medidos",
+        ),
+        ("dictation.failure_pct", 10, "Falhas de ditado", "das tentativas de ditado"),
+        (
+            "install.failure_pct",
+            20,
+            "Falhas de instalação",
+            "das tentativas de instalação",
+        ),
+    )
+    return [
+        {
+            "tone": "warning",
+            "title": title,
+            "body": f"{rates[key]:.1f}% {denominator} nos últimos 15 minutos.".replace(
+                ".", ",", 1
+            ),
+        }
+        for key, limit, title, denominator in rules
+        if rates.get(key, 0) > limit
+    ]
+
+
+def dictations(days):
+    """Read only anonymous counters. A day can never stand in for a month."""
+    days, start, now = _window(days)
+    first = start.date()
+    month = now.date().replace(day=1)
+    trend = {
+        first + timedelta(days=index): {"dictations": 0, "active": 0}
+        for index in range(days)
+    }
+    active_month = 0
+    platforms = Counter()
+    models = Counter()
+    quality = {}
+    rows = UsageTotals.objects.filter(day__range=(min(first, month), now.date()))
+    for row in rows:
+        if row.day >= month:
+            active_month += row.first_this_month
+        if row.day in trend:
+            trend[row.day]["dictations"] += row.dictations
+            trend[row.day]["active"] += row.first_today
+            if row.dictations:
+                models[row.model] += row.dictations
+                platforms[row.platform] += row.dictations
+            totals = quality.setdefault((row.platform, row.model), Counter())
+            for key in (
+                "lt1",
+                "lt3",
+                "lt10",
+                "ge10",
+                "failed",
+                "cancelled",
+                "installed",
+                "install_failed",
+                "install_cancelled",
+            ):
+                totals[key] += getattr(row, key)
+    return {
+        "updated_at": now,
+        "dictations": sum(models.values()),
+        "active_month": active_month,
+        "warnings": _quality_warnings(now),
+        "trend": [{"date": day, **values} for day, values in trend.items()],
+        "platforms": platforms,
+        "models": models,
+        "quality": [
+            {"platform": platform, "model": model, **counts}
+            for (platform, model), counts in sorted(quality.items())
+        ],
+    }
 
 
 def _ops(start, end):
@@ -244,7 +327,7 @@ def overview(days=7):
         "health": health,
         "coverage": {
             "operation_days": RETENTION_DAYS,
-            "scope": "Uso processado pela conta Clarify; uso local/BYOK não é medido.",
+            "scope": "Esta visão inclui apenas operações da conta Clarify.",
             "revenue_available": False,
             "audio_scope": "Áudio apenas de operações com conclusão confirmada.",
             "cost_scope": "Custo contabilizado; operações incertas podem reter o custo máximo reservado.",

@@ -99,6 +99,8 @@ export default requireNativeModule<{
   processText(action: 'rewrite' | 'translate', text: string, language: string, context: string): Promise<string>;
   processTextAction(actionID: string, actionRevision: string, text: string, language: string, context: string): Promise<string>;
   getKeyboardLearningEnabled(): Promise<boolean>;
+  getUsageMetricsEnabled(): Promise<boolean>;
+  setUsageMetricsEnabled(enabled: boolean): Promise<void>;
   resetKeyboardLearning(enabled: boolean): Promise<void>;
   getKeyboardAutocorrectEnabled(): Promise<boolean>;
   setKeyboardAutocorrectEnabled(enabled: boolean): Promise<void>;

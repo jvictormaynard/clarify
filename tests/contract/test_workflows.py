@@ -38,6 +38,33 @@ from tests.support.workflows import (
 
 
 class WorkflowServiceTests(WorkflowFixture, unittest.TestCase):
+    def test_metrics_distinguish_cancel_failure_and_successful_retry(self):
+        attempts = []
+        self.statistics.unsuccessful = lambda context, result: attempts.append(result)
+        self.config.recording_usage_context = lambda mode: {
+            "mode": mode,
+            "usage_metrics_enabled": True,
+        }
+        self.service.dispatch(StartDictation(None, "transcription", "pt"))
+        self.service.dispatch(CancelDictation())
+        self.service.dispatch(CancelDictation())
+        self.assertEqual(attempts, ["cancelled"])
+
+        def fail():
+            raise TranscriptionTransportError("offline")
+
+        self.provider.on_transcribe = fail
+        self.service.dispatch(StartDictation(None, "transcription", "pt"))
+        self.clock.now += 3
+        self.service.dispatch(StopDictation())
+        self.assertEqual(attempts, ["cancelled", "failed"])
+        self.provider.on_transcribe = None
+        self.assertTrue(
+            self.service.dispatch(RetryDictation(self.service.state.operation_id))
+        )
+        self.assertEqual(len(self.statistics.dictations), 1)
+        self.assertEqual(attempts, ["cancelled", "failed"])
+
     def test_service_module_has_no_tk_dependency(self):
         source = inspect.getsource(workflows)
         self.assertNotIn("customtkinter", source)

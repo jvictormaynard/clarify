@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-private final class CloudTransport: NSObject, URLSessionTaskDelegate {
+final class CloudTransport: NSObject, URLSessionTaskDelegate {
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
     completionHandler(nil) // Never forward a session to a redirect destination.

@@ -30,7 +30,8 @@ textos selecionados usando Gemini, OpenAI, Groq ou endpoints compatíveis.
 - Dicionário pessoal para nomes e termos técnicos
 - Estatísticas locais sem armazenar o conteúdo das transcrições
 - Conta opcional com entrada por código de e-mail ou provedor social habilitado, dicionário e novas transcrições compartilhados
-- Modos locais e com chave própria disponíveis sem conta; sem telemetria
+- Modos locais e com chave própria disponíveis sem conta
+- Compartilhamento opcional de [estatísticas de uso](../PRIVACY.md#optional-dictation-counts), desligado por padrão
 
 As Configurações mantêm a navegação disponível durante testes de microfone,
 atualizações de listas e salvamentos. As escolhas nas listas, os atalhos e as

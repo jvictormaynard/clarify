@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "cloud.service",
 ]
 MIDDLEWARE = [
+    "cloud.service.middleware.MetricsPrivacy",
     "cloud.service.retirement.InferenceRetirementMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "cloud.service.admin_views.AdminBoundary",

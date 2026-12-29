@@ -136,6 +136,7 @@ export interface Settings {
   updateAvailable?: boolean;
   updateVersion?: string;
   historyEnabled: boolean;
+  usageMetricsEnabled: boolean;
   historyRetentionDays: number | null;
   microphoneDevices: Option[];
   microphoneInventoryBusy: boolean;
@@ -243,6 +244,7 @@ export type SettingsArguments = {
   checkForUpdates: [];
   installUpdate: [];
   setHistoryEnabled: [value: boolean];
+  setUsageMetricsEnabled: [value: boolean];
   setHistoryRetentionDays: [value: number | null];
   selectMicrophone: [id: string];
   refreshMicrophones: [];
@@ -294,6 +296,7 @@ export const preferenceMethods = [
   "setDictationWritingStyle",
   "setDictationCleanupLevel",
   "setMode", "setLanguage", "setAutostart", "setHistoryEnabled", "setAutomaticUpdates",
+  "setUsageMetricsEnabled",
   "selectMicrophone", "setRouteProviderId", "setRouteModelId", "setRouteEnabled",
   "setOpenCodeRouteModel",
   "setLocalStreaming", "setLocalAsrCloudRefinement", "setHotkey",
