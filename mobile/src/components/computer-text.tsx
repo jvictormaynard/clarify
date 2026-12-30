@@ -79,9 +79,14 @@ export function ComputerText() {
       {!running && choice && (!choice.enabled || !choice.ready) && <Text style={[ui.small, { color: c.muted }]}>{t(!choice.enabled ? 'Esta ação está desativada.' : 'Esta ação não está pronta neste destino.')}</Text>}
       {!running && !!catalogMessage && <Text testID="actions.catalog-status" accessibilityLiveRegion="polite" style={[ui.small, { color: c.muted }]}>{t(catalogMessage)}</Text>}
     </Group>
+    {/* A late tap on Cancel must not start a retry when the connection fails. */}
+    {!!(model.error || (own && state.phase === 'error' && state.message)) && <Notice testID="actions.error" tone="danger"
+      action={own && state.phase === 'error' && state.errorRecovery === 'refresh_actions'
+        ? { testID: 'actions.recover-refresh', label: t('Atualizar ações'), disabled: refreshing || accountBusy || busy, onPress: () => void reload() } : undefined}>
+      {t(model.error || state.message!)}</Notice>}
     {running
-      ? <Button testID="actions.cancel" loading={model.cancelling} onPress={() => void session.cancel().then(refresh).catch(report)}>{t('Cancelar')}</Button>
-      : <Button testID="actions.run" primary disabled={busy || refreshing || accountBusy || !choice?.enabled || !choice?.ready || !model.draft.trim() || !context}
+      ? <Button key="cancel" testID="actions.cancel" loading={model.cancelling} onPress={() => void session.cancel().then(refresh).catch(report)}>{t('Cancelar')}</Button>
+      : <Button key="run" testID="actions.run" primary disabled={busy || refreshing || accountBusy || !choice?.enabled || !choice?.ready || !model.draft.trim() || !context}
           onPress={() => {
             if (!choice) return;
             setNotice(''); setRunningTitle(choiceTitle);
@@ -91,10 +96,6 @@ export function ComputerText() {
       <ActivityIndicator accessibilityLabel={t('Processando texto…')} color={c.muted} />
       <Text testID={`actions.operation.${model.operation?.id ?? 'starting'}`} accessibilityLiveRegion="polite" style={[ui.body, { color: c.muted }]}>{t('Processando texto…')}</Text>
     </View>}
-    {!!(model.error || (own && state.phase === 'error' && state.message)) && <Notice testID="actions.error" tone="danger"
-      action={own && state.phase === 'error' && state.errorRecovery === 'refresh_actions'
-        ? { testID: 'actions.recover-refresh', label: t('Atualizar ações'), disabled: refreshing || accountBusy || busy, onPress: () => void reload() } : undefined}>
-      {t(model.error || state.message!)}</Notice>}
     {result !== null && <Card style={{ gap: space.md }}>
       <Text accessibilityRole="header" style={[type.label, { color: c.muted }]}>{t('Resultado')}</Text>
       <Text testID="actions.result" selectable style={[ui.body, { color: c.text, lineHeight: 24 }]}>{result}</Text>

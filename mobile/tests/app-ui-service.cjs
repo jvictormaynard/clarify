@@ -20,7 +20,7 @@ function validLibrary(section, entries) {
 }
 
 // Only synthetic simulator data. No request leaves this loopback service.
-function createAppUIService({ record = () => {}, heartbeatMs = 1000, now = Date.now } = {}) {
+function createAppUIService({ record = () => {}, now = Date.now } = {}) {
   const requests = [], unexpected = [], held = [], waiters = [];
   let catalog = 'ready', revision = 1, library = seedLibrary(), offline = false;
   const libraries = { '/v1/dictionary': [], '/v1/snippets': [] };
@@ -89,16 +89,24 @@ function createAppUIService({ record = () => {}, heartbeatMs = 1000, now = Date.
       processing_contract: contract, ...(catalog === 'unsupported' ? {} : { text_actions: catalog === 'empty' ? [] : actions() }) });
     if (method === 'GET' && route === '/v1/computer/status') {
       if (catalog === 'slow') {
-        // Keep the request active; only the release barrier completes its JSON.
+        // Leave headroom under the LAN probe's 1.5 s idle timeout on busy simulators.
+        // Only the release barrier completes the JSON.
         response.writeHead(200, { 'Content-Type': 'application/json' });
         response.write(' ');
         const heartbeat = setInterval(() => {
           if (!response.destroyed && !response.writableEnded) response.write(' ');
-        }, heartbeatMs);
+        }, 200);
         heartbeat.unref();
-        const stop = () => clearInterval(heartbeat);
-        response.once('close', stop);
-        held.push(() => { stop(); send(200, status()); });
+        const complete = () => {
+          clearInterval(heartbeat);
+          if (!response.destroyed) send(200, status());
+        };
+        response.once('close', () => {
+          clearInterval(heartbeat);
+          const index = held.indexOf(complete);
+          if (index !== -1) held.splice(index, 1);
+        });
+        held.push(complete);
         waiters.splice(0).forEach(done => done()); return;
       }
       send(catalog === 'failed' ? 503 : 200, status()); return;

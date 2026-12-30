@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 const { createAppUIService } = createRequire(import.meta.url)('./app-ui-service.cjs');
@@ -113,7 +114,7 @@ test('native profile accepts only its selected passing test, not a zero-test suc
 });
 
 test('held catalog keeps the connection active and completes JSON only after release', async () => {
-  const f = createAppUIService({ heartbeatMs: 10 });
+  const f = createAppUIService();
   await new Promise<void>(done => f.server.listen(0, '127.0.0.1', done));
   const base = `http://127.0.0.1:${f.server.address().port}`;
   const control = (body: object) => fetch(base + '/__fixture/control', { method: 'POST', body: JSON.stringify(body) });
@@ -145,7 +146,7 @@ test('held catalog keeps the connection active and completes JSON only after rel
   } finally { f.release(); await new Promise<void>(done => f.server.close(done)); }
 });
 
-test('slow catalog uses an explicit release barrier and never sends processing on its own', async () => {
+test('cancelling discovery removes only its pending catalog request and never processes text', { timeout: 10000 }, async () => {
   const f = createAppUIService();
   await new Promise<void>(done => f.server.listen(0, '127.0.0.1', done));
   const base = `http://127.0.0.1:${f.server.address().port}`;
@@ -153,7 +154,11 @@ test('slow catalog uses an explicit release barrier and never sends processing o
   try {
     await control({ catalog: 'slow' });
     const abort = new AbortController();
-    const pending = fetch(base + '/v1/computer/status', { headers: computerHeaders, signal: abort.signal }).then(response => response.json()).catch(error => error);
+    const server: Server = f.server;
+    const closed = new Promise<void>(resolve => {
+      server.once('request', (_, response) => response.once('close', resolve));
+    });
+    const pending = (await fetch(base + '/v1/computer/status', { headers: computerHeaders, signal: abort.signal })).json();
     const state = await (await fetch(base + '/__fixture/wait-catalog')).json();
     assert.equal(state.held, 1);
     // An automatic account refresh can overlap the action's catalog read.
@@ -161,9 +166,13 @@ test('slow catalog uses an explicit release barrier and never sends processing o
     const refreshedCatalog = refresh.json();
     assert.equal((await (await fetch(base + '/__fixture/wait-catalog')).json()).held, 2);
     assert.deepEqual((await (await fetch(base + '/__fixture/state')).json()).processing, []);
-    abort.abort(); await pending;
+    abort.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    await closed;
+    assert.equal((await (await fetch(base + '/__fixture/state')).json()).held, 1);
     await control({ release: true });
     assert.equal((await refreshedCatalog).text_actions[0].revision, 1);
+    assert.equal(f.requests.filter((item: { route: string }) => item.route === '/v1/computer/status').length, 1);
     const final = await (await fetch(base + '/__fixture/state')).json();
     assert.deepEqual(final.processing, []);
     for (const mode of ['empty', 'failed', 'unsupported']) {
