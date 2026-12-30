@@ -1,6 +1,6 @@
 # Clarify privacy notice
 
-Source notice updated: 25 December 2026. Deployment of this source is a separate step.
+Source notice updated: 29 December 2026. Deployment of this source is a separate step.
 
 Clarify is an open-source app maintained by João Victor Maynard Mota. This
 notice describes the optional account service at `clarify-api.victormaynard.com`
@@ -49,6 +49,37 @@ counts in a file on this iPhone, and does not synchronize them. It counts nothin
 in password, code, email, web address, search and number fields, or in fields
 where the app turns correction off. Clear learning data deletes the file. Turning the
 setting off deletes it too.
+
+## Optional dictation counts
+
+**Share usage data** is off by default. You can turn it on or off in the
+privacy settings on each device, with or without an account. This choice is
+independent of saving history. Enabling it does not send earlier activity.
+
+While sharing is on, Clarify groups counts in memory. It sends a batch about
+once a minute to `clarify-metrics.victormaynard.com`. The iPhone can send it
+sooner when the app goes into the background. Each batch describes one system
+and one model category. The iPhone reports its processing mode. Desktop groups
+unrecognized models by local or remote use.
+
+The counters cover completed, failed and canceled dictations. For completed
+dictations, the app groups the wait after recording into four ranges, from
+less than one second to ten seconds or more. Desktop also counts successful,
+failed and canceled speech model installations. No audio, text, exact timings,
+account, cookie, device ID, custom model name or provider key is sent.
+
+The app keeps the UTC date of the last accepted batch with a completed
+dictation. A flag marks the first such report of the day and month. This
+lets us estimate active installations. A person with multiple devices
+can count more than once. Failed reports are dropped. Turning sharing off
+discards pending counts. Past contributions cannot be isolated for deletion.
+
+The relay sees the connection IP address. It discards the original request
+headers and has request logging disabled. The API receives the relay's
+connection and stores daily totals by system and model for the current UTC
+month and the two previous months. It also keeps global one-minute counts for
+about 30 minutes to detect slow responses and failures. It does not create
+individual event records or link counts to accounts.
 
 ## Paired computer access
 

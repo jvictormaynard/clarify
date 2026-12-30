@@ -146,6 +146,37 @@ class QmlSettingsControllerTests(unittest.TestCase):
         self.addCleanup(controller.shutdown)
         return controller
 
+    def test_disabling_metrics_forgets_pending_installs_even_after_reenabling(self):
+        from dictation_metrics import metrics_for
+        from local_asr_product import LocalASRProductState
+        from unittest.mock import patch
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("dictation_metrics.sys", platform="win32"),
+            patch("dictation_metrics.HTTPSConnection") as connect,
+        ):
+            controller = self._preference_controller(directory)
+            metrics = metrics_for(Path(controller.repositories.config.path))
+            self.assertTrue(controller.savePreference("setUsageMetricsEnabled", [True]))
+            controller._apply_local_state(LocalASRProductState("installing"))
+            controller._apply_local_state(LocalASRProductState("error"))
+            controller._apply_local_state(LocalASRProductState("installing"))
+            self.assertTrue(
+                controller.savePreference("setUsageMetricsEnabled", [False])
+            )
+            self.assertTrue(controller.savePreference("setUsageMetricsEnabled", [True]))
+            controller._apply_local_state(LocalASRProductState("cancelled"))
+            metrics.flush()
+            connect.assert_not_called()
+            controller._apply_local_state(LocalASRProductState("installing"))
+            controller._apply_local_state(LocalASRProductState("cancelled"))
+            controller._apply_local_state(LocalASRProductState("cancelled"))
+            metrics.flush()
+            request = connect.return_value.request
+            request.assert_called_once()
+            self.assertIn('"counts":{"install_cancelled":1}', request.call_args.args[2])
+
     def test_preference_hotkeys_persist_only_the_requested_binding(self):
         with TemporaryDirectory() as directory:
             applied = []

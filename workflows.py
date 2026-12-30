@@ -388,6 +388,7 @@ class _Session:
     retry_audio: RecordingSnapshot | None = None
     recovery_retry: bool = False
     cancel_capture_pending: bool = False
+    outcome_recorded: bool = False
     # A publication is claimed under the service lock, then all gateway calls
     # happen after the lock is released.  This makes cancellation a clear
     # winner while a publication is still queued, while still preventing
@@ -598,6 +599,19 @@ class WorkflowService:
         with self._lock:
             return self._is_current_locked(operation_id)
 
+    def _unsuccessful(self, session: _Session, outcome: str) -> None:
+        record = getattr(self._statistics, "unsuccessful", None)
+        if (
+            not callable(record)
+            or session.usage_context.get("usage_metrics_enabled") is not True
+        ):
+            return
+        try:
+            record(session.usage_context, outcome)
+        except Exception:
+            # Optional counters cannot affect recording, cancellation or retry.
+            pass
+
     def _transition(
         self,
         session: _Session,
@@ -665,6 +679,17 @@ class WorkflowService:
                 else text_action_revision,
             )
             self._state = state
+            unsuccessful = (
+                session.kind is WorkflowKind.DICTATION
+                and phase in (WorkflowPhase.CANCELLED, WorkflowPhase.FAILED)
+                and not session.outcome_recorded
+            )
+            if unsuccessful:
+                session.outcome_recorded = True
+        if unsuccessful:
+            self._unsuccessful(
+                session, "failed" if phase is WorkflowPhase.FAILED else "cancelled"
+            )
 
         def deliver_then_publish() -> None:
             if self._deliver(state) and after_delivery is not None:
@@ -941,6 +966,7 @@ class WorkflowService:
             session.retry_audio = None
             session.processing_started = self._clock.monotonic()
             session.timings_ms.clear()
+            session.outcome_recorded = False
             self._transition(session, WorkflowPhase.PROCESSING)
         self._run_recording(
             session.recording,
@@ -1219,6 +1245,8 @@ class WorkflowService:
             else:
                 self._session = None
                 self._state = WorkflowState()
+        if not session.outcome_recorded:
+            self._unsuccessful(session, "cancelled")
         if retain_audio and session.recording is not None:
             self._run_recording(
                 session.recording, lambda: self._capture_cancelled_audio(session)

@@ -202,6 +202,18 @@ def query(request, allowed):
 
 @require_GET
 @authorized
+def dictations(request):
+    from . import admin_analytics
+
+    try:
+        days = query(request, {"days"})
+    except (ValueError, TypeError):
+        return JsonResponse({"code": "invalid_query"}, status=400)
+    return JsonResponse(admin_analytics.dictations(days))
+
+
+@require_GET
+@authorized
 def overview(request):
     from . import admin_analytics
 

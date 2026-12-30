@@ -1,8 +1,59 @@
 # Clarify business administration
 
-The read-only dashboard uses the account service and its existing PostgreSQL
-ledger. It does not collect desktop local/BYOK activity or load transcripts,
-dictionary contents, audio, provider keys, or session tokens into analytics.
+The read-only dashboard keeps account operations separate from opt-in dictation
+counts. Analytics exclude transcripts, dictionary contents, audio, provider keys
+and session tokens.
+
+## Dictations
+
+Open `/admin/#dictations` on the admin host. Choose 7, 14 or 30 days to see
+daily activity and counts by platform and model. The two installation figures
+use today and the current calendar month in UTC, independent of the filter.
+For a JSON report, run `python server/manage.py usage_metrics`.
+
+After opt-in, each app groups up to 64 results per model in memory. It sends
+one POST per group after about a minute. The iPhone can also flush when it
+goes into the background. The server accepts only fixed counters and model
+groups. Desktop practice, meetings and text actions do not count. An iPhone
+reports the processing mode once. A paired computer does not count it again.
+See the [privacy notice](../PRIVACY.md#optional-dictation-counts).
+
+Count installations as estimates. People can use multiple devices. Reinstalls
+and lost acknowledgements can increase counts. Offline use, closing the app
+and opting out reduce coverage. Anonymous requests can be forged. Do not use
+these counts for billing or quotas.
+
+The response-time table measures the wait from the end of recording until
+the result is available, including any rewrite and delivery. A success with
+no timing contributes only to the overall total. Installation results cover
+speech models on desktop. The dashboard calculates warnings when it loads
+or refreshes. The window covers the last 15 complete UTC minutes, regardless
+of the selected reporting period.
+
+| Warning | Minimum sample | Trigger |
+| --- | --- | --- |
+| Slow results | 20 timed dictations | More than 25% take at least 3 seconds |
+| Dictation errors | 20 finished attempts | More than 10% fail |
+| Installation errors | 10 finished attempts | More than 20% fail |
+
+Canceled attempts are excluded from these rates. The server discards minute
+totals after about 30 minutes.
+
+### Private metrics ingress
+
+Before releasing clients, apply migrations and deploy the
+[relay configuration](metrics/Caddyfile) on a dedicated Caddy 2.11 HTTPS
+listener. Use a DNS-only record for `clarify-metrics.victormaynard.com`.
+Keep CDNs, access logs, tracing and infrastructure flow logs off this route.
+Railway records requests at its edge before Django runs. The relay connects
+to the existing API with a fixed path and no client forwarding headers.
+The apps have no direct API fallback for these counters.
+
+Validate the file with `caddy validate --config server/metrics/Caddyfile`.
+Use an isolated origin and a synthetic POST to check the headers, a 204
+response, and rejection of query parameters, cookies and oversized requests.
+Check the actual edge and host retention settings before enabling public use.
+Verify store privacy disclosures and maintenance of both retention periods.
 
 ## Private configuration
 

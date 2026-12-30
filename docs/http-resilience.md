@@ -112,4 +112,5 @@ recent already-redacted error records. It does not contain configuration,
 environment variables, credentials, URLs, audio, or user text. The recursive
 redaction pass is applied again while exporting as defense in depth.
 
-Remote telemetry and automatic upload are intentionally unsupported.
+Diagnostics stay local. The optional [dictation counts](../PRIVACY.md#optional-dictation-counts)
+use a separate connection and never include diagnostic logs.

@@ -92,10 +92,10 @@ registration is deferred until a business account is available.
 - Named text actions with custom instructions, optional shortcuts and previews
 - Hold the dictation shortcut to record, or double-tap it for hands-free recording
 - A personal dictionary for names and technical terms, with per-term enablement
-- Local-only usage statistics without storing transcripts
+- Local statistics and optional [usage reports](PRIVACY.md#optional-dictation-counts), off by default
 - Bundled SoX runtime in the portable Windows build
 - Optional account with email-code or enabled social sign-in, shared vocabulary and new transcription history
-- Local and personal-key modes remain available without an account; no telemetry service
+- Local and personal-key modes remain available without an account
 
 Settings keeps navigation available while microphone tests, refreshes and saves
 run. Choices, switches, shortcuts and flags on saved library rows save
@@ -463,7 +463,8 @@ service; see the [privacy notice](PRIVACY.md). The app stores:
 - DPAPI-encrypted provider keys in `%APPDATA%\Clarify\secrets.dpapi.json`
   and ChatGPT OAuth credentials in `%APPDATA%\Clarify\chatgpt-secrets.dpapi.json`,
   decryptable only by the same Windows user on the same machine;
-- anonymous usage counters in `%APPDATA%\Clarify\usage_stats.json`;
+- local statistics in `%APPDATA%\Clarify\usage_stats.json` and, if you opt in,
+  the last UTC reporting day in `%APPDATA%\Clarify\usage_metrics.json`;
 - optional Local ASR assets below `%LOCALAPPDATA%\Clarify\local-asr` after
   an explicit download; the runtime and model are not bundled in the executable;
 - dictionary entries in `%APPDATA%\Clarify\dictionary.json`;

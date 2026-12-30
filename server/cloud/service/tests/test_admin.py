@@ -170,8 +170,61 @@ class AdminAccessTests(TestCase):
             user=user, email=user.email, primary=True, verified=True
         )
         self.client.force_login(user)
-        for path in ("/admin/api/session", "/admin/api/overview", "/admin/api/users"):
+        for path in (
+            "/admin/api/session",
+            "/admin/api/overview",
+            "/admin/api/users",
+            "/admin/api/dictations",
+        ):
             self.assertEqual(self.client.get(path).status_code, 403)
+
+    def test_dictation_dashboard_has_only_opted_in_totals_and_separate_periods(self):
+        from datetime import date, datetime, timezone
+        from cloud.service.models import UsageTotals
+
+        path = "/admin/api/dictations"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.admin_login()
+        self.assertEqual(self.client.get(path, {"user": "test"}).status_code, 400)
+        self.assertEqual(self.client.get(path, {"days": 31}).status_code, 400)
+        for day, platform, model, total, monthly in [
+            (2, "ios", "computer", 20, 2),
+            (18, "macos", "cordel-1", 10, 1),
+            (19, "macos", "cordel-1", 12, 0),
+            (19, "windows", "whisper-base", 8, 1),
+        ]:
+            UsageTotals.objects.create(
+                day=date(2026, 12, day),
+                platform=platform,
+                model=model,
+                dictations=total,
+                first_today=2,
+                first_this_month=monthly,
+                lt3=total,
+                cancelled=1,
+            )
+        with patch(
+            "cloud.service.admin_analytics.timezone.now",
+            return_value=datetime(2026, 12, 19, 12, tzinfo=timezone.utc),
+        ):
+            from cloud.service import admin_analytics
+
+            data = admin_analytics.dictations(7)
+        self.assertEqual(data["dictations"], 30)
+        self.assertEqual(data["active_month"], 4)
+        self.assertEqual(len(data["quality"]), 2)
+        self.assertEqual(data["quality"][0]["lt3"], 22)
+        self.assertEqual(data["quality"][0]["cancelled"], 2)
+        self.assertEqual(data["quality"][0]["model"], "cordel-1")
+        self.assertEqual(len(data["trend"]), 7)
+        self.assertEqual(data["trend"][-1]["active"], 4)
+        self.assertEqual(data["trend"][0]["active"], 0)
+        self.assertEqual(data["models"], {"cordel-1": 22, "whisper-base": 8})
+        self.assertEqual(data["platforms"], {"macos": 22, "windows": 8})
+        response = self.client.get(path, {"days": 14})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["trend"]), 14)
+        self.assertNotContains(response, self.owner.email)
 
     def test_verified_owner_can_access_metadata(self):
         self.admin_login()

@@ -388,6 +388,27 @@ settingsScenario({ locale: "en" }, () => {
   });
 });
 
+test("usage metrics require explicit consent independently of history", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await navigate(page, "Privacidade");
+  const consent = page.getByRole("switch", { name: "Compartilhar dados de uso", exact: true });
+  const history = page.getByRole("switch", { name: "Salvar histórico", exact: true });
+  const original = await history.isChecked();
+  await expect(consent).toHaveAttribute("aria-checked", "false");
+  await consent.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("metrics-compact.png") });
+  for (const enabled of [true, false]) {
+    const saved = page.waitForResponse(response => response.url().endsWith("/__test_rpc") &&
+      response.request().postDataJSON().method === "savePreference");
+    await consent.press("Space");
+    await saved;
+    const state = await page.evaluate(() => (window as any).__testSettings({ method: "load", args: [] }));
+    expect(state.usageMetricsEnabled).toBe(enabled);
+    expect(state.historyEnabled).toBe(original);
+    await expect(consent).toHaveAttribute("aria-checked", String(enabled));
+  }
+});
+
 test("diagnostics are generated on request, reviewed and saved locally", async ({ page }, testInfo) => {
   let requests = 0;
   await page.route("**/__test_rpc", async route => {

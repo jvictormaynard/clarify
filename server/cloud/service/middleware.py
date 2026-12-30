@@ -35,11 +35,44 @@ def take_rate(namespace, identity, limit, seconds=60):
         return cursor.fetchone() is not None
 
 
+class MetricsPrivacy:
+    """Strip network identifiers before any app middleware or logging hooks."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path == "/v1/metrics/dictation":
+            for key in (
+                "REMOTE_ADDR",
+                "REMOTE_HOST",
+                "REMOTE_PORT",
+                "HTTP_X_FORWARDED_FOR",
+                "HTTP_X_REAL_IP",
+                "HTTP_FORWARDED",
+                "HTTP_CF_CONNECTING_IP",
+                "HTTP_TRUE_CLIENT_IP",
+                "HTTP_USER_AGENT",
+                "HTTP_REFERER",
+                "HTTP_ACCEPT_LANGUAGE",
+            ):
+                request.META.pop(key, None)
+        return self.get_response(request)
+
+
 class RequestLimits:
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        # Handle these counters before sessions and per-IP rate limits.
+        if request.path == "/v1/metrics/dictation":
+            from .usage_metrics import increment
+
+            response = increment(request)
+            response["Cache-Control"] = "no-store"
+            return response
+
         def reject(code, status):
             response = JsonResponse({"code": code}, status=status)
             response["Cache-Control"] = "no-store"

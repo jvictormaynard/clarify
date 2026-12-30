@@ -102,5 +102,10 @@ export function PrivacyPage({ controller }: SettingsPageProps) {
       <Button autoFocus disabled={deleting} onClick={() => setConfirmation(null)}>{t("Cancelar")}</Button>
       <Button variant="destructive" disabled={deleting || confirmation !== context} onClick={() => void clear()}>{t("Clear transcript text")}</Button>
     </Confirm>
+  </Section>
+  <Section title={t("Estatísticas de uso")}>
+    <Toggle title={t("Compartilhar dados de uso")}
+      hint={t("Sem áudio, texto ou ID. Conta ditados, falhas, cancelamentos e instalações por sistema e modelo. Mede a espera por faixas e o uso diário e mensal.")}
+      checked={state.usageMetricsEnabled} onChange={value => void run("setUsageMetricsEnabled", value)} />
   </Section><Diagnostics /></>;
 }
