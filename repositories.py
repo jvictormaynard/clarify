@@ -76,6 +76,8 @@ __all__ = [
 
 CONFIG_SCHEMA_VERSION = 7
 STATS_SCHEMA_VERSION = 1
+# Consent for the old relay does not cover Railway's HTTP logs.
+DIRECT_METRICS_CONSENT = "direct_usage_metrics_enabled"
 SUPPORTED_PROVIDERS = PROVIDER_IDS
 PROVIDER_SECRET_KEYS = {
     "gemini": "gemini_api_key",
@@ -126,7 +128,7 @@ def environment_defaults(
         # the typed repository means the UI can apply one atomic preference
         # change without teaching the history file about configuration.
         "history_enabled": False,
-        "usage_metrics_enabled": False,
+        DIRECT_METRICS_CONSENT: False,
         "experimental_audio_history": False,
         "automatic_updates": False,
         "history_retention_days": 30,
@@ -578,7 +580,7 @@ class AppConfig:
                 "recognition_language", SUPPORTED_LANGUAGES, "auto"
             ),
             history_enabled=history_enabled,
-            usage_metrics_enabled=source.get("usage_metrics_enabled") is True,
+            usage_metrics_enabled=source.get(DIRECT_METRICS_CONSENT) is True,
             experimental_audio_history=source.get("experimental_audio_history") is True,
             automatic_updates=source.get("automatic_updates") is True,
             onboarding_completed=source.get("onboarding_completed", bool(values))
@@ -630,7 +632,7 @@ class AppConfig:
             "ui_language": self.ui.language,
             "autostart": self.startup.autostart,
             "history_enabled": self.history_enabled,
-            "usage_metrics_enabled": self.usage_metrics_enabled,
+            DIRECT_METRICS_CONSENT: self.usage_metrics_enabled,
             "experimental_audio_history": self.experimental_audio_history,
             "automatic_updates": self.automatic_updates,
             "onboarding_completed": self.onboarding_completed,

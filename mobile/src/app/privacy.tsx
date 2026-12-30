@@ -30,7 +30,7 @@ export default function Details() {
     </Group>
     <Group>
       <ToggleRow title={t('Compartilhar dados de uso')} value={metrics === true}
-        detail={t('Sem áudio, texto ou ID. Conta ditados, falhas e cancelamentos por modo de processamento. Mede a espera por faixas e o uso diário e mensal.')}
+        detail={t('O Railway registra seu IP por até 90 dias. O Clarify envia estatísticas de uso, erros e tempo de espera por modo de processamento, sem áudio, texto ou ID da conta.')}
         disabled={metrics === null || !!action}
         onValueChange={value => void perform('metrics', async () => {
           await Core.setUsageMetricsEnabled(value);

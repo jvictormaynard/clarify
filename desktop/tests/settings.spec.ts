@@ -396,6 +396,7 @@ test("usage metrics require explicit consent independently of history", async ({
   const original = await history.isChecked();
   await expect(consent).toHaveAttribute("aria-checked", "false");
   await consent.scrollIntoViewIfNeeded();
+  await expect(consent).toHaveAccessibleDescription(/O Railway registra seu IP por até 90 dias/);
   await page.screenshot({ path: testInfo.outputPath("metrics-compact.png") });
   for (const enabled of [true, false]) {
     const saved = page.waitForResponse(response => response.url().endsWith("/__test_rpc") &&
