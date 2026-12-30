@@ -10,7 +10,12 @@ import sys
 import threading
 from weakref import WeakValueDictionary
 
-from repositories import CONFIG_SCHEMA_VERSION, _atomic_write_json, _read_json_mapping
+from repositories import (
+    CONFIG_SCHEMA_VERSION,
+    DIRECT_METRICS_CONSENT,
+    _atomic_write_json,
+    _read_json_mapping,
+)
 from shared.dictation_counts import COMPLETIONS, COUNTERS, MAX_BATCH, model_group
 
 
@@ -98,7 +103,7 @@ class DictationMetrics:
         config = _read_json_mapping(self._config) or {}
         if (
             config.get("schema_version") != CONFIG_SCHEMA_VERSION
-            or config.get("usage_metrics_enabled") is not True
+            or config.get(DIRECT_METRICS_CONSENT) is not True
         ):
             return
         today = day.isoformat()
@@ -117,8 +122,8 @@ class DictationMetrics:
             },
             separators=(",", ":"),
         )
-        # Never fall back to the API's public, request-logged ingress.
-        connection = HTTPSConnection("clarify-metrics.victormaynard.com", timeout=3)
+        # A fresh connection never inherits the account session or follows redirects.
+        connection = HTTPSConnection("clarify-api.victormaynard.com", timeout=3)
         try:
             connection.request(
                 "POST",

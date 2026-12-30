@@ -14,15 +14,15 @@
     "en": "Share usage data",
     "es": "Compartir datos de uso"
   },
-  "Sem áudio, texto ou ID. Conta ditados, falhas, cancelamentos e instalações por sistema e modelo. Mede a espera por faixas e o uso diário e mensal.": {
-    "pt": "Sem áudio, texto ou ID. Conta ditados, falhas, cancelamentos e instalações por sistema e modelo. Mede a espera por faixas e o uso diário e mensal.",
-    "en": "No audio, text or ID. Counts dictations, failures, cancellations and installs by system and model. Reports wait time ranges and daily and monthly activity.",
-    "es": "Sin audio, texto ni ID. Cuenta dictados, errores, cancelaciones e instalaciones por sistema y modelo. Mide la espera por intervalos y el uso diario y mensual."
+  "O Railway registra seu IP por até 90 dias. O Clarify envia estatísticas de uso, erros e tempo de espera por modelo, sem áudio, texto ou ID da conta.": {
+    "pt": "O Railway registra seu IP por até 90 dias. O Clarify envia estatísticas de uso, erros e tempo de espera por modelo, sem áudio, texto ou ID da conta.",
+    "en": "Railway logs your IP address for up to 90 days. Clarify sends usage, error and wait time statistics by model, without audio, text or account IDs.",
+    "es": "Railway registra tu IP durante un máximo de 90 días. Clarify envía estadísticas de uso, errores y tiempos de espera por modelo, sin audio, texto ni ID de cuenta."
   },
-  "Sem áudio, texto ou ID. Conta ditados, falhas e cancelamentos por modo de processamento. Mede a espera por faixas e o uso diário e mensal.": {
-    "pt": "Sem áudio, texto ou ID. Conta ditados, falhas e cancelamentos por modo de processamento. Mede a espera por faixas e o uso diário e mensal.",
-    "en": "No audio, text or ID. Counts dictations, failures and cancellations by processing mode. Reports wait time ranges and daily and monthly activity.",
-    "es": "Sin audio, texto ni ID. Cuenta dictados, errores y cancelaciones por modo de procesamiento. Mide la espera por intervalos y el uso diario y mensual."
+  "O Railway registra seu IP por até 90 dias. O Clarify envia estatísticas de uso, erros e tempo de espera por modo de processamento, sem áudio, texto ou ID da conta.": {
+    "pt": "O Railway registra seu IP por até 90 dias. O Clarify envia estatísticas de uso, erros e tempo de espera por modo de processamento, sem áudio, texto ou ID da conta.",
+    "en": "Railway logs your IP address for up to 90 days. Clarify sends usage, error and wait time statistics by processing mode, without audio, text or account IDs.",
+    "es": "Railway registra tu IP durante un máximo de 90 días. Clarify envía estadísticas de uso, errores y tiempos de espera por modo de procesamiento, sin audio, texto ni ID de cuenta."
   },
   "Diagnóstico": {
     "pt": "Diagnóstico",

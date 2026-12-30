@@ -5,6 +5,8 @@ import Foundation
 @MainActor
 final class UsageMetrics {
   static let shared = UsageMetrics()
+  // The old relay preference predates Railway's IP logging disclosure.
+  private static let consentKey = "clarify.usageMetrics.directEnabled"
   private let defaults: UserDefaults
   private let send: (URLRequest) async throws -> Int
   private(set) var pending: Task<Void, Never>?
@@ -54,12 +56,12 @@ final class UsageMetrics {
 
   var enabled: Bool {
     get {
-      guard let flag = defaults.object(forKey: "clarify.usageMetrics.enabled") as? NSNumber,
+      guard let flag = defaults.object(forKey: Self.consentKey) as? NSNumber,
         CFGetTypeID(flag) == CFBooleanGetTypeID() else { return false }
       return flag.boolValue
     }
     set {
-      defaults.set(newValue, forKey: "clarify.usageMetrics.enabled")
+      defaults.set(newValue, forKey: Self.consentKey)
       if !newValue {
         generation &+= 1
         counts.removeAll()
@@ -90,7 +92,7 @@ final class UsageMetrics {
 
   func flush(now: Date = Date()) {
     guard enabled, pending == nil, !counts.isEmpty,
-      let url = URL(string: "https://clarify-metrics.victormaynard.com/v1/metrics/dictation") else { return }
+      let url = URL(string: "https://clarify-api.victormaynard.com/v1/metrics/dictation") else { return }
     timer?.cancel()
     timer = nil
     let batches = counts

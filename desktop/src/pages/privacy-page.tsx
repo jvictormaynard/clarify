@@ -105,7 +105,7 @@ export function PrivacyPage({ controller }: SettingsPageProps) {
   </Section>
   <Section title={t("Estatísticas de uso")}>
     <Toggle title={t("Compartilhar dados de uso")}
-      hint={t("Sem áudio, texto ou ID. Conta ditados, falhas, cancelamentos e instalações por sistema e modelo. Mede a espera por faixas e o uso diário e mensal.")}
+      hint={t("O Railway registra seu IP por até 90 dias. O Clarify envia estatísticas de uso, erros e tempo de espera por modelo, sem áudio, texto ou ID da conta.")}
       checked={state.usageMetricsEnabled} onChange={value => void run("setUsageMetricsEnabled", value)} />
   </Section><Diagnostics /></>;
 }
