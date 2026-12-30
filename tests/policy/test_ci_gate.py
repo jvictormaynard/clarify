@@ -1,4 +1,7 @@
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import Mock
 
 from ci import gate
 
@@ -51,6 +54,30 @@ class ShardProofTests(unittest.TestCase):
 
 
 class BudgetTests(unittest.TestCase):
+    def test_usage_summary_uses_the_budget_response(self):
+        job = {
+            "name": "Apple Silicon package and startup",
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": "2026-01-01T00:00:00Z",
+            "started_at": "2026-01-01T00:02:00Z",
+            "completed_at": "2026-01-01T00:05:00Z",
+        }
+        api = Mock()
+        api.get.return_value = {"total_count": 1, "jobs": [job]}
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "summary.md"
+            env = {
+                "GITHUB_RUN_ID": "91",
+                "GITHUB_RUN_ATTEMPT": "1",
+                "GITHUB_STEP_SUMMARY": str(path),
+            }
+            gate.check(root, {}, api, env)
+            summary = path.read_text("utf-8")
+        api.get.assert_called_once()
+        self.assertIn("3.0 min", summary)
+        self.assertIn("120 s", summary)
+
     def test_a_slow_or_unknown_job_fails(self):
         def job(name, seconds, conclusion="success"):
             return {

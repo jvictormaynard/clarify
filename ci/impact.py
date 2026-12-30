@@ -13,6 +13,7 @@ COMPONENTS = (
     "desktop",
     "settings",
     "desktop_shell",
+    "macos",
     "package",
     "installer",
     "server",
@@ -22,8 +23,37 @@ COMPONENTS = (
 )
 DESKTOP_BUILD = {"desktop", "settings", "desktop_shell", "package"}
 SHARED_CONSUMERS = DESKTOP_BUILD | {"server", "mobile", "ios"}
+MACOS_BUILD = {
+    "scripts/build-macos.sh",
+    "scripts/build-macos-portaudio.sh",
+    "scripts/macos_dependency_inventory.py",
+    "scripts/package-macos-release.sh",
+    ".github/actions/macos-desktop/action.yml",
+}
+MACOS_RUNTIME = {
+    "apple_clarity_provider.py",
+    "clarify/desktop/core_audio.py",
+    "clarify/desktop/qml_app.py",
+    "clarify/desktop/qml_electron.py",
+    "clarify/desktop/qt_shell.py",
+    "desktop/electron/main.cjs",
+    "desktop/electron/host.cjs",
+    "desktop/package.json",
+    "desktop/package-lock.json",
+    "desktop/scripts/package-electron.mjs",
+    "scripts/portable_crypto_inventory.py",
+    "scripts/qt_distribution.py",
+    "scripts/qt_sources.json",
+    "scripts/settings_inventory.py",
+    "scripts/install_bootstrap_tools.py",
+    "scripts/check_dependency_lock.py",
+    "tests/unit/test_core_audio.py",
+    "tests/unit/test_macos_bindings.py",
+}
 RELEASE_INTENT = ".github/release-intent.json"
 POLICY_TOOLS = {
+    "ci/tests/workflows.test.mjs",
+    ".github/workflows/retry-starved-ci.yml",
     "scripts/release_delivery.py",
     "scripts/release_candidate.py",
     "scripts/release_status.py",
@@ -172,9 +202,20 @@ def dependency_input(path: str) -> bool:
 
 
 def path_components(path: str) -> set[str]:
+    if path in POLICY_TOOLS:
+        return set()
     # Unknown names must not turn an untested change into a green CI run.
     if path in FULL_INPUTS or path == RELEASE_INTENT or path.startswith("ci/"):
         return set(COMPONENTS)
+    if path in MACOS_BUILD:
+        return {"macos"}
+    if path in {
+        "requirements-macos.txt",
+        "requirements-runtime-macos.txt",
+        "requirements-lock-macos.txt",
+        "requirements-lock-runtime-macos.txt",
+    }:
+        return {"macos", "audit"}
     if path.startswith("tests/support/"):
         return {"desktop", "settings", "desktop_shell"}
     if path.startswith("tests/policy/"):
@@ -182,8 +223,6 @@ def path_components(path: str) -> set[str]:
     if path.startswith(".agents/"):
         # Agent guidance ships in no product. The policy job always checks skills,
         # links, scripts and the release preflight.
-        return set()
-    if path in POLICY_TOOLS:
         return set()
     if path.startswith(("desktop/unit-tests/", "desktop/test-support/")) or path in {
         "desktop/bunfig.toml",
@@ -205,6 +244,7 @@ def path_components(path: str) -> set[str]:
         ".github/workflows/release-preparation.yml",
         ".github/workflows/release-promotion.yml",
         ".github/workflows/cache-seed.yml",
+        ".github/workflows/cache-seed-ios.yml",
     }:
         return set()
     if path in {"LICENSE", "THIRD_PARTY_NOTICES.md"}:
@@ -352,6 +392,16 @@ def select_jobs(paths, repo=None):
         ):
             return set(JOBS)
         old = path_components(path)
+        # Native contracts extend the ordinary Windows/Linux selection.
+        if path in MACOS_RUNTIME or path.startswith(
+            (
+                "clarify/desktop/native/",
+                "clarify/desktop/macos_",
+                "desktop/electron/native/",
+                "scripts/pyinstaller-hooks/",
+            )
+        ):
+            selected.add("macos")
         mapping = {
             "desktop": {"python", "qt"},
             "settings": {"settings_browser"},
@@ -359,6 +409,7 @@ def select_jobs(paths, repo=None):
                 name: {name}
                 for name in (
                     "desktop_shell",
+                    "macos",
                     "package",
                     "installer",
                     "server",
@@ -457,7 +508,10 @@ def event_selection(repo, event_name, event, head, merge_queue=False):
             return result(JOBS, reason="Manual full validation")
         from ci.tasks import release_jobs
 
-        return result(release_jobs(scope), reason=f"Manual {scope} release validation")
+        jobs = release_jobs(scope)
+        if scope == "desktop":
+            jobs.add("macos")
+        return result(jobs, reason=f"Manual {scope} release validation")
     if event_name not in {"pull_request", "push"}:
         raise ValueError("Unsupported validation event")
     try:
@@ -476,8 +530,9 @@ def event_selection(repo, event_name, event, head, merge_queue=False):
             selected = select_candidate(paths, repo, head)
         else:
             selected = select_jobs(paths, repo=repo)
-        if CATALOG_PATH in paths and native_catalog_unchanged(repo, base, head):
-            other = select_jobs([p for p in paths if p != CATALOG_PATH], repo=repo)
+        catalogs = {CATALOG_PATH, DESKTOP_KEYS_PATH}
+        if catalogs.intersection(paths) and native_catalog_unchanged(repo, base, head):
+            other = select_jobs(set(paths) - catalogs, repo=repo)
             if "ios" not in other:
                 selected.discard("ios")
         reason = "Affected validation"
@@ -536,8 +591,8 @@ def runner_profile(provider="github", owner_type="User"):
     }
 
 
-def validate_ci_results(needs):
-    expected = {"plan", "policy", *JOBS}
+def validate_ci_results(needs, *, jobs=JOBS):
+    expected = {"plan", "policy", *jobs}
     if not isinstance(needs, dict) or set(needs) != expected:
         raise ValueError("CI results must contain exactly the declared jobs")
     plan = needs["plan"]
@@ -546,7 +601,7 @@ def validate_ci_results(needs):
     flags = plan.get("outputs", {})
     if not isinstance(flags, dict):
         raise ValueError("CI plan outputs must be an object")
-    for name in JOBS:
+    for name in jobs:
         if not isinstance(flags.get(name), str) or flags[name] not in {"true", "false"}:
             raise ValueError(f"Invalid plan output: {name}")
     for name, record in needs.items():

@@ -369,6 +369,22 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                     evidence.release_coverage(api, self.run, self.head)
             self.after = None
+            # A sealed pre-migration candidate may still need publication.
+            del self.needs["macos"]
+            del self.needs["plan"]["outputs"]["macos"]
+            self.proof["coverage"].remove("macos")
+            self.seal()
+            api.file.return_value = "current workflow"
+            with self.assertRaisesRegex(ValueError, "declared jobs"):
+                evidence.release_coverage(api, self.run, self.head)
+            api.file.return_value = "previous workflow"
+            old_digest = hashlib.sha256(b"previous workflow").hexdigest()
+            with patch.object(evidence, "PRE_MACOS_WORKFLOW", old_digest):
+                self.assertEqual(
+                    evidence.release_coverage(api, self.run, self.head),
+                    set(JOBS) - {"ios", "macos"},
+                )
+                api.file.assert_called_with(evidence.WORKFLOW, self.head)
             self.artifact["digest"] = "sha256:" + "0" * 64
             with self.assertRaises(ValueError):
                 evidence.release_coverage(api, self.run, self.head)

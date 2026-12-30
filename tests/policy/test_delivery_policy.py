@@ -13,6 +13,64 @@ from ci.tasks import JOBS, commands
 
 
 class DeliveryPolicyTests(unittest.TestCase):
+    def test_mac_build_has_a_native_gate_without_ios_or_windows_installer(self):
+        # The Mac dictation fix in #503 used to select the entire repository.
+        scripts = [
+            "scripts/build-macos.sh",
+            "scripts/build-macos-portaudio.sh",
+            "scripts/macos_dependency_inventory.py",
+            "scripts/package-macos-release.sh",
+        ]
+        for path in scripts:
+            with self.subTest(path=path):
+                self.assertEqual(impact.select_jobs([path]), {"macos"})
+        self.assertEqual(
+            impact.select_jobs(["requirements-lock-macos.txt"]), {"macos", "audit"}
+        )
+        for path in (
+            "desktop/package-lock.json",
+            "scripts/qt_distribution.py",
+            "scripts/settings_inventory.py",
+            "scripts/pyinstaller-hooks/hook-module.py",
+        ):
+            with self.subTest(path=path):
+                jobs = impact.select_jobs([path])
+                self.assertTrue({"macos", "package"} <= jobs)
+                self.assertNotIn("ios", jobs)
+        self.assertEqual(
+            impact.select_jobs(
+                [*scripts, "clarify/desktop/core_audio.py", "desktop/package-lock.json"]
+            ),
+            {
+                "python",
+                "qt",
+                "settings_browser",
+                "desktop_shell",
+                "package",
+                "audit",
+                "macos",
+            },
+        )
+        self.assertEqual(
+            impact.select_jobs(
+                [
+                    "clarify/desktop/native/meeting_audio.m",
+                    "mobile/native/keyboard/Controller.swift",
+                ]
+            ),
+            {"python", "qt", "macos", "mobile", "ios"},
+        )
+        self.assertEqual(impact.select_jobs(["scripts/unknown.sh"]), set(JOBS))
+        self.assertIn(
+            "macos",
+            impact.event_jobs(
+                Path("."),
+                "workflow_dispatch",
+                {"inputs": {"scope": "desktop"}},
+                "a" * 40,
+            ),
+        )
+
     def test_dependency_closure(self):
         cases = {
             "requirements-lock-linux.txt": {
@@ -77,15 +135,16 @@ class DeliveryPolicyTests(unittest.TestCase):
             "desktop/src/styles/pages.css": {"settings_browser"},
             "desktop/src/WorkflowPill.tsx": renderer,
             "desktop/public/icon.svg": renderer,
-            "desktop/electron/main.cjs": {"desktop_shell"},
+            "desktop/electron/main.cjs": {"desktop_shell", "macos"},
             "desktop/electron/preload.cjs": {"desktop_shell"},
-            "desktop/scripts/package-electron.mjs": {"desktop_shell"},
+            "desktop/scripts/package-electron.mjs": {"desktop_shell", "macos"},
             "desktop/scripts/test-electron.mjs": {"desktop_shell"},
             "desktop/scripts/run-electron-smoke.mjs": {"desktop_shell"},
             "clarify/desktop/qml_electron.py": {
                 "python",
                 "qt",
                 "desktop_shell",
+                "macos",
             },
         }
         for path, expected in cases.items():
@@ -227,6 +286,9 @@ class DeliveryPolicyTests(unittest.TestCase):
 
     def test_known_release_tools_and_headless_units_do_not_select_product_builds(self):
         for path in (
+            "ci/tests/workflows.test.mjs",
+            ".github/workflows/retry-starved-ci.yml",
+            ".github/workflows/cache-seed-ios.yml",
             "scripts/release_candidate.py",
             "scripts/release_status.py",
             "scripts/release_delivery.py",
@@ -453,6 +515,8 @@ class NativeCatalogSelectionTests(unittest.TestCase):
         scope.write_text('["Desktop"]', encoding="utf-8")
         self.base = self.commit()
         catalog["Desktop"]["en"] = "Desktop settings"
+        catalog["Another"] = dict(catalog["Desktop"])
+        scope.write_text('["Desktop", "Another"]', encoding="utf-8")
         path.write_text(json.dumps(catalog), encoding="utf-8")
         head = self.commit()
         path.write_text("not the tested catalog", encoding="utf-8")

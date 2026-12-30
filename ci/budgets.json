@@ -8,6 +8,7 @@
   "Settings browser, bridge and production boot (linux": 240,
   "Settings browser, bridge and production boot (windows": 420,
   "Windows Electron package and native smoke": 300,
+  "Apple Silicon package and startup": 900,
   "Package Windows executable": 900,
   "Windows installer lifecycle": 240,
   "Mobile checks": 180,

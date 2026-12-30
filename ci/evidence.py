@@ -22,6 +22,9 @@ REPOSITORY = "jvictormaynard/clarify"
 WORKFLOW = ".github/workflows/ci.yml"
 LIMIT = 256 * 1024
 MAX_AGE = 24 * 60 * 60
+# Producer used for desktop 0.20.1 and iOS build 115. Only the release reader
+# accepts its earlier task inventory, never PR reuse or new proof emission.
+PRE_MACOS_WORKFLOW = "0b13165ae212509a72e59a537042f8d3e051139707096f7f4b15760b836c216b"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -512,13 +515,18 @@ def release_receipt(api, run, expected_source):
         or proof["attempt"] != attempt
     ):
         raise ValueError("Main coverage receipt source mismatch")
-    impact.validate_ci_results(proof["needs"])
-    direct = {j for j in JOBS if proof["needs"]["plan"]["outputs"][j] == "true"}
+    jobs = set(JOBS)
+    if isinstance(proof["needs"], dict) and "macos" not in proof["needs"]:
+        workflow = api.file(WORKFLOW, expected_source)
+        if hashlib.sha256(workflow.encode()).hexdigest() == PRE_MACOS_WORKFLOW:
+            jobs.remove("macos")
+    impact.validate_ci_results(proof["needs"], jobs=jobs)
+    direct = {j for j in jobs if proof["needs"]["plan"]["outputs"][j] == "true"}
     for field in ("coverage", "reused"):
         values = proof[field]
         if (
             not isinstance(values, list)
-            or any(not isinstance(j, str) or j not in JOBS for j in values)
+            or any(not isinstance(j, str) or j not in jobs for j in values)
             or len(values) != len(set(values))
         ):
             raise ValueError("Invalid coverage inventory")

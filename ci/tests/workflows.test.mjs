@@ -83,7 +83,16 @@ test('every job has a time budget and every budget has a job', () => {
 test('PRs, main, scheduled and manual CI share one entry point', () => {
   assert.deepEqual(ci.on.pull_request.branches, ['main']);
   assert.deepEqual(ci.on.push.branches, ['main']);
-  assert.ok(ci.on.schedule.length);
+  assert.deepEqual(ci.on.schedule, [{ cron: '17 3 * * 0' }]);
+  assert.deepEqual(workflows.get('dependency-audit.yml').on.schedule, [{ cron: '17 3 * * 1-6' }]);
+  const desktop = workflows.get('cache-seed.yml').on;
+  const mobile = workflows.get('cache-seed-ios.yml').on;
+  assert.equal(desktop.schedule, undefined);
+  assert.equal(mobile.schedule, undefined);
+  assert.ok(desktop.push.paths.includes('desktop/package-lock.json'));
+  assert.ok(mobile.push.paths.includes('mobile/package-lock.json'));
+  assert.ok(!desktop.push.paths.some(path => path.startsWith('mobile/')));
+  assert.ok(!mobile.push.paths.some(path => path.startsWith('desktop/') || path === 'mobile/app.json'));
   assert.ok(Object.hasOwn(ci.on, 'merge_group'));
   assert.ok(Object.hasOwn(ci.on, 'workflow_dispatch'));
   assert.ok(!Object.hasOwn(ci.on, 'pull_request_target'));
@@ -170,6 +179,25 @@ test('Electron native validation is selected, isolated and retains failure evide
   assert.ok(action.runs.steps.some(step => step.if?.includes("inputs.smoke == 'true'") && step.run?.includes('npm run test:electron:smoke')));
 });
 
+test('Mac CI exercises the release package locally without publishing it', () => {
+  const mac = ci.jobs.macos;
+  assert.equal(mac['runs-on'], 'macos-26');
+  const audit = mac.steps.find(step => step.run?.includes('dependency_audit.py --lock-file requirements-lock-macos.txt'));
+  assert.equal(audit.if, "needs.plan.outputs.audit == 'true'");
+  const setup = './.github/actions/macos-desktop';
+  for (const job of [mac, workflows.get('release.yml').jobs.build_macos]) {
+    assert.ok(job.steps.some(step => step.uses === setup));
+    assert.ok(job.steps.some(step => step.run?.includes('./scripts/build-macos.sh')));
+    assert.ok(job.steps.some(step => step.run?.includes('./scripts/package-macos-release.sh')));
+  }
+  const action = parseDocument(readFileSync(resolve(root, setup, 'action.yml'), 'utf8')).toJS();
+  for (const step of action.runs.steps) if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/);
+  for (const lock of ['requirements-lock-macos.txt', 'requirements-lock-runtime-macos.txt']) {
+    assert.ok(action.runs.steps.some(step => step.run?.includes('check_dependency_lock.py --lock-file ' + lock)));
+  }
+  assert.ok(!mac.steps.some(step => step.uses?.startsWith('actions/upload-artifact@')));
+});
+
 test('destructive installer tests stay on disposable GitHub Windows', () => {
   assert.equal(ci.jobs.installer['runs-on'], 'windows-2025');
   assert.deepEqual(new Set(ci.jobs.installer.needs), new Set(['plan', 'package']));
@@ -188,11 +216,12 @@ test('native iOS validation includes app, keyboard, library and unsigned compila
     'Installed fixture must remain available for explicit acceptance');
   assert.ok(ios.jobs.build.steps.some(step => step.run?.includes('CODE_SIGNING_ALLOWED=NO')));
   assert.ok(ios.jobs.app.steps.some(step => step.run === 'node scripts/test-app-ui.cjs'));
-  assert.deepEqual(ios.jobs.app.strategy?.matrix.profile, ['regular', 'compact']);
-  assert.equal(ios.jobs.app.strategy['fail-fast'], false);
-  assert.equal(ios.jobs.app.env.CLARIFY_APP_UI_PROFILE, '$' + '{{ matrix.profile }}');
+  assert.equal(ios.jobs.app.strategy, undefined);
+  assert.equal(ios.jobs.app.env.CLARIFY_APP_UI_PROFILE, 'all');
   const appEvidence = ios.jobs.app.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
-  assert.ok(appEvidence.with.name.includes('$' + '{{ matrix.profile }}'));
+  assert.equal(appEvidence.if, 'always()');
+  assert.equal(appEvidence.with.path, 'mobile/test-results/app-ui/');
+  assert.doesNotMatch(JSON.stringify(ios.jobs.app), /matrix\./);
   assert.deepEqual(ios.permissions, { contents: 'read' });
   assert.deepEqual(new Set(ios.jobs.validate.needs), new Set(['native', 'build', 'app']));
   const fixtureSetup = './.github/actions/ios-fixture-toolchain';
