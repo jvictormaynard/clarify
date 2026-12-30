@@ -1,15 +1,10 @@
 {
   "schema": 2,
-  "component": "mobile",
-  "version": "0.15.0",
-  "base_sha": "1ee23121fd105f0e6c3b28d939f75f0162442e72",
-  "notes": "Prepare Clarify 0.15.0 (115) for TestFlight. The public App Store version is 0.14.0. Try dictation before enabling the keyboard. Check computer pairing, the sign-in code screen, Portuguese and English correction, Undo and two returns to the source app. Check VoiceOver and keyboard height on an iPhone. Confirm that sharing stays off after an upgrade from a test build, and check the Railway disclosure in all three languages. Keep the 0.17.3 approval separate.",
+  "component": "desktop",
+  "version": "0.20.1",
+  "base_sha": "8032b13f12f6dc2b0a31d1fc59bab0abac91ada6",
+  "notes": "Prepare Clarify 0.20.1 for Windows x64 and Apple Silicon Macs. Include the changes from unpublished 0.20.0 and the corrected opt-in reports to Railway. Check the privacy notice and consent on upgrade, account-free practice, phone pairing, meetings, history export, shortcuts, paste, startup and portable updates. The iPhone app and Cordel Preview ship separately.",
   "evidence": {
-    "build": "115",
-    "public_version": "0.14.0",
-    "highest_build": "114",
-    "pending_builds_checked": true,
-    "checked_at": "2026-12-30T16:56:35Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/52796817526"
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/52776765835"
   }
 }

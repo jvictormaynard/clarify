@@ -12,7 +12,7 @@ Notable user-facing changes are documented here. This project follows
 - The keyboard uses local word-frequency lists for Portuguese and English. It corrects typos and missing accents faster and changes fewer correctly spelled words.
 - While you type, suggestions fill the top row of the keyboard. The language and microphone buttons return when you pause. Corrections work even when the Clarify app is closed.
 
-## [0.20.0] - 2026-12-30
+## [0.20.1] - 2026-12-30
 
 ### Desktop
 
@@ -20,8 +20,12 @@ Notable user-facing changes are documented here. This project follows
 - Pair an iPhone on the same Wi-Fi network. The setup guide distinguishes the App Store link from the private pairing code and clears the code when the computer stops accepting connections.
 - Ask questions about a meeting while you record it. You can also give a local MCP client read access to saved meetings.
 - Export your local dictation history from the privacy settings.
-- Choose whether to share dictation counts and approximate processing times. Sharing is off by default. The reports exclude audio, text and account identifiers.
+- You can share dictation counts, error counts and wait times by model. Sharing is off by default. Reports exclude audio, text and account IDs. If you opt in, Railway logs your IP address for up to 90 days. If you enabled sharing in a test build, you need to turn it on again.
 - On macOS, stopping a recording could leave Clarify stuck on Processing. Retrying a recording from History could also block the next dictation. Both cases are fixed.
+
+## [0.20.0] - 2026-12-30
+
+This build was not published. Its changes are included in 0.20.1.
 
 ## [0.19.1] - 2026-11-26
 
@@ -617,7 +621,8 @@ Unpublished tag. Candidate validation failed before packaging; no executable or 
 
 - Local `.env` files and API keys are excluded from portable builds
 
-[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/jvictormaynard/clarify/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/jvictormaynard/clarify/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/jvictormaynard/clarify/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/jvictormaynard/clarify/compare/v0.18.0...v0.19.0
