@@ -1551,10 +1551,48 @@ class ReleaseDeliveryTests(unittest.TestCase):
             )
         )
 
+    def test_mobile_public_version_is_independent_of_testflight_trains(self):
+        self.mobile()
+        now = datetime(2026, 10, 25, 13, tzinfo=timezone.utc)
+        evidence = dict(
+            self.intent["evidence"],
+            public_version="0.14.0",
+            build="115",
+            highest_build="114",
+        )
+        self.files["mobile/app.json", SOURCE] = (
+            '{"expo":{"version":"0.18.0","ios":{"buildNumber":"114"}}}'
+        )
+        for target in ("0.14.0", "0.14.2", "0.18.0", "0.15.1"):
+            with self.assertRaisesRegex(delivery.ReleaseError, "public"):
+                delivery.prepare(
+                    self.api, "mobile", target, evidence, "New features.", now
+                )
+        with self.assertRaisesRegex(delivery.ReleaseError, "public"):
+            delivery.prepare(
+                self.api, "mobile", "0.18.0", self.intent["evidence"], "Test.", now
+            )
+        self.assertFalse(self.mutations())
+        delivery.prepare(self.api, "mobile", "0.15.0", evidence, "New features.", now)
+        files = {
+            item["path"]: item["content"] for item in self.mutations()[0][1]["tree"]
+        }
+        self.files["mobile/app.json", BASE] = self.files["mobile/app.json", SOURCE]
+        self.files["mobile/app.json", SOURCE] = files["mobile/app.json"]
+        intent = delivery.validate_intent(json.loads(files[delivery.INTENT]))
+        delivery.check_metadata(self.api, dict(intent, base_sha=BASE), SOURCE)
+        app = json.loads(files["mobile/app.json"])["expo"]
+        self.assertEqual((app["version"], app["ios"]["buildNumber"]), ("0.15.0", "115"))
+
     def test_mobile_preparation_requires_recent_pending_build_check(self):
         self.mobile()
         now = datetime(2026, 10, 25, 13, tzinfo=timezone.utc)
-        evidence = dict(self.intent["evidence"], build="34", highest_build="33")
+        evidence = dict(
+            self.intent["evidence"],
+            build="34",
+            highest_build="33",
+            public_version="0.9.1",
+        )
         self.assertIn(
             "/pull/200",
             delivery.prepare(self.api, "mobile", "0.9.2", evidence, "Fix typing.", now),
