@@ -5,6 +5,15 @@ Notable user-facing changes are documented here. This project follows
 
 ## [Unreleased]
 
+### iPhone
+
+- You can try dictation in Clarify before setting up the system keyboard. If you deny microphone access, the guide shows how to open Settings.
+- When you go back from the sign-in code screen, Clarify keeps the email address you entered.
+- The keyboard uses local word-frequency lists for Portuguese and English. It corrects typos and missing accents faster and changes fewer correctly spelled words.
+- While you type, suggestions fill the top row of the keyboard. The language and microphone buttons return when you pause. Corrections work even when the Clarify app is closed.
+
+## [0.20.0] - 2026-12-30
+
 ### Desktop
 
 - Check the download size and storage requirements before you install a speech model. You can try dictation without creating an account.
@@ -13,13 +22,6 @@ Notable user-facing changes are documented here. This project follows
 - Export your local dictation history from the privacy settings.
 - Choose whether to share dictation counts and approximate processing times. Sharing is off by default. The reports exclude audio, text and account identifiers.
 - On macOS, stopping a recording could leave Clarify stuck on Processing. Retrying a recording from History could also block the next dictation. Both cases are fixed.
-
-### iPhone
-
-- You can try dictation in Clarify before setting up the system keyboard. If you deny microphone access, the guide shows how to open Settings.
-- When you go back from the sign-in code screen, Clarify keeps the email address you entered.
-- The keyboard uses local word-frequency lists for Portuguese and English. It corrects typos and missing accents faster and changes fewer correctly spelled words.
-- While you type, suggestions fill the top row of the keyboard. The language and microphone buttons return when you pause. Corrections work even when the Clarify app is closed.
 
 ## [0.19.1] - 2026-11-26
 
@@ -615,7 +617,8 @@ Unpublished tag. Candidate validation failed before packaging; no executable or 
 
 - Local `.env` files and API keys are excluded from portable builds
 
-[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/jvictormaynard/clarify/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/jvictormaynard/clarify/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/jvictormaynard/clarify/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/jvictormaynard/clarify/compare/v0.17.0...v0.18.0
