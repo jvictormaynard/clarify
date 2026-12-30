@@ -63,11 +63,45 @@ preview artifact. It creates the unique preview tag, marks the release as a
 prerelease, and sets `make_latest=false`. It never changes the stable feed or
 latest release. Preview/native testing does not accept a different stable build.
 
+## Choose a desktop version
+
+For local testing, keep the packaged version and record the commit and any
+local changes with the test result. Use a preview for a disposable CI build.
+Neither test needs a stable tag, a dated changelog section or release preparation.
+
+Before preparing a stable desktop release, run the read-only command below
+with a GitHub read token in `GH_TOKEN`.
+
+```sh
+python scripts/release_delivery.py desktop-plan
+```
+
+The report pins the current `main` SHA and distinguishes three values.
+
+- `public_version` is the highest published stable desktop version on GitHub.
+  Drafts, prereleases, previews and iOS tags cannot set it.
+- `packaged_version` comes from matching `version.py` and root `package.json`
+  at that SHA. It can be ahead of the public release.
+- `reserved_versions` lists desktop tags above the public version. Inspect
+  their candidates before deciding to prepare another build. Never move a tag.
+
+Choose patch for compatible fixes, minor for new compatible features, and
+major for an intentional compatibility break. Internal changes alone do not
+require a release. Each choice shows its normal `target` and the `first_free`
+version on that line. Only consecutive occupied tags can force a patch gap.
+For example, after public 1.4.0 with 1.4.1 reserved, the first free patch is
+1.4.2. A separate 1.4.7 tag does not justify choosing 1.4.8.
+
+`can_prepare` checks version eligibility only. The first free version must
+exceed the packaged one. A blocked patch is a reason to inspect pending work,
+not a reason to select a larger release. The command creates no branches,
+tags, candidates or releases.
+
 ## Prepare a desktop release
 
 1. Merge the intended source changes and complete main CI.
-2. Run **Release Preparation** on `main`. Select `desktop`, a future X.Y.Z
-   `version`, empty `build`, and release scope/limits in `notes`. Supply source
+2. Run **Release Preparation** on `main`. Select `desktop`, the eligible
+   `first_free` version, empty `build`, and release scope/limits in `notes`. Supply source
    review evidence: `{"report_url":"https://github.com/jvictormaynard/clarify/issues/123"}`.
    Do not claim Windows acceptance before the final candidate exists.
 3. Review the draft `release-preparation/vX.Y.Z` PR. Its only allowed changes are
@@ -80,6 +114,14 @@ latest release. Preview/native testing does not accept a different stable build.
 5. Create the immutable annotated `vX.Y.Z` tag on that source, or let enabled
    promotion do so. Never move or reuse a tag. Dispatch **Desktop Release** on
    that tag with `action=build-candidate`, `channel=stable`, exact `source_sha`.
+
+Preparation reads GitHub again before writing. It records `public_version`
+in the intent's evidence and starts the changelog comparison at that public
+tag, including intervening unpublished work. To pin the observation from
+`desktop-plan`, include `public_version` alongside `report_url` in the input.
+An intervening stable release blocks promotion or publication of a new intent
+until its scope is reviewed again. Earlier sealed intents retain their original
+checks.
 
 Only reviewed release metadata may differ from the prepared `base_sha`. Other
 source changes require new preparation. Schema 2 removes the old pre-build

@@ -26,6 +26,25 @@ PREFLIGHT = load_preflight()
 
 
 class ReleasePreflightVersionTests(unittest.TestCase):
+    def test_comparison_uses_public_version_when_later_tags_are_reserved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tags = ["v0.19.1", "v0.20.0"]
+            self.assertEqual(PREFLIGHT.comparison_base(root, "0.20.1", tags), "v0.20.0")
+            path = root / ".github/release-intent.json"
+            path.parent.mkdir()
+            path.write_text(
+                json.dumps(
+                    {
+                        "component": "desktop",
+                        "version": "0.20.1",
+                        "evidence": {"public_version": "0.19.1"},
+                    }
+                )
+            )
+            self.assertEqual(PREFLIGHT.comparison_base(root, "0.20.1", tags), "v0.19.1")
+            self.assertIsNone(PREFLIGHT.comparison_base(root, "0.20.1", ["v0.20.0"]))
+
     def test_preflight_uses_the_current_desktop_release_inputs(self):
         for name in PREFLIGHT.REQUIRED_FILES:
             with self.subTest(name=name):

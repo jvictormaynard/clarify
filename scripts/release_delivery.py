@@ -259,7 +259,15 @@ def validate_intent(intent):
     if intent["component"] == "desktop":
         # The reviewed source authorizes a build. Native acceptance can only
         # identify the final packaged candidate, so it belongs to publication.
-        exact_keys(evidence, {"report_url"})
+        fields = {"report_url"}
+        # Older sealed candidates did not record their public baseline.
+        if isinstance(evidence, dict) and "public_version" in evidence:
+            fields.add("public_version")
+            require(
+                version(evidence["public_version"]) < version(intent["version"]),
+                "Desktop target must follow its public version",
+            )
+        exact_keys(evidence, fields)
     else:
         mobile_fields = {
             "build",
@@ -524,23 +532,9 @@ def check_metadata(api, intent, source):
     target = intent["version"]
     base = intent["base_sha"]
     if intent["component"] == "desktop":
-
-        def read_version(ref):
-            text = api.file("version.py", ref)
-            match = re.search(r'^__version__ = "([0-9.]+)"$', text, re.MULTILINE)
-            require(
-                match is not None,
-                "Cannot read desktop version without executing source",
-            )
-            package = decode(api.file("package.json", ref))
-            packaged = package["version"]
-            require(
-                packaged == match[1], "Desktop package and executable versions differ"
-            )
-            return match[1], text, package
-
-        previous, base_module, base_package = read_version(base)
-        current, current_module, current_package = read_version(source)
+        base_module, before, base_package = desktop_metadata(api, base)
+        current_module, after, current_package = desktop_metadata(api, source)
+        previous, current = before[1], after[1]
         require(current == target, "Desktop intent and packaged version differ")
         expected_module = re.sub(
             r'(?m)^__version__ = "[0-9.]+"$',
@@ -553,6 +547,12 @@ def check_metadata(api, intent, source):
             "Only desktop version values can change in release metadata",
         )
         changelog = api.file("CHANGELOG.md", source)
+        if public := intent["evidence"].get("public_version"):
+            comparison = f"[{target}]: https://github.com/{REPOSITORY}/compare/v{public}...v{target}"
+            require(
+                comparison in changelog.splitlines(),
+                "Desktop comparison must start at the reviewed public version",
+            )
         require(
             re.search(
                 r"^## \[" + re.escape(target) + r"\] - \d{4}-\d{2}-\d{2}$",
@@ -707,11 +707,62 @@ def existing_publication(api, intent):
     return True
 
 
+def published_desktop_version(releases):
+    published = [
+        row["tag_name"][1:]
+        for row in releases
+        if not row.get("draft")
+        and not row.get("prerelease")
+        and row.get("published_at")
+        and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", row.get("tag_name", ""))
+    ]
+    require(published, "No published desktop version found")
+    return max(published, key=version)
+
+
+def desktop_version_plan(api, packaged):
+    """Keep immutable tag reservations distinct from the version users received."""
+    public = published_desktop_version(api.pages("/releases"))
+    public_parts = version(public)
+    major, minor, patch = public_parts
+    packaged_parts = version(packaged)
+    reserved = {
+        row["name"][1:]
+        for row in api.pages("/tags")
+        if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", row["name"])
+        and version(row["name"][1:]) > public_parts
+    }
+    choices = {}
+    for kind, (x, y, z) in {
+        "patch": (major, minor, patch + 1),
+        "minor": (major, minor + 1, 0),
+        "major": (major + 1, 0, 0),
+    }.items():
+        target = f"{x}.{y}.{z}"
+        # Only an unbroken sequence of occupied tags can force a patch gap.
+        # Never roll a reservation into a different minor or major.
+        while f"{x}.{y}.{z}" in reserved:
+            z += 1
+        free = f"{x}.{y}.{z}" if max(x, y, z) <= 65535 else None
+        choices[kind] = {
+            "target": target,
+            "first_free": free,
+            "can_prepare": free is not None and version(free) > packaged_parts,
+        }
+    return {
+        "public_version": public,
+        "packaged_version": packaged,
+        "reserved_versions": sorted(reserved, key=version),
+        "choices": choices,
+    }
+
+
 def require_new_desktop_release(api, intent):
     if intent["component"] != "desktop":
         return
     target = version(intent["version"])
-    for release in api.pages("/releases"):
+    releases = api.pages("/releases")
+    for release in releases:
         tag = release.get("tag_name", "")
         if release.get("draft") or release.get("prerelease"):
             continue
@@ -720,6 +771,12 @@ def require_new_desktop_release(api, intent):
         require(
             version(tag[1:]) < target,
             "Desktop release is superseded by an equal or newer published version",
+        )
+    baseline = intent["evidence"].get("public_version")
+    if baseline:
+        require(
+            published_desktop_version(releases) == baseline,
+            "Public desktop version changed after preparation. Review the release again.",
         )
 
 
@@ -967,6 +1024,18 @@ def verify_publication(
     return "publish"
 
 
+def desktop_metadata(api, source):
+    module = api.file("version.py", source)
+    match = re.search(r'^__version__ = "([0-9.]+)"$', module, re.MULTILINE)
+    require(match is not None, "Cannot read desktop version without executing source")
+    version(match[1])
+    package = decode(api.file("package.json", source))
+    require(
+        package["version"] == match[1], "Desktop package and executable versions differ"
+    )
+    return module, match, package
+
+
 def prepare(api, component, target, evidence, notes, now=None):
     require(component in WORKFLOWS, "Unknown release component")
     now = now or datetime.now(timezone.utc)
@@ -981,7 +1050,23 @@ def prepare(api, component, target, evidence, notes, now=None):
             "evidence": evidence,
         }
     )
-    if component == "mobile":
+    if component == "desktop":
+        module, match, package = desktop_metadata(api, source)
+        plan = desktop_version_plan(api, match[1])
+        require(
+            evidence.get("public_version", plan["public_version"])
+            == plan["public_version"],
+            "Desktop public version changed. Review desktop-plan before preparation.",
+        )
+        require(
+            any(
+                option["can_prepare"] and target == option["first_free"]
+                for option in plan["choices"].values()
+            ),
+            "Desktop target unavailable. Run desktop-plan and review public and reserved versions.",
+        )
+        intent["evidence"] = {**evidence, "public_version": plan["public_version"]}
+    else:
         require(
             "public_version" in evidence,
             "Include the current public App Store version in the Apple check",
@@ -1003,16 +1088,6 @@ def prepare(api, component, target, evidence, notes, now=None):
     )
     changes = {}
     if component == "desktop":
-        module = api.file("version.py", source)
-        match = re.search(r'^__version__ = "([0-9.]+)"$', module, re.MULTILINE)
-        require(
-            match is not None and version(target) > version(match[1]),
-            "Desktop version must increase",
-        )
-        package = decode(api.file("package.json", source))
-        require(
-            package["version"] == match[1], "Desktop versions differ before preparation"
-        )
         package["version"] = target
         changes["package.json"] = json.dumps(package, indent=2) + "\n"
         changes["version.py"] = (
@@ -1035,7 +1110,7 @@ def prepare(api, component, target, evidence, notes, now=None):
         require(comparison is not None, "Changelog comparison link is missing")
         changes["CHANGELOG.md"] = changes["CHANGELOG.md"].replace(
             comparison[0],
-            f"[Unreleased]: {comparison[1]}v{target}...HEAD\n[{target}]: {comparison[1]}{comparison[2]}...v{target}",
+            f"[Unreleased]: {comparison[1]}v{target}...HEAD\n[{target}]: {comparison[1]}v{plan['public_version']}...v{target}",
         )
     else:
         app = decode(api.file("mobile/app.json", source))
@@ -1101,6 +1176,7 @@ def main():
         "command",
         choices=[
             "status",
+            "desktop-plan",
             "prepare",
             "promote",
             "verify",
@@ -1121,15 +1197,22 @@ def main():
     args = parser.parse_args()
     reuse_proof = {} if args.reuse_internal_ci else None
     try:
-        if args.command == "status":
+        if args.command in {"status", "desktop-plan"}:
             from scripts import release_status
 
             require(
                 os.environ.get("GITHUB_REPOSITORY", REPOSITORY) == REPOSITORY,
                 "Use the canonical repository",
             )
+            api = release_status.ReadOnlyGitHub(os.environ.get("GH_TOKEN", ""))
+            if args.command == "desktop-plan":
+                source = sha(api.request("GET", "/git/ref/heads/main")["object"]["sha"])
+                _, match, _ = desktop_metadata(api, source)
+                plan = desktop_version_plan(api, match[1])
+                print(json.dumps({"source_sha": source, **plan}, indent=2))
+                return 0
             result = release_status.report(
-                release_status.ReadOnlyGitHub(os.environ.get("GH_TOKEN", "")),
+                api,
                 args.component,
                 args.source_sha,
                 tag=args.tag,

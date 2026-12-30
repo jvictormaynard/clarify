@@ -732,7 +732,11 @@ class CandidateTests(unittest.TestCase):
             patch.object(
                 candidate.release,
                 "verify_source",
-                return_value={"component": "desktop", "version": "0.18.0"},
+                return_value={
+                    "component": "desktop",
+                    "version": "0.18.0",
+                    "evidence": {},
+                },
             ) as source,
             patch.object(candidate, "download", side_effect=downloader),
         ):

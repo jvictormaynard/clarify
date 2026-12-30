@@ -1520,7 +1520,99 @@ class ReleaseDeliveryTests(unittest.TestCase):
             )
         self.assertEqual(self.mutations(), [])
 
+    def test_desktop_plan_separates_public_reserved_and_packaged_versions(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.2", "published_at": "2026-10-01"},
+            {"tag_name": "v1.2.10", "published_at": "2026-10-03", "prerelease": True},
+            {"tag_name": "v2.0.0", "draft": True},
+            {"tag_name": "preview/62-1-abcdef", "published_at": "2026-10-02"},
+            {"tag_name": "ios/v5.0.0-build32", "published_at": "2026-10-03"},
+            {"tag_name": "v1.1.9", "published_at": "2026-10-04"},
+        ]
+        self.routes["/tags"] = [
+            {"name": name}
+            for name in ("v1.2.4", "v1.2.3", "v1.2.2", "v1.2.10", "preview/1")
+        ]
+        api = report_status.ReadOnlyGitHub("fake", self.api.base.split("/repos/")[0])
+        with (
+            patch("sys.argv", ["release_delivery.py", "desktop-plan"]),
+            patch.object(report_status, "ReadOnlyGitHub", return_value=api),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(delivery.main(), 0)
+        plan = json.loads(output.getvalue())
+        self.assertEqual(plan["public_version"], "1.2.2")
+        self.assertEqual(plan["packaged_version"], "1.2.4")
+        self.assertEqual(plan["source_sha"], SOURCE)
+        self.assertEqual(plan["reserved_versions"], ["1.2.3", "1.2.4", "1.2.10"])
+        self.assertEqual(
+            plan["choices"]["patch"],
+            {"target": "1.2.3", "first_free": "1.2.5", "can_prepare": True},
+        )
+        self.assertEqual(plan["choices"]["minor"]["first_free"], "1.3.0")
+        self.assertEqual(plan["choices"]["major"]["first_free"], "2.0.0")
+        self.assertEqual(self.mutations(), [])
+
+    def test_desktop_preparation_rejects_unexplained_gaps_before_writing(self):
+        self.routes["/tags"] = [{"name": "v1.2.4"}]
+        with self.assertRaisesRegex(delivery.ReleaseError, "No published desktop"):
+            delivery.prepare(
+                self.api, "desktop", "1.2.5", self.intent["evidence"], "Fix."
+            )
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.2", "published_at": "2026-10-01"}
+        ]
+        for target in ("1.2.3", "1.2.5", "1.8.0", "3.0.0"):
+            with (
+                self.subTest(target=target),
+                self.assertRaisesRegex(delivery.ReleaseError, "desktop-plan"),
+            ):
+                delivery.prepare(
+                    self.api, "desktop", target, self.intent["evidence"], "Fix."
+                )
+        self.assertEqual(self.mutations(), [])
+
+    def test_desktop_comparison_spans_unpublished_versions(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.1.9", "published_at": "2026-10-01"}
+        ]
+        self.routes["/tags"] = [{"name": f"v1.2.{i}"} for i in range(5)]
+        delivery.prepare(self.api, "desktop", "1.2.5", self.intent["evidence"], "Fix.")
+        files = {
+            item["path"]: item["content"] for item in self.mutations()[0][1]["tree"]
+        }
+        intent = delivery.validate_intent(json.loads(files[delivery.INTENT]))
+        self.assertEqual(intent["evidence"]["public_version"], "1.1.9")
+        self.assertIn("/compare/v1.1.9...v1.2.5", files["CHANGELOG.md"])
+        for path, content in files.items():
+            self.files[path, TAG_OBJECT] = content
+        delivery.check_metadata(self.api, intent, TAG_OBJECT)
+        self.files["CHANGELOG.md", TAG_OBJECT] = files["CHANGELOG.md"].replace(
+            "v1.1.9...", "v1.2.4..."
+        )
+        with self.assertRaisesRegex(delivery.ReleaseError, "reviewed public version"):
+            delivery.check_metadata(self.api, intent, TAG_OBJECT)
+        self.routes["/releases"].append(
+            {"tag_name": "v1.2.4", "published_at": "2026-10-02"}
+        )
+        with self.assertRaisesRegex(delivery.ReleaseError, "changed after preparation"):
+            delivery.require_new_desktop_release(self.api, intent)
+
+    def test_preparation_does_not_replace_a_reviewed_stale_baseline(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        self.routes["/tags"] = [{"name": "v1.2.4"}]
+        evidence = {**self.intent["evidence"], "public_version": "1.2.3"}
+        with self.assertRaisesRegex(delivery.ReleaseError, "public version changed"):
+            delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Fix.")
+        self.assertEqual(self.mutations(), [])
+
     def test_preparation_creates_future_metadata_only_and_draft_pr(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        self.routes["/tags"] = [{"name": "v1.2.4"}]
         evidence = dict(self.intent["evidence"])
         result = delivery.prepare(
             self.api, "desktop", "1.2.5", evidence, "Fix clipboard restoration."
