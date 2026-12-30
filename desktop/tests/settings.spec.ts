@@ -978,12 +978,15 @@ test("Mac dictation setup reacts to a grant without window focus and offers a na
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator(".permission-help")).toHaveCSS("animation-name", "none");
   await page.getByRole("button", { name: "Verificar acesso" }).click();
-  await expect(page.getByText(/O macOS ainda não confirmou o acesso/)).toBeVisible();
+  await expect(page.getByText(/O macOS ainda não confirmou o acesso/)).toBeInViewport({ ratio: 1 });
+  const permissions = await page.locator(".permission-list").boundingBox();
+  expect((await next.boundingBox())!.y).toBeGreaterThanOrEqual(permissions!.y + permissions!.height);
   await page.screenshot({ path: testInfo.outputPath("permissions-help.png") });
   await page.evaluate(() => (window as any).__grantAccessibility());
   await expect(icon).toHaveCount(0);
   await expect(page.getByText("Acesso permitido", { exact: true })).toHaveCount(3);
   await expect(next).toBeFocused();
+  await expect(next).toBeInViewport({ ratio: 1 });
   await next.click();
   await expect(page.getByRole("heading", { name: "Teste o microfone" })).toBeFocused();
   await next.click();

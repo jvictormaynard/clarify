@@ -52,15 +52,18 @@ cola em outro aplicativo.
 O Clarify usa português, inglês ou espanhol na interface e no e-mail de
 autenticação. Para entrar ou criar uma conta, confirme o código recebido por
 e-mail ou escolha um provedor social habilitado pelo servidor de contas.
-**Continuar sem conta** abre a configuração dos modelos e serviços. A conta
-sincroniza bibliotecas e histórico. O processamento usa os modelos ou serviços
-que você configurou no computador.
+Você pode ditar no computador sem conta. Ao entrar na conta, o Clarify envia
+as reuniões salvas como visitante para a conta. O áudio e o histórico de
+ditados feitos sem conta ficam no dispositivo. A conta permite sincronizar
+bibliotecas e usar o computador em outras redes. O processamento usa os
+modelos ou serviços que você configurou no computador.
 Sair e excluir conta ficam em uma Zona de perigo
 fechada por padrão, com confirmações separadas.
 O dicionário sincroniza automaticamente.
 O cache local preserva alterações offline; conflitos mantêm ambas as cópias
-até a resolução. As novas transcrições da conta sincronizam automaticamente entre
-Windows e iOS, com texto original, texto revisado, horário e dispositivo de origem.
+até a resolução. No computador, as novas transcrições da conta sincronizam
+o texto original, o texto revisado, o horário e o dispositivo de origem.
+No iPhone, o histórico de cada computador pareado fica no próprio iPhone.
 A aba Histórico permite consultar o texto completo, carregar mais registros e
 sincronizar exclusões. Os registros antigos e o histórico sem conta permanecem
 locais e nunca são enviados. Alterações pendentes são preservadas após falhas de
@@ -137,18 +140,7 @@ uma vez.
 1. Abra a [versão mais recente](https://github.com/jvictormaynard/clarify/releases/latest).
 2. Baixe `Clarify.exe` e salve-o em uma pasta sob seu controle.
 3. Abra o executável.
-4. A página inicial abre automaticamente. Digite seu e-mail e clique em **Continuar**,
-   ou use **Continuar sem conta**. Não é necessário criar uma senha.
-   - **Conta Clarify:** confirme o código dentro do aplicativo. O processamento
-     é ativado automaticamente. Não exige chave própria.
-   - **Chave própria:** salve sua chave Groq. Outros provedores continuam
-     disponíveis em **Configurações → Modelos e serviços**.
-   - **Local Whisper:** continue para a configuração, revise os requisitos e instale o modelo escolhido. A
-     transcrição local não exige chave. O refinamento cloud é opcional e pode
-     ser ativado com **Allow cloud refinement**.
-5. Abra **Configurações → Ditado** ou **Configurações → Texto** para
-   escolher a rota de cada workflow. Cada rota pode ter seu próprio provedor,
-   modelo, endpoint, estado e prompt.
+4. Siga os passos de [primeiro ditado](#primeiro-ditado).
 
 Os executáveis portáteis comunitários não possuem assinatura de código. Confira
 o arquivo SHA-256 publicado com a release antes do primeiro uso. As
@@ -194,6 +186,43 @@ Veja os atalhos no [guia do macOS](development.md#macos-setup).
 Você pode compilar `Clarify.app` no Mac com Python 3.12 e Node.js 22.12 ou mais
 recente. Veja as instruções de compilação, as permissões e os atalhos no
 [guia de instalação para macOS](development.md#macos-setup).
+
+## Primeiro ditado
+
+1. No Windows ou Mac, escolha o idioma do aplicativo e marque **Ditar texto**.
+   Para começar sem conta, escolha **Só neste computador**. Você pode adicionar
+   o iPhone depois.
+2. Escolha o idioma da fala. Se houver modelos locais compatíveis, use o
+   recomendado ou escolha outro. **Manter minhas palavras** dispensa a revisão
+   do texto. Confira os requisitos antes de aceitar o download. Se o computador
+   não tiver suporte local, configure a transcrição em **Configurações →
+   Modelos e serviços**. A conta Clarify não inclui o processamento.
+3. Após a verificação do modelo, selecione **Testar ditado**. Permita o uso
+   do microfone para falar. No Mac, a permissão de **Acessibilidade** permite
+   colar o texto em outros aplicativos.
+
+### Ditar também no iPhone
+
+1. Instale o Clarify pela App Store. No computador, abra **Configurações →
+   Dispositivos → Conectar celular**. Ative o acesso para gerar o QR privado
+   de conexão. O QR da App Store só abre a página de instalação.
+2. Na mesma rede Wi-Fi, você pode conectar sem conta. Em redes diferentes,
+   entre na mesma conta nos dois aparelhos antes de ler o QR. No iPhone, use
+   **Entrar para usar outra rede**. Escolha um provedor disponível ou confirme
+   o código enviado por e-mail. Se o código expirar, volte e peça outro.
+3. No Clarify do iPhone, toque em **Ler QR do computador**. Permita o uso da
+   câmera e da rede local quando o aparelho pedir. Se o QR expirar, gere outro
+   no computador. Não compartilhe o QR.
+4. Com a transcrição disponível, toque em **Ativar microfone**. Em **Início**,
+   segure o microfone para falar e solte para transcrever. O microfone fica
+   ativo entre os ditados. Desative-o em **Início** quando terminar. O teclado
+   e o Acesso Total só são necessários para usar o teclado em outros apps.
+
+Mantenha o Clarify aberto no computador. Se a conexão cair, abra a tela do
+computador no iPhone e toque em **Verificar conexão**. Se o acesso tiver sido
+revogado, conecte de novo com outro QR. O iPhone envia áudio e texto ao
+computador. Se você configurou um serviço externo, o computador envia a ele
+os dados necessários para a tarefa.
 
 ## Atalhos
 

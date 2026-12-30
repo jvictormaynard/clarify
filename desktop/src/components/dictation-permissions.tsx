@@ -51,6 +51,7 @@ export function DictationPermissions({ controller, progress, onContinue, onSkip 
   const { state, run, busy, error } = controller;
   const heading = useRef<HTMLHeadingElement>(null);
   const nextAction = useRef<HTMLButtonElement>(null);
+  const accessHint = useRef<HTMLParagraphElement>(null);
   const lastRequested = useRef<Permission | undefined>(undefined);
   const mounted = useRef(false);
   const [dragAvailable, setDragAvailable] = useState(false);
@@ -88,8 +89,12 @@ export function DictationPermissions({ controller, progress, onContinue, onSkip 
       void electron()?.window("dismissPermissionGuide").catch(() => {});
     }
     lastRequested.current = undefined;
-    nextAction.current?.focus({ preventScroll: true });
+    nextAction.current?.focus();
   }, [requestedStatus, showSettingsHelp]);
+
+  useEffect(() => {
+    if (waitingForAccess) accessHint.current?.scrollIntoView({ block: "nearest" });
+  }, [waitingForAccess]);
 
   async function allow(id: Permission) {
     setWaitingForAccess(false);
@@ -165,7 +170,7 @@ export function DictationPermissions({ controller, progress, onContinue, onSkip 
                   <Button variant="text" disabled={busy} onClick={async () => {
                     if (await run("dictationPermissionCommand", "check")) setWaitingForAccess(true);
                   }}>{t("Verificar acesso")}</Button>
-                  {waitingForAccess && <p className="hint" role="status">{t("O macOS ainda não confirmou o acesso. Se o Clarify já estiver ativado nos Ajustes, encerre e reabra o app.")}</p>}
+                  {waitingForAccess && <p ref={accessHint} className="hint" role="status">{t("O macOS ainda não confirmou o acesso. Se o Clarify já estiver ativado nos Ajustes, encerre e reabra o app.")}</p>}
                 </div>
               </div>
             </div>}

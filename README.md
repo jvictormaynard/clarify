@@ -61,9 +61,10 @@ Account libraries synchronize independently of inference. Sign-out and deletion
 retain separate confirmations in the Danger zone. Existing provider choices remain
 saved; former hosted users need a personal processing route.
 Local caches preserve offline edits and
-conflicts keep both copies until resolved. New account transcriptions synchronize
-automatically between Windows and iOS, including original/revised text, time and
-source device. The History page supports complete text, pagination and synchronized
+conflicts keep both copies until resolved. Desktop account history syncs new
+transcripts, including original and revised text, time and source device. In
+computer mode, the iPhone keeps its own history for each paired computer.
+The desktop History page supports complete text, pagination and synchronized
 deletion. Pre-upgrade records and account-free history remain local; they are never
 uploaded. Pending account changes survive connection failures and app restarts.
 Guest snippets stay local. Account snippets synchronize separately from vocabulary.
@@ -220,20 +221,17 @@ do not need Python, Node.js, or SoX.
 1. Open the [latest release](https://github.com/jvictormaynard/clarify/releases/latest).
 2. Download `Clarify.exe` and place it in a folder you control.
 3. Double-click the executable.
-4. The first-run page opens automatically. Use Google, Microsoft or GitHub, or enter your email and press **Continuar**,
-   or follow **Continuar sem conta**. No password is needed.
-   - **Clarify account:** complete provider sign-in or confirm your email code inside the app. Account
-     processing is active automatically. No provider key is needed.
-   - **Personal key:** save your Groq key. Other providers remain available
-     under **Settings → Modelos e serviços** (Models and services).
-   - **Local Whisper setup (keyless):** continue to model setup, review its
-     requirements, and use the model installation action. No API key is required for
-     local transcription. Prompt-mode cloud refinement remains optional; enable
-     **Allow cloud refinement** only when desired. The Windows/offline
-     acceptance for Local Whisper is still pending; see [Local ASR](docs/local-asr.md).
-5. Open **Settings → Ditado** (Dictation) or **Settings → Texto** (Text) to
-   choose the route for each workflow. A route selects its provider, model,
-   endpoint, enablement, and optional prompt independently.
+4. Choose the app language, **Dictate text** and **Only on this computer**.
+   You can add an iPhone later in **Settings → Devices**. You can dictate
+   locally without a Clarify account or a provider key.
+5. Select the spoken language and review the suggested model or choose another
+   compatible one. **Keep my words** skips text editing. Check the download
+   size and requirements before you choose **Download and install**. An
+   installed model still goes through verification.
+6. Select **Try dictation** and allow microphone access to practice. You can
+   configure a personal provider in **Settings → Models and services**.
+   See [local speech recognition](docs/local-asr.md) for platform support and
+   [iPhone setup](mobile/README.md#first-dictation) for pairing.
 
 Community portable executables are not code-signed. Verify the SHA-256 file
 published with the release before running the download. Portable updates use
@@ -388,8 +386,8 @@ separately with Windows Data Protection API (DPAPI).
 | ChatGPT plan | Not supported | Responses API with the connected account's available models | `api.openai.com/v1` |
 | Local Whisper | Local CPU or compatible NVIDIA GPU sidecar (optional download) | None by default; cloud refinement requires explicit opt-in | Local loopback only |
 
-To use a ChatGPT subscription on Windows, select **Continue without an account**.
-You do not need a Clarify account or an API key for this connection.
+You can connect a ChatGPT subscription on Windows without a Clarify account
+or an API key.
 
 1. Open **Settings → Models and services** and select **ChatGPT (subscription)**.
 2. Select **Continue with ChatGPT**, finish sign-in in your browser, and grant
@@ -402,7 +400,7 @@ ChatGPT supports rewriting, translation, and optional cloud refinement of Local
 Whisper transcripts. It does not transcribe audio. Requests use your existing
 ChatGPT allowance and limits, with no additional quota. Windows DPAPI protects
 tokens locally, and text requests go directly to OpenAI through a fixed endpoint.
-Clarify account mode keeps managed processing on desktop and mobile. See
+Signing in to Clarify leaves your processing choices in place. See
 [ChatGPT setup and limits](docs/chatgpt-plan.md).
 
 On an Apple Silicon Mac with macOS 26 or later, you can use **Apple Intelligence**

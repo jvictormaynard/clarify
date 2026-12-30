@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, HardDrive, Mail, Wifi } from "lucide-react";
+import { ArrowLeft, HardDrive, Mail } from "lucide-react";
 import { Button, Field } from "./ui";
 import { ProviderBrandIcon } from "./provider-brand-icon";
 import { call, type Settings } from "../settings/bridge";
@@ -13,19 +13,19 @@ export function useSignInProviders(endpoint?: string) {
   }, [endpoint]);
 }
 
-export function AccountSignIn({ account, command, busy = false, onContinueWithoutAccount, guestVariant = "default", phone = false, onStepChange }: {
+export function AccountSignIn({ account, command, busy = false, onContinueWithoutAccount, phone = false, onStepChange }: {
   account: NonNullable<Settings["accountState"]>;
   command: (action: string, value?: string) => void;
   busy?: boolean;
   onContinueWithoutAccount?: () => void;
   phone?: boolean;
-  guestVariant?: "default" | "primary";
   onStepChange?: (step: SignInStep) => void;
 }) {
   const [email, setEmail] = useState(account.email || "");
   const [code, setCode] = useState("");
   const [emailEntry, setEmailEntry] = useState(!!account.pending);
   const emailInput = useRef<HTMLInputElement>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
   const emailChoice = useRef<HTMLButtonElement>(null);
   const returnToChoice = useRef(false);
   const step: SignInStep = account.socialPending ? "browser" : account.pending ? "code" : emailEntry ? "email" : "methods";
@@ -36,34 +36,37 @@ export function AccountSignIn({ account, command, busy = false, onContinueWithou
   const compact = phone && providers.length > 1;
   useLayoutEffect(() => { onStepChange?.(step); }, [onStepChange, step]);
   useLayoutEffect(() => {
-    if (account.socialPending || account.pending) return;
-    if (emailEntry) emailInput.current?.focus();
+    if (account.socialPending || busy) return;
+    if (account.pending) codeInput.current?.focus();
+    else if (emailEntry) emailInput.current?.focus();
     else if (returnToChoice.current) {
       returnToChoice.current = false;
       emailChoice.current?.focus();
     }
-  }, [emailEntry, account.pending, account.socialPending]);
+  }, [emailEntry, account.pending, account.socialPending, busy]);
   if (account.socialPending) return <p role="status" className="hint">{t("Conclua o login no navegador e volte ao Clarify.")}</p>;
   return <form className="account-sign-in" onSubmit={event => {
     event.preventDefault();
-    if (!account.pending && !emailEntry) return;
+    if (busy || (!account.pending && !emailEntry)) return;
     if (account.pending ? code.trim() : email.trim() && account.endpoint) {
       command(account.pending ? "confirm" : "login", account.pending ? code : email);
       setCode("");
     }
   }}>{account.pending ? <>
-    <p className="hint">{t("Digite o código enviado para {v0}. O código vale por 10 minutos.", { v0: account.email })}</p>
-    <Field className="min-h-10.5" title={t("Código recebido por e-mail")} value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={16} required onChange={e => setCode(e.target.value)} />
+    {!phone && <p className="hint">{t("Digite o código enviado para {v0}. O código vale por 10 minutos.", { v0: account.email })}</p>}
+    <Field ref={codeInput} className="min-h-10.5" title={t(phone ? "Código" : "Código recebido por e-mail")}
+      aria-label={t("Código recebido por e-mail")} value={code} disabled={busy} inputMode="numeric"
+      autoComplete="one-time-code" maxLength={16} required onChange={e => setCode(e.target.value)} />
     <div className="auth-form-actions">
-      <Button variant="text" disabled={busy} onClick={() => command("logout")}><ArrowLeft size={16} aria-hidden />{t("Voltar")}</Button>
+      <Button variant="text" disabled={busy} onClick={() => { setCode(""); command("logout"); }}><ArrowLeft size={16} aria-hidden />{t("Voltar")}</Button>
       <Button variant="primary" type="submit" loading={busy} disabled={!code.trim()}>{t("Confirmar código")}</Button>
     </div>
   </> : emailEntry ? <>
-    <Field ref={emailInput} className="min-h-10.5" title={t("E-mail")} type="email" value={email} autoComplete="email" required maxLength={254} placeholder="email@example.com" onChange={e => setEmail(e.target.value)} />
-    <p className="hint">{t("Enviaremos um código para entrar ou criar sua conta. Você não precisa de senha.")}</p>
+    <Field ref={emailInput} className="min-h-10.5" title={t("E-mail")} type="email" value={email} disabled={busy} autoComplete="email" required maxLength={254} placeholder="email@example.com" onChange={e => setEmail(e.target.value)} />
+    {!phone && <p className="hint">{t("Enviaremos um código para entrar ou criar sua conta. Você não precisa de senha.")}</p>}
     <div className="auth-form-actions">
       <Button variant="text" disabled={busy} onClick={() => { returnToChoice.current = true; setEmailEntry(false); }}><ArrowLeft size={16} aria-hidden />{t("Voltar")}</Button>
-      <Button variant="primary" type="submit" loading={busy} disabled={!email.trim() || !account.endpoint}>{t("Continuar")}</Button>
+      <Button variant="primary" type="submit" loading={busy} disabled={!email.trim() || !account.endpoint}>{t(phone ? "Enviar código" : "Continuar")}</Button>
     </div>
   </> : <div className="social-sign-in" aria-label={t("Entrar com outra conta")}>
     {(phone || providers.length > 0) && <div className={compact ? "setup-provider-buttons" : "grid gap-2"}>
@@ -84,10 +87,12 @@ export function AccountSignIn({ account, command, busy = false, onContinueWithou
       <Mail className="size-5" aria-hidden />{t("Continuar com e-mail")}
     </Button>
   </div>}
-    {!account.pending && onContinueWithoutAccount && <div className="auth-guest-action">
+    {phone && step === "methods" && onContinueWithoutAccount &&
+      <Button className="auth-guest-button" variant="ghost" disabled={busy} onClick={onContinueWithoutAccount}>{t("Continuar sem conta")}</Button>}
+    {!phone && !account.pending && onContinueWithoutAccount && <div className="auth-guest-action">
       <p className="auth-guest-separator">{t("Ou continue sem conta")}</p>
-      <Button className="auth-guest-button" variant={emailEntry ? "default" : guestVariant} disabled={busy} onClick={onContinueWithoutAccount}>
-        {phone ? <Wifi className="size-5" aria-hidden /> : <HardDrive className="size-5" aria-hidden />}{t(phone ? "Use on the same Wi-Fi" : "Continue on this computer")}
+      <Button className="auth-guest-button" disabled={busy} onClick={onContinueWithoutAccount}>
+        <HardDrive className="size-5" aria-hidden />{t("Continue on this computer")}
       </Button>
     </div>}
   </form>;

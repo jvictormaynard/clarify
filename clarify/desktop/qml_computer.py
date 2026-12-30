@@ -691,8 +691,13 @@ class QmlComputerController(QObject):
                 for device in status.get("devices", [])
                 if isinstance(device, dict) and not device.get("revoked_at")
             ]
-        if (
+        if not self._running and (self._image or "image" in result):
+            # A stopped listener can no longer accept this invitation. A model
+            # still loading on a running listener does not invalidate the QR.
+            self._clear_pairing()
+        elif (
             result.get("generation") == self._panel_generation
+            and self._running
             and not self._is_blocked()
         ):
             self._image = result.get("image", self._image)

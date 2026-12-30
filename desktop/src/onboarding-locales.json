@@ -524,8 +524,24 @@
     "ru": "Мы отправим код для входа или создания аккаунта. Пароль не нужен."
   },
   "Digite o código enviado para {v0}. O código vale por 10 minutos.": {
-    "de": "Geben Sie den Code ein, den wir an {v0} gesendet haben. Der Code ist 10 Minuten gültig.",
-    "ru": "Введите код, отправленный на {v0}. Код действует 10 минут."
+    "de": "Code an {v0} gesendet.",
+    "ru": "Код отправлен на {v0}."
+  },
+  "setup_check_email": {
+    "de": "Prüfen Sie Ihre E-Mails",
+    "ru": "Проверьте почту"
+  },
+  "setup_code_expiry": {
+    "de": "Der Code ist 10 Minuten gültig.",
+    "ru": "Код действует 10 минут."
+  },
+  "Enviar código": {
+    "de": "Code senden",
+    "ru": "Отправить код"
+  },
+  "Código": {
+    "de": "Code",
+    "ru": "Код"
   },
   "Código recebido por e-mail": {
     "de": "Code aus der E-Mail",
@@ -580,8 +596,8 @@
     "ru": "Войдите или создайте аккаунт"
   },
   "setup_phone_account": {
-    "de": "Melden Sie sich auf beiden Geräten an, um sich von überall zu verbinden.",
-    "ru": "Войдите на обоих устройствах для доступа из любой сети."
+    "de": "Verwenden Sie in verschiedenen Netzwerken auf beiden Geräten dasselbe Konto.",
+    "ru": "В разных сетях войдите в один и тот же аккаунт на обоих устройствах."
   },
   "setup_phone_signed_in": {
     "de": "Verwenden Sie auf dem iPhone dasselbe Konto. Sie koppeln es nach der Einrichtung.",
@@ -590,10 +606,6 @@
   "You’re signed in": {
     "de": "Sie sind angemeldet",
     "ru": "Вы вошли в аккаунт"
-  },
-  "Use on the same Wi-Fi": {
-    "de": "Im selben WLAN verwenden",
-    "ru": "Использовать в одной сети Wi-Fi"
   },
   "setup_phone_offline": {
     "de": "Die Anmeldung ist nicht verfügbar. Im selben WLAN ist die Kopplung möglich.",
@@ -604,8 +616,12 @@
     "ru": "Clarify для iPhone"
   },
   "setup_download_camera": {
-    "de": "Mit der iPhone-Kamera scannen.",
-    "ru": "Наведите камеру iPhone на код."
+    "de": "Dieser QR-Code installiert nur die App.",
+    "ru": "Этот QR-код только устанавливает приложение."
+  },
+  "Review download": {
+    "de": "Download prüfen",
+    "ru": "Сведения о загрузке"
   },
   "setup_store_error": {
     "de": "Der App Store lässt sich nicht öffnen. Scannen Sie den Code.",
@@ -618,6 +634,22 @@
   "setup_phone_connected": {
     "de": "{name} ist verbunden.",
     "ru": "Устройство {name} подключено."
+  },
+  "setup_pair_scan": {
+    "de": "Tippen Sie in Clarify auf dem iPhone auf „QR-Code des Computers scannen“. Geben Sie den Code nicht weiter.",
+    "ru": "В Clarify на iPhone выберите «Сканировать QR-код компьютера». Никому не показывайте код."
+  },
+  "setup_pair_networks": {
+    "de": "Im selben WLAN ist kein Konto nötig. In einem anderen Netzwerk melden Sie sich zuerst auf dem iPhone mit demselben Konto an.",
+    "ru": "В одной сети Wi-Fi аккаунт не нужен. Если сети разные, сначала войдите в тот же аккаунт на iPhone."
+  },
+  "setup_pair_wifi": {
+    "de": "Verwenden Sie dasselbe WLAN. Dafür ist kein Konto nötig.",
+    "ru": "Подключитесь к той же сети Wi-Fi. Аккаунт не нужен."
+  },
+  "setup_pair_offline": {
+    "de": "Dieser Computer ist offline. Beenden Sie den Zugriff und aktivieren Sie ihn erneut, um einen neuen QR-Code zu erhalten.",
+    "ru": "Компьютер не в сети. Отключите доступ и включите его снова, чтобы получить новый QR-код."
   },
   "setup_pair_later": {
     "de": "Die Verbindung ist auch später unter Einstellungen → Geräte möglich.",

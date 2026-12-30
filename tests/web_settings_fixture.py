@@ -375,6 +375,15 @@ def main():
             "clarify_account.AccountService.discover_social_providers", return_value=[]
         ),
         patch("local_asr_catalog.apple_silicon", return_value=False),
+        # A real NVIDIA adapter would mix the computer's CUDA pack with fake
+        # model sizes. The installation scenario supplies its own GPU below.
+        patch(
+            "local_asr_catalog.devices",
+            return_value=[
+                {"id": "auto", "label": "Automatic"},
+                {"id": "cpu", "label": "CPU"},
+            ],
+        ),
         patch(
             "local_asr_catalog.check_speech_speed",
             side_effect=lambda pool, model, *args, compare=False: {
@@ -548,7 +557,10 @@ def main():
             missing = Mock(
                 requirements=pack.requirements,
                 asset=pack.asset,
-                status=lambda **kwargs: {"state": "not_installed"},
+                status=lambda **kwargs: {
+                    "state": "not_installed",
+                    "requirements": pack.requirements(),
+                },
             )
             fixtures.enter_context(
                 patch(

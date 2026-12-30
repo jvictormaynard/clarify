@@ -734,17 +734,22 @@ Keep email and guest access available if the provider list cannot load.
 The shared sign-in form keeps full-width
 controls with a 44 px minimum height, 8 px gaps between method choices and a
 14 px form gap during onboarding. Email opens its own form; Back retains the
-typed address and returns focus to the email choice. A centered 12 px muted text
-separator introduces access without an account in both the method chooser and
-email form, with a 12 px gap before the guest button.
+typed address and returns focus to the email choice. In Account Settings, a
+centered 12 px muted separator introduces guest access in both the method
+chooser and the email form, with a 12 px gap before the guest button.
 When the user selects iPhone, check which sign-in methods the server supports.
 Reuse the result on the account screen. Reserve one row for these methods so
-email and Wi-Fi stay in place while the check runs. Show provider names
-side by side if several are available. Keep the guest meeting upload notice
-visible. “What syncs?” opens the full list of data that Clarify syncs.
+email and “Continue without an account” stay in place while the check runs.
+Show provider names side by side if several are available. Show the guest
+meeting upload notice with the sign-in options. “What syncs?” opens the full
+list of data that Clarify syncs.
 
-Show sign-in beside the iPhone download. Users can connect on the same
-Wi-Fi without an account. Sign in on both devices for remote access.
+Show the account choices beside the iPhone download. Users can connect on
+the same Wi-Fi without an account. Sign in on both devices for remote access.
+The email and code steps each show one field. State the code lifetime before
+sending it. At confirmation, show the recipient, the code field, Back,
+Confirm code and any error. Keep installation and network instructions on
+the first screen so the next action stays clear.
 In Account, the guest action returns to Dictation.
 
 Practice uses a read-only sample email. With the model ready, show the

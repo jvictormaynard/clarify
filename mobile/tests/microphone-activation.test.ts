@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activateMicrophone } from '../src/state/activation.ts';
+import { activateMicrophone, MicrophonePermissionDeniedError } from '../src/state/activation.ts';
 
 const inactive = { sessionActive: false, heartbeat: 1, phase: 'error' as const, configured: true };
 const busyMessage = 'O microfone está em uso por uma ligação ou outro aplicativo. Encerre a ligação ou a gravação e tente novamente.';
@@ -13,6 +13,16 @@ test('a call blocking microphone activation shows the native message and never r
     returnToSource: async () => { returns++; return true; },
   }, 'request-token'), { message: busyMessage });
   assert.equal(returns, 0);
+});
+
+test('only a native permission denial directs the guide to Settings, regardless of language', async () => {
+  for (const permissionDenied of [false, true]) {
+    await assert.rejects(activateMicrophone({
+      activate: async () => ({ active: false, permissionDenied, message: 'same text' }),
+      getSnapshot: async () => inactive,
+      returnToSource: async () => false,
+    }), error => error instanceof Error && (error instanceof MicrophonePermissionDeniedError) === permissionDenied);
+  }
 });
 
 test('after the call ends a new activation can succeed before returning to the source app', async () => {
