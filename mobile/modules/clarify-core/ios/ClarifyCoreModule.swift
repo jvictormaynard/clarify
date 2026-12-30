@@ -2,6 +2,8 @@ import ExpoModulesCore
 import AVFoundation
 import UIKit
 
+private enum MicrophonePermissionError: Error { case denied }
+
 public class ClarifyCoreModule: Module {
   private var computerScanning = false
   public func definition() -> ModuleDefinition {
@@ -178,6 +180,9 @@ public class ClarifyCoreModule: Module {
                 library: ClarifyAudioSession.shared.library())
               if action == "delete", let previousScope { try SharedState()?.discardKeyboardAdditions(scope: previousScope) }
               ClarifyAudioSession.shared.libraryChanged()
+            } catch is CancellationError where action == "social" {
+              // The destination discarded this attempt. Return only the current
+              // snapshot below, without reporting cancellation as a login error.
             } catch {
               promise.reject("ACCOUNT_ERROR", error.localizedDescription); return
             }
@@ -221,7 +226,7 @@ public class ClarifyCoreModule: Module {
             let allowed = await withCheckedContinuation { continuation in
               AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
             }
-            guard allowed else { throw ClarifyError(L("Ative o microfone em Ajustes > Clarify.")) }
+            guard allowed else { throw MicrophonePermissionError.denied }
             // The permission sheet and keyboard handoff can leave the app inactive.
             // Start audio only after that transition, and never from the background.
             let deadline = Date().addingTimeInterval(2)
@@ -236,6 +241,9 @@ public class ClarifyCoreModule: Module {
             try ClarifyAudioSession.shared.activate()
           })
           promise.resolve(["active": true])
+        } catch MicrophonePermissionError.denied {
+          promise.resolve(["active": false, "permissionDenied": true,
+                           "message": L("Ative o microfone em Ajustes > Clarify.")] as [String: Any])
         } catch { promise.resolve(["active": false, "message": (error as? ComputerFailure)?.localizedDescription ?? MicrophoneFailure.message(for: error)] as [String: Any]) }
       }
     }.runOnQueue(.main)

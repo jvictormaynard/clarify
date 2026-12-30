@@ -36,6 +36,9 @@
 .personal-setup[data-step="account"] .onboarding-heading .hint { max-width: 520px; }
 .setup-phone { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 40px; }
 .setup-phone.signed-in { display: flex; flex-direction: column-reverse; gap: 16px; max-width: 316px; margin-inline: auto; }
+.setup-credentials .account-sign-in .row { padding: 0; }
+.setup-credentials .hint { text-align: center; }
+.personal-setup[data-step="account"] .setup-footer:empty { display: none; }
 .setup-identity { display: flex; align-items: center; justify-content: center; gap: 6px; overflow-wrap: anywhere; font-size: 14px; }
 .setup-identity svg { flex-shrink: 0; }
 .setup-phone .setup-privacy { margin: 0; font-size: 13px; line-height: 1.5; text-align: start; text-wrap: pretty; }
@@ -78,5 +81,5 @@
   .setup-download .download-code { width: 112px; height: 112px; }
   .setup-download strong { margin-top: 8px; }
   .setup-phone .setup-privacy { font-size: 12px; line-height: 1.4; }
-  .setup-phone .setup-account-form, .setup-phone .account-sign-in, .setup-phone .auth-guest-action { gap: 8px; }
+  .setup-phone .setup-account-form, .setup-phone .account-sign-in { gap: 8px; }
 }

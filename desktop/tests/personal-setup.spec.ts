@@ -172,7 +172,7 @@ test("purpose checkboxes preserve both choices on Back and allow meetings alone"
   await expect(page.locator(".onboarding-composer")).toHaveCount(0);
 });
 
-test("iPhone setup loads sign-in options once before Continue and keeps email and Wi-Fi in place", async ({ page }) => {
+test("iPhone setup loads sign-in options once and keeps email and guest access in place", async ({ page }) => {
   let requests = 0;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -185,7 +185,7 @@ test("iPhone setup loads sign-in options once before Continue and keeps email an
     await route.fallback();
   });
   const email = page.getByRole("button", { name: "Continue with email" });
-  const wifi = page.getByRole("button", { name: "Use on the same Wi-Fi" });
+  const guest = page.getByRole("button", { name: "Continue without an account", exact: true });
   try {
     await advance(page);
     await page.getByRole("checkbox", { name: "Dictate text" }).check();
@@ -195,9 +195,9 @@ test("iPhone setup loads sign-in options once before Continue and keeps email an
     await expect.poll(() => requests).toBe(1);
     await advance(page);
     await expect(email).toBeEnabled();
-    await expect(wifi).toBeEnabled();
+    await expect(guest).toBeEnabled();
     await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
-    const positions = async () => Promise.all([email, wifi].map(async button => (await button.boundingBox())!.y));
+    const positions = async () => Promise.all([email, guest].map(async button => (await button.boundingBox())!.y));
     const before = await positions();
     release();
     await expect(page.getByRole("button", { name: "Continue with Google" })).toBeEnabled();
@@ -209,7 +209,7 @@ test("iPhone setup loads sign-in options once before Continue and keeps email an
   } finally { release(); }
 });
 
-test("iPhone setup separates the App Store from pairing and keeps Wi-Fi access optional", async ({ page }) => {
+test("iPhone setup separates the App Store from pairing and lets guests continue without an account", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await advance(page);
@@ -237,12 +237,13 @@ test("iPhone setup separates the App Store from pairing and keeps Wi-Fi access o
   await advance(page, "Back");
   await expect(phone).toBeChecked();
   await advance(page);
-  const guest = page.getByRole("button", { name: "Use on the same Wi-Fi" });
+  const guest = page.getByRole("button", { name: "Continue without an account", exact: true });
+  await expect(page.getByRole("button", { name: /Wi-Fi/i })).toHaveCount(0);
   await expect(guest).toBeInViewport({ ratio: 1 });
-  await advance(page, "Use on the same Wi-Fi");
+  await advance(page, "Continue without an account");
   await advance(page, "Back");
   await expect(download).toBeVisible();
-  await advance(page, "Use on the same Wi-Fi");
+  await advance(page, "Continue without an account");
   await advance(page, "Try dictation");
   await page.getByRole("button", { name: "Skip practice" }).click();
   const pairing = page.getByRole("dialog", { name: "Connect your iPhone" });
@@ -270,13 +271,57 @@ test("iPhone setup separates the App Store from pairing and keeps Wi-Fi access o
   expect((await snapshot()).accountState.signedIn).toBe(false);
 });
 
+test("a new login never reuses a code from a different address", async ({ page }, testInfo) => {
+  await advance(page);
+  await page.getByRole("checkbox", { name: "Dictate text" }).check();
+  await advance(page);
+  await page.getByRole("radio", { name: /iPhone/ }).click();
+  await advance(page);
+  await page.getByRole("button", { name: "Continue with email" }).click();
+  const email = page.getByRole("textbox", { name: "Email", exact: true });
+  const code = page.getByRole("textbox", { name: "Code received by email" });
+  const address = "aleksandra.wisniewska.kowalczyk+conference@northwindindustriesholdings.example.test";
+  await expect(email).toBeFocused();
+  await expect(page.getByRole("img", { name: /QR code to download/ })).toHaveCount(0);
+  await expect(page.getByText(/10 minutes/)).toBeVisible();
+  await email.fill(address);
+  await page.getByRole("button", { name: "Send code", exact: true }).click();
+  await expect(code).toBeEnabled();
+  await expect.soft(code).toBeFocused();
+  await expect(page.getByText(address, { exact: true })).toBeVisible();
+  await expect(page.getByText(/Wi-Fi|uploads meetings|10 minutes|What syncs\?/i)).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /QR code to download/ })).toHaveCount(0);
+  await expect(page.locator("main").getByRole("button")).toHaveCount(2);
+  for (const width of [640, 820, 1040]) {
+    await page.setViewportSize({ width, height: 520 });
+    const form = page.locator(".account-sign-in");
+    expect.soft(await form.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    expect.soft(await page.locator("main").evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(page.getByRole("button", { name: "Confirm code" })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ animations: "disabled", path: testInfo.outputPath(`code-${width}.png`) });
+  }
+  await code.fill("321654");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(email).toHaveValue(address);
+  await expect(email).toBeFocused();
+  await email.fill("corrected@example.test");
+  await page.getByRole("button", { name: "Send code", exact: true }).click();
+  await expect(code).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Confirm code" })).toBeDisabled();
+  await code.fill("000000");
+  await code.press("Enter");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(code).toHaveValue("");
+  await expect(code).toBeFocused();
+});
+
 test("meetings alone can defer iPhone pairing without enabling access", async ({ page }) => {
   await advance(page);
   await page.getByRole("checkbox", { name: "Record a meeting" }).check();
   await advance(page);
   await page.getByRole("radio", { name: /iPhone/ }).click();
   await advance(page);
-  await page.getByRole("button", { name: "Use on the same Wi-Fi" }).click();
+  await page.getByRole("button", { name: "Continue without an account" }).click();
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(page.getByRole("button", { name: "Meetings", exact: true })).toHaveAttribute("aria-current", "page");
   expect(await page.evaluate(async () => (await (window as any).__testSettings({ method: "snapshot", args: [] })).computerState.enabled)).toBe(false);
@@ -298,6 +343,22 @@ test.describe("missing assets", () => {
 
 test.describe("installation", () => {
   test.use({ settingsScenario: { onboarding: true, locale: "en", personalInstall: true } });
+  test("a manual selection shows its requirements before download", async ({ page }) => {
+    await advance(page);
+    await page.getByRole("checkbox", { name: "Dictate text" }).check();
+    await advance(page);
+    await advance(page);
+    const model = page.locator(".personal-setup").getByRole("combobox", { name: "Speech model" });
+    await expect(model).toContainText("Whisper Turbo q5");
+    await model.click();
+    await page.getByRole("option", { name: /Base/ }).click();
+    await expect(model).toContainText("Base");
+    await advance(page, "Review download");
+    await expect(page.getByRole("button", { name: "Download and install", exact: true })).toBeEnabled();
+    await expect(page.getByRole("listitem").filter({ hasText: /maximum download/ })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: /free disk/ })).toBeVisible();
+  });
+
   test("install progress can be cancelled and retried before completion", async ({ page }, testInfo) => {
     const evidence = process.env.CLARIFY_TEST_ARTIFACTS_DIR || testInfo.outputPath("evidence");
     await mkdir(evidence, { recursive: true });
@@ -310,9 +371,9 @@ test.describe("installation", () => {
     await expect(page.getByText(/RTX 3070 Ti.*8 GiB/)).toBeVisible();
     await page.getByRole("button", { name: "Model details" }).click();
     await expect(page.getByText(/1495 MiB of RAM is free now/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Try dictation", exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Review download", exact: true })).toBeInViewport();
     await page.screenshot({ animations: "disabled", path: `${evidence}/jota-recommendation-fixture.png` });
-    await advance(page, "Try dictation");
+    await advance(page, "Review download");
     await page.getByRole("button", { name: "Download and install", exact: true }).click();
     await expect(page.getByRole("progressbar", { name: "Prepare your first dictation", exact: true })).toBeVisible();
     await page.screenshot({ animations: "disabled", path: `${evidence}/install-progress.png` });
@@ -348,7 +409,7 @@ test.describe("personal text catalogs", () => {
     await advance(page);
     await page.getByRole("button", { name: "Continue with email", exact: true }).click();
     await page.getByRole("textbox", { name: "Email", exact: true }).fill("onboarding@example.test");
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Send code", exact: true }).click();
     await page.getByRole("textbox", { name: "Code received by email", exact: true }).fill("123456");
     await page.getByRole("button", { name: "Confirm code", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "onboarding@example.test" })).toBeVisible();

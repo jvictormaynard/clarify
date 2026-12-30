@@ -15,10 +15,10 @@ export function AccountCard({ children }: { children?: ReactNode }) {
   if (!account) return null;
   const error = account.error && <Notice tone="danger">{t(account.error)}</Notice>;
   if (!account.signedIn) return <Card style={{ gap: space.md }}>
-      <View style={{ gap: space.xxs }}>
-        <Text accessibilityRole="header" style={[type.headline, { color: c.text }]}>{t("Conta Clarify")}</Text>
-        <Text style={[ui.body, { color: c.muted }]}>{t("Entre ou crie sua conta Clarify.")}</Text>
-      </View>
+      {!account.pending && <View style={{ gap: space.xxs }}>
+        {account.mode !== 'computer' && <Text accessibilityRole="header" style={[type.headline, { color: c.text }]}>{t("Conta Clarify")}</Text>}
+        <Text style={[ui.body, { color: c.muted }]}>{t(account.mode === 'computer' ? 'setup_pairing_account' : 'Entre ou crie sua conta Clarify.')}</Text>
+      </View>}
       {error}
       <AccountSignIn account={account} busy={!!busy} command={accountCommand} />
     </Card>;
@@ -32,7 +32,7 @@ export function AccountCard({ children }: { children?: ReactNode }) {
       <View style={{ alignItems: 'center', gap: 2 }}>
         <Text style={[type.label, { color: c.muted }]}>{t("Conta Clarify")}</Text>
         <Text selectable style={[type.title, { color: c.text, textAlign: 'center' }]}>{account.email}</Text>
-        <Text style={[ui.small, { color: c.muted, textAlign: 'center' }]}>{t("Dicionário compartilhado entre seus dispositivos.")}</Text>
+        <Text style={[ui.small, { color: c.muted, textAlign: 'center' }]}>{t(account.mode === 'computer' ? 'setup_pairing_signed_in' : 'Dicionário compartilhado entre seus dispositivos.')}</Text>
       </View>
       {error}
     </View>

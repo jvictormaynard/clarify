@@ -28,9 +28,7 @@ function token(env) {
   }).toString('base64url');
 }
 
-async function publish({ env = process.env, fetch = globalThis.fetch,
-  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
-  log = value => console.log(value), now = () => new Date(), writeReceipt } = {}) {
+function appleClient(env, fetch) {
   for (const name of ['CLARIFY_ASC_KEY_ID', 'CLARIFY_ASC_ISSUER_ID', 'CLARIFY_ASC_KEY_P8']) {
     requireCondition(env[name], 'Missing configured App Store Connect credential.');
   }
@@ -80,6 +78,60 @@ async function publish({ env = process.env, fetch = globalThis.fetch,
     requireCondition(typeof value === 'string' && /^[0-9A-Za-z_-]{1,128}$/.test(value), 'Unexpected Apple resource identity');
     return value;
   }
+  return { request, list, id };
+}
+
+// Inspect Apple before reserving a build. A pending upload may not be in /builds.
+async function inventory({ env = process.env, fetch = globalThis.fetch } = {}) {
+  const { list, id } = appleClient(env, fetch);
+  const app = 'apps/' + APP_ID + '/';
+  const [builds, uploads, versions, reviews, groups] = await Promise.all([
+    list('builds?filter[app]=' + APP_ID + '&sort=-uploadedDate&limit=100&include=preReleaseVersion,buildBetaDetail'),
+    list(app + 'buildUploads?filter[platform]=IOS&limit=100'),
+    list(app + 'appStoreVersions?filter[platform]=IOS&limit=100'),
+    list(app + 'reviewSubmissions?filter[platform]=IOS&limit=100'),
+    list('betaGroups?filter[app]=' + APP_ID + '&limit=100'),
+  ]);
+  const numbers = [
+    ...builds.data.map(row => row.attributes.version),
+    ...uploads.data.map(row => row.attributes.cfBundleVersion),
+  ];
+  requireCondition(numbers.length > 0 && numbers.every(n => typeof n === 'string'
+    && /^[0-9]+$/.test(n) && Number.isSafeInteger(Number(n))), 'Missing or invalid Apple build number');
+  const internalGroups = [];
+  for (const group of groups.data.filter(row => row.attributes.isInternalGroup === true)) {
+    const path = 'betaGroups/' + id(group.id);
+    const members = await list(path + '/builds?limit=100');
+    const testers = await list(path + '/relationships/betaTesters?limit=200');
+    internalGroups.push({ name: group.attributes.name, existingTesters: testers.data.length,
+      builds: members.data.map(item => item.id) });
+  }
+  // Return only release evidence. Do not copy Apple account or tester information into logs.
+  const included = new Map(builds.included.map(row => [row.type + '/' + row.id, row.attributes]));
+  return {
+    checkedAt: new Date().toISOString(),
+    highestBuild: String(Math.max(...numbers.map(Number))),
+    buildCount: builds.data.length,
+    builds: builds.data.map(row => ({
+      build: row.attributes.version, state: row.attributes.processingState, id: row.id,
+      version: included.get('preReleaseVersions/' + row.relationships?.preReleaseVersion?.data?.id)?.version,
+      internalState: included.get('buildBetaDetails/' + row.relationships?.buildBetaDetail?.data?.id)?.internalBuildState,
+    })),
+    uploads: uploads.data.map(({ attributes: a }) => ({
+      version: a.cfBundleShortVersionString, build: a.cfBundleVersion, state: a.state,
+    })),
+    versions: versions.data.map(({ attributes: a }) => ({
+      version: a.versionString, state: a.appVersionState ?? a.appStoreState, releaseType: a.releaseType,
+    })),
+    openReviews: reviews.data.map(row => row.attributes.state).filter(state => state !== 'COMPLETE'),
+    internalGroups,
+  };
+}
+
+async function publish({ env = process.env, fetch = globalThis.fetch,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  log = value => console.log(value), now = () => new Date(), writeReceipt } = {}) {
+  const { request, list, id } = appleClient(env, fetch);
   const groups = await list('betaGroups?filter[app]=' + APP_ID + '&limit=100');
   const matches = groups.data.filter(item => item.attributes?.name === GROUP && item.attributes.isInternalGroup === true);
   requireCondition(matches.length > 0, 'The existing internal group was not found.');
@@ -152,5 +204,5 @@ async function main(args = process.argv.slice(2), dependencies = {}) {
   return publish(dependencies);
 }
 
-module.exports = { main, publish, releaseNotes };
+module.exports = { main, publish, inventory, releaseNotes };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

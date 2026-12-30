@@ -215,8 +215,16 @@ overflow cancellation is an open gate and needs inspection before a manual run.
 Inspect Apple's existing builds, processing uploads, pending submissions and
 other reservations before selecting an unused build number. Choose a number
 greater than both the highest reservation and checked-in build. `mode=status`
-helps inspect recent Apple state; it is not a complete reservation inventory.
+reads all pages of builds, uploads, store versions and review submissions from
+App Store Connect. Check the reported build numbers against Git tags, pending
+preparation PRs and any other reservations before you select the next one.
 Preparation neither queries Apple nor reserves a build there.
+
+Check the version available to customers on the App Store. Use it as
+`public_version` and choose its next patch, minor or major release. For example,
+if the store offers 0.14.0, prepare 0.14.1 for a fix or 0.15.0 for new features,
+even if TestFlight has 0.18.0. Keep the same target version across test builds.
+Each build number must exceed every uploaded or reserved build across versions.
 
 Run **Release Preparation** on `main`, select `mobile`, stable `version`, decimal
 `build`, scope in `notes`, and this exact evidence:
@@ -224,6 +232,7 @@ Run **Release Preparation** on `main`, select `mobile`, stable `version`, decima
 ```json
 {
   "build": "<selected unused build>",
+  "public_version": "<current public App Store version X.Y.Z>",
   "highest_build": "<highest existing or reserved build>",
   "pending_builds_checked": true,
   "checked_at": "<UTC YYYY-MM-DDTHH:MM:SSZ>",

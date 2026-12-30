@@ -5,10 +5,21 @@ Notable user-facing changes are documented here. This project follows
 
 ## [Unreleased]
 
-### Changed
+### Desktop
 
-- iOS keyboard: autocorrect in Portuguese and English now uses word-frequency lists on the iPhone. It fixes more typos and missing accents, changes fewer correct words, and responds faster.
-- iOS keyboard: while you type, the correction options use the whole top row. The output-language button and the microphone return when you pause. Corrections also work when the Clarify app is closed.
+- Check the download size and storage requirements before you install a speech model. You can try dictation without creating an account.
+- Pair an iPhone on the same Wi-Fi network. The setup guide distinguishes the App Store link from the private pairing code and clears the code when the computer stops accepting connections.
+- Ask questions about a meeting while you record it. You can also give a local MCP client read access to saved meetings.
+- Export your local dictation history from the privacy settings.
+- Choose whether to share dictation counts and approximate processing times. Sharing is off by default. The reports exclude audio, text and account identifiers.
+- On macOS, stopping a recording could leave Clarify stuck on Processing. Retrying a recording from History could also block the next dictation. Both cases are fixed.
+
+### iPhone
+
+- You can try dictation in Clarify before setting up the system keyboard. If you deny microphone access, the guide shows how to open Settings.
+- When you go back from the sign-in code screen, Clarify keeps the email address you entered.
+- The keyboard uses local word-frequency lists for Portuguese and English. It corrects typos and missing accents faster and changes fewer correctly spelled words.
+- While you type, suggestions fill the top row of the keyboard. The language and microphone buttons return when you pause. Corrections work even when the Clarify app is closed.
 
 ## [0.19.1] - 2026-11-26
 

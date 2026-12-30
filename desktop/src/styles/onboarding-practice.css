@@ -152,6 +152,11 @@
   .onboarding-practice.onboarding-flow .onboarding-content { margin-block: 0; }
   .onboarding-practice.onboarding-flow .onboarding-heading { margin-bottom: 24px; }
   .onboarding-practice .onboarding-composer-body { min-height: 168px; }
+  .onboarding-practice[data-phase="permissions"] { scroll-padding-block: 16px; }
+  .onboarding-practice[data-phase="permissions"] .onboarding-practice-footer {
+    position: static;
+    box-shadow: none;
+  }
 }
 
 .onboarding-practice .onboarding-flow-actions .button.primary {

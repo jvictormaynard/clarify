@@ -39,7 +39,7 @@ export interface HistoryEntry {
   context: string;
 }
 export interface HistoryPage { entries: HistoryEntry[]; nextCursor?: string; context: string }
-export interface MicrophoneActivation { active: boolean; message?: string }
+export interface MicrophoneActivation { active: boolean; message?: string; permissionDenied?: boolean }
 export interface ComputerActionReadiness { dictate: boolean; rewrite: boolean; translate: boolean }
 export type OutputLanguage = ContractOutputLanguage;
 export type OutputStyle = 'default' | ContractOutputStyle;

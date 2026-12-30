@@ -9,28 +9,36 @@ const code = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
 } }).outputText;
 
-function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, computerBusy = busy, connecting = false, failure } = {}) {
+function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready', busy = false, computerBusy = busy, connecting = false, failure, endpoint = 'https://fixture.invalid', onboardingRequired = false } = {}) {
   const commands = [];
   const announced = [], reported = [];
   const alerts = [];
-  const account = { signedIn, busy: false, mode: 'computer', computer: {
+  const account = { signedIn, endpoint, busy: false, mode: 'computer', computer: {
     paired, computerName: 'Fixture PC', status, remoteStatus, ready: status === 'ready', busy: computerBusy,
   } };
   const jsx = (type, props) => ({ type, props: props ?? {} });
+  const states = [];
+  let hook = 0;
   const exports = {};
   const sandbox = { exports, module: { exports }, require(name) {
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
+    if (name === 'react') return { useState: initial => {
+      const index = hook++;
+      if (!(index in states)) states[index] = initial;
+      return [states[index], value => { states[index] = value; }];
+    } };
+    if (name === './account-card') return { AccountCard: 'AccountCard' };
     if (name === 'react-native') return { Text: 'Text', View: 'View', ActivityIndicator: 'ActivityIndicator',
       AccessibilityInfo: { announceForAccessibility: text => announced.push(text) },
       Alert: { alert: (...args) => alerts.push(args) } };
     if (name === './ui') return { Button: 'Button', TextButton: 'TextButton', Card: 'Card', ActionRow: 'ActionRow', Group: 'Group',
-      IconTile: 'IconTile', PressableScale: 'PressableScale', Section: 'Section', StatusPill: 'StatusPill', Steps: 'Steps',
+      IconButton: 'IconButton', IconTile: 'IconTile', NativeSheet: 'NativeSheet', Notice: 'Notice', PressableScale: 'PressableScale', Section: 'Section', StatusPill: 'StatusPill', Steps: 'Steps',
       radius: { round: 999 }, space: { xxs: 4, xs: 8, sm: 12, md: 16, lg: 20, xl: 24 }, type: { title: {}, label: {} },
       ui: { section: {}, body: { fontSize: 16 }, small: { fontSize: 13 } }, usePalette: () => ({ text: '#fff', muted: '#aaa' }) };
     if (name === 'expo-router') return { router: { push(path) { commands.push(['push', path]); } } };
     if (name === './connection-line') return { ConnectionLine: 'ConnectionLine' };
     if (name === '../i18n') return { t: text => text };
-    if (name === '../state/clarify') return { useClarify: () => ({ account, accountBusy: busy, connecting,
+    if (name === '../state/clarify') return { useClarify: () => ({ account, accountBusy: busy, connecting, onboardingRequired,
       accountCommand: async (...args) => { commands.push(['account', ...args]); },
       computerCommand: async (...args) => { commands.push(['computer', ...args]); if (failure) throw failure; return account; },
     }), report(error) { reported.push(error); } };
@@ -47,20 +55,78 @@ function fixture(remoteStatus, { paired = true, signedIn = true, status = 'ready
       nodes.push(node); walk(node.props?.children);
     }
   }
-  walk(exports.ComputerConnectionCard());
-  return { nodes, commands, alerts, announced, reported, find: id => nodes.find(n => n.props?.testID === id) };
+  const render = () => { hook = 0; nodes.length = 0; walk(exports.ComputerConnectionCard()); };
+  render();
+  return { nodes, account, render, commands, alerts, announced, reported, find: id => nodes.find(n => n.props?.testID === id) };
 }
 
-test('first connection has one QR action and does not ask for an internet account yet', () => {
+test('pairing keeps permissions and privacy in help without opening the scanner or sign-in', () => {
+  const f = fixture('unavailable', { paired: false, signedIn: false });
+  const text = key => f.nodes.some(n => n.props?.children === key);
+  assert.equal(text('setup_mobile_privacy'), false);
+  assert.ok(text('setup_pairing_wifi'));
+  f.find('computer.pairHelp').props.onPress();
+  f.render();
+  assert.ok(text('setup_mobile_privacy'));
+  assert.ok(text('setup_pairing_help'));
+  assert.equal(f.nodes.some(n => n.type === 'AccountCard'), false);
+  f.nodes.find(n => n.type === 'NativeSheet').props.onClose();
+  f.render();
+  assert.equal(text('setup_mobile_privacy'), false);
+  assert.ok(f.find('computer.scan').props.primary);
+  assert.deepEqual(f.commands, []);
+});
+
+test('first connection keeps QR primary and does not load an account form until requested', () => {
   const f = fixture('unavailable', { paired: false, status: 'unpaired', signedIn: false });
   assert.ok(f.find('computer.scan')?.props.primary);
   assert.equal(f.find('computer.sign-in'), undefined);
   assert.equal(f.find('computer.authorize-remote'), undefined);
   assert.equal(f.find('computer.remote-status'), undefined);
+  assert.equal(f.nodes.some(n => n.type === 'AccountCard'), false);
+  f.find('computer.pairSignIn').props.onPress();
+  f.render();
+  assert.ok(f.nodes.some(n => n.type === 'AccountCard'));
+  f.account.signedIn = true;
+  f.render();
+  assert.equal(f.nodes.some(n => n.type === 'AccountCard'), false);
+  assert.ok(f.find('computer.scan').props.primary);
+  f.find('computer.pairAccount').props.onPress();
+  f.render();
+  assert.ok(f.nodes.some(n => n.type === 'AccountCard'), 'can correct the account before scanning');
+  assert.deepEqual(f.commands, [], 'signing in does not start the camera or grant pairing');
+  const local = fixture('unavailable', { paired: false, signedIn: false, endpoint: '' });
+  assert.equal(local.find('computer.pairSignIn'), undefined);
+  assert.equal(local.find('computer.scan').props.disabled, false);
+});
+
+test('paired while offline can sign in before onboarding releases the Account route', () => {
+  const f = fixture('webrtc_account_required', { signedIn: false, status: 'offline', onboardingRequired: true });
+  f.find('computer.pairSignIn').props.onPress();
+  f.render();
+  assert.ok(f.nodes.some(n => n.type === 'AccountCard'));
+  assert.deepEqual(f.commands, []);
+});
+
+test('a failed internet check is not a promise of access on every network', async () => {
+  const f = fixture('webrtc_failed', { status: 'offline' });
+  assert.notEqual(f.find('computer.reach').props.children, 'Funciona em qualquer rede.');
+  assert.equal(f.nodes.filter(n => n.props?.testID === 'computer.refresh').length, 1);
+  await f.find('computer.refresh').props.onPress();
+  assert.deepEqual(f.commands, [['computer', 'refresh']]);
+});
+
+test('a computer with text actions alone tells the user how to enable dictation', () => {
+  const f = fixture('registered');
+  f.account.computer.ready = false;
+  f.render();
+  assert.ok(f.find('computer.dictationSetup'));
+  assert.ok(f.find('computer.refresh'));
+  assert.equal(f.find('computer.scan'), undefined);
 });
 
 test('one connection: a working internet path shows no setup section and no Wi-Fi mode', () => {
-  for (const remote of ['connected', 'registered', 'webrtc_ready', 'webrtc_checking', 'webrtc_failed']) {
+  for (const remote of ['connected', 'registered', 'webrtc_ready']) {
     const f = fixture(remote);
     assert.equal(f.find('computer.reach').props.children, 'Funciona em qualquer rede.');
     assert.equal(f.find('computer.remote-status'), undefined);

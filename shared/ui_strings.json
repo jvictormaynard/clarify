@@ -1640,9 +1640,24 @@
     "es": "Diccionario de este ordenador."
   },
   "Digite o código enviado para {v0}. O código vale por 10 minutos.": {
-    "pt": "Digite o código enviado para {v0}. O código vale por 10 minutos.",
-    "en": "Enter the code sent to {v0}. It expires in 10 minutes.",
-    "es": "Introduce el código enviado a {v0}. Caduca en 10 minutos."
+    "pt": "Código enviado para {v0}.",
+    "en": "Code sent to {v0}.",
+    "es": "Código enviado a {v0}."
+  },
+  "setup_check_email": {
+    "pt": "Confira seu e-mail",
+    "en": "Check your email",
+    "es": "Revisa tu correo"
+  },
+  "setup_code_expiry": {
+    "pt": "O código vale por 10 minutos.",
+    "en": "The code expires in 10 minutes.",
+    "es": "El código caduca en 10 minutos."
+  },
+  "Enviar código": {
+    "pt": "Enviar código",
+    "en": "Send code",
+    "es": "Enviar código"
   },
   "Ditado": {
     "pt": "Ditado",
@@ -6964,10 +6979,10 @@
     "en": "Tap to start dictation.",
     "es": "Toca para empezar a dictar."
   },
-  "Toque no campo e escolha o teclado Clarify pelo globo.": {
-    "pt": "Toque no campo e escolha o teclado Clarify pelo globo.",
-    "en": "Tap the field and choose the Clarify keyboard with the globe key.",
-    "es": "Toca el campo y elige el teclado Clarify con la tecla del globo."
+  "Escolha o teclado Clarify pelo globo.": {
+    "pt": "Escolha o teclado Clarify pelo globo.",
+    "en": "Use the globe key to select the Clarify keyboard.",
+    "es": "Elige el teclado Clarify con la tecla del globo."
   },
   "Texto de teste": {
     "pt": "Texto de teste",
@@ -8824,15 +8839,15 @@
     "en": "Allow microphone access to dictate. You can deactivate it later in Clarify.",
     "es": "Permite el acceso al micrófono para dictar. Puedes desactivarlo después en Clarify."
   },
-  "Tudo pronto!": {
-    "pt": "Tudo pronto!",
-    "en": "You’re all set!",
-    "es": "¡Todo listo!"
+  "Teste o ditado": {
+    "pt": "Teste o ditado",
+    "en": "Try dictation",
+    "es": "Prueba el dictado"
   },
-  "Experimente: sexta às 14h funciona para você?": {
-    "pt": "Experimente: sexta às 14h funciona para você?",
-    "en": "Try: Does Friday at 2 pm work for you?",
-    "es": "Prueba: ¿Te va bien el viernes a las 14:00?"
+  "Sexta às 14h funciona para você?": {
+    "pt": "Sexta às 14h funciona para você?",
+    "en": "Does Friday at 2 pm work for you?",
+    "es": "¿Te va bien el viernes a las 14:00?"
   },
   "Aguarde…": {
     "pt": "Aguarde…",
@@ -8849,10 +8864,10 @@
     "en": "1. Tap Keyboards.\n2. Turn on Clarify.\n3. Enable Allow Full Access and confirm Allow.\n4. Return to Clarify to activate the microphone and try a dictation.",
     "es": "1. Toca Teclados.\n2. Activa Clarify.\n3. Activa Permitir acceso total y confirma Permitir.\n4. Vuelve a Clarify para activar el micrófono y probar un dictado."
   },
-  "Toque no microfone para falar. Toque em enviar para concluir.": {
-    "pt": "Toque no microfone para falar. Toque em enviar para concluir.",
-    "en": "Tap the microphone to talk. Tap send to finish.",
-    "es": "Toca el micrófono para hablar. Toca enviar para terminar."
+  "Toque no microfone e diga a frase abaixo.": {
+    "pt": "Toque no microfone e diga a frase abaixo.",
+    "en": "Tap the microphone and say the sentence below.",
+    "es": "Toca el micrófono y di la frase de abajo."
   },
   "Estilo do ditado": {
     "pt": "Estilo do ditado",
@@ -9410,9 +9425,9 @@
     "es": "Usa los modelos del ordenador en el iPhone"
   },
   "setup_phone_hint": {
-    "pt": "Conecte o iPhone ao Clarify no seu computador. O computador precisa ficar ligado e com o Clarify aberto.",
-    "en": "Connect iPhone to Clarify on your computer. The computer must stay on with Clarify open.",
-    "es": "Conecta el iPhone a Clarify en tu ordenador. El ordenador debe estar encendido y con Clarify abierto."
+    "pt": "Mantenha o computador ligado e o Clarify aberto.",
+    "en": "Keep your computer on and Clarify open.",
+    "es": "Mantén el ordenador encendido y Clarify abierto."
   },
   "setup_pair_phone": {
     "pt": "Conectar iPhone",
@@ -9420,9 +9435,94 @@
     "es": "Conectar iPhone"
   },
   "setup_mobile_privacy": {
-    "pt": "O áudio e o texto são processados no computador pareado. As chaves dos provedores ficam no computador.",
-    "en": "Audio and text are processed on your paired computer. Provider keys stay on the computer.",
-    "es": "El audio y el texto se procesan en tu ordenador vinculado. Las claves de los proveedores se quedan en el ordenador."
+    "pt": "O iPhone envia áudio e texto ao computador, que usa modelos locais ou o serviço escolhido. As chaves ficam no computador.",
+    "en": "Your iPhone sends audio and text to your computer, which uses local models or the service you chose. Keys stay on the computer.",
+    "es": "El iPhone envía audio y texto al ordenador, que usa modelos locales o el servicio elegido. Las claves quedan en el ordenador."
+  },
+  "setup_pairing_devices": {
+    "pt": "Vá a Configurações → Dispositivos.",
+    "en": "Go to Settings → Devices.",
+    "es": "Ve a Ajustes → Dispositivos."
+  },
+  "setup_pairing_scan": {
+    "pt": "Em Conectar celular, gere o QR.",
+    "en": "Select Connect phone and generate a QR code.",
+    "es": "En Conectar teléfono, genera el QR."
+  },
+  "setup_pairing_help": {
+    "pt": "Use o QR de conexão, não o da App Store. Permita o acesso à câmera e à rede local quando o iPhone pedir.",
+    "en": "Use the pairing code. The App Store code only installs the app. Allow camera and local network access when prompted.",
+    "es": "Usa el QR de conexión. El de App Store solo instala la app. Permite el acceso a la cámara y a la red local cuando se te solicite."
+  },
+  "setup_pairing_wifi": {
+    "pt": "No mesmo Wi-Fi, a conta é opcional.",
+    "en": "No account needed on the same Wi-Fi.",
+    "es": "En la misma red wifi, la cuenta es opcional."
+  },
+  "setup_pairing_networks": {
+    "pt": "Em redes diferentes, entre com a mesma conta nos dois dispositivos antes de ler o QR.",
+    "en": "On different networks, sign in to the same account on both devices before scanning.",
+    "es": "En redes distintas, inicia sesión con la misma cuenta en ambos dispositivos antes de escanear el QR."
+  },
+  "setup_pairing_signed_in": {
+    "pt": "Em outras redes, use a mesma conta no computador.",
+    "en": "On other networks, use the same account on your computer.",
+    "es": "En otras redes, usa la misma cuenta en el ordenador."
+  },
+  "setup_pairing_account": {
+    "pt": "Use a mesma conta do computador.",
+    "en": "Use the same account as on your computer.",
+    "es": "Usa la misma cuenta que en el ordenador."
+  },
+  "Entrar para usar outra rede": {
+    "pt": "Entrar para usar outra rede",
+    "en": "Sign in to use another network",
+    "es": "Iniciar sesión para usar otra red"
+  },
+  "setup_remote_unconfirmed": {
+    "pt": "Não foi possível conectar pela internet. Verifique a conexão ou use a mesma rede Wi-Fi.",
+    "en": "Couldn’t connect over the internet. Check the connection or use the same Wi-Fi.",
+    "es": "No se pudo conectar por internet. Comprueba la conexión o usa la misma red wifi."
+  },
+  "setup_computer_dictation": {
+    "pt": "No computador, abra Configurações → Modelos e serviços e configure a transcrição de áudio. Depois, toque em Verificar conexão.",
+    "en": "On your computer, open Settings → Models and services and set up audio transcription. Then tap Check connection.",
+    "es": "En el ordenador, abre Ajustes → Modelos y servicios y configura la transcripción de audio. Luego toca Comprobar conexión."
+  },
+  "Dite no Clarify": {
+    "pt": "Dite no Clarify",
+    "en": "Dictate in Clarify",
+    "es": "Dicta en Clarify"
+  },
+  "setup_dictate_here_hint": {
+    "pt": "Na tela inicial, segure o microfone para falar. Solte para transcrever.",
+    "en": "On Home, hold the microphone to speak. Release to transcribe.",
+    "es": "En Inicio, mantén pulsado el micrófono para hablar. Suéltalo para transcribir."
+  },
+  "setup_mic_active": {
+    "pt": "Segure o microfone para ditar. Solte para transcrever.",
+    "en": "Hold the microphone to dictate. Release to transcribe.",
+    "es": "Mantén pulsado el micrófono para dictar. Suéltalo para transcribir."
+  },
+  "setup_mic_inactive": {
+    "pt": "Ative o microfone para ditar aqui ou no teclado. Ele fica ativo entre os ditados.",
+    "en": "Turn on the microphone to dictate here or on the keyboard. It stays on between dictations.",
+    "es": "Activa el micrófono para dictar aquí o en el teclado. Se mantiene activo entre dictados."
+  },
+  "setup_dictation_microphone": {
+    "pt": "Permita o acesso ao microfone para ditar. Ele fica ativo entre os ditados. Você pode desativá-lo na tela inicial.",
+    "en": "Allow microphone access to dictate. The microphone stays active between dictations. You can turn it off on Home.",
+    "es": "Permite el acceso al micrófono para dictar. Se mantiene activo entre dictados. Puedes desactivarlo en Inicio."
+  },
+  "Configurar teclado para outros apps": {
+    "pt": "Configurar teclado para outros apps",
+    "en": "Set up the keyboard for other apps",
+    "es": "Configurar el teclado para otras apps"
+  },
+  "setup_keyboard_privacy": {
+    "pt": "O Acesso Total permite que o teclado se comunique com o app Clarify.",
+    "en": "Full Access lets the keyboard communicate with the Clarify app.",
+    "es": "El acceso total permite que el teclado se comunique con la app Clarify."
   },
   "setup_account_library": {
     "pt": "A conta sincroniza seu dicionário, snippets e histórico. Os modelos e as chaves pessoais continuam sob seu controle.",

@@ -26,6 +26,26 @@ background acceptance. Keyboard and background dictation retain the existing WAV
 path, selected before recording. A captured live operation is never replayed as
 WAV automatically. Backgrounding does not invoke a new whole-recording cancel.
 
+### First dictation
+
+1. Set up audio transcription on the computer. Open **Settings → Devices**,
+   choose **Connect phone**, and enable access to generate a private pairing
+   code. The App Store code only opens the installation page.
+2. On the same Wi-Fi, you can pair without an account. On different networks,
+   sign in to the same account on both devices before scanning. The iPhone
+   pairing screen offers sign-in even before the Account page is available.
+3. Scan the pairing code in Clarify. Allow camera and local network access
+   when prompted. Keep the computer awake with Clarify open.
+4. When dictation is ready, activate the microphone. On Home, hold the
+   microphone to speak and release to transcribe. Turn it off on Home when
+   finished. Keyboard setup and Full Access are optional for in-app dictation.
+
+If the connection drops, check the connection on the iPhone. A revoked
+pairing needs a new code. If only text actions are available, configure audio
+transcription on the computer and check the connection again.
+
+### Main screens
+
 The four tabs are **Início**, **Biblioteca**, **Estilo** and **Ações**.
 Home shows microphone activation and history by date. Library opens the
 dictionary and snippets. Use Style to select editing, tone and output language.

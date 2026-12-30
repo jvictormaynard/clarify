@@ -30,7 +30,7 @@ export function AccountPage({ controller }: SettingsPageProps) {
   };
   return <div className="account-page">
     {dirty && <p className="hint" role="status">{t("Save or discard your changes before switching accounts.")}</p>}
-    {!account.signedIn && <p className="hint account-intro">{t("account_sync_hint")}</p>}
+    {!account.signedIn && !account.pending && !account.socialPending && <p className="hint account-intro">{t("account_sync_hint")}</p>}
     {account.error && <p role="alert" className="error">{t(account.error)}</p>}
     {account.syncError && <p role="alert" className="error">{t(account.syncError)}</p>}
     <fieldset className="account-sections" disabled={accountBusy || dirty}>

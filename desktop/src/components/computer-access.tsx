@@ -109,7 +109,7 @@ export function ComputerAccess({ controller, onSetupDone }: SettingsPageProps & 
   }, [open, access?.running, busy, run]);
   useEffect(() => {
     setImage(""); setExpires(0);
-    if (!open || !access?.pairingReady) return;
+    if (!open || !access?.running || !access.pairingReady) return;
     let live = true;
     const generation = panelGeneration.current;
     void getComputerPairing().then(pairing => {
@@ -118,7 +118,7 @@ export function ComputerAccess({ controller, onSetupDone }: SettingsPageProps & 
       }
     }).catch(() => { if (live) setReadError(true); });
     return () => { live = false; };
-  }, [open, access?.pairingReady, access?.pairingExpiresAt]);
+  }, [open, access?.running, access?.pairingReady, access?.pairingExpiresAt]);
   useEffect(() => {
     if (expires && now >= expires) { setImage(""); setExpires(0); }
   }, [now, expires]);
@@ -199,15 +199,19 @@ export function ComputerAccess({ controller, onSetupDone }: SettingsPageProps & 
           {canDefer && <Button onClick={close}>{t("Not now")}</Button>}
         </div>
       </> : <>
-        <h3>{t("Scan in Clarify")}</h3>
-        <p>{t("No iPhone, abra o menu do Clarify, toque em Conecte seu computador e escolha Ler QR do computador.")}</p>
-        <p className="hint">{reach === "ready" ? t("Use a mesma conta Clarify no iPhone. A rede não importa.")
-          : t("Use a mesma rede Wi-Fi, ou entre na sua conta para conectar de qualquer lugar.")}</p>
-        {image && now < expires && <>
-          <div className="computer-qr" ref={qrContainer}><img src={image} alt={t("QR para parear o iPhone")} width={256} height={256} /></div>
-          <p role="status">{t("Expira em {seconds} s", { seconds: Math.max(0, Math.ceil(expires - now)) })}</p>
+        {access.running ? <>
+          <h3>{t("Scan in Clarify")}</h3>
+          <p>{t("setup_pair_scan")}</p>
+          <p className="hint">{t(reach === "ready" ? "setup_pair_networks" : "setup_pair_wifi")}</p>
+          {image && now < expires && <>
+            <div className="computer-qr" ref={qrContainer}><img src={image} alt={t("QR para parear o iPhone")} width={256} height={256} /></div>
+            <p role="status">{t("Expira em {seconds} s", { seconds: Math.max(0, Math.ceil(expires - now)) })}</p>
+          </>}
+          {!image && !busy && <p role="status">{t("Gere um novo QR para conectar o celular.")}</p>}
+        </> : !busy && <>
+          <output>{t("setup_pair_offline")}</output>
+          <Button onClick={() => void run("computerCommand", "stop", "")}>{t("Parar acesso")}</Button>
         </>}
-        {!image && !busy && <p role="status">{t("Gere um novo QR para conectar o celular.")}</p>}
         <Button disabled={busy || !access.running} onClick={pair}>{t("Gerar outro QR")}</Button>
       </>}
       {busy && <p role="status"><LoaderCircle className="spin" size={16} />{t("Carregando…")}</p>}

@@ -355,38 +355,23 @@ jobs:
         if: always() && inputs.mode == 'testflight'
         run: python3 scripts/ios-signing.py clean
   apple_status:
-    if: ${{ inputs.mode == 'status' }}
+    if: github.repository == 'jvictormaynard/clarify' && inputs.mode == 'status'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
       - name: Read App Store Connect build availability
+        working-directory: mobile
         env:
-          ASC_KEY: ${{ secrets.CLARIFY_ASC_KEY_P8 }}
-          ASC_KEY_ID: ${{ secrets.CLARIFY_ASC_KEY_ID }}
-          ASC_ISSUER: ${{ secrets.CLARIFY_ASC_ISSUER_ID }}
-        shell: bash
+          CLARIFY_ASC_KEY_P8: ${{ secrets.CLARIFY_ASC_KEY_P8 }}
+          CLARIFY_ASC_KEY_ID: ${{ secrets.CLARIFY_ASC_KEY_ID }}
+          CLARIFY_ASC_ISSUER_ID: ${{ secrets.CLARIFY_ASC_ISSUER_ID }}
         run: |
           node <<'JS'
-          const { sign } = require('node:crypto');
-          const encode = x => Buffer.from(JSON.stringify(x)).toString('base64url');
-          const now = Math.floor(Date.now() / 1000);
-          const body = encode({ alg: 'ES256', kid: process.env.ASC_KEY_ID, typ: 'JWT' }) + '.' +
-            encode({ iss: process.env.ASC_ISSUER, iat: now, exp: now + 300, aud: 'appstoreconnect-v1' });
-          const signature = sign('sha256', Buffer.from(body), { key: process.env.ASC_KEY, dsaEncoding: 'ieee-p1363' });
-          const token = body + '.' + signature.toString('base64url');
-          async function get(path) {
-            const response = await fetch('https://api.appstoreconnect.apple.com/v1/' + path, { headers: { Authorization: 'Bearer ' + token } });
-            if (!response.ok) throw new Error('Apple status request failed: HTTP ' + response.status);
-            return response.json();
-          }
-          (async () => {
-            const builds = await get('builds?filter[app]=6820869157&sort=-uploadedDate&limit=10&include=preReleaseVersion,buildBetaDetail');
-            console.log(JSON.stringify({ checkedAt: new Date().toISOString(), builds }, null, 2));
-            const groups = await get('betaGroups?filter[app]=6820869157&limit=100');
-            for (const group of groups.data.filter(item => item.attributes.isInternalGroup)) {
-              group.builds = (await get('betaGroups/' + group.id + '/builds?limit=100')).data.map(item => item.id);
-              group.existingTesters = (await get('betaGroups/' + group.id + '/relationships/betaTesters?limit=200')).data.length;
-            }
-            console.log(JSON.stringify({ groups }, null, 2));
-          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          const { inventory } = require('./scripts/publish-testflight.cjs');
+          inventory().then(result => console.log(JSON.stringify(result, null, 2)))
+            .catch(error => { console.error(error.message); process.exitCode = 1; });
           JS

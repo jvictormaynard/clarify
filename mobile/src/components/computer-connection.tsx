@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { AccessibilityInfo, Alert, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { ActionRow, Button, Card, Group, IconTile, PressableScale, Section, StatusPill, Steps, radius, space, titleMaxScale, type, ui, useLargeText, usePalette } from './ui';
+import { ActionRow, Button, Card, Group, IconButton, IconTile, NativeSheet, Notice, PressableScale, Section, StatusPill, Steps, TextButton, radius, space, titleMaxScale, type, ui, useLargeText, usePalette } from './ui';
+import { AccountCard } from './account-card';
 import { ConnectionLine } from './connection-line';
 import { t } from '../i18n';
 import { report, useClarify } from '../state/clarify';
@@ -26,21 +28,44 @@ function PairingPicture({ connected = false, connecting = false }: { connected?:
   </View>;
 }
 
-/** Pairing before a computer is connected: one picture, three steps, one action. */
+// The main Account route is protected until a computer is paired. Remote
+// pairing needs the same account first. Mount the form only on request.
+function PairingAccount({ account, busy }: { account: AccountSnapshot; busy: boolean }) {
+  const [open, setOpen] = useState<'login' | 'account' | null>(null);
+  const mode = account.signedIn ? 'account' : 'login';
+  return <>
+    <TextButton testID={account.signedIn ? 'computer.pairAccount' : 'computer.pairSignIn'} disabled={busy} onPress={() => setOpen(mode)}>
+      {t(account.signedIn ? 'Conta Clarify' : account.pending ? 'Confirmar código' : 'Entrar para usar outra rede')}
+    </TextButton>
+    {open === mode && <NativeSheet visible title={t(account.pending ? 'setup_check_email' : 'Usar em qualquer rede')} onClose={() => { if (!busy) setOpen(null); }}>
+      <AccountCard />
+    </NativeSheet>}
+  </>;
+}
+
 export function ComputerPairing() {
   const { account, accountBusy, computerCommand } = useClarify();
   const c = usePalette();
+  const [helpOpen, setHelpOpen] = useState(false);
   const busy = accountBusy || !!account?.computer?.busy;
   return <View style={{ gap: space.lg }}>
     <PairingPicture />
-    <Steps items={[t('Abra o Clarify no computador.'), t('No PC, abra Conectar celular e gere um QR.'), t('Leia o QR com este iPhone.')]} />
-    <Button primary testID="computer.scan" disabled={busy} onPress={() => void computerCommand('scan').catch(report)}>{t('Ler QR do computador')}</Button>
-    <View style={{ gap: space.xs, paddingHorizontal: space.xxs }}>
-      <Text style={[ui.small, { color: c.muted }]}>{t(account?.signedIn
-        ? 'Funciona em qualquer rede quando o computador usa a mesma conta Clarify.'
-        : 'Entre com a mesma conta Clarify do computador para usar em qualquer rede. Sem conta, funciona só na mesma rede Wi-Fi.')}</Text>
-      <Text style={[ui.small, { color: c.muted }]}>{t('O áudio e o texto são processados no seu computador.')}</Text>
+    <Steps items={[t('Abra o Clarify no computador.'), t('setup_pairing_devices'), t('setup_pairing_scan')]} />
+    <View style={{ gap: space.xxs }}>
+      <Button primary testID="computer.scan" disabled={busy} onPress={() => void computerCommand('scan').catch(report)}>{t('Ler QR do computador')}</Button>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={[ui.small, { color: c.muted, flexShrink: 1, textAlign: 'center' }]}>{t(account?.endpoint && account.signedIn
+          ? 'setup_pairing_signed_in' : 'setup_pairing_wifi')}</Text>
+        <IconButton testID="computer.pairHelp" icon="info.circle" label={t('Privacidade e ajuda')} tint={c.muted}
+          expanded={helpOpen} onPress={() => setHelpOpen(true)} />
+      </View>
+      {!!account?.endpoint && <PairingAccount busy={busy} account={account} />}
     </View>
+    {helpOpen && <NativeSheet visible title={t('Privacidade e ajuda')} onClose={() => setHelpOpen(false)}>
+      <Text style={[ui.body, { color: c.text }]}>{t('setup_pairing_help')}</Text>
+      {!!account?.endpoint && <Text style={[ui.body, { color: c.text }]}>{t('setup_pairing_networks')}</Text>}
+      <Text style={[ui.body, { color: c.muted }]}>{t('setup_mobile_privacy')}</Text>
+    </NativeSheet>}
   </View>;
 }
 
@@ -51,13 +76,14 @@ export function ComputerPairing() {
  */
 export function computerReach(remote: string | undefined, signedIn: boolean) {
   switch (remote) {
-    case 'connected': case 'registered': case 'webrtc_ready': case 'webrtc_checking': case 'webrtc_failed':
+    case 'connected': case 'registered': case 'webrtc_ready':
       return 'anywhere' as const;
     case 'webrtc_account_required': return 'sign_in' as const;
     case 'webrtc_pairing_required': return 'computer_sign_in' as const;
     case 'account_required': return signedIn ? 'reauthenticate' as const : 'sign_in' as const;
     case 'authorization_required': return signedIn ? 'authorize' as const : 'sign_in' as const;
-    case 'registering': return 'pending' as const;
+    case 'registering': case 'webrtc_checking': return 'pending' as const;
+    case 'webrtc_failed': return 'unconfirmed' as const;
     case 'failed': case 'cancelled': return 'retry' as const;
     default: return 'update' as const;
   }
@@ -84,7 +110,8 @@ export function ComputerConnectionCard() {
   const tone = connecting ? 'idle' : computer.status === 'ready' ? 'ok' : computer.status === 'offline' ? 'idle' : computer.status === 'revoked' ? 'danger' : 'warning';
   const pill = connecting ? 'Conectando…' : computer.status === 'ready' ? 'Disponível' : computer.status === 'offline' ? 'Indisponível' : 'Pendente';
   const reach = computerReach(computer.remoteStatus, account.signedIn);
-  const reachLabel = reach === 'anywhere' ? 'Funciona em qualquer rede.' : reach === 'pending' ? 'Ativando o acesso em qualquer rede…' : 'Funciona só na mesma rede Wi-Fi.';
+  const reachLabel = reach === 'anywhere' ? 'Funciona em qualquer rede.' : reach === 'pending' ? 'Ativando o acesso em qualquer rede…'
+    : reach === 'unconfirmed' ? 'setup_remote_unconfirmed' : 'Funciona só na mesma rede Wi-Fi.';
   return <View style={{ gap: space.xl }}>
     <Card style={{ alignItems: 'center', gap: space.xs, paddingTop: space.xs, paddingBottom: space.xl }}>
       <PairingPicture connected={computer.status === 'ready'} connecting={connecting} />
@@ -99,6 +126,8 @@ export function ComputerConnectionCard() {
         <Button primary testID="computer.refresh" loading={connecting} disabled={busy} onPress={refresh}>{t('Verificar conexão')}</Button>
       </View>}
     </Card>
+    {['ready', 'not_ready'].includes(computer.status) && !computer.ready &&
+      <Notice testID="computer.dictationSetup" tone="warning">{t('setup_computer_dictation')}</Notice>}
     <AnywhereAccess reach={reach} account={account} busy={busy} reachable={['ready', 'not_ready'].includes(computer.status)}
       accountCommand={accountCommand} refresh={refresh} />
     <Group>
@@ -117,7 +146,8 @@ function AnywhereAccess({ reach, account, busy, reachable, accountCommand, refre
   accountCommand: (action: string, value?: string) => Promise<void>; refresh: () => void;
 }) {
   const c = usePalette();
-  if (reach === 'anywhere' || reach === 'pending') return null;
+  const { onboardingRequired } = useClarify();
+  if (reach === 'anywhere' || reach === 'pending' || reach === 'unconfirmed') return null;
   const message = {
     sign_in: 'Entre com a mesma conta Clarify do computador. Depois, o iPhone conecta por qualquer rede.',
     computer_sign_in: 'No computador, entre na sua conta Clarify. O iPhone recebe o acesso na próxima verificação na mesma rede Wi-Fi.',
@@ -131,9 +161,9 @@ function AnywhereAccess({ reach, account, busy, reachable, accountCommand, refre
     ? 'Entre com a mesma conta Clarify aqui e no computador. Depois, o iPhone conecta por qualquer rede.' : message;
   return <Section title={t('Usar em qualquer rede')}>
     <Text testID="computer.remote-status" accessibilityLiveRegion="polite" style={[ui.body, { color: c.text }]}>{t(text)}</Text>
-    {/* One step, one button. The Account page owns the email and code flow. */}
-    {(reach === 'sign_in' || (reach === 'computer_sign_in' && !account.signedIn)) && <Button primary testID="computer.sign-in" disabled={busy}
-      onPress={() => router.push('/account')}>{t('Entrar ou criar conta')}</Button>}
+    {(reach === 'sign_in' || (reach === 'computer_sign_in' && !account.signedIn)) &&
+      (onboardingRequired ? <PairingAccount account={account} busy={busy} /> :
+        <Button primary testID="computer.sign-in" disabled={busy} onPress={() => router.push('/account')}>{t('Entrar ou criar conta')}</Button>)}
     {reach === 'reauthenticate' && reachable && <Button primary testID="computer.reauthenticate" disabled={busy} loading={busy}
       onPress={() => void accountCommand('logout').catch(report)}>{t('Entrar novamente')}</Button>}
     {reach === 'authorize' && reachable && <Button primary testID="computer.authorize-remote" disabled={busy}

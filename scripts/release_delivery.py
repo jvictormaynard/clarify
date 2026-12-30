@@ -268,6 +268,19 @@ def validate_intent(intent):
             "checked_at",
             "report_url",
         }
+        # Older, already sealed TestFlight intents predate this field.
+        if isinstance(evidence, dict) and "public_version" in evidence:
+            mobile_fields.add("public_version")
+            major, minor, patch = version(evidence["public_version"])
+            require(
+                version(intent["version"])
+                in {
+                    (major, minor, patch + 1),
+                    (major, minor + 1, 0),
+                    (major + 1, 0, 0),
+                },
+                "Choose the next patch, minor or major from the public App Store version",
+            )
         if isinstance(evidence, dict) and "internal_testing" in evidence:
             mobile_fields.add("internal_testing")
             require(
@@ -560,11 +573,15 @@ def check_metadata(api, intent, source):
             "Mobile intent and app identity differ",
         )
         require(
-            version(target) >= version(previous["version"])
-            and build_number(current["ios"]["buildNumber"])
+            build_number(current["ios"]["buildNumber"])
             > build_number(previous["ios"]["buildNumber"]),
-            "Mobile version cannot decrease and build must increase",
+            "Mobile build must increase",
         )
+        if "public_version" not in intent["evidence"]:
+            require(
+                version(target) >= version(previous["version"]),
+                "Legacy mobile version cannot decrease",
+            )
         previous["version"] = target
         previous["ios"]["buildNumber"] = intent["evidence"]["build"]
         require(
@@ -965,6 +982,10 @@ def prepare(api, component, target, evidence, notes, now=None):
         }
     )
     if component == "mobile":
+        require(
+            "public_version" in evidence,
+            "Include the current public App Store version in the Apple check",
+        )
         checked = datetime.strptime(
             evidence["checked_at"], "%Y-%m-%dT%H:%M:%SZ"
         ).replace(tzinfo=timezone.utc)
@@ -1018,10 +1039,6 @@ def prepare(api, component, target, evidence, notes, now=None):
         )
     else:
         app = decode(api.file("mobile/app.json", source))
-        require(
-            version(target) >= version(app["expo"]["version"]),
-            "Mobile version cannot decrease",
-        )
         require(
             build_number(evidence["build"])
             > build_number(app["expo"]["ios"]["buildNumber"]),

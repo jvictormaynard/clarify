@@ -155,9 +155,9 @@
     "es": "Inicia sesión o crea una cuenta"
   },
   "setup_phone_account": {
-    "en": "Sign in on both devices to connect from anywhere.",
-    "pt": "Entre nos dois dispositivos para conectar de qualquer lugar.",
-    "es": "Inicia sesión en ambos dispositivos para conectarte desde cualquier lugar."
+    "en": "Use the same account on both devices to connect across networks.",
+    "pt": "Em redes diferentes, use a mesma conta nos dois dispositivos.",
+    "es": "En redes distintas, usa la misma cuenta en ambos dispositivos."
   },
   "setup_phone_signed_in": {
     "en": "Use the same account on your iPhone. You’ll pair it after setup.",
@@ -168,11 +168,6 @@
     "en": "You’re signed in",
     "pt": "Você entrou na sua conta",
     "es": "Sesión iniciada"
-  },
-  "Use on the same Wi-Fi": {
-    "en": "Use on the same Wi-Fi",
-    "pt": "Usar na mesma rede Wi-Fi",
-    "es": "Usar en la misma red wifi"
   },
   "setup_phone_offline": {
     "en": "Sign-in is unavailable. You can still pair on the same Wi-Fi.",
@@ -185,9 +180,14 @@
     "es": "Clarify para iPhone"
   },
   "setup_download_camera": {
-    "en": "Scan with your iPhone camera.",
-    "pt": "Leia o código com a câmera do iPhone.",
-    "es": "Escanea el código con la cámara del iPhone."
+    "en": "This QR code only installs the app.",
+    "pt": "Este QR só instala o app.",
+    "es": "Este QR solo instala la app."
+  },
+  "Review download": {
+    "en": "Review download",
+    "pt": "Ver detalhes do download",
+    "es": "Ver detalles de la descarga"
   },
   "setup_store_error": {
     "en": "Can’t open the App Store. Scan the code instead.",
@@ -203,6 +203,26 @@
     "en": "{name} is connected.",
     "pt": "{name} está conectado.",
     "es": "Se ha conectado {name}."
+  },
+  "setup_pair_scan": {
+    "en": "In Clarify on your iPhone, tap Scan computer QR code. Keep this code private.",
+    "pt": "No Clarify do iPhone, toque em Ler QR do computador. Mantenha este código em segredo.",
+    "es": "En Clarify para iPhone, toca Leer QR del ordenador. No compartas este código."
+  },
+  "setup_pair_networks": {
+    "en": "No account needed on the same Wi-Fi. On another network, sign in to the same account on your iPhone first.",
+    "pt": "Na mesma rede Wi-Fi, você pode conectar sem conta. Em outra rede, entre com a mesma conta no iPhone antes de ler o QR.",
+    "es": "En la misma red wifi no necesitas cuenta. En otra red, inicia sesión con la misma cuenta en el iPhone antes de escanear."
+  },
+  "setup_pair_wifi": {
+    "en": "Use the same Wi-Fi. You can connect without an account.",
+    "pt": "Use a mesma rede Wi-Fi. Você pode conectar sem conta.",
+    "es": "Usa la misma red wifi. Puedes conectarte sin cuenta."
+  },
+  "setup_pair_offline": {
+    "en": "This computer is offline. Stop access, then turn it on again to get a new code.",
+    "pt": "O computador está offline. Pare o acesso e ative-o de novo para gerar outro QR.",
+    "es": "El ordenador está sin conexión. Detén el acceso y vuelve a activarlo para generar otro QR."
   },
   "setup_pair_later": {
     "en": "You can connect later in Settings → Devices.",
@@ -741,8 +761,8 @@
   },
   "setup_sync_notice": {
     "en": "Signing in uploads meetings saved as a guest. Guest dictation history and audio stay on this device.",
-    "pt": "Ao entrar, as reuniões salvas sem login vão para a conta. O histórico de ditado sem login e os áudios ficam aqui.",
-    "es": "Al iniciar sesión, se suben las reuniones guardadas como invitado. El historial de dictado de invitado y el audio se quedan aquí."
+    "pt": "Ao entrar, suas reuniões locais vão para a conta. Ditados sem login e áudios ficam aqui.",
+    "es": "Al entrar, se suben las reuniones guardadas como invitado. Los dictados de invitado y el audio quedan aquí."
   },
   "What syncs?": {
     "en": "What syncs?",

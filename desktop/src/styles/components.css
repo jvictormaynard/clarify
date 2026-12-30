@@ -334,6 +334,8 @@
 
 .account-sign-in {
   width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .account-sign-in .row {
