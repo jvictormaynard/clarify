@@ -1019,13 +1019,15 @@ class MeetingsTests(unittest.TestCase):
             def finish(self, **_options):
                 return LiveResult(mixed, mixed, True, self.samples / RATE, main_tokens)
 
-        def compute(_sep, _emb, decoder, _language, _budget, clip):
+        def compute(_sep, _emb, decoder, _language, budget, clip):
             self.assertIs(decoder, isolated_session)
             decode_entered.set()
-            self.assertTrue(release.wait(2))
+            # The test releases both gates in finally. Use the same deadline
+            # as recovery even when saving the pause takes longer on Windows.
+            self.assertTrue(release.wait(budget.remaining()))
             if 14 < clip.start < 15:
                 pause_entered.set()
-                self.assertTrue(finish_pause.wait(2))
+                self.assertTrue(finish_pause.wait(budget.remaining()))
             offset = clip.start - 0.2
             return [
                 {**turn, "start": turn["start"] + offset, "end": turn["end"] + offset}
