@@ -758,6 +758,14 @@ class QmlWorkflowBridge(QObject):
         if self._state.phase is WorkflowPhase.READY:
             action()
             return True
+        if self._state.phase is WorkflowPhase.MICROPHONE_UNAVAILABLE:
+            if self._pending_workflow_action is not None:
+                return False
+            self._pending_workflow_action = action
+            self._submit(
+                lambda: self._workflow_service.dispatch(DismissMicrophoneUnavailable())
+            )
+            return True
         if self._state.phase not in (
             WorkflowPhase.COMPLETED,
             WorkflowPhase.FAILED,
@@ -939,6 +947,7 @@ class QmlWorkflowBridge(QObject):
             WorkflowPhase.COMPLETED,
             WorkflowPhase.FAILED,
             WorkflowPhase.CANCELLED,
+            WorkflowPhase.MICROPHONE_UNAVAILABLE,
         ):
             accepted = self._run_when_ready(
                 lambda: self._start_recording(
@@ -1115,6 +1124,7 @@ class QmlWorkflowBridge(QObject):
                 WorkflowPhase.COMPLETED,
                 WorkflowPhase.FAILED,
                 WorkflowPhase.CANCELLED,
+                WorkflowPhase.MICROPHONE_UNAVAILABLE,
             ):
                 self.startRecording()
                 return True

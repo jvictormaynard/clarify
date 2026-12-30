@@ -328,6 +328,29 @@ def _capture_idle(workflow, audio, bridge=None, voice=None, batch=None) -> bool:
     )
 
 
+def _reprocess_recording(workflow_service, audio, config, path):
+    from workflows import DismissMicrophoneUnavailable
+
+    state = workflow_service.state
+    if state.phase.value in {"completed", "failed", "cancelled"}:
+        workflow_service.finish(state.operation_id)
+    elif state.phase.value == "microphone_unavailable":
+        workflow_service.dispatch(DismissMicrophoneUnavailable())
+    if workflow_service.state.phase.value != "ready":
+        return False
+    language = config.load().ui.language
+    recording = audio.create_recovery_session(path)
+    if recording is None:
+        return False
+    accepted = False
+    try:
+        accepted = workflow_service.recover_dictation(recording, language)
+        return accepted
+    finally:
+        if not accepted:
+            recording.cancel()
+
+
 def _connect_shutdown(
     app,
     shell,
@@ -665,20 +688,9 @@ def main(argv: list[str] | None = None) -> int:
         # Never capture or paste into the focused History window.
         if not settings_processing_allowed():
             return False
-        state = workflow_service.state
-        if state.phase.value in {"completed", "failed", "cancelled"}:
-            workflow_service.finish(state.operation_id)
-        if workflow_service.state.phase.value != "ready":
-            return False
-        recording = runtime.recording_audio.create_recovery_session(path)
-        if recording is None:
-            return False
-        accepted = workflow_service.recover_dictation(
-            recording, repositories.config.load().ui_language
+        return _reprocess_recording(
+            workflow_service, runtime.recording_audio, repositories.config, path
         )
-        if not accepted:
-            recording.cancel()
-        return accepted
 
     settings = QmlSettingsController(
         repositories,

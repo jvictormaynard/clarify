@@ -61,6 +61,9 @@ fi
     "$repo/clarify/desktop/qml_app.py"
 
 contents="$app/Contents"
+portaudio="$contents/Frameworks/_sounddevice_data/portaudio-binaries/libportaudio.dylib"
+[[ -f "$portaudio" ]]
+bash scripts/build-macos-portaudio.sh "$portaudio"
 # The cross-platform sounddevice wheel also contains Windows-only audio DLLs.
 for folder in Frameworks Resources; do
     find "$contents/$folder/_sounddevice_data/portaudio-binaries" -name '*.dll' -exec rm {} +

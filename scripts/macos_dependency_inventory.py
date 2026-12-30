@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 from ast import literal_eval
 from importlib.metadata import distribution, distributions
 import json
 from pathlib import Path
 import platform
+import re
 import sysconfig
 
 from packaging.utils import canonicalize_name
@@ -123,21 +125,28 @@ def main():
                     f"\n{name} {installed.version} / {file.name}\n\n{text.strip()}"
                 )
 
-    # The sounddevice wheel bundles PortAudio without a separate Python pin.
-    import sounddevice
-
-    _, runtime = sounddevice.get_portaudio_version()
-    if not runtime.startswith("PortAudio V19.7.0"):
-        raise ValueError("Review the changed PortAudio runtime before packaging")
-    source = "https://github.com/PortAudio/portaudio/blob/v19.7.0/LICENSE.txt"
+    # Inspect the packaged library without initializing any audio devices.
+    library = (
+        args.output_dir
+        / "Clarify.app/Contents/Frameworks/_sounddevice_data/portaudio-binaries/libportaudio.dylib"
+    )
+    version_text = ctypes.CDLL(str(library)).Pa_GetVersionText
+    version_text.restype = ctypes.c_char_p
+    runtime = version_text().decode("ascii")
+    match = re.fullmatch(r"PortAudio V19\.7\.0-devel, revision ([0-9a-f]{40})", runtime)
+    if not match:
+        raise ValueError("Expected a source-built PortAudio library with a revision")
+    revision = match[1]
+    source = f"https://github.com/PortAudio/portaudio/blob/{revision}/LICENSE.txt"
     license_text = (ROOT / "licenses/portaudio-MIT.txt").read_text(encoding="utf-8")
     notices.append(f"\n{runtime}\n{source}\n\n{license_text.strip()}")
     (args.output_dir / "Clarify-macos-NOTICES.txt").write_text(
         "\n".join(notices) + "\n", encoding="utf-8"
     )
 
-    ref = "pkg:generic/portaudio@19.7.0"
-    add_component(document, "PortAudio", "19.7.0", ref, "MIT")
+    version = f"19.7.0-devel.{revision}"
+    ref = f"pkg:generic/portaudio@{version}"
+    add_component(document, "PortAudio", version, ref, "MIT")
     document["components"][-1]["externalReferences"] = [
         {"type": "license", "url": source}
     ]

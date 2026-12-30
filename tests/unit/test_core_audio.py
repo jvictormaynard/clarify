@@ -3,38 +3,51 @@ import unittest
 import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from clarify.desktop.core_audio import CoreAudioCapture
+from tests.support.core_audio import BufferedInput
 
 
 class CoreAudioCaptureTests(unittest.TestCase):
-    def test_close_drains_the_last_callback_without_a_queue_timeout(self):
-        path = Path(self.enterContext(TemporaryDirectory())) / "capture.wav"
-        backend = Mock()
-        level = Mock()
-        capture = CoreAudioCapture(backend, path, None, level)
-        receive = backend.RawInputStream.call_args.kwargs["callback"]
-        stream = backend.RawInputStream.return_value
-        stream.stop.side_effect = lambda: receive(b"\x02\x00", 1, None, None)
-        waiting, woke = threading.Event(), threading.Event()
-        stream.close.side_effect = lambda: waiting.wait(2)
-        get = capture._blocks.get
+    def setUp(self):
+        self.path = Path(self.enterContext(TemporaryDirectory())) / "capture.wav"
+        self.stream = BufferedInput()
+        self.backend = Mock()
+        self.backend.RawInputStream.return_value = self.stream
 
-        def read(block=True, timeout=None):
-            if level.call_count < 2:
-                return get(block, timeout)
-            # Hold stream.close until the writer needs a wakeup after the last block.
-            waiting.set()
-            item = get(timeout=timeout or 2)
-            woke.set()
-            return item
+    def test_native_input_keeps_running_while_python_writer_is_busy(self):
+        entered, release = threading.Event(), threading.Event()
 
-        with patch.object(capture._blocks, "get", read):
+        def report_level(_level):
+            entered.set()
+            release.wait(2)
+
+        capture = CoreAudioCapture(self.backend, self.path, None, report_level)
+        try:
             capture.start()
-            receive(b"\x01\x00", 1, None, None)
+            self.assertIsNone(
+                self.backend.RawInputStream.call_args.kwargs.get("callback")
+            )
+            self.stream.feed(b"\x01\x00" * 256)
+            self.assertTrue(entered.wait(1))
+            self.stream.feed(b"\x02\x00")
+        finally:
+            release.set()
             capture.close()
+        with wave.open(str(self.path)) as wav:
+            self.assertEqual(
+                wav.readframes(wav.getnframes()), b"\x01\x00" * 256 + b"\x02\x00"
+            )
+        self.stream.stop.assert_called_once()
+        self.stream.close.assert_called_once()
 
-        with wave.open(str(path)) as wav:
-            self.assertEqual(wav.readframes(wav.getnframes()), b"\x01\x00\x02\x00")
-        self.assertTrue(woke.is_set())
+    def test_overflow_rejects_audio_even_if_stop_precedes_monitor(self):
+        capture = CoreAudioCapture(self.backend, self.path, None, Mock())
+        capture.start()
+        self.stream.overflow = True
+        self.stream.feed(bytes(512))
+        capture.close()
+        self.assertTrue(capture.interrupted)
+        self.stream.abort.assert_called_once()
+        self.stream.close.assert_called_once()
