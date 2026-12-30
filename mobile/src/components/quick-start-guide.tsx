@@ -48,7 +48,7 @@ export function QuickStartGuide({ onFinish, busy = false, replay = false, onBack
     finally { setFinishing(false); }
   }
   return <View testID={`onboarding.${progress.step}`} collapsable={false} style={{ flexGrow: 1, gap: 24 }}>
-    <OnboardingHeader testID="onboarding.back" title={t('Configurar o Clarify')} disabled={blocked}
+    <OnboardingHeader testID="onboarding.back" title={progress.step === 'keyboard' ? undefined : t('Configurar o Clarify')} disabled={blocked}
       onBack={() => { if (progress.step === 'keyboard') { if (onBack) onBack(); else void finish('later'); } else move('back'); }} />
     <StepContent step={progress.step} style={{ flexGrow: 1, gap: progress.step === 'keyboard' ? space.sm : space.xl }}>
       {progress.step === 'keyboard' ? <>

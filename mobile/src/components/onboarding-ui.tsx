@@ -13,12 +13,14 @@ export const onboardingStyles = StyleSheet.create({
 export { Title as OnboardingTitle } from './ui';
 
 // The first step has nothing to go back to, so it shows Close instead of Back.
-export function OnboardingHeader({ title, onBack, disabled = false, testID, close = false }: { title: string; onBack: () => void; disabled?: boolean; testID?: string; close?: boolean }) {
+export function OnboardingHeader({ title, onBack, disabled = false, testID, close = false }: { title?: string; onBack: () => void; disabled?: boolean; testID?: string; close?: boolean }) {
   const c = usePalette();
   return <View style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
     <View style={{ marginLeft: -space.sm }}><IconButton testID={testID} icon={close ? 'xmark' : 'chevron.left'} label={t(close ? 'Fechar introdução' : 'Voltar')} filled disabled={disabled} onPress={onBack} /></View>
-    <Text style={[type.headline, { flex: 1, textAlign: 'center', color: c.muted }]}>{title}</Text>
-    <View style={{ width: 44 - space.sm }} />
+    {title && <>
+      <Text style={[type.headline, { flex: 1, textAlign: 'center', color: c.muted }]}>{title}</Text>
+      <View style={{ width: 44 - space.sm }} />
+    </>}
   </View>;
 }
 
