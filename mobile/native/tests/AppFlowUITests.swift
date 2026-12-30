@@ -235,6 +235,7 @@ final class AppFlowUITests: XCTestCase {
     capture("actions-slow-catalog-accepted")
     press("actions.cancel")
     absent(app.buttons["actions.cancel"])
+    XCTAssertFalse(app.staticTexts["actions.error"].exists, "A connection failure is not a cancellation")
     _ = fixture("/__fixture/control", values: ["release": true])
     XCTAssertEqual((fixture("/__fixture/state")["processing"] as? [Any])?.count, previousPosts)
     XCTAssertEqual(text.value as? String, "cancel")
@@ -477,6 +478,7 @@ final class AppFlowUITests: XCTestCase {
     guard XCTWaiter.wait(for: [cancelled], timeout: 15) == .completed else {
       diagnose("compact-cancel-remains"); XCTFail("Cancel did not end the action"); return
     }
+    XCTAssertFalse(app.staticTexts["actions.error"].exists, "A connection failure is not a cancellation")
     _ = fixture("/__fixture/control", values: ["release": true])
     XCTAssertEqual((fixture("/__fixture/state")["processing"] as? [Any])?.count, previousPosts)
     XCTAssertEqual(text.value as? String, draft)
