@@ -1,6 +1,6 @@
 # Clarify privacy notice
 
-Source notice updated: 29 December 2026. Deployment of this source is a separate step.
+Source notice updated: 30 December 2026. Deployment of this source is a separate step.
 
 Clarify is an open-source app maintained by João Victor Maynard Mota. This
 notice describes the optional account service at `clarify-api.victormaynard.com`
@@ -55,12 +55,14 @@ setting off deletes it too.
 **Share usage data** is off by default. You can turn it on or off in the
 privacy settings on each device, with or without an account. This choice is
 independent of saving history. Enabling it does not send earlier activity.
+If you enabled sharing in a test build that used the relay, sharing starts
+off again. Turn it on only if you accept direct reporting to Railway.
 
 While sharing is on, Clarify groups counts in memory. It sends a batch about
-once a minute to `clarify-metrics.victormaynard.com`. The iPhone can send it
-sooner when the app goes into the background. Each batch describes one system
-and one model category. The iPhone reports its processing mode. Desktop groups
-unrecognized models by local or remote use.
+once a minute over HTTPS to `clarify-api.victormaynard.com/v1/metrics/dictation`.
+The iPhone can send it sooner when the app goes into the background.
+Each batch describes one system and one model category. The iPhone reports
+its processing mode. Desktop groups unrecognized models by local or remote use.
 
 The counters cover completed, failed and canceled dictations. For completed
 dictations, the app groups the wait after recording into four ranges, from
@@ -74,12 +76,20 @@ lets us estimate active installations. A person with multiple devices
 can count more than once. Failed reports are dropped. Turning sharing off
 discards pending counts. Past contributions cannot be isolated for deletion.
 
-The relay sees the connection IP address. It discards the original request
-headers and has request logging disabled. The API receives the relay's
-connection and stores daily totals by system and model for the current UTC
-month and the two previous months. It also keeps global one-minute counts for
-about 30 minutes to detect slow responses and failures. It does not create
-individual event records or link counts to accounts.
+Railway hosts the API. Before Clarify processes each request, Railway logs
+your IP address, the request time, path, status and user agent. Both apps use
+the same user agent, `Clarify`. [Railway retains these technical logs for up to
+90 days](https://station.railway.com/questions/can-http-request-logging-be-disabled-or-30c1f581).
+These logs can identify a connection. On iPhone, we treat them as potentially
+linked diagnostic data for service operation. We do not use IP addresses to
+measure activity, infer location or track users. Turning off sharing stops new
+reports. It does not erase existing network logs.
+
+Clarify strips network identifiers before counting. It does not record
+individual usage events or link the totals to accounts or network logs.
+It stores daily totals by system and model for the current UTC month and
+the two previous months. It keeps global one-minute totals for about 30
+minutes to detect slow responses and failures.
 
 ## Paired computer access
 

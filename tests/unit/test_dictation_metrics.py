@@ -17,7 +17,7 @@ class DictationMetricsTests(unittest.TestCase):
             path.write_text(
                 json.dumps(
                     {
-                        "usage_metrics_enabled": True,
+                        "direct_usage_metrics_enabled": True,
                         "schema_version": CONFIG_SCHEMA_VERSION,
                     }
                 )
@@ -39,7 +39,7 @@ class DictationMetricsTests(unittest.TestCase):
                 request = connect.return_value.request
                 request.assert_called_once()
                 connect.assert_called_once_with(
-                    "clarify-metrics.victormaynard.com", timeout=3
+                    "clarify-api.victormaynard.com", timeout=3
                 )
                 body = json.loads(request.call_args.args[2])
                 self.assertEqual(
@@ -64,9 +64,15 @@ class DictationMetricsTests(unittest.TestCase):
 
     def test_explicit_consent_only_and_no_activity_from_older_or_newer_configs(self):
         self.assertFalse(AppConfig.from_mapping({}).usage_metrics_enabled)
+        # Consent to the former relay did not include direct network logging.
+        legacy = {
+            "usage_metrics_enabled": True,
+            "schema_version": CONFIG_SCHEMA_VERSION,
+        }
+        self.assertFalse(AppConfig.from_mapping(legacy).usage_metrics_enabled)
         self.assertFalse(
             AppConfig.from_mapping(
-                {"usage_metrics_enabled": "true"}
+                {"direct_usage_metrics_enabled": "true"}
             ).usage_metrics_enabled
         )
         from dictation_metrics import DictationMetrics
@@ -75,6 +81,8 @@ class DictationMetricsTests(unittest.TestCase):
             path = Path(directory) / "config.json"
             metrics = DictationMetrics(path)
             with patch("dictation_metrics.HTTPSConnection") as connect:
+                path.write_text(json.dumps(legacy))
+                metrics._send("windows", "cordel-1", date(2026, 12, 1), {"lt1": 1})
                 for value, schema in [
                     (False, CONFIG_SCHEMA_VERSION),
                     ("yes", CONFIG_SCHEMA_VERSION),
@@ -82,7 +90,10 @@ class DictationMetricsTests(unittest.TestCase):
                 ]:
                     path.write_text(
                         json.dumps(
-                            {"usage_metrics_enabled": value, "schema_version": schema}
+                            {
+                                "direct_usage_metrics_enabled": value,
+                                "schema_version": schema,
+                            }
                         )
                     )
                     metrics._send("windows", "cordel-1", date(2026, 12, 1), {"lt1": 1})
@@ -106,7 +117,7 @@ class DictationMetricsTests(unittest.TestCase):
             path.write_text(
                 json.dumps(
                     {
-                        "usage_metrics_enabled": True,
+                        "direct_usage_metrics_enabled": True,
                         "schema_version": CONFIG_SCHEMA_VERSION,
                     }
                 )

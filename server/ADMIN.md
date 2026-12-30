@@ -20,8 +20,8 @@ See the [privacy notice](../PRIVACY.md#optional-dictation-counts).
 
 Count installations as estimates. People can use multiple devices. Reinstalls
 and lost acknowledgements can increase counts. Offline use, closing the app
-and opting out reduce coverage. Anonymous requests can be forged. Do not use
-these counts for billing or quotas.
+and opting out reduce coverage. The endpoint accepts unauthenticated reports,
+so anyone can submit false counts. Do not use them for billing or quotas.
 
 The response-time table measures the wait from the end of recording until
 the result is available, including any rewrite and delivery. A success with
@@ -39,21 +39,24 @@ of the selected reporting period.
 Canceled attempts are excluded from these rates. The server discards minute
 totals after about 30 minutes.
 
-### Private metrics ingress
+### Direct reporting to Railway
 
-Before releasing clients, apply migrations and deploy the
-[relay configuration](metrics/Caddyfile) on a dedicated Caddy 2.11 HTTPS
-listener. Use a DNS-only record for `clarify-metrics.victormaynard.com`.
-Keep CDNs, access logs, tracing and infrastructure flow logs off this route.
-Railway records requests at its edge before Django runs. The relay connects
-to the existing API with a fixed path and no client forwarding headers.
-The apps have no direct API fallback for these counters.
+The desktop and iPhone apps send opt-in batches directly to
+`https://clarify-api.victormaynard.com/v1/metrics/dictation`. The endpoint uses
+the existing API deployment. It needs no separate DNS record, proxy or
+Datadog account. Test builds that used the former relay require fresh consent.
 
-Validate the file with `caddy validate --config server/metrics/Caddyfile`.
-Use an isolated origin and a synthetic POST to check the headers, a 204
-response, and rejection of query parameters, cookies and oversized requests.
-Check the actual edge and host retention settings before enabling public use.
-Verify store privacy disclosures and maintenance of both retention periods.
+[Railway logs the source IP and request metadata for up to 90 days](https://station.railway.com/questions/can-http-request-logging-be-disabled-or-30c1f581)
+before Django receives a request. Restrict access to these logs. Do not join
+them to usage totals or accounts. Keep tracing and application access logs off.
+The metrics middleware strips network identifiers before session handling.
+The request has no account credentials. Only aggregate counters reach storage.
+
+Verify `migrate --check` and `/health` after server changes. A POST of an empty
+JSON object must return 400 with `Cache-Control: no-store`, no redirect and no
+session cookie. Use an isolated database to test accepted batches (204),
+rejected requests and retention. Check the privacy notice and store
+disclosures before distributing clients.
 
 ## Private configuration
 

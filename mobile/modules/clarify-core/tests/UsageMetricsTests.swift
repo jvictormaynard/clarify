@@ -38,6 +38,8 @@ final class UsageMetricsTests: XCTestCase {
       return sent.count == 1 ? 307 : 204
     }
     XCTAssertFalse(metrics.enabled)
+    defaults.set(true, forKey: "clarify.usageMetrics.enabled")
+    XCTAssertFalse(metrics.enabled, "Relay consent must not enable direct reporting")
     metrics.record(.completed(seconds: 1), computer: true)
     metrics.flush()
     XCTAssertNil(metrics.pending)
@@ -50,10 +52,13 @@ final class UsageMetricsTests: XCTestCase {
     }
     XCTAssertEqual(sent.count, 5)
     for (request, activity) in zip(sent, ["month", "month", "repeat", "day", "month"]) {
-      XCTAssertEqual(request.url?.absoluteString, "https://clarify-metrics.victormaynard.com/v1/metrics/dictation")
+      XCTAssertEqual(request.url?.absoluteString, "https://clarify-api.victormaynard.com/v1/metrics/dictation")
       XCTAssertEqual(request.httpMethod, "POST")
       XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
       XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+      XCTAssertNil(request.value(forHTTPHeaderField: "X-Session-Token"))
+      XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "Clarify")
+      XCTAssertEqual(request.value(forHTTPHeaderField: "Accept-Language"), "*")
       let payload = try JSONDecoder().decode(UsageMetrics.Batch.self, from: XCTUnwrap(request.httpBody))
       XCTAssertEqual(payload.platform, "ios")
       XCTAssertEqual(payload.model, "computer")
