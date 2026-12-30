@@ -50,6 +50,42 @@ function dependencies(f: ReturnType<typeof fixture>, apple: Apple) {
     now: () => new Date('2026-10-27T06:00:00Z'), receipts, logs };
 }
 
+test('Apple inventory includes pending uploads, open reviews and every build page without writes', async t => {
+  const { env } = fixture(t);
+  const fetch = async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    assert.equal(url.origin, 'https://api.appstoreconnect.apple.com');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.redirect, 'error');
+    const page = (data: unknown[], next?: string) => ({ ok: true, json: async () => ({ data, links: { next } }) });
+    const row = (id: string, attributes: Record<string, unknown>) => ({ id, attributes });
+    if (url.pathname === '/v1/builds') {
+      assert.equal(url.searchParams.get('filter[app]'), '6820869157');
+      if (url.searchParams.has('cursor')) return page([row('b', { version: '114', processingState: 'VALID' })]);
+      return page([row('a', { version: '99', processingState: 'VALID' })], url.href + '&cursor=2');
+    }
+    if (url.pathname === '/v1/apps/6820869157/buildUploads') return page([
+      row('u', { cfBundleVersion: '115', cfBundleShortVersionString: '0.15.0', state: 'PROCESSING' }),
+    ]);
+    if (url.pathname === '/v1/apps/6820869157/appStoreVersions') return page([
+      row('v', { versionString: '0.14.0', appVersionState: 'READY_FOR_DISTRIBUTION' }),
+    ]);
+    if (url.pathname === '/v1/apps/6820869157/reviewSubmissions') return page([
+      row('review', { state: 'IN_REVIEW', submittedByActor: 'never print this' }),
+      row('done', { state: 'COMPLETE' }),
+    ]);
+    if (url.pathname === '/v1/betaGroups') return page([]);
+    assert.fail('Unexpected request to ' + url.pathname);
+  };
+  const result = await helper.inventory({ env, fetch });
+  assert.equal(result.highestBuild, '115');
+  assert.equal(result.buildCount, 2);
+  assert.equal(result.uploads[0].build, '115');
+  assert.equal(result.versions[0].version, '0.14.0');
+  assert.deepEqual(result.openReviews, ['IN_REVIEW']);
+  assert.doesNotMatch(JSON.stringify(result), /never print this/);
+});
+
 
 class Apple {
   calls: { url: URL; method: string; body?: { data: unknown } }[] = [];

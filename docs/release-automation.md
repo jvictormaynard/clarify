@@ -215,7 +215,9 @@ overflow cancellation is an open gate and needs inspection before a manual run.
 Inspect Apple's existing builds, processing uploads, pending submissions and
 other reservations before selecting an unused build number. Choose a number
 greater than both the highest reservation and checked-in build. `mode=status`
-helps inspect recent Apple state; it is not a complete reservation inventory.
+reads all pages of builds, uploads, store versions and review submissions from
+App Store Connect. Check the reported build numbers against Git tags, pending
+preparation PRs and any other reservations before you select the next one.
 Preparation neither queries Apple nor reserves a build there.
 
 Check the version available to customers on the App Store. Use it as
