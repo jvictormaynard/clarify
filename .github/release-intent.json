@@ -1,15 +1,10 @@
 {
   "schema": 2,
-  "component": "mobile",
-  "version": "0.18.0",
-  "base_sha": "6d666038dd119e01b70fd28df79a94403d436f22",
-  "notes": "Internal TestFlight build for Clarify Interno. It includes the keyboard fixes in #465. Check that kk and np stay as typed, Backspace offers the original word, and Shift resets after Send. Check the space before dictated text and use Undo. Try email and number fields, then close and reopen the keyboard. VoiceOver still needs an iPhone test.",
+  "component": "desktop",
+  "version": "0.20.0",
+  "base_sha": "9200e76ce4be3880064bf3e9e446ddf39d4923ba",
+  "notes": "Prepare Clarify 0.20.0 for Windows x64 and Apple Silicon Macs. This release adds account-free practice, clearer model downloads and iPhone pairing, meeting tools, history export and optional usage reports. It fixes a macOS recording stop and retry issue. Check startup, shortcuts, focus, paste and updates on the packaged candidate before publication. The iPhone app and the Cordel Preview model ship separately.",
   "evidence": {
-    "build": "114",
-    "highest_build": "113",
-    "pending_builds_checked": true,
-    "checked_at": "2026-12-26T16:56:49Z",
-    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/51978758920",
-    "internal_testing": true
+    "report_url": "https://github.com/jvictormaynard/clarify/actions/runs/52762764858"
   }
 }
