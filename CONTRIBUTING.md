@@ -87,8 +87,8 @@ criteria](docs/release-readiness.md).
 
 ## Making a change
 
-Agents also follow [AGENTS.md](AGENTS.md). Independent writers use separate
-worktrees from freshly fetched `origin/main`.
+Agents follow the repository's `AGENTS.md` when present. Independent writers
+use separate worktrees from freshly fetched `origin/main`.
 
 1. Fork the repository and create a focused branch from the default branch.
 2. Keep unrelated refactors out of the same pull request.

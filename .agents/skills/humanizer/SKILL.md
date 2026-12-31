@@ -1,6 +1,6 @@
 ---
 name: humanizer
-description: "Write, edit, translate, and review project prose, including public text, app copy, emails, websites, documentation, and replies; remove AI writing patterns while preserving meaning and facts."
+description: Edit project prose, UI copy and translations for clarity and natural voice while preserving meaning, localization and facts.
 license: MIT
 metadata:
   version: "3.1.0"
@@ -8,10 +8,8 @@ metadata:
 
 # Humanizer: edit project prose
 
-Use this skill whenever you write, edit, translate, or review project prose,
-including short interface text and project communications, in every language.
-Follow the language rules in [AGENTS.md](../../../AGENTS.md). Use simple, controlled English with
-João Victor, or simple, controlled Portuguese when he writes in Portuguese.
+Use this for writing and editing tasks. Match the reader's language and the
+project's terminology. Keep routine engineering updates short.
 
 ## Preserve meaning and evidence
 

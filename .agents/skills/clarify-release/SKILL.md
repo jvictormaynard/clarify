@@ -1,128 +1,48 @@
 ---
 name: clarify-release
-description: Prepare, build, accept, publish, and verify Clarify desktop release candidates with immutable source, assets, provenance and explicit publication.
+description: Assess desktop release readiness, choose a version, or prepare, verify and publish an authorized Clarify candidate on Windows and macOS.
 ---
 
-# Clarify Release
+# Clarify desktop releases
 
-Build a candidate once with its final identity. Publish only that authenticated
-candidate after its native acceptance and a separate explicit publication action.
+Start with the requested stage. An audit is read-only. Distinguish permission
+to prepare, build and publish. Never infer publication approval from a merge,
+a green check or a request to test. Preserve user profiles and unrelated edits.
 
-## Required context
+## Choose the next action
 
-Read the complete [release contract](references/release-contract.md) and
-[automation guide](../../../docs/release-automation.md). Use a linked
-current-main worktree and act only on an explicit release authorization. Preserve other
-checkouts, user profiles, existing artifacts and unrelated edits.
+Run from the repository root. On Windows substitute `py -3` for `python3`.
 
-A release audit is read-only. An authorized preparation creates a reviewed
-metadata-only PR. Its merge authorizes candidate creation after exact green main
-CI. It does not prove Windows acceptance or authorize implicit desktop
-publication. Publication requires the accepted packaged candidate and explicit
-`publish-candidate` action. A skill grants no Git, provider or publication rights.
+- **For local tests**, run `python3 scripts/locked.py scripts/release_delivery.py desktop-dev`.
+  Record the source, dirty state and packaged version. Leave tags and versions
+  alone. Use a [preview](../../../docs/release-automation.md#desktop-preview)
+  only to share a disposable build.
+- **To decide whether to ship**, run `python3 scripts/locked.py scripts/release_delivery.py desktop-plan`.
+  Use a read-only GitHub token in `GH_TOKEN`. Compare user impact with the [recommendation](../../../docs/release-automation.md#decide-whether-to-ship),
+  reserved versions and publication blockers. Never jump to a larger version
+  to bypass a blocked patch.
+- **For an existing candidate**, use [status](../../../docs/release-automation.md#reference-and-local-checks)
+  on the exact preparation merge. Inspect existing attempts before dispatch.
+  A newer main commit cannot replace the selected source.
+- **For iOS**, follow [TestFlight delivery](../../../mobile/README.md#direct-testflight-delivery).
+  An App Store handoff does not establish public availability.
 
-`release.yml` is the only active desktop release owner. It is manual-only with
-`build-candidate` (default) and `publish-candidate`, and `preview` (default) or
-`stable`. Preview has no stable updater or latest effect. There is no active
-MSI/Authenticode/CAB publication path. Preserve their runtime compatibility and
-future rollout gates in `docs/windows-distribution.md`.
+## Stable desktop delivery
 
-## Prepare reviewed source
+1. Check [activation](../../../docs/release-automation.md#activation) before
+   any dispatch. Review the [preparation PR](../../../docs/release-automation.md#prepare-a-desktop-release).
+   Only `.github/release-intent.json` changes. Require exact main CI coverage
+   before building on the protected candidate tag.
+2. [Verify and test the artifact](../../../docs/release-automation.md#accept-the-packaged-candidate).
+   Require all eight checks on **each** platform, even for a single-platform fix.
+   Missing or stale evidence blocks publication. After a fix, prepare the same
+   eligible version and repeat acceptance on the new bytes.
+3. With explicit permission, [publish the accepted files](../../../docs/release-automation.md#publish-the-accepted-files)
+   from main. Stop on partial drafts or uncertain uploads. Never move a tag,
+   overwrite assets, rebuild or re-sign to recover.
+4. Verify the public tag, latest release, downloaded hashes and provenance.
+   [Finalize](../../../docs/release-automation.md#record-a-published-desktop-release)
+   the published version and preserve newer Unreleased notes.
 
-1. Inspect current main, tags, release state and intended source changes. Use
-   native Git for authorized branch, commit, tag and push operations. Never
-   force-move a tag or change a sibling checkout.
-2. For local tests, run `python scripts/release_delivery.py desktop-dev`.
-   Leave versions and tags alone. Use preview only for optional sharing.
-3. Run `python scripts/release_delivery.py desktop-plan` with read access.
-   Review `changes`, `recommendation`, reservations and `publication_blockers`.
-   Confirm user impact and authorization before using **Release Preparation**
-   on main with the canonical report URL and optional pinned public version.
-4. Review the draft preparation PR. Only `.github/release-intent.json` may
-   change. Check scope, public baseline, notes, notices and documentation.
-   Never include secrets, local config or audio.
-5. Complete applicable checks under `docs/ci-delivery.md`. Run the policy tests
-   and the read-only preflight with the locked environment. On Windows, use
-   `py -3` in place of `python3` if needed.
-
-   ```sh
-   python3 scripts/locked.py scripts/run_tests.py --suite policy
-   python3 scripts/locked.py .agents/skills/clarify-release/scripts/release_preflight.py --repo . --version X.Y.Z --channel stable
-   git diff --check
-   ```
-
-6. After maintainer review and merge, require canonical successful main push
-   `CI` at `.github/workflows/ci.yml`, exact merge SHA and its unique completed
-   successful `CI required`, policy and authenticated full desktop coverage.
-   Ordinary CI owns its component graph. Do not copy
-   old component job names into release consumers.
-
-## Build a candidate
-
-The reviewed source must remain reachable in canonical main. Later unrelated
-merges do not invalidate that fixed candidate. Enabled promotion creates the
-protected `desktop-candidate-<full-merge-sha>` tag after CI passes. Check the
-promotion result before manual dispatch. For corrections, prepare the same
-eligible target from a new source. Never reserve a stable tag during testing.
-
-Dispatch **Desktop Release** on the candidate tag with
-`action=build-candidate`, `channel=stable` and exact `source_sha`. Preview uses
-an exact branch dispatch with `channel=preview`. A tag push alone publishes
-nothing. Inspect existing runs before dispatch; preserve partial/uncertain state.
-
-The candidate build retains current pinned dependencies, audits, native Settings
-and embedded payload checks, portable startup/recovery smoke checks, licenses,
-SBOM, checksums, pinned source archives and build provenance. Stable update
-metadata is signed once inside `portable-updates`, with no fallback key. The
-build has no Contents write permission. Preview disables its update policy
-before packaging and contains neither update manifest nor signature.
-
-Record source/ref, run/attempt, final channel/version/tag, artifact ID and digest.
-`Clarify-candidate.json` binds exactly the allowed assets, hashes and sizes.
-Do not repackage, re-sign or mutate that candidate after acceptance.
-
-## Accept and publish the existing bytes
-
-Use the generated checklist in the candidate run summary. Verify the archive,
-EXE and both ZIP hashes before testing. Record the [required native checks](../../../docs/release-readiness.md#required-desktop-checks)
-for Windows and macOS in a fresh maintainer report using the exact
-`clarify-candidate-acceptance` block. Never infer a pass from CI, a preview
-or authorization to publish. A missing, failed or untested scenario blocks
-promotion. Repeat acceptance after any candidate replacement.
-
-When publication is authorized, dispatch **Desktop Release** from main with
-`action=publish-candidate`, channel/version/source, explicit completed candidate
-run ID/current attempt, immutable artifact ID/digest and stable acceptance JSON.
-The protected `desktop-publication` job requires separate opt-in
-`CLARIFY_RELEASE_PUBLICATION_ENABLED=true`. It authenticates the producer and
-receipts, verifies every input and provenance, and uploads only existing candidate bytes.
-It installs no application dependencies, builds nothing and has no signing key.
-
-It rejects stale attempts, wrong source/channel/version, path escapes, symlinks,
-extra or missing inputs, preview metadata, wrong tags and partial/uncertain assets.
-It creates a draft, uploads once, verifies exact remote hashes/sizes, then publishes.
-Stable explicitly becomes latest; preview is a nonlatest prerelease. A complete
-matching release is verified without another upload. Never overwrite assets,
-retry an uncertain upload automatically, or use a rebuild to hide a gap.
-
-## Verify and hand off
-
-Verify the exact tag/source, release state, candidate identity, downloaded hashes,
-checksums, ZIP licenses, Qt/SoX sources, signed stable update metadata and
-provenance for every asset. Check the macOS ZIP and checksum when included. Stable must be latest after its publication. Preview
-must remain a prerelease without updater metadata or a stable-feed change.
-Download into a temporary directory; replacing a user's installed app requires
-its own authorization.
-
-After publication, run **Release Preparation** with `finalize-desktop`
-and review the version and changelog PR. Preserve newer Unreleased notes.
-
-Report source/base/HEAD, version/tag, candidate run/attempt/artifact ID/digest,
-manual report, publication action/result, exact asset verification and open gates.
-A local build, accepted workflow dispatch, passing unit test or merged PR proves
-only that stage. Keep Windows packaging/acceptance and GitHub/Apple results separate.
-
-For iOS, follow the [mobile guide](../../../mobile/README.md#direct-testflight-delivery).
-`validate` is unsigned. TestFlight is the signed production-identity candidate.
-App Store handoff authenticates its exact Apple build ID and evidence artifact
-without rebuilding. Submission/release is manual; no handoff is public availability.
+Report the source, version, tag, run and attempt, artifact ID and digest,
+native evidence, publication state and outstanding checks as applicable.

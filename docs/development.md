@@ -454,64 +454,24 @@ not prove those properties.
 
 ## Release process
 
-The repository-local `$clarify-release` skill under
-`.agents/skills/clarify-release/` is the canonical maintainer procedure.
-It standardizes the release PR, CI gates, tag provenance, assets, checksums, and
-post-release verification.
+For [local testing](release-automation.md#desktop-development), record the
+commit and working tree state. Leave public versions and tags alone.
 
-The signed installer/update contract, Azure OIDC configuration, manual
-acceptance matrix, rotation, and revocation procedure are documented in
-[Windows distribution and update security](windows-distribution.md). The
-desktop release workflow is the no-cost path: it publishes only an unsigned
-portable EXE, checksum, SBOM, ZIP, SoX and Qt/PySide source archives, and provenance.
-From v0.5.0 it also publishes Ed25519 portable update metadata using the
-protected `portable-updates` environment. Do not publish an MSI or Authenticode
-CAB manifest until every signed MSI rollout gate there is complete.
+[Client release automation](release-automation.md) owns the maintainer
+procedure. Start with the [desktop plan](release-automation.md#choose-a-desktop-version).
+Preparation changes only the release intent. Test the packaged candidate
+on [Windows and macOS](release-readiness.md#required-desktop-checks).
+Publish those same files only with explicit authorization. Record the version
+and changelog in a separate PR after publication.
+
+The public Windows build is a portable EXE. The
+[MSI rollout gates](windows-distribution.md#rollout-gates) remain separate.
 
 For a local unsigned packaging check, run `npm run build` followed by
 `npm run installer`. This creates `dist\Clarify-windows-x64.msi`; it does
 not install it. The build requires a .NET SDK because
 `scripts/build-installer.ps1` installs pinned WiX 6.0.2 under ignored
 `build\tools`.
-
-1. Choose the next semantic version from the changes since the latest tag.
-   Complete Windows manual acceptance for the exact current main base and record
-   its evidence.
-2. Follow [client release automation](release-automation.md) to create a dedicated
-   draft preparation PR. It sets `version.py` and root `package.json` to the same
-   value, updates `CHANGELOG.md` and records the release intent. Preparation needs
-   a separate CI-capable token.
-3. Check out the prepared source in a dedicated worktree. Review the changelog
-   and documentation whose behavior changed. Run local checks and preflight:
-
-   ```bash
-   python3 .agents/skills/clarify-release/scripts/release_preflight.py \
-     --repo . --version X.Y.Z --channel stable
-   ```
-
-4. Review the metadata, scope and Windows evidence. Merge the preparation PR only
-   after all PR checks pass. No second-person approval is required.
-5. With promotion enabled, successful post-merge CI creates an immutable tag on
-   that exact current main commit and explicitly dispatches Desktop Release.
-   See [promotion activation](release-automation.md#activation) for the desktop
-   setting.
-6. Desktop Release builds the unsigned portable EXE, runtime-lock CycloneDX
-   SBOM, checksum, ZIP, SoX and Qt/PySide source archives, and provenance
-   attestations, plus portable update metadata and its detached Ed25519 signature.
-   It publishes no MSI or Authenticode CAB manifest. The signing secret must
-   match the public key packaged in the source policy.
-7. Download the published assets, verify the checksum, Ed25519 metadata
-   signature/source SHA, and SBOM/ZIP contents, inspect attestations, and confirm
-   that `/releases/latest` resolves to the new version.
-
-The single portable publisher has explicit preview/stable channels. The blocked
-signed publisher has been removed; MSI/runtime compatibility and acceptance gates
-remain. When promotion is disabled, a maintainer can create the immutable tag on
-the green preparation merge, then manually dispatch Desktop Release on that tag
-with `channel=stable` and the exact SHA. Tag pushes do not publish.
-The publication workflow still requires the reviewed preparation intent.
-Manual branch previews are prereleases, never latest, and have no update feed or
-metadata. See [release automation](release-automation.md#desktop-preview).
 
 ## Interface localization
 

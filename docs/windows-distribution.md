@@ -36,12 +36,15 @@ activated by this cleanup.
 The packaged `distribution/portable-update-policy.json` pins the Ed25519 public
 key, canonical repository, stable channel, and 256 MiB download limit. The
 private key is the `CLARIFY_UPDATE_SIGNING_KEY` secret in the GitHub
-`portable-updates` environment. Only `v*` tags can use this environment. The
-Desktop Release stable channel requires the tag's exact commit to belong to canonical
-`main`, checks that the packaged version matches the tag, and refuses a signing
-key that differs from the packaged pin. Release publication still requires
-green PR and main tests/packaging before tagging. No paid signing service is
-used by this portable channel.
+`portable-updates` environment.
+A legacy `v*` restriction blocks new candidate builds. Follow the
+[activation sequence](release-automation.md#activation) before granting
+access to protected `desktop-candidate-*` tags. Never sign from a branch.
+
+The stable build checks the reviewed merge on canonical `main`, stages the
+intent version and verifies the key against the packaged pin. The separate
+[publisher](release-automation.md#publish-the-accepted-files) creates
+`vX.Y.Z` only after acceptance and remote asset verification.
 
 The app checks GitHub's latest stable release 30 seconds after startup and
 every six hours. Requests use bounded HTTPS reads and a fixed GitHub host
