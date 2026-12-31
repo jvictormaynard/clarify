@@ -290,6 +290,18 @@ test('retired workflows stay disabled', () => {
   assert.ok(!workflows.has('community-release.yml'));
 });
 
+test('full TestFlight delivery leaves time for signing and Apple processing after simulator tests', () => {
+  const { publish, availability } = workflows.get('ios-testflight.yml').jobs;
+  const budget = publish['timeout-minutes'];
+  const minutes = (mode, internal_testing = false) => typeof budget === 'number' ? budget :
+    runInNewContext(budget.slice(3, -2), { inputs: { mode, internal_testing } }, { timeout: 100 });
+
+  assert.equal(minutes('validate'), 120);
+  assert.equal(minutes('testflight', true), 120);
+  // Build 115 spent 95 minutes in setup and tests, then timed out 25 minutes into the archive.
+  assert.ok(minutes('testflight') > 95 + 25 + availability['timeout-minutes']);
+});
+
 test('TestFlight and App Store use separate explicit actions and one Apple build', () => {
   const flight = workflows.get('ios-testflight.yml');
   assert.deepEqual(Object.keys(flight.on), ['workflow_dispatch']);
