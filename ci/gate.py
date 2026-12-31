@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import sys
 
+from ci.diagnostics import runner_usage
+
 BUDGETS = Path(__file__).with_name("budgets.json")
 
 
@@ -129,5 +131,21 @@ def check(directory, flags, api, env):
         raise ValueError("The run has too many jobs to check")
     budgets = json.loads(BUDGETS.read_text("utf-8"))
     problems += budget_problems(listing["jobs"], budgets)
+    if summary := env.get("GITHUB_STEP_SUMMARY"):
+        usage = runner_usage(listing["jobs"])
+        duration = usage["execution_seconds"]
+        delay = usage["max_start_delay_seconds"]
+        minutes = "unknown" if duration is None else f"{duration / 60:.1f} min"
+        waiting = "unknown" if delay is None else f"{delay:.0f} s"
+        with Path(summary).open("a", encoding="utf-8") as output:
+            print(
+                "## Runner usage for this attempt\n\n"
+                f"Measured execution across {usage['measured_jobs']} jobs was {minutes}. "
+                f"Longest delay before starting was {waiting}. "
+                f"Jobs without execution times: {usage['unmeasured_jobs']}.\n\n"
+                "Excludes CI required. Concurrent jobs count separately. "
+                "Billing and wall time differ from these totals.",
+                file=output,
+            )
     if problems:
         raise ValueError("\n".join(problems))

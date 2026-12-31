@@ -369,6 +369,22 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                     evidence.release_coverage(api, self.run, self.head)
             self.after = None
+            # A sealed pre-migration candidate may still need publication.
+            del self.needs["macos"]
+            del self.needs["plan"]["outputs"]["macos"]
+            self.proof["coverage"].remove("macos")
+            self.seal()
+            api.file.return_value = "current workflow"
+            with self.assertRaisesRegex(ValueError, "declared jobs"):
+                evidence.release_coverage(api, self.run, self.head)
+            api.file.return_value = "previous workflow"
+            old_digest = hashlib.sha256(b"previous workflow").hexdigest()
+            with patch.object(evidence, "PRE_MACOS_WORKFLOW", old_digest):
+                self.assertEqual(
+                    evidence.release_coverage(api, self.run, self.head),
+                    set(JOBS) - {"ios", "macos"},
+                )
+                api.file.assert_called_with(evidence.WORKFLOW, self.head)
             self.artifact["digest"] = "sha256:" + "0" * 64
             with self.assertRaises(ValueError):
                 evidence.release_coverage(api, self.run, self.head)
@@ -501,9 +517,19 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evidence.emit(Path("."), env, event, self.needs, destination)
             self.needs["policy"]["result"] = "success"
-            event["pull_request"]["base"]["sha"] = "f" * 40
-            with self.assertRaises(ValueError):
+            pr = event["pull_request"]
+            with patch.object(evidence.impact, "git", return_value="d" * 40):
+                pr["base"]["sha"] = "f" * 40
+                with self.assertRaises(ValueError):
+                    evidence.emit(Path("."), env, event, self.needs, destination)
+                pr["base"]["sha"] = "d" * 40
                 evidence.emit(Path("."), env, event, self.needs, destination)
+                self.assertEqual(
+                    json.loads(destination.read_text())["pr"], self.proof["pr"]
+                )
+                pr["head"]["sha"] = self.base
+                with self.assertRaises(ValueError):
+                    evidence.emit(Path("."), env, event, self.needs, destination)
 
     def test_main_receipt_records_verified_reuse_without_inventing_native_coverage(
         self,

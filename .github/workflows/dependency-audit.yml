@@ -6,6 +6,9 @@ on:
         type: string
         default: ubuntu-24.04
   workflow_dispatch: null
+  # Sunday full CI already calls this workflow.
+  schedule:
+    - cron: "17 3 * * 1-6"
 permissions:
   contents: read
 jobs:

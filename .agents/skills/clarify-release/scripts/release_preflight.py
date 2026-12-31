@@ -63,6 +63,7 @@ REQUIRED_FILES = (
     "hk.pkl",
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
+    ".github/actions/macos-desktop/action.yml",
     "scripts/release_candidate.py",
     "tests/policy/test_release_candidate.py",
 )
@@ -142,7 +143,7 @@ def workflow_failures(workflow: str) -> list[str]:
         "attestations: read",
         "requirements-lock-windows.txt",
         "requirements-lock-runtime-windows.txt",
-        "requirements-lock-runtime-macos.txt",
+        "uses: ./.github/actions/macos-desktop",
         "Package and verify macOS candidate inputs",
         "Download macOS candidate inputs",
         "cyclonedx-py requirements requirements-lock-runtime-windows.txt",

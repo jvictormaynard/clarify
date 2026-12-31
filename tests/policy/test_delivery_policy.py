@@ -13,54 +13,63 @@ from ci.tasks import JOBS, commands
 
 
 class DeliveryPolicyTests(unittest.TestCase):
-    def test_dependency_closure(self):
+    def test_mac_build_has_a_native_gate_without_ios_or_windows_installer(self):
+        # The Mac dictation fix in #503 used to select the entire repository.
+        scripts = [
+            "scripts/build-macos.sh",
+            "scripts/build-macos-portaudio.sh",
+            "scripts/macos_dependency_inventory.py",
+            "scripts/package-macos-release.sh",
+        ]
+        native = {"python", "qt", "macos"}
+        packaging = native | {"settings_browser", "desktop_shell", "package"}
         cases = {
-            "requirements-lock-linux.txt": {
-                "python",
-                "qt",
-                "package",
-                "audit",
-                "server",
-            },
+            **{path: {"macos"} for path in scripts},
+            ".github/actions/macos-desktop/action.yml": {"macos"},
+            "requirements-lock-macos.txt": {"macos", "audit"},
+            "desktop/package-lock.json": packaging | {"audit"},
+            "scripts/qt_distribution.py": packaging,
+            "scripts/settings_inventory.py": packaging,
+            "scripts/pyinstaller-hooks/hook-module.py": packaging,
+            "clarify/desktop/core_audio.py": native,
+            "clarify/desktop/native/meeting_audio.m": native,
+            "clarify/desktop/macos_future.py": native,
+        }
+        for path, jobs in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(impact.select_jobs([path]), jobs)
+        changes = [
+            *scripts,
+            "clarify/desktop/core_audio.py",
+            "desktop/package-lock.json",
+        ]
+        self.assertEqual(impact.select_jobs(changes), packaging | {"audit"})
+        mixed = [
+            "clarify/desktop/native/meeting_audio.m",
+            "mobile/native/keyboard/Controller.swift",
+        ]
+        self.assertEqual(impact.select_jobs(mixed), native | {"mobile", "ios"})
+
+    def test_dependency_closure(self):
+        desktop = {"python", "qt"}
+        package = desktop | {"package"}
+        native = {"mobile", "ios"}
+        cases = {
+            "requirements-lock-linux.txt": package | {"audit", "server"},
             "desktop/src/app.tsx": {"settings_browser"},
-            "clarify_account.py": {
-                "python",
-                "qt",
-                "settings_browser",
-                "server",
-            },
-            "shared/computer_connect.json": {
-                "python",
-                "qt",
-                "package",
-                "server",
-                "mobile",
-                "ios",
-            },
+            "clarify_account.py": desktop | {"settings_browser", "server"},
+            "shared/computer_connect.json": package | native | {"server"},
             "server/cloud/service/api.py": {"server"},
             "mobile/src/history.ts": {"mobile"},
-            "mobile/native/keyboard/Controller.swift": {"mobile", "ios"},
-            "mobile/package-lock.json": {"mobile", "ios", "audit"},
+            "mobile/native/keyboard/Controller.swift": native,
+            "mobile/package-lock.json": native | {"audit"},
             "installer/Clarify.wxs": {"package", "installer"},
-            "assets/clarify.ico": {"python", "qt", "package"},
-            "assets/sounds/dictation-start.wav": {
-                "python",
-                "qt",
-                "package",
-                "desktop_shell",
-                "mobile",
-                "ios",
-            },
-            "distribution/portable-update-policy.json": {"python", "qt", "package"},
-            "workflow_provider.py": {
-                "python",
-                "qt",
-                "settings_browser",
-                "desktop_shell",
-                "package",
-                "server",
-                "mobile",
-            },
+            "assets/clarify.ico": package,
+            "assets/sounds/dictation-start.wav": package | native | {"desktop_shell"},
+            "distribution/portable-update-policy.json": package,
+            "THIRD_PARTY_NOTICES.md": package | {"desktop_shell"},
+            "workflow_provider.py": package
+            | {"settings_browser", "desktop_shell", "server", "mobile"},
         }
         for path, expected in cases.items():
             with self.subTest(path=path):
@@ -77,15 +86,16 @@ class DeliveryPolicyTests(unittest.TestCase):
             "desktop/src/styles/pages.css": {"settings_browser"},
             "desktop/src/WorkflowPill.tsx": renderer,
             "desktop/public/icon.svg": renderer,
-            "desktop/electron/main.cjs": {"desktop_shell"},
+            "desktop/electron/main.cjs": {"desktop_shell", "macos"},
             "desktop/electron/preload.cjs": {"desktop_shell"},
-            "desktop/scripts/package-electron.mjs": {"desktop_shell"},
+            "desktop/scripts/package-electron.mjs": {"desktop_shell", "macos"},
             "desktop/scripts/test-electron.mjs": {"desktop_shell"},
             "desktop/scripts/run-electron-smoke.mjs": {"desktop_shell"},
             "clarify/desktop/qml_electron.py": {
                 "python",
                 "qt",
                 "desktop_shell",
+                "macos",
             },
         }
         for path, expected in cases.items():
@@ -155,6 +165,7 @@ class DeliveryPolicyTests(unittest.TestCase):
     def test_unknown_control_invalid_and_linked_inputs_select_every_job(self):
         for path in (
             "new-component/config.toml",
+            "scripts/unknown.sh",
             ".github/workflows/new.yml",
             "ci/tasks.py",
             "scripts/run_tests.py",
@@ -166,6 +177,9 @@ class DeliveryPolicyTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual(impact.select_jobs([path]), set(JOBS))
+        with patch.object(impact, "base_jobs", return_value={"unknown_job"}):
+            with self.assertRaisesRegex(ValueError, "undeclared"):
+                impact.select_jobs(["new.py"])
         with patch.object(Path, "is_symlink", return_value=True):
             self.assertEqual(
                 impact.select_jobs(["README.md"], repo=Path(".")), set(JOBS)
@@ -188,21 +202,20 @@ class DeliveryPolicyTests(unittest.TestCase):
             self.assertEqual(
                 impact.event_jobs(Path("."), name, {}, "a" * 40, True), set(JOBS)
             )
-        self.assertEqual(
-            impact.event_jobs(
-                Path("."),
-                "workflow_dispatch",
-                {"inputs": {"scope": "mobile"}},
-                "a" * 40,
-            ),
-            {"mobile", "ios", "audit"},
-        )
+        for scope in ("mobile", "desktop"):
+            event = {"inputs": {"scope": scope}}
+            jobs = impact.event_jobs(Path("."), "workflow_dispatch", event, "a" * 40)
+            if scope == "mobile":
+                self.assertEqual(jobs, {"mobile", "ios", "audit"})
+            else:
+                self.assertIn("macos", jobs)
         with self.assertRaises(ValueError):
             impact.event_jobs(Path("."), "untrusted-event", {}, "a" * 40)
 
     def test_a_pull_request_defers_native_tasks_only_to_a_real_merge_queue(self):
-        event = {"pull_request": {"base": {"sha": "b" * 40}}}
+        event = {"pull_request": {"base": {"sha": "b" * 40}, "head": {"sha": "c" * 40}}}
         with (
+            patch.object(impact, "git", return_value="b" * 40 + " " + "c" * 40),
             patch.object(impact, "changed_paths", return_value=["requirements.txt"]),
             patch.object(impact, "git_links", return_value=False),
         ):
@@ -227,6 +240,9 @@ class DeliveryPolicyTests(unittest.TestCase):
 
     def test_known_release_tools_and_headless_units_do_not_select_product_builds(self):
         for path in (
+            "ci/tests/workflows.test.mjs",
+            ".github/workflows/retry-starved-ci.yml",
+            ".github/workflows/cache-seed-ios.yml",
             "scripts/release_candidate.py",
             "scripts/release_status.py",
             "scripts/release_delivery.py",
@@ -246,6 +262,9 @@ class DeliveryPolicyTests(unittest.TestCase):
 
     def test_pull_request_tests_the_complete_merge_against_base(self):
         event = {"pull_request": {"base": {"sha": "a" * 40}, "head": {"sha": "c" * 40}}}
+        self.enterContext(
+            patch.object(impact, "git", return_value="a" * 40 + " " + "c" * 40)
+        )
         with (
             patch.object(
                 impact, "changed_paths", return_value=["server/start.py"]
@@ -385,11 +404,32 @@ class NativeCatalogSelectionTests(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def select(self, head):
-        return impact.event_jobs(
-            self.root,
-            "pull_request",
-            {"pull_request": {"base": {"sha": self.base}}},
-            head,
+        tree = head + "^{tree}"
+        merge = self.git(
+            "commit-tree", tree, "-p", self.base, "-p", head, "-m", "merge"
+        )
+        pr = {"base": {"sha": self.base}, "head": {"sha": head}}
+        return impact.event_jobs(self.root, "pull_request", {"pull_request": pr}, merge)
+
+    def test_pr_excludes_changes_already_on_main_when_event_reports_merge_base(self):
+        (self.root / "mobile").mkdir()
+        (self.root / "mobile/app.json").write_text("{}", encoding="utf-8")
+        main = self.commit()
+        self.git("checkout", "--quiet", "--detach", self.base)
+        (self.root / "server").mkdir()
+        (self.root / "server/api.py").write_text("# change", encoding="utf-8")
+        head = self.commit()
+        self.git("checkout", "--quiet", main)
+        self.git("merge", "--quiet", head, "-m", "synthetic merge")
+        merge = self.git("rev-parse", "HEAD")
+        pr = {"base": {"sha": self.base}, "head": {"sha": head}}
+        event = {"pull_request": pr}
+        self.assertEqual(
+            impact.event_jobs(self.root, "pull_request", event, merge), {"server"}
+        )
+        pr["head"]["sha"] = main
+        self.assertEqual(
+            impact.event_jobs(self.root, "pull_request", event, merge), set(JOBS)
         )
 
     def test_worktree_alias_preserves_selection_but_linked_inputs_expand_it(self):
@@ -453,6 +493,8 @@ class NativeCatalogSelectionTests(unittest.TestCase):
         scope.write_text('["Desktop"]', encoding="utf-8")
         self.base = self.commit()
         catalog["Desktop"]["en"] = "Desktop settings"
+        catalog["Another"] = dict(catalog["Desktop"])
+        scope.write_text('["Desktop", "Another"]', encoding="utf-8")
         path.write_text(json.dumps(catalog), encoding="utf-8")
         head = self.commit()
         path.write_text("not the tested catalog", encoding="utf-8")

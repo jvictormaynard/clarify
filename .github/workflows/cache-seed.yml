@@ -6,16 +6,11 @@ on:
   push:
     branches: [main]
     paths:
-      - .github/actions/**
+      - .github/actions/apt-packages/**
+      - .github/actions/chromium/**
+      - .github/actions/python-env/**
       - .github/workflows/cache-seed.yml
       - desktop/package-lock.json
-      - mobile/package.json
-      - mobile/package-lock.json
-      - mobile/patches/**
-      - mobile/app.json
-      - mobile/plugins/**
-  schedule:
-    - cron: "47 2 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,7 +36,6 @@ jobs:
       - uses: ./.github/actions/apt-packages
         with:
           packages: ffmpeg
-      - uses: ./.github/actions/mobile-packages
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22.21.1
@@ -66,14 +60,3 @@ jobs:
       - run: npm ci --ignore-scripts --no-fund
         working-directory: desktop
       - uses: ./.github/actions/chromium
-  macos:
-    name: macOS caches
-    runs-on: macos-26
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/ios-env
