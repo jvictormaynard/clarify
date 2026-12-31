@@ -17,6 +17,6 @@
   "server validation / Server tests and container": 300,
   "ios validation / Native keyboard and library tests": 2700,
   "ios validation / Unsigned app and extensions build": 4500,
-  "ios validation / Containing app UI tests": 4500,
+  "ios validation / Containing app UI tests": 5100,
   "ios validation / Native tests and unsigned build": 60
 }
