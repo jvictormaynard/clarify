@@ -8,9 +8,9 @@ import vm from 'node:vm';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-const require = createRequire(import.meta.url);
 const mobile = fileURLToPath(new URL('../', import.meta.url));
 const script = path.join(mobile, 'scripts/test-keyboard-ui.cjs');
+const require = createRequire(script);
 
 function workspace(t: TestContext) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'clarify-ui-harness-test-'));
@@ -58,9 +58,10 @@ function run(root: string, options: Options = {}) {
       fs.writeFileSync(path.join(captures, 'capture.txt'), 'partial attachment evidence');
     }
     if (command === 'zip' && status === 0) fs.writeFileSync(args[1], 'archive evidence');
-    const stdout = JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
-      { name: 'iPhone Test', udid: 'isolated-simulator' },
-    ] } });
+    const stdout = JSON.stringify({ devices: {
+      'com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4': [{ name: 'iPhone Duo', udid: 'duo' }],
+      'com.apple.CoreSimulator.SimRuntime.iOS-27-2': [{ name: 'iPhone Test', udid: 'isolated-simulator' }],
+    } });
     return { status, stdout, stderr: status === 0 ? '' : 'synthetic command failure',
       ...(status === null ? { signal: 'SIGTERM' } : {}) };
   };
@@ -70,7 +71,7 @@ function run(root: string, options: Options = {}) {
         : name === './simulator-lock.cjs' ? { lockSimulator: () => {} }
         : name === 'node:os' ? { tmpdir: () => path.dirname(root) } : require(name),
       process: { platform: options.platform ?? 'darwin',
-        env: { CLARIFY_NATIVE_TESTS: '1', CLARIFY_IOS_RUNTIME: 'iOS-26-5', ...options.env },
+        env: { CLARIFY_NATIVE_TESTS: '1', CLARIFY_IOS_RUNTIME: 'iOS-27-2', ...options.env },
         cwd: () => root, exit: (code: number) => { exitCode = code; throw new Exit(); } },
       console: { log: (...items: unknown[]) => logs.push(items.join(' ')),
         error: (...items: unknown[]) => errors.push(items.join(' ')) },
@@ -106,6 +107,7 @@ test('UIKit CLI uses explicit cache paths and requests the full suite and build 
   assert.ok(build.args.includes('-showBuildTimingSummary'));
   assert.equal(tests.args[tests.args.indexOf('-parallel-testing-enabled') + 1], 'NO');
   const evidence = timings(w.root);
+  assert.equal(evidence.simulator.udid, 'isolated-simulator', 'the Duo-only runtime shares the iOS 27.2 prefix');
   assert.equal(evidence.schema, 1);
   assert.equal(evidence.exitCode, 0);
   assert.equal(evidence.fixtureRoot, w.fixture);

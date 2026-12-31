@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { lockSimulator } = require('./simulator-lock.cjs');
+const { matchesIOSRuntime } = require('./simulator-runtime.cjs');
 const strictOpeningHeight = process.argv.includes('--check-opening-height');
 const keyboardHeightDiagnostics = process.env.CLARIFY_KEYBOARD_HEIGHT_DIAGNOSTICS === '1';
 const internalManualReturn = process.env.CLARIFY_INTERNAL_MANUAL_RETURN === '1';
@@ -19,7 +20,7 @@ function run(command, args, options = {}) {
 }
 run('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'NO']);
 const devices = run('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { encoding: 'utf8', stdio: 'pipe' });
-const runtimes = Object.entries(JSON.parse(devices.stdout).devices).filter(([runtime]) => !process.env.CLARIFY_IOS_RUNTIME || runtime.startsWith(`com.apple.CoreSimulator.SimRuntime.${process.env.CLARIFY_IOS_RUNTIME}`));
+const runtimes = Object.entries(JSON.parse(devices.stdout).devices).filter(([runtime]) => matchesIOSRuntime(runtime, process.env.CLARIFY_IOS_RUNTIME));
 const device = runtimes.flatMap(([, items]) => items).find(item => item.name.startsWith('iPhone'));
 if (!device) throw new Error('No matching iPhone simulator.');
 const runtime = runtimes.find(([, items]) => items.some(item => item.udid === device.udid))[0];

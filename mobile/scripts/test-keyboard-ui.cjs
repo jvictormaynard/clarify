@@ -4,6 +4,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
 const { lockSimulator } = require('./simulator-lock.cjs');
+const { matchesIOSRuntime } = require('./simulator-runtime.cjs');
 
 if (process.platform !== 'darwin' || !(process.env.CLARIFY_NATIVE_TESTS === '1' || ['simulator', 'production'].includes(process.env.EAS_BUILD_PROFILE))) {
   console.log('UIKit simulator tests require macOS and CLARIFY_NATIVE_TESTS=1 or an EAS iOS build profile.');
@@ -168,7 +169,7 @@ function main() {
     const device = measure('simulator-selection', () => {
       command('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'NO']);
       const devices = command('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { encoding: 'utf8', stdio: 'pipe' });
-      const runtimes = Object.entries(JSON.parse(devices.stdout).devices).filter(([runtime]) => !process.env.CLARIFY_IOS_RUNTIME || runtime.startsWith(`com.apple.CoreSimulator.SimRuntime.${process.env.CLARIFY_IOS_RUNTIME}`));
+      const runtimes = Object.entries(JSON.parse(devices.stdout).devices).filter(([runtime]) => matchesIOSRuntime(runtime, process.env.CLARIFY_IOS_RUNTIME));
       const selected = runtimes.flatMap(([, items]) => items).find(item => item.name.startsWith('iPhone'));
       if (!selected) throw new Error('No matching iPhone simulator is available.');
       evidence.simulator = { runtime: runtimes.find(([, items]) => items.some(item => item.udid === selected.udid))[0], device: selected.name, udid: selected.udid };

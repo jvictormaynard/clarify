@@ -105,7 +105,7 @@ jobs:
       !cancelled() && github.repository == 'jvictormaynard/clarify' &&
       (inputs.mode == 'validate' ||
        (inputs.mode == 'testflight' && needs.release_gate.outputs.result == 'publish'))
-    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && github.event_name == 'workflow_dispatch' && 'bitrise-runner-clarify-ios-validation' || 'macos-26' }}
+    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && github.event_name == 'workflow_dispatch' && 'bitrise-runner-clarify-ios-validation' || 'xcode-27' }}
     # Full delivery runs both simulator profiles before archiving and waiting for Apple.
     timeout-minutes: ${{ inputs.mode == 'testflight' && !inputs.internal_testing && 210 || 120 }}
     environment: ${{ inputs.mode == 'testflight' && 'ios-testflight' || 'ios-validation' }}
@@ -116,8 +116,8 @@ jobs:
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
-      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && github.event_name == 'workflow_dispatch' && '/Applications/Xcode-26.6.0.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
-      CLARIFY_IOS_RUNTIME: iOS-26-5
+      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && github.event_name == 'workflow_dispatch' && '/Applications/Xcode-27.2.0.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
+      CLARIFY_IOS_RUNTIME: iOS-27-2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,8 +143,16 @@ jobs:
             flags+=(--reuse-internal-ci --output mobile/test-results/internal-ci-proof.json)
           fi
           python3 scripts/release_delivery.py verify --component mobile --source-sha "$RELEASE_SOURCE" --tag "$RELEASE_TAG" "${flags[@]}"
-      - name: Verify Xcode
-        run: xcodebuild -version
+      - name: Verify Xcode and the iOS device SDK
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          if [[ ! "$sdk" =~ ^[0-9]+[.][0-9]+([.][0-9]+)?$ ]] || (( ${sdk%%.*} < 27 )); then
+            echo "::error::Expected the iOS 27 SDK or later, found $sdk"
+            exit 1
+          fi
+          echo "iOS SDK $sdk"
       - name: Install locked dependencies
         run: npm ci
       - name: Check prompts, types, lint and JavaScript contracts

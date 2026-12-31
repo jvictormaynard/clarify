@@ -66,25 +66,29 @@ Git blob. Desktop version metadata also selects full desktop coverage. Other
 changed consumers remain selected. The planner reports selecting paths and a full
 fallback reason; reuse diagnostics report a bounded error class without private URLs.
 
-## Optional Bitrise macOS capacity
+## iOS toolchain and optional Bitrise capacity
+
+GitHub runs iOS jobs on `xcode-27` with Xcode 27.2 at
+`/Applications/Xcode_27.2.app/Contents/Developer`. The app and keyboard tests
+use the general `iOS-27-2` simulator runtime. The iPhone Duo runtime shares its
+version prefix but cannot run the regular and compact iPhone profiles.
 
 Set repository variable `CLARIFY_IOS_RUNNER=bitrise` to use the existing
 `bitrise-runner-clarify-ios-validation` pool for canonical main pushes, same-repo
 PRs and manual iOS runs. Fork PRs and unrecognized events use GitHub-hosted
-runners. Removing the variable restores the GitHub-hosted defaults. All iOS jobs
-use `macos-26`. The unsigned build compiles the `arm64` and `x86_64` simulator
-architectures there.
+runners. Before enabling the pool, select the Xcode 27.2 stack on Bitrise.
+It must provide `/Applications/Xcode-27.2.0.app/Contents/Developer`.
+Removing the variable restores the GitHub-hosted defaults.
 
 The unsigned build and the containing-app tests keep Xcode's compilation cache
 between runs. Only `main` and manual runs write this cache. Pull requests read it.
 The weekly run compiles from scratch and writes a new cache. A build that passes only because of the cache fails there.
 
-The Bitrise pool uses Xcode 26.6 at
-`/Applications/Xcode-26.6.0.app/Contents/Developer`; GitHub uses
-`/Applications/Xcode_26.6.app/Contents/Developer`. Native build caches are
-separated by host. Test commands, regular/compact profiles, budgets and required
-checks are the same. Manual TestFlight runs retain the reviewed tag/source gate,
-protected signing environment, temporary keychain cleanup and IPA/upload checks.
+TestFlight checks the device SDK before installing dependencies. Before upload,
+it checks that the signed app, keyboard and Live Activity each used the iOS 27
+SDK or later. This does not change the minimum iOS version for users. Manual
+TestFlight runs retain the reviewed tag and source checks, protected signing
+environment, temporary keychain cleanup and IPA checks.
 
 The pool needs active Bitrise capacity. The Build Hub trial ended on
 2026-11-15. No paid plan or RDE beta is enabled
