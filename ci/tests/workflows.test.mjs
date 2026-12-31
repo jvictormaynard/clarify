@@ -288,6 +288,11 @@ test('desktop publication consumes a sealed candidate across a permission bounda
   assert.equal(mac['runs-on'], 'macos-26');
   assert.equal(mac.permissions.contents, 'read');
   const windows = release.jobs.build_windows;
+  for (const [job, build] of [[windows, 'Validate and build Settings'], [mac, 'Build Apple Silicon app']]) {
+    const stage = job.steps.find(step => step.run?.includes('release_candidate.py stage-version'));
+    assert.equal(stage.if, "inputs.channel == 'stable'");
+    assert.ok(job.steps.indexOf(stage) < job.steps.findIndex(step => step.name === build));
+  }
   assert.equal(windows.needs, 'build_gate');
   assert.equal(mac.needs, 'build_gate');
   assert.deepEqual(release.jobs.build_candidate.needs, ['build_gate', 'build_windows', 'build_macos']);

@@ -403,6 +403,37 @@ def release_component(repo, revision=None):
     return intent["component"]
 
 
+def records_desktop_version(repo, base, head, paths):
+    """Recognize only the version substitutions from an unchanged desktop intent."""
+    if set(paths) != {"version.py", "package.json", "CHANGELOG.md"}:
+        return False
+
+    def blob(ref, name):
+        if not git(repo, "ls-tree", ref, "--", name).startswith("100644 blob "):
+            raise ValueError("Expected a regular release file")
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "show", f"{ref}:{name}"], timeout=30
+        )
+
+    # Recreate the release writer's output using Git data only.
+    from scripts import release_delivery as release
+
+    intent = release.validate_intent(release.decode(blob(head, RELEASE_INTENT)))
+    if not release.deferred_desktop(intent):
+        return False
+    package = release.decode(blob(base, "package.json"))
+    if not isinstance(package, dict) or release.version(
+        package["version"]
+    ) >= release.version(intent["version"]):
+        return False
+    expected = release.version_files(
+        blob(base, "version.py").decode(), package, intent["version"]
+    )
+    return all(
+        content.encode() == blob(head, name) for name, content in expected.items()
+    )
+
+
 def select_candidate(paths, repo, revision=None):
     """Keep release coverage explicit without adding unrelated client platforms."""
     from ci.tasks import release_jobs
@@ -493,6 +524,8 @@ def event_selection(repo, event_name, event, head, merge_queue=False):
             return result(
                 JOBS, paths, "Linked validation inputs require full validation"
             )
+        if records_desktop_version(repo, base, head, paths):
+            return result(set(), paths, "Record desktop version and changelog only")
         # Release scope is read only if metadata changed; ordinary edits need no intent.
         if RELEASE_INTENT in paths or "version.py" in paths:
             selected = select_candidate(paths, repo, head)

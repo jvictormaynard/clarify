@@ -15,6 +15,7 @@ import io
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import stat
@@ -40,6 +41,7 @@ BUILD_JOB = "Build desktop candidate"
 WINDOWS_BUILD_JOB = "Build Windows candidate inputs"
 WINDOWS_DOWNLOAD_STEP = "Download Windows candidate inputs"
 MACOS_BUILD_JOB = "Build macOS candidate inputs"
+STAGE_VERSION = "Stage reviewed desktop version in this checkout"
 MACOS_BUILD_STEPS = (
     "Build Apple Silicon app",
     "Package and verify macOS candidate inputs",
@@ -76,8 +78,9 @@ def identity(source, source_ref, run_id, attempt, channel, version):
     if channel == "stable":
         tag = "v" + version
         require(
-            source_ref == "refs/tags/" + tag,
-            "Stable candidate requires its final immutable tag",
+            source_ref
+            in {"refs/tags/" + tag, "refs/tags/" + release.candidate_tag(source)},
+            "Stable candidate requires its immutable source tag",
         )
     else:
         require(
@@ -226,9 +229,7 @@ def windows_producer_steps(channel):
 
 
 def producer_steps(channel, version, *, separate_windows=False):
-    steps = (
-        [WINDOWS_DOWNLOAD_STEP] if separate_windows else windows_producer_steps(channel)
-    )
+    steps = [WINDOWS_DOWNLOAD_STEP] if separate_windows else []
     if release.desktop_requires_macos(channel, version):
         steps.extend([MACOS_DOWNLOAD_STEP, MACOS_STAGE_STEP])
     steps.extend([SEAL_STEP, "Attest candidate provenance", "Upload desktop candidate"])
@@ -244,7 +245,7 @@ def verify_producer_job(jobs, job_name, attempt, required_steps):
         and matches[0].get("run_attempt") == attempt,
         "Candidate build job is not successful: " + job_name,
     )
-    verified = {}
+    previous = 0
     for name in required_steps:
         steps = [
             step for step in matches[0].get("steps", []) if step.get("name") == name
@@ -255,8 +256,9 @@ def verify_producer_job(jobs, job_name, attempt, required_steps):
             and steps[0].get("conclusion") == "success",
             "Missing successful producer step: " + name,
         )
-        verified[name] = steps[0]
-    return verified
+        number = positive(steps[0].get("number"))
+        require(number > previous, "Candidate steps are out of order: " + name)
+        previous = number
 
 
 def authenticate(api, expected, artifact_id, artifact_digest):
@@ -289,33 +291,38 @@ def authenticate(api, expected, artifact_id, artifact_digest):
     jobs = api.pages(f"/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
     channel, version = expected["channel"], expected["version"]
     separate_windows = any(job.get("name") == WINDOWS_BUILD_JOB for job in jobs)
+    stage = [STAGE_VERSION] if deferred(expected) else []
+    require(
+        not stage or separate_windows,
+        "Candidate version requires separate platform builds",
+    )
     if separate_windows:
         verify_producer_job(
             jobs,
             WINDOWS_BUILD_JOB,
             attempt,
-            [*windows_producer_steps(channel), "Upload Windows candidate inputs"],
+            [
+                *stage,
+                *windows_producer_steps(channel),
+                "Upload Windows candidate inputs",
+            ],
         )
-    seal_steps = verify_producer_job(
+    else:
+        # Legacy builds signed Windows metadata either side of macOS staging.
+        # Both operations had to finish before the combined job sealed the files.
+        verify_producer_job(
+            jobs, BUILD_JOB, attempt, [*windows_producer_steps(channel), SEAL_STEP]
+        )
+    verify_producer_job(
         jobs,
         BUILD_JOB,
         attempt,
         producer_steps(channel, version, separate_windows=separate_windows),
     )
-    if separate_windows:
-        require(
-            positive(seal_steps[WINDOWS_DOWNLOAD_STEP].get("number"))
-            < positive(seal_steps[SEAL_STEP].get("number")),
-            "Download Windows candidate inputs before sealing the candidate",
-        )
     if release.desktop_requires_macos(channel, version):
-        require(
-            positive(seal_steps[MACOS_DOWNLOAD_STEP].get("number"))
-            < positive(seal_steps[MACOS_STAGE_STEP].get("number"))
-            < positive(seal_steps[SEAL_STEP].get("number")),
-            "Stage verified macOS candidate inputs before sealing the candidate",
+        verify_producer_job(
+            jobs, MACOS_BUILD_JOB, attempt, [*stage, *MACOS_BUILD_STEPS]
         )
-        verify_producer_job(jobs, MACOS_BUILD_JOB, attempt, MACOS_BUILD_STEPS)
     artifact = api.request("GET", f"/actions/artifacts/{artifact_id}")
     listed = api.pages(f"/actions/runs/{run_id}/artifacts", "artifacts")
     name = f"desktop-candidate-{run_id}-{attempt}"
@@ -334,28 +341,111 @@ def authenticate(api, expected, artifact_id, artifact_digest):
     return artifact
 
 
-def acceptance(expected, artifact_digest, evidence, now=None):
-    macos = release.desktop_requires_macos(expected["channel"], expected["version"])
-    fields = {
-        "schema",
-        "source_sha",
-        "candidate_digest",
-        "windows_accepted",
-        "checked_at",
-        "report_url",
-    }
-    if macos:
-        fields.add("macos_accepted")
-    release.exact_keys(evidence, fields)
+NATIVE_CHECKS = (
+    "install_and_launch",
+    "upgrade",
+    "dictation_start_stop",
+    "cancel_and_restart",
+    "global_shortcuts",
+    "paste_and_focus",
+    "failure_recovery",
+    "data_migration",
+)
+
+
+def acceptance_template(manifest, artifact_digest, public_version):
+    """Populate identities only. Native results must come from the testers."""
     require(
-        type(evidence["schema"]) is int
-        and evidence["schema"] == (2 if macos else 1)
-        and evidence["source_sha"] == expected["source_sha"]
-        and evidence["candidate_digest"] == digest(artifact_digest)
-        and evidence["windows_accepted"] is True
-        and (not macos or evidence["macos_accepted"] is True),
-        "Native acceptance must cover the packaged candidate",
+        deferred(manifest) and manifest["channel"] == "stable",
+        "Expected a stable candidate",
     )
+    require(
+        release.version(public_version) < release.version(manifest["version"]),
+        "Invalid upgrade baseline",
+    )
+    return {
+        "schema": 3,
+        "source_sha": manifest["source_sha"],
+        "candidate_digest": digest(artifact_digest),
+        "version": manifest["version"],
+        "upgrade_from": public_version,
+        "sha256": {
+            name: manifest["assets"][name]["sha256"]
+            for name in ("Clarify.exe", "Clarify-windows-x64.zip", release.MACOS_ZIP)
+        },
+        "windows": dict.fromkeys(NATIVE_CHECKS, "not_run"),
+        "macos": dict.fromkeys(NATIVE_CHECKS, "not_run"),
+        "checked_at": "",
+        "report_url": "",
+    }
+
+
+def print_acceptance_template(directory, artifact_digest):
+    manifest = release.decode((directory / MANIFEST).read_text(encoding="utf-8"))
+    if manifest["channel"] == "preview":
+        return
+    intent = release.validate_intent(
+        release.decode(Path(release.INTENT).read_text(encoding="utf-8"))
+    )
+    template = acceptance_template(
+        manifest, artifact_digest, intent["evidence"]["public_version"]
+    )
+    print("\n### Native acceptance checklist\n")
+    print("```clarify-candidate-acceptance")
+    print(json.dumps(template, indent=2))
+    print("```")
+
+
+def acceptance(
+    expected,
+    artifact_digest,
+    evidence,
+    now=None,
+    *,
+    public_version=None,
+    created_at=None,
+):
+    if deferred(expected):
+        template = acceptance_template(expected, artifact_digest, public_version)
+        require(
+            isinstance(evidence, dict)
+            and set(evidence) == set(template)
+            and type(evidence["schema"]) is int,
+            "Use schema 3 for native acceptance",
+        )
+        for key, value in template.items():
+            if key in ("windows", "macos"):
+                require(
+                    evidence[key] == dict.fromkeys(value, "passed"),
+                    f"Incomplete native acceptance for {key}",
+                )
+            elif key not in ("report_url", "checked_at"):
+                require(
+                    evidence[key] == value, "Acceptance differs from candidate: " + key
+                )
+    else:
+        # Legacy candidates were sealed on the stable tag before native checklists.
+        macos = release.desktop_requires_macos(expected["channel"], expected["version"])
+        fields = {
+            "schema",
+            "source_sha",
+            "candidate_digest",
+            "windows_accepted",
+            "checked_at",
+            "report_url",
+        }
+        if macos:
+            fields.add("macos_accepted")
+        release.exact_keys(evidence, fields)
+        require(
+            type(evidence["schema"]) is int
+            and evidence["schema"] == (2 if macos else 1)
+            and evidence["source_sha"] == expected["source_sha"]
+            and evidence["candidate_digest"] == digest(artifact_digest)
+            and evidence["windows_accepted"] is True
+            and (not macos or evidence["macos_accepted"] is True),
+            "Native acceptance must cover the packaged candidate",
+        )
     require(
         isinstance(evidence["report_url"], str)
         and re.fullmatch(
@@ -372,9 +462,33 @@ def acceptance(expected, artifact_digest, evidence, now=None):
         "Repeat native acceptance reporting within 24 hours",
     )
 
+    if deferred(expected):
+        require(
+            isinstance(created_at, str)
+            and datetime.fromisoformat(created_at) <= checked,
+            "Acceptance predates the candidate artifact",
+        )
+    return checked
 
-def verify_acceptance_report(api, expected, artifact_digest, evidence, now=None):
-    acceptance(expected, artifact_digest, evidence, now)
+
+def verify_acceptance_report(
+    api,
+    expected,
+    artifact_digest,
+    evidence,
+    now=None,
+    *,
+    public_version=None,
+    created_at=None,
+):
+    checked = acceptance(
+        expected,
+        artifact_digest,
+        evidence,
+        now,
+        public_version=public_version,
+        created_at=created_at,
+    )
     issue = evidence["report_url"].split("/issues/", 1)[1]
     path = (
         "/issues/comments/" + issue.split("#issuecomment-")[1]
@@ -412,8 +526,9 @@ def verify_acceptance_report(api, expected, artifact_digest, evidence, now=None)
     updated = datetime.strptime(report["updated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
         tzinfo=timezone.utc
     )
+    # The check itself is already bounded to the last 24 hours.
     require(
-        0 <= ((now or datetime.now(timezone.utc)) - updated).total_seconds() <= 86400,
+        checked <= updated <= (now or datetime.now(timezone.utc)),
         "Canonical acceptance report is stale",
     )
 
@@ -487,7 +602,7 @@ def verify_provenance(directory, expected):
         )
 
 
-def verify_macos_payload(directory):
+def verify_macos_payload(directory, version=None):
     package = directory / release.MACOS_ZIP
     checksum = file_record(package)["sha256"]
     line = f"{checksum}  {release.MACOS_ZIP}".encode("ascii")
@@ -533,6 +648,15 @@ def verify_macos_payload(directory):
             "macOS ZIP contains unsafe paths or exceeds its expanded size limit",
         )
         require(archive.testzip() is None, "macOS ZIP is corrupt")
+        if version is not None:
+            info = archive.getinfo("Clarify.app/Contents/Info.plist")
+            require(info.file_size <= 1024 * 1024, "Oversized macOS bundle metadata")
+            bundle = plistlib.loads(archive.read(info))
+            require(
+                isinstance(bundle, dict)
+                and bundle.get("CFBundleShortVersionString") == version,
+                "macOS app version differs from candidate",
+            )
 
 
 def stage_macos_inputs(incoming, output):
@@ -688,17 +812,39 @@ def verify_payload(directory, expected, *, building=False):
             "Preview identity differs",
         )
     if release.desktop_requires_macos(expected["channel"], expected["version"]):
-        verify_macos_payload(directory)
+        verify_macos_payload(directory, expected["version"])
 
 
-def verify_source(api, expected, *, building=False, allow_published=False):
+def deferred(expected):
+    return expected["source_ref"] == "refs/tags/" + release.candidate_tag(
+        expected["source_sha"]
+    )
+
+
+def verify_source(
+    api, expected, *, building=False, allow_published=False, draft_id=None
+):
     if expected["channel"] == "stable":
         intent = release.verify_source(
             api, "desktop", expected["source_sha"], expected["tag"]
         )
         require(intent["version"] == expected["version"], "Reviewed version differs")
+        if deferred(expected):
+            require(
+                release.deferred_desktop(intent), "Missing reviewed desktop baseline"
+            )
+            if building:
+                require(
+                    release.tag_source(api, expected["tag"]) is None,
+                    "Stable tag already reserved",
+                )
+        else:
+            require(
+                not release.deferred_desktop(intent), "Use the reviewed candidate tag"
+            )
         if not allow_published:
-            release.require_new_desktop_release(api, intent)
+            release.require_new_desktop_release(api, intent, draft_id=draft_id)
+        return intent
     else:
         # The producer run authenticates the exact historical branch SHA. A
         # subsequent branch push cannot change this candidate's source identity.
@@ -708,13 +854,17 @@ def verify_source(api, expected, *, building=False, allow_published=False):
 def release_state(api, expected, manifest, artifact_digest, *, downloaded=False):
     current = release.tag_source(api, expected["tag"])
     require(current in {None, expected["source_sha"]}, "Existing immutable tag differs")
-    if expected["channel"] == "stable":
+    if expected["channel"] == "stable" and not deferred(expected):
         require(current == expected["source_sha"], "Stable tag is missing")
     existing = api.request(
         "GET", "/releases/tags/" + quote(expected["tag"], safe=""), missing=True
     )
     if existing is None:
         require(not downloaded, "Published release disappeared")
+        require(
+            not deferred(expected) or current is None,
+            "Stable tag already reserved; inspect the interrupted publication",
+        )
         return None
     require(
         current == expected["source_sha"]
@@ -774,10 +924,24 @@ def publish(
     uploader=upload,
 ):
     manifest = verify_directory(directory, expected)
-    authenticate(api, expected, artifact_id, artifact_digest)
-    if expected["channel"] == "stable":
-        verify_acceptance_report(api, expected, artifact_digest, evidence)
-    verify_source(api, expected, allow_published=True)
+
+    def authorize(*, allow_published=False, draft_id=None):
+        artifact = authenticate(api, expected, artifact_id, artifact_digest)
+        intent = verify_source(
+            api, expected, allow_published=allow_published, draft_id=draft_id
+        )
+        if expected["channel"] == "stable":
+            verify_acceptance_report(
+                api,
+                manifest,
+                artifact_digest,
+                evidence,
+                public_version=intent["evidence"].get("public_version"),
+                created_at=artifact.get("created_at"),
+            )
+        return intent
+
+    authorize(allow_published=True)
     existing = release_state(api, expected, manifest, artifact_digest)
     if existing is not None:
         return "already-published"
@@ -785,15 +949,15 @@ def publish(
     payload(directory, expected)
     provenance(directory, expected)
     # Recheck all identities and bytes after the slow read-only verification.
-    authenticate(api, expected, artifact_id, artifact_digest)
-    verify_directory(directory, expected)
+    require(
+        verify_directory(directory, expected) == manifest,
+        "Candidate changed during verification",
+    )
     require(
         release_state(api, expected, manifest, artifact_digest) is None,
         "Publication state changed",
     )
-    verify_source(api, expected)
-    if expected["channel"] == "stable":
-        verify_acceptance_report(api, expected, artifact_digest, evidence)
+    intent = authorize()
     if expected["channel"] == "preview":
         require(
             release.tag_source(api, expected["tag"]) is None,
@@ -804,17 +968,18 @@ def publish(
             "/git/refs",
             {"ref": "refs/tags/" + expected["tag"], "sha": expected["source_sha"]},
         )
-    require(
-        release.tag_source(api, expected["tag"]) == expected["source_sha"],
-        "Tag changed before publication",
-    )
-    notes = (
-        release.community_release_notes(
-            api.file("CHANGELOG.md", expected["source_sha"]), expected["tag"]
+    if not deferred(expected):
+        require(
+            release.tag_source(api, expected["tag"]) == expected["source_sha"],
+            "Tag changed before publication",
         )
-        if expected["channel"] == "stable"
-        else "Manual preview. Packaged updates are disabled.\n"
-    )
+    if expected["channel"] == "stable":
+        changelog = api.file("CHANGELOG.md", expected["source_sha"])
+        if deferred(expected):
+            changelog = release.release_changelog(changelog, intent)
+        notes = release.community_release_notes(changelog, expected["tag"])
+    else:
+        notes = "Manual preview. Packaged updates are disabled.\n"
     draft = api.request(
         "POST",
         "/releases",
@@ -852,10 +1017,10 @@ def publish(
             and asset.get("size") == record["size"],
             "Draft asset differs; inspect without replacing assets",
         )
-    authenticate(api, expected, artifact_id, artifact_digest)
-    verify_source(api, expected)
-    if expected["channel"] == "stable":
-        verify_acceptance_report(api, expected, artifact_digest, evidence)
+    authorize(draft_id=positive(draft["id"]))
+    if deferred(expected):
+        # Only the publisher can claim the stable tag, after verifying all uploads.
+        release.create_tag(api, expected["tag"], expected["source_sha"])
     require(
         release.tag_source(api, expected["tag"]) == expected["source_sha"],
         "Tag changed during upload",
@@ -877,12 +1042,40 @@ def publish(
     return "published"
 
 
+def build_version(root, channel, source, ref, *, stage=False, check_staged=False):
+    module = (root / "version.py").read_text(encoding="utf-8")
+    package = release.decode((root / "package.json").read_text(encoding="utf-8"))
+    target = package["version"]
+    if channel == "stable" and ref == "refs/tags/" + release.candidate_tag(source):
+        intent = release.validate_intent(
+            release.decode((root / release.INTENT).read_text(encoding="utf-8"))
+        )
+        require(release.deferred_desktop(intent), "Missing desktop candidate intent")
+        target = intent["version"]
+        if check_staged:
+            require(
+                package["version"] == target, "Staged version differs from candidate"
+            )
+    files = release.version_files(module, package, target)
+    if stage:
+        require(
+            channel == "stable" and ref == "refs/tags/" + release.candidate_tag(source),
+            "Only a candidate checkout can stage a version",
+        )
+        for name, content in files.items():
+            (root / name).write_text(content, encoding="utf-8")
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["build-gate", "seal", "publish"])
+    parser.add_argument(
+        "command", choices=["build-gate", "stage-version", "seal", "publish"]
+    )
     parser.add_argument("--channel", choices=["preview", "stable"], required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--version")
+    parser.add_argument("--check-staged", action="store_true")
     parser.add_argument("--run-id")
     parser.add_argument("--attempt", type=int)
     parser.add_argument("--artifact-id")
@@ -895,8 +1088,8 @@ def main():
         and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
         "Use a canonical manual release action",
     )
-    api = release.GitHub(os.environ.get("GH_TOKEN", ""))
     if args.command == "publish":
+        api = release.GitHub(os.environ.get("GH_TOKEN", ""))
         require(
             os.environ.get("CLARIFY_RELEASE_PUBLICATION_ENABLED") == "true",
             "Candidate publication is disabled",
@@ -940,25 +1133,26 @@ def main():
             os.environ.get("GITHUB_SHA") == args.source_sha,
             "Build source must match the exact dispatched SHA",
         )
-        text = Path("version.py").read_text(encoding="utf-8")
-        match = re.search(r'^__version__ = "([0-9.]+)"$', text, re.MULTILINE)
-        require(match is not None, "Cannot read candidate version")
-        require(
-            release.decode(Path("package.json").read_text(encoding="utf-8")).get(
-                "version"
-            )
-            == match[1],
-            "Candidate package and executable versions differ",
+        target = build_version(
+            Path.cwd(),
+            args.channel,
+            args.source_sha,
+            os.environ["GITHUB_REF"],
+            stage=args.command == "stage-version",
+            check_staged=args.check_staged,
         )
+        if args.command == "stage-version":
+            return
         expected = identity(
             args.source_sha,
             os.environ["GITHUB_REF"],
             os.environ["GITHUB_RUN_ID"],
             os.environ["GITHUB_RUN_ATTEMPT"],
             args.channel,
-            match[1],
+            target,
         )
         if args.command == "build-gate":
+            api = release.GitHub(os.environ.get("GH_TOKEN", ""))
             verify_source(api, expected, building=True)
             require(
                 api.request(

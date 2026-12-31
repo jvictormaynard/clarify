@@ -51,10 +51,12 @@ that component's release. Missing or expired receipts fail closed. Main receipts
 are retained for 30 days; reusable PR receipts retain their two-day lifetime.
 
 CI control changes (including `ci/`, workflows/actions, scripts, policy tests and
-shared classifier inputs) disable reuse for the integration. A desktop release
-preparation can reuse PR results if its root package manifest changes only the
-version. Bootstrap therefore runs
-full CI when they affect the selector or top-level graph. Direct pushes,
+shared classifier inputs) disable reuse for the integration. Changes to the
+selector or top-level graph run full CI. An intent-only desktop preparation
+requires complete desktop coverage. Recording the release afterwards runs the
+mandatory checks without new builds only when the Git blobs differ by the two
+version substitutions matching the unchanged desktop intent and the changelog.
+Other edits retain normal affected coverage. Direct pushes,
 squash/rebase integrations, changed base, foreign/fork PRs and absent or expired
 artifacts use the affected plan without PR reuse. Scheduled and manual runs do
 not reuse PR proof. Main coverage receipts cannot substitute
@@ -62,7 +64,7 @@ for reusable PR proof. Hosted validation of
 the workflow and artifact transport remains separate from local fake-API tests.
 
 Changed release-intent data selects the complete target component using the tested
-Git blob. Desktop version metadata also selects full desktop coverage. Other
+Git blob. Other desktop version edits select full desktop coverage. Other
 changed consumers remain selected. The planner reports selecting paths and a full
 fallback reason; reuse diagnostics report a bounded error class without private URLs.
 

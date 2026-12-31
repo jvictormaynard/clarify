@@ -18,11 +18,22 @@ Preparation requires `CLARIFY_RELEASE_PREPARATION_TOKEN`, restricted to this
 repository with Contents and Pull requests write access. It must create PR events
 that start normal CI. There is no fallback to `GITHUB_TOKEN`. Keep credentials out
 of inputs, reports and artifacts. Promotion uses its scoped `GITHUB_TOKEN` to
-create immutable tags and dispatch a candidate build. Restrict release tag changes
-and deletion to the release maintainer.
+create immutable tags and dispatch a candidate build.
 
-Desktop candidate signing uses the protected `portable-updates` environment and
-its existing `CLARIFY_UPDATE_SIGNING_KEY`. Permit only reviewed stable tags there.
+Before granting write access to more contributors or enabling desktop releases,
+review these controls together.
+
+1. Keep the [desktop tag ruleset](https://github.com/jvictormaynard/clarify/rules/30992362)
+   active for `v*` and `desktop-candidate-*`. It blocks updates and deletions.
+   Creation still needs a separate restriction. Verify that only authorized
+   promotion and publication identities can create the corresponding tags.
+2. Keep the signing key `CLARIFY_UPDATE_SIGNING_KEY` in the protected
+   `portable-updates` environment. Allow candidate tags there only after the
+   creation restriction is in place. Remove legacy `v*` access when no older
+   builds need it. Never grant branch access to this key.
+3. Confirm `desktop-publication` accepts only `main`. Keep publication disabled
+   until an accepted candidate is ready.
+
 The key must match the packaged Ed25519 pin. Preview builds use `desktop-preview`
 and have no update key. The build has Contents read permission, plus the existing
 OIDC/attestation permissions. It cannot create releases or tags.
@@ -45,7 +56,17 @@ Before pushing an older `codex/ios-testflight` branch, bring its workflow forwar
 through an authorized Git change. GitHub evaluates workflows from the pushed ref;
 old branch workflows can still have their old upload trigger.
 
+## Desktop development
+
+Run `python scripts/release_delivery.py desktop-dev` locally. Keep the report
+with the test result. It identifies the commit, observation time, packaged
+version and whether the checkout is dirty. Commit changes to reproduce them
+exactly. Test as often as needed without bumping versions or creating tags.
+Use **development → candidate → stable** for normal delivery.
+
 ## Desktop preview
+
+Preview is optional. Use it only to share a disposable build without an update feed.
 
 Dispatch **Desktop Release** on a branch with `action=build-candidate`,
 `channel=preview` and that dispatch's exact `source_sha`. These are the default
@@ -63,36 +84,96 @@ preview artifact. It creates the unique preview tag, marks the release as a
 prerelease, and sets `make_latest=false`. It never changes the stable feed or
 latest release. Preview/native testing does not accept a different stable build.
 
+## Choose a desktop version
+
+Before preparing a stable desktop release, run the read-only command below
+with a GitHub token in `GH_TOKEN` that can read contents, pull requests and Actions.
+
+```sh
+python scripts/release_delivery.py desktop-plan
+```
+
+The report pins the current `main` SHA and distinguishes three values.
+
+- `public_version` is the highest published stable desktop version on GitHub.
+  Drafts, prereleases, previews and iOS tags cannot set it.
+- `packaged_version` comes from matching `version.py` and root `package.json`
+  at that SHA. It can be ahead of the public release.
+- `reserved_versions` lists desktop tags above the public version. Inspect
+  their candidates before deciding to prepare another build. Never move a tag.
+
+Choose patch for compatible fixes, minor for new compatible features, and
+major for an intentional compatibility break. Internal changes alone do not
+require a release. Each choice shows its normal `target` and the `first_free`
+version on that line. Only consecutive occupied tags can force a patch gap.
+For example, after public 1.4.0 with 1.4.1 reserved, the first free patch is
+1.4.2. A separate 1.4.7 tag does not justify choosing 1.4.8.
+
+`can_prepare` checks version eligibility only. The first free version must
+exceed the packaged one. Finalize any newer public release first. A blocked patch is a reason to inspect pending work,
+not a reason to select a larger release. The command creates no branches,
+tags, candidates or releases.
+
+### Decide whether to ship
+
+Review `changes.compare_url`, `desktop_paths` and `desktop_notes` together.
+The comparison covers the last public tag through the pinned main commit.
+Platforms are estimates. Shared paths can affect both Windows and macOS.
+For a comparison with 300 or more files the command needs both commits in
+the local clone. Missing history requires review.
+
+Use bullets under these headings in `## [Unreleased]` for desktop changes.
+Group iPhone notes separately under `### iPhone`.
+
+| Heading | Recommendation |
+| --- | --- |
+| `### Fixed` or `### Security` | Consider a patch during the weekly review. |
+| `### Added` | Consider a minor release, including any compatible fixes. |
+| `### Hotfix` | Validate an urgent patch immediately. Separate any new features first. |
+| `### Breaking` | Review a major release and agree on a migration plan. |
+
+A weekly review can end without a release. Expect `wait` for changes confined
+to docs, tests, CI or mobile. A shared lockfile without desktop notes calls
+for `review`. Check actual user impact before adding notes or preparing a build.
+Resolve ambiguous notes, reserved versions and earlier preparations first.
+
+`recommendation` is advisory. For `finalize`, record the published version.
+For `inspect_candidate`, use `status` on the preparation SHA. Check `ci` and
+`publication_blockers` separately. The report cannot approve artifact bytes,
+native checks or publication. It runs on demand without scheduling CI.
+
 ## Prepare a desktop release
 
-1. Merge the intended source changes and complete main CI.
-2. Run **Release Preparation** on `main`. Select `desktop`, a future X.Y.Z
-   `version`, empty `build`, and release scope/limits in `notes`. Supply source
-   review evidence: `{"report_url":"https://github.com/jvictormaynard/clarify/issues/123"}`.
-   Do not claim Windows acceptance before the final candidate exists.
-3. Review the draft `release-preparation/vX.Y.Z` PR. Its only allowed changes are
-   `version.py`, root `package.json`, `CHANGELOG.md` and `.github/release-intent.json`.
-   Review the dated changelog section and comparison links. A maintainer can
-   review and merge their own PR. No second-person approval is required.
-4. Require successful canonical `CI`, repository policy and full desktop target
-   coverage on the exact merge. The reviewed source must remain reachable in main.
-   Later unrelated merges do not invalidate it.
-5. Create the immutable annotated `vX.Y.Z` tag on that source, or let enabled
-   promotion do so. Never move or reuse a tag. Dispatch **Desktop Release** on
-   that tag with `action=build-candidate`, `channel=stable`, exact `source_sha`.
-
-Only reviewed release metadata may differ from the prepared `base_sha`. Other
-source changes require new preparation. Schema 2 removes the old pre-build
-`tested_sha` and `windows_accepted` intent fields. The intent authorizes candidate
-creation. Public publication requires acceptance of the actual packaged artifact.
+1. Merge the changes, including user-facing notes under `## [Unreleased]`.
+   Review the full difference since the last public tag, including any earlier
+   unpublished versions. Complete main CI.
+2. Run **Release Preparation** on `main` with `component=desktop`, the chosen
+   `first_free` version, empty `build`, review scope and limits in `notes` and
+   evidence such as `{"report_url":"https://github.com/jvictormaynard/clarify/issues/123"}`.
+   Optionally include `public_version` to pin the observed baseline. Preparation
+   checks GitHub again and records it in the intent.
+3. Review the draft `release-preparation/vX.Y.Z-<12-character-base-sha>` PR.
+   Only `.github/release-intent.json` can change. A maintainer can review and
+   merge their own PR. The merge requires canonical CI and full desktop
+   coverage before promotion. Later unrelated merges cannot change this source.
+4. Enabled promotion creates the immutable annotated
+   `desktop-candidate-<full-merge-sha>` tag and dispatches **Desktop Release**
+   on it with `action=build-candidate`, `channel=stable` and exact `source_sha`.
+   Check existing runs before any manual dispatch on that protected tag.
+   Both platform jobs stage X.Y.Z in their disposable checkouts. The candidate
+   has the final runtime version and update identity, without reserving `vX.Y.Z`.
+5. If acceptance fails, merge the fix and prepare the same eligible version
+   again. Each source gets its own candidate tag. Record fresh acceptance for
+   the exact new artifact. A changed public baseline requires fresh review.
+   Existing candidates built on legacy stable tags keep their original checks.
 
 ### Public desktop release notes
 
-The publisher reads only the version's dated `CHANGELOG.md` section from the
-exact authenticated source. Changes come first, followed by the tagged changelog
-link and portable distribution notices. Missing, duplicate, undated or empty
-sections fail. Intent `notes` records review scope; it does not replace that
-public section. A read-only inspection remains available:
+The publisher uses the nonempty Unreleased section at the authenticated
+candidate source. Earlier releases use their dated section. Intent notes
+describe review scope and never substitute for public changes. The tagged
+source keeps the original changelog. To render notes from a local stable tag,
+run the following command.
 
 ```sh
 python scripts/release_delivery.py notes --tag vX.Y.Z --output release-notes.md
@@ -123,38 +204,35 @@ contains this manifest and exactly those assets. Its immutable artifact ID and
 `sha256:<hex>` digest appear in the run summary. Provenance covers the manifest
 and every asset. Build outputs and candidate artifacts are never overwritten.
 
-Perform manual acceptance on the downloaded stable candidate after packaging.
-Verify its artifact digest and each platform checksum first. On Windows, check
-focus, hotkeys, Settings, startup, and portable updates where applicable. On an
-Apple Silicon Mac, run the downloaded app. Check first launch, microphone and
-Accessibility permissions with an isolated profile, global shortcuts, paste,
-and shutdown. Record results and limits in a fresh canonical maintainer issue
-or comment. Include exactly one fenced `clarify-candidate-acceptance` block.
+### Accept the packaged candidate
 
-```clarify-candidate-acceptance
-{
-  "schema": 2,
-  "source_sha": "<exact candidate source SHA>",
-  "candidate_digest": "sha256:<artifact SHA-256>",
-  "windows_accepted": true,
-  "macos_accepted": true,
-  "checked_at": "<UTC YYYY-MM-DDTHH:MM:SSZ>",
-  "report_url": "https://github.com/jvictormaynard/clarify/issues/123#issuecomment-456"
-}
-```
+1. Download the stable artifact from the exact run and attempt. Compare its
+   SHA-256 with the run summary. Check the Windows EXE, Windows ZIP and macOS
+   ZIP against the three hashes in the generated schema-3 checklist.
+2. Run the [eight native checks](release-readiness.md#required-desktop-checks)
+   on **both** platforms. Record observations, limitations and evidence links
+   in a maintainer issue or comment. Use a disposable profile and synthetic data.
+3. Copy the summary's JSON into exactly one fenced
+   `clarify-candidate-acceptance` block in that report. Leave all identities
+   unchanged. Record `passed`, `failed` or `not_run` for each check. Every entry
+   starts as `not_run`. Only sixteen passes allow publication.
+4. Set `checked_at` to the completion time in UTC (`YYYY-MM-DDTHH:MM:SSZ`) and
+   `report_url` to the canonical issue or comment URL. Edit the report after
+   creating it to include its URL. The check must follow artifact creation and
+   precede or coincide with the report update. Both must be within 24 hours.
+   Repeat acceptance for a replacement candidate, even at the same version.
 
-For the already built Windows-only stable candidate v0.18.0 and earlier
-Windows candidates, use schema `1` and omit `macos_accepted`.
+Legacy builds produced directly on a stable tag retain schema 2 with
+`windows_accepted` and `macos_accepted` (schema 1 for Windows-only builds through
+v0.18.0). Both retain `source_sha`, `candidate_digest`, `checked_at` and
+`report_url`. These schemas cannot authorize a new candidate tag.
 
-Both the check and the canonical report update must be within 24 hours at
-publication. Publication fetches that report, verifies its author permission and
-exact block, and rejects foreign, stale or unrelated acceptance. A link or a
-passing CI alone does not establish manual acceptance.
+### Publish the accepted files
 
 Dispatch **Desktop Release** from `main` with `action=publish-candidate`, the
 same `channel`, exact `source_sha` and `version`, and explicit `candidate_run_id`,
 `candidate_attempt`, `artifact_id`, `artifact_digest`. Stable publication also
-requires the exact acceptance JSON above. Preview does not require this stable
+requires the exact JSON from the report block without the Markdown fences. Preview does not require this stable
 acceptance and cannot acquire update metadata.
 
 Before any publication effect, the publisher authenticates the canonical
@@ -163,25 +241,35 @@ attempt, successful build/smoke/seal/provenance/upload steps and immutable artif
 identity/digest. It verifies archive paths and regular files, exact manifest
 inventory, hashes and sizes, portable ZIP contents, pinned SoX source, checksums,
 provenance source/signer and stable Ed25519 metadata against the trusted pin.
-For macOS, it also checks the ZIP checksum and required contents.
+For macOS, it also checks the ZIP checksum, required contents and packaged app version.
 It repeats producer/byte/tag/state checks after verification. Stable also repeats
 reviewed-source and exact canonical CI checks and rejects a superseded version.
 
-Publication uploads the existing bytes once into a draft. Only after every
-allowed remote asset has its expected uploaded state, hash and size does it make
-the release public. Stable explicitly becomes latest; preview explicitly does
-not. The publisher downloads and hashes the resulting assets. A complete exact
-existing release is verified and left in place. A partial, draft, replaced or
-uncertain release stops for inspection; there is no overwrite, automatic upload
-retry, re-sign or rebuild recovery. A missing preview release with an existing
-preview tag also stops. Never use `--clobber` or move the tag to conceal a gap.
+Publication uploads the existing bytes once into a draft. After checking
+every remote asset's state, hash and size and rechecking the maintainer report, the
+publisher creates the immutable `vX.Y.Z` tag at the candidate SHA and makes
+the release public and latest. Preview remains a prerelease and never becomes
+latest. The publisher downloads and hashes published assets. A matching,
+complete release is verified and left in place. If publication stops between
+tag creation and publication or leaves a partial draft, inspect that state.
+Never move the tag, overwrite assets, retry uncertain uploads or re-sign.
+
+### Record a published desktop release
+
+Run **Release Preparation** on `main` with `component=finalize-desktop` and
+the published version. Leave other inputs empty. Review and merge the draft
+that updates `version.py`, root `package.json` and `CHANGELOG.md` together.
+The date comes from GitHub publication and the comparison starts at the
+previous public tag. This PR cannot trigger another candidate. If the changelog
+advanced since the candidate, reconcile it manually, preserving newer notes
+under Unreleased. The next preparation waits for the recorded version.
 
 ## Intent and canonical CI
 
 `scripts/release_delivery.py` owns reviewed preparation and source authorization.
 The exact intent fields are `schema` (integer `2`), `component`, `version`,
 `base_sha`, `notes` and `evidence`. Duplicate and unknown fields fail. Desktop
-evidence contains only `report_url`. Mobile evidence contains the reservation
+evidence contains `report_url` and the observed `public_version` for new candidates. Mobile evidence contains the reservation
 fields below and can include the internal testing choice.
 
 Release checks authenticate canonical `jvictormaynard/clarify`, workflow name

@@ -1520,29 +1520,284 @@ class ReleaseDeliveryTests(unittest.TestCase):
             )
         self.assertEqual(self.mutations(), [])
 
+    def test_desktop_plan_separates_public_reserved_and_packaged_versions(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.2", "published_at": "2026-10-01"},
+            {"tag_name": "v1.2.10", "published_at": "2026-10-03", "prerelease": True},
+            {"tag_name": "v2.0.0", "draft": True},
+            {"tag_name": "preview/62-1-abcdef", "published_at": "2026-10-02"},
+            {"tag_name": "ios/v5.0.0-build32", "published_at": "2026-10-03"},
+            {"tag_name": "v1.1.9", "published_at": "2026-10-04"},
+        ]
+        self.routes["/tags"] = [
+            {"name": name}
+            for name in ("v1.2.4", "v1.2.3", "v1.2.2", "v1.2.10", "preview/1")
+        ]
+        self.tag = BASE
+        self.routes[f"/compare/{BASE}...{SOURCE}"].update(
+            merge_base_commit={"sha": BASE},
+            files=[{"filename": "windows_clipboard.py"}],
+        )
+        self.files["CHANGELOG.md", SOURCE] = ReleaseNotesTests.CHANGELOG.replace(
+            "### Added", "### Fixed", 1
+        )
+        api = report_status.ReadOnlyGitHub("fake", self.api.base.split("/repos/")[0])
+        with (
+            patch("sys.argv", ["release_delivery.py", "desktop-plan"]),
+            patch.object(report_status, "ReadOnlyGitHub", return_value=api),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(delivery.main(), 0)
+        plan = json.loads(output.getvalue())
+        self.assertEqual(plan["public_version"], "1.2.2")
+        self.assertEqual(plan["packaged_version"], "1.2.4")
+        self.assertEqual(plan["source_sha"], SOURCE)
+        self.assertEqual(plan["reserved_versions"], ["1.2.3", "1.2.4", "1.2.10"])
+        self.assertEqual(
+            plan["choices"]["patch"],
+            {"target": "1.2.3", "first_free": "1.2.5", "can_prepare": True},
+        )
+        self.assertEqual(plan["choices"]["minor"]["first_free"], "1.3.0")
+        self.assertEqual(plan["choices"]["major"]["first_free"], "2.0.0")
+        self.assertEqual(plan["changes"]["platforms"], ["Windows"])
+        self.assertEqual(plan["recommendation"]["version"], "1.2.5")
+        self.assertEqual(plan["recommendation"]["action"], "weekly")
+        self.assertEqual(plan["ci"]["coverage"], "verified")
+        self.assertTrue(plan["publication_blockers"])
+        self.assertEqual(self.mutations(), [])
+
+    def test_desktop_review_uses_only_unreleased_desktop_bullets(self):
+        self.routes["/tags"] = []
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.3", "published_at": "2026-10-01"}
+        ]
+        plan = delivery.desktop_version_plan(self.api, "1.2.3")
+        for heading, action, version in (
+            ("Added", "weekly", "1.3.0"),
+            ("Fixed", "weekly", "1.2.4"),
+            ("Security", "weekly", "1.2.4"),
+            ("Hotfix", "hotfix", "1.2.4"),
+            ("Breaking", "review", "2.0.0"),
+            ("Changed", "review", None),
+            ("iPhone", "review", None),
+            ("Desktop", "review", None),
+        ):
+            with self.subTest(heading=heading):
+                notes = report_status.desktop_notes(
+                    ReleaseNotesTests.CHANGELOG.replace(
+                        "### Added", "### " + heading, 1
+                    )
+                )
+                advice = report_status.recommendation(plan, notes, ["macOS"])
+                self.assertEqual(
+                    (advice["action"], advice["version"]), (action, version)
+                )
+
+        def advise(headings, platforms=("Windows",)):
+            return report_status.recommendation(plan, headings, platforms)
+
+        self.assertEqual(advise({"Hotfix", "Added"})["action"], "review")
+        self.assertEqual(advise({"Fixed"}, [])["action"], "wait")
+        plan["choices"]["patch"]["can_prepare"] = False
+        self.assertIsNone(advise({"Fixed"})["version"])
+        plan["packaged_version"] = "1.2.2"
+        self.assertEqual(advise({"Fixed"})["action"], "finalize")
+
+    def test_desktop_plan_does_not_infer_a_release_from_ci_or_incomplete_paths(self):
+        self.routes["/tags"] = []
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        self.tag = BASE
+        comparison = self.routes[f"/compare/{BASE}...{SOURCE}"]
+        files = [
+            {"filename": name}
+            for name in (
+                "mobile/app.json",
+                "ci/impact.py",
+                "docs/guide.md",
+                "tests/unit/test_meetings.py",
+                ".github/workflows/release.yml",
+            )
+        ]
+        comparison.update(merge_base_commit={"sha": BASE}, files=files)
+        self.files["CHANGELOG.md", SOURCE] = ReleaseNotesTests.CHANGELOG
+        self.assertEqual(
+            report_status.desktop_plan(self.api)["recommendation"]["action"], "wait"
+        )
+        files.append(
+            {
+                "filename": "docs/moved.md",
+                "previous_filename": "clarify/desktop/macos_clipboard.py",
+            }
+        )
+        self.assertEqual(
+            report_status.desktop_plan(self.api)["changes"]["platforms"], ["macOS"]
+        )
+        comparison["files"] = files * 50
+        with patch.object(report_status.impact, "changed_paths", side_effect=OSError):
+            result = report_status.desktop_plan(self.api)
+            self.assertIsNone(result["recommendation"]["version"])
+            self.assertEqual(result["recommendation"]["action"], "review")
+        with patch.object(
+            report_status.impact, "changed_paths", return_value=["shared/strings.json"]
+        ) as diff:
+            result = report_status.desktop_plan(self.api)
+            self.assertEqual(result["changes"]["platforms"], ["Windows", "macOS"])
+            diff.assert_called_once_with(".", BASE, SOURCE)
+        self.assertFalse(self.mutations())
+
+    def test_desktop_preparation_rejects_unexplained_gaps_before_writing(self):
+        self.routes["/tags"] = [{"name": "v1.2.4"}]
+        with self.assertRaisesRegex(delivery.ReleaseError, "No published desktop"):
+            delivery.prepare(
+                self.api, "desktop", "1.2.5", self.intent["evidence"], "Fix."
+            )
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.2", "published_at": "2026-10-01"}
+        ]
+        for target in ("1.2.3", "1.2.5", "1.8.0", "3.0.0"):
+            with (
+                self.subTest(target=target),
+                self.assertRaisesRegex(delivery.ReleaseError, "desktop-plan"),
+            ):
+                delivery.prepare(
+                    self.api, "desktop", target, self.intent["evidence"], "Fix."
+                )
+        self.assertEqual(self.mutations(), [])
+
+    def unreleased(self):
+        return self.files["CHANGELOG.md", SOURCE].replace(
+            "## [Unreleased]", "## [Unreleased]\n\n- Fix microphone startup."
+        )
+
+    def test_desktop_comparison_spans_unpublished_versions(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.1.9", "published_at": "2026-10-01"}
+        ]
+        self.routes["/tags"] = [{"name": f"v1.2.{i}"} for i in range(5)]
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
+        delivery.prepare(self.api, "desktop", "1.2.5", self.intent["evidence"], "Fix.")
+        files = {
+            item["path"]: item["content"] for item in self.mutations()[0][1]["tree"]
+        }
+        intent = delivery.validate_intent(json.loads(files[delivery.INTENT]))
+        self.assertEqual(intent["evidence"]["public_version"], "1.1.9")
+        changelog = delivery.release_changelog(
+            self.files["CHANGELOG.md", SOURCE], intent
+        )
+        self.assertIn("/compare/v1.1.9...v1.2.5", changelog)
+        self.routes["/releases"].append(
+            {"tag_name": "v1.2.4", "published_at": "2026-10-02"}
+        )
+        with self.assertRaisesRegex(delivery.ReleaseError, "changed after preparation"):
+            delivery.require_new_desktop_release(self.api, intent)
+
+    def test_publisher_can_finish_only_its_own_draft(self):
+        self.routes["/releases"] = [{"tag_name": "v1.2.4", "draft": True, "id": 789}]
+        for other in (None, 8):
+            with self.assertRaisesRegex(
+                delivery.ReleaseError, "existing release draft"
+            ):
+                delivery.require_new_desktop_release(
+                    self.api, self.intent, draft_id=other
+                )
+        delivery.require_new_desktop_release(self.api, self.intent, draft_id=789)
+
+    def test_corrected_candidate_can_use_same_version_without_reserving_stable_tag(
+        self,
+    ):
+        self.intent["evidence"]["public_version"] = "1.2.3"
+        self.routes["/tags"] = []
+        self.save_intent()
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.3", "published_at": "2026-10-01"}
+        ]
+        for name in ("package.json", "version.py"):
+            self.files[name, SOURCE] = self.files[name, BASE]
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased().replace("1.2.4", "1.2.3")
+        self.pr["head"]["ref"] = delivery.preparation_branch(self.intent)
+        self.assertNotEqual(
+            self.pr["head"]["ref"],
+            delivery.preparation_branch({**self.intent, "base_sha": SOURCE}),
+        )
+        with self.assertRaisesRegex(delivery.ReleaseError, "only its release metadata"):
+            self.promote()
+        self.changes[:] = self.changes[:1]
+        self.tag = BASE
+        self.routes[f"/compare/{BASE}...{SOURCE}"]["merge_base_commit"] = {"sha": BASE}
+        report = report_status.desktop_plan(self.api)
+        self.assertEqual(report["recommendation"]["action"], "inspect_candidate")
+        with patch.dict(self.pr["head"], ref="feature/ordinary"):
+            stale = report_status.desktop_plan(self.api)
+            self.assertEqual(stale["recommendation"]["action"], "review")
+            self.assertIn("earlier 1.2.4", stale["recommendation"]["reason"])
+        self.assertIn(
+            "No verified candidate producer and artifact.",
+            report["publication_blockers"],
+        )
+        self.assertFalse(self.mutations())
+        self.tag = None
+        self.assertEqual(self.promote(), "dispatched")
+        candidate = "desktop-candidate-" + SOURCE
+        self.assertEqual(self.mutations()[0][1]["tag"], candidate)
+        self.assertEqual(self.mutations()[-1][1]["ref"], candidate)
+        self.assertNotIn("refs/tags/v1.2.4", str(self.mutations()))
+
+    def test_only_complete_published_release_can_finalize_version_and_notes(self):
+        self.intent["version"] = "1.2.5"
+        self.intent["evidence"]["public_version"] = "1.2.4"
+        self.save_intent()
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
+        self.tag = SOURCE
+        with self.assertRaisesRegex(delivery.ReleaseError, "not published"):
+            delivery.finalize_desktop(self.api, "1.2.5")
+        self.assertEqual(self.mutations(), [])
+        self.release = {
+            "tag_name": "v1.2.5",
+            "published_at": "2026-10-31T14:00:00Z",
+            "draft": False,
+            "prerelease": False,
+            "assets": [{"name": n} for n in delivery.desktop_assets("stable", "1.2.5")],
+        }
+        self.routes["/releases/latest"] = self.release
+        delivery.finalize_desktop(self.api, "1.2.5")
+        files = {row["path"]: row["content"] for row in self.mutations()[0][1]["tree"]}
+        self.assertEqual(set(files), {"package.json", "version.py", "CHANGELOG.md"})
+        self.assertIn('__version__ = "1.2.5"', files["version.py"])
+        self.assertEqual(json.loads(files["package.json"])["version"], "1.2.5")
+        self.assertIn("## [1.2.5] - 2026-10-31", files["CHANGELOG.md"])
+        self.assertIn("/compare/v1.2.4...v1.2.5", files["CHANGELOG.md"])
+        self.assertTrue(self.mutations()[-1][1]["draft"])
+
+    def test_preparation_does_not_replace_a_reviewed_stale_baseline(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        self.routes["/tags"] = [{"name": "v1.2.4"}]
+        evidence = {**self.intent["evidence"], "public_version": "1.2.3"}
+        with self.assertRaisesRegex(delivery.ReleaseError, "public version changed"):
+            delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Fix.")
+        self.assertEqual(self.mutations(), [])
+
     def test_preparation_creates_future_metadata_only_and_draft_pr(self):
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        self.routes["/tags"] = [{"name": "v1.2.4"}]
         evidence = dict(self.intent["evidence"])
+        with self.assertRaisesRegex(delivery.ReleaseError, "describe changes"):
+            delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Fix.")
+        self.assertFalse(self.mutations())
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
         result = delivery.prepare(
             self.api, "desktop", "1.2.5", evidence, "Fix clipboard restoration."
         )
         self.assertEqual(result, "https://github.com/jvictormaynard/clarify/pull/200")
         tree = self.mutations()[0][1]["tree"]
         files = {item["path"]: item["content"] for item in tree}
-        self.assertEqual(
-            set(files),
-            {
-                "version.py",
-                "package.json",
-                "CHANGELOG.md",
-                ".github/release-intent.json",
-            },
-        )
-        self.assertIn('__version__ = "1.2.5"', files["version.py"])
-        self.assertEqual(json.loads(files["package.json"])["version"], "1.2.5")
-        self.assertIn(
-            "[1.2.5]: https://github.com/jvictormaynard/clarify/compare/v1.2.4...v1.2.5",
-            files["CHANGELOG.md"],
-        )
+        self.assertEqual(set(files), {delivery.INTENT})
+        self.assertEqual(json.loads(files[delivery.INTENT])["version"], "1.2.5")
         self.assertTrue(self.mutations()[-1][1]["draft"])
         self.assertFalse(
             any(
