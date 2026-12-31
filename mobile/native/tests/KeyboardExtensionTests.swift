@@ -83,15 +83,35 @@ final class KeyboardExtensionTests: XCTestCase {
   }
   private func captureKeyboardReference(_ name: String, uppercase: Bool, in app: XCUIApplication) throws {
     let expected = uppercase ? "Q" : "q"
-    let firstLetter = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", expected)).firstMatch
+    let firstLetter = app.keys[expected]
     XCTAssertTrue(firstLetter.waitForExistence(timeout: 5), "Reference case did not settle: \(name)")
     captureKeyboardAppearance(name, in: app)
+    // Measure one layout. Querying the live hierarchy for every attribute
+    // took minutes on CI and could match a suggestion with the same label.
+    var pending = [try app.snapshot()]
+    var letters: [String: any XCUIElementSnapshot] = [:]
+    while let element = pending.popLast() {
+      if element.elementType == .key {
+        letters[element.label] = element
+      }
+      pending.append(contentsOf: element.children)
+    }
+    // A remote extension reports local frames in a snapshot. Anchor the
+    // layout to the live Q key and verify the opposite corner in screen points.
+    let anchor = try XCTUnwrap(letters[expected], "Missing anchor: \(name)").frame
+    let screen = firstLetter.frame
+    XCTAssertFalse(screen.isEmpty || anchor.isEmpty, "Invalid reference anchor: \(name)")
+    let dx = screen.minX - anchor.minX, dy = screen.minY - anchor.minY
     var keys: [[String: Any]] = []
     for letter in "qwertyuiopasdfghjklzxcvbnm" {
       let lower = String(letter), upper = lower.uppercased()
-      let key = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label == %@", lower, upper)).firstMatch
-      XCTAssertTrue(key.exists, "Missing reference letter \(lower): \(name)")
-      let frame = key.frame
+      let key = try XCTUnwrap(letters[lower] ?? letters[upper], "Missing reference letter \(lower): \(name)")
+      let frame = key.frame.offsetBy(dx: dx, dy: dy)
+      if lower == "m" {
+        let last = app.keys[key.label].frame
+        XCTAssertEqual(frame.midX, last.midX, accuracy: 0.5, "Reference X mismatch: \(name)")
+        XCTAssertEqual(frame.midY, last.midY, accuracy: 0.5, "Reference Y mismatch: \(name)")
+      }
       keys.append(["letter": lower, "label": key.label, "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height])
     }
     let data = try JSONSerialization.data(withJSONObject: ["name": name, "uppercase": uppercase, "keys": keys,
@@ -185,7 +205,7 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(app.keys["q"].waitForExistence(timeout: 5),
                   "Temporary Shift must insert a capital and return to lowercase")
   }
-  private func checkCapsLock(_ name: String, in app: XCUIApplication) throws {
+  private func checkCapsLock(_ name: String, in app: XCUIApplication, appleLanguage: String? = nil) throws {
     expectText("1QQ", in: app)
     XCTAssertTrue(app.keys["q"].waitForExistence(timeout: 5), "Caps Lock must start from lowercase")
     let shift = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label IN %@", "shift",
@@ -212,7 +232,17 @@ final class KeyboardExtensionTests: XCTestCase {
     // Keep both Shift taps anchored to the host window while its key changes.
     try perform("enabled", source: frame) { coordinate.doubleTap() }
     let upper = app.keys["Q"]
-    XCTAssertTrue(upper.waitForExistence(timeout: 5), "Double-tap Shift must enable capitals")
+    var enabled = upper.waitForExistence(timeout: 5)
+    // On a busy simulator Apple's keyboard can receive two separate Shift taps.
+    // Keep both traces and retry only the Apple control in its original state.
+    if !enabled, let appleLanguage,
+       app.staticTexts["input-language"].value as? String == appleLanguage,
+       app.textFields["composer"].value as? String == "1QQ",
+       !app.buttons["clarify.keyboard.record"].exists, app.keys["q"].exists, shift.isHittable {
+      try perform("enabled-retry", source: shift.frame) { shift.doubleTap() }
+      enabled = upper.waitForExistence(timeout: 5)
+    }
+    XCTAssertTrue(enabled, "Double-tap Shift must enable capitals")
     try perform("first", source: upper.frame) { upper.tap() }
     expectText("1QQQ", in: app)
     XCTAssertTrue(upper.waitForExistence(timeout: 5), "Caps Lock must survive the first letter")
@@ -406,7 +436,7 @@ final class KeyboardExtensionTests: XCTestCase {
     wait(for: [sameLanguage], timeout: 10)
     try checkNumberSlide("apple-\(language)-number-slide", in: app)
     try checkTemporaryShiftSlide("apple-\(language)-shift-slide", in: app)
-    try checkCapsLock("apple-\(language)-caps-lock", in: app)
+    try checkCapsLock("apple-\(language)-caps-lock", in: app, appleLanguage: language)
     try checkAccentHold("apple-\(language)-accent-hold", accentColumn: language == "en-US" ? "w" : "r", in: app)
     app.terminate()
   }
@@ -588,9 +618,17 @@ final class KeyboardExtensionTests: XCTestCase {
       expectText(sentence, in: app)
     }
     for index in 0..<4 {
-      app.buttons["Dismiss"].tap(); app.buttons["Reset trace"].tap()
+      app.buttons["Dismiss"].tap()
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "The previous keyboard must close before a new trace")
+      app.buttons["Reset trace"].tap()
       app.textFields["composer"].tap()
-      XCTAssertTrue(keyboard.waitForExistence(timeout: 5), app.debugDescription)
+      // On iOS 27 the keyboard can be visible before the system exposes its
+      // controls to XCTest. Keep the same opening and its entire frame history.
+      guard keyboard.waitForExistence(timeout: 15) else {
+        captureKeyboardAppearance("extension-opening-\(index)-missing-controls", in: app)
+        XCTFail("Opening \(index) did not expose the Clarify keyboard controls")
+        return
+      }
       // Querying after presentation keeps every earlier WillChangeFrame notification.
       try checkTrace(in: app, opening: "Opening \(index)", strict: strictHeight, monotonic: true)
       let capture = XCTAttachment(screenshot: app.screenshot()); capture.name = "extension-opening-\(index)"
