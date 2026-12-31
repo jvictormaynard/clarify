@@ -1,30 +1,23 @@
-## What changed
+## Change
 
-<!-- Describe the user-visible problem and your focused solution. -->
+<!-- What problem does this solve? Link the issue if there is one. -->
 
-## Why
+## How to verify
 
-<!-- Link an issue with "Closes #123" when applicable. -->
+<!-- Give a short reproduction, expected result and the checks you ran.
+     For UI changes attach sanitized captures or a recording for motion. -->
 
-## Validation
+## Platform coverage
 
-<!-- List commands and results. Mark unavailable or irrelevant native checks
-     below. Small design PRs do not need an EXE, MSI or an Apple account.
-     CI selects checks from the changed files; see CONTRIBUTING.md. -->
+<!-- For affected platforms (Windows, macOS, iOS or server), distinguish
+     tested behavior from checks still needed. Omit for documentation.
+     A shared change can affect more than the platform you used. -->
 
-- Checks run:
-- Results:
-- Uploaded before/after captures for visual changes (recording for motion/timing):
-- Native checks performed, not applicable, or left for maintainer acceptance:
+## Before review
 
-## Safety and privacy
+- [ ] The diff excludes secrets, personal data, local config and test artifacts.
+- [ ] I identified any new third-party materials and their licenses.
+- [ ] I documented user-visible changes under Unreleased when applicable.
 
-- [ ] No API keys, private transcripts, selected text, personal paths, or config files are included
-- [ ] Retained tests add necessary coverage; affected redundant tests were removed or consolidated
-- [ ] Documentation changes have a lasting user, operational, or design purpose
-- [ ] PR-only evidence, scratch files, runtime state, and local reports are outside the diff
-- [ ] New third-party code or assets have compatible licenses and are documented
-
-## Notes for reviewers
-
-<!-- Mention tradeoffs, platform limitations, or follow-up work. -->
+<!-- Leave versions and release intent to the release workflow.
+     See CONTRIBUTING.md for focused checks and fork setup. -->

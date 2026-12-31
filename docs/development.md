@@ -128,8 +128,8 @@ the packaged Electron inventory.
 
 ## Settings development
 
-See [CONTRIBUTING](../CONTRIBUTING.md#checks-for-your-change) for the exact npm,
-Playwright, and Electron checks. `npm run build` in `desktop/` runs TypeScript
+See [contributor checks](../CONTRIBUTING.md#checks-for-your-change) for npm,
+Playwright and Electron setup. `npm run build` in `desktop/` runs TypeScript
 validation with TypeScript 7 before Vite 8. `npm ci` uses the committed
 dependency lock. `npm run dev` starts Vite; controller access still requires
 the Python process or the isolated test fixture.
@@ -169,7 +169,8 @@ Standalone isolated fixture commands retain their own setup.
 Choose local checks by the affected contract. A Settings-only design change
 needs the shared `settings_unit` and `settings_browser` tasks, without Rust or
 an EXE build. Documentation needs repository checks. Python behavior needs the
-Python suite. Native integration and release candidates still need Windows acceptance.
+Python suite. For native changes, record the platforms tested. Stable desktop candidates
+require [both platforms](release-readiness.md#required-desktop-checks).
 See [CI selection](ci-delivery.md) and [Contributing](../CONTRIBUTING.md).
 
 `tests/contract/test_workflow_config.py` and `tests/integration/test_repositories.py`
@@ -392,11 +393,10 @@ push with `--no-verify` cannot avoid them.
 
 ## Automated quality and supply-chain checks
 
-PR CI selects checks from the complete change range. Every main push runs the
-full standard set. Scheduled and manual CI add extended checks. `CI required`
-validates the
-selected jobs, including failures, cancellation and incorrect skips. See
-[CI selection and branch protection](ci-delivery.md) for the current policy.
+PRs and pushes to main select affected checks. Main can reuse verified PR
+results for the same tested tree. `CI required` checks the selected jobs for
+failures, cancellations and incorrect skips. See [CI delivery](ci-delivery.md)
+for full runs, scheduled audits and branch protection.
 
 Python changes select Linux and Windows tests, lint, types and compile checks.
 Settings design changes select the frontend build and isolated browser tests,

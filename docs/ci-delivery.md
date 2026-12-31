@@ -281,8 +281,8 @@ hardcoded checklist of historical jobs.
 <a id="local-validation"></a>
 ## Local execution and evidence
 
-`--plan` needs Python and Git. For execution, start the command with
-`python3 scripts/locked.py`, for example `python3 scripts/locked.py scripts/ci.py --quick`.
+Run the planner and local checks with Git and the Python 3.12 environment.
+Start with `python3 scripts/locked.py` from the repository root.
 It finds uv, on `PATH` or in the mise tool directory, and builds or reuses the locked
 Python environment. An activated locked environment also works. On Windows,
 use `py -3` in place of `python3` if needed.
@@ -295,7 +295,7 @@ Use the full output for diagnosis and JSON reports, including `--quick`.
 In a PowerShell script, clear `$LASTEXITCODE` before the command. Read it
 immediately afterwards. Treat a missing code as a failure.
 
-Install the required policy tool dependencies.
+For full local policy checks, install the policy tool dependencies.
 
 ```sh
 cd ci
@@ -304,17 +304,18 @@ cd ..
 ```
 
 Install the locked dependencies in `desktop/` or `mobile/` when those components
-are selected. The component guides describe their platform setup. Then run:
+are selected. The component guides describe their platform setup. Choose
+the command for your task. For a fork, [set the base explicitly](../CONTRIBUTING.md#checks-for-your-change).
 
 ```sh
-python scripts/ci.py --plan
-python scripts/ci.py --quick --plan
-python scripts/ci.py --quick
-python scripts/ci.py
-python scripts/ci.py --full
-python scripts/ci.py --task settings_unit
-python scripts/ci.py --task desktop_shell
-python scripts/ci.py --task python --shard 1/2
+python3 scripts/locked.py scripts/ci.py --plan
+python3 scripts/locked.py scripts/ci.py --quick --plan
+python3 scripts/locked.py scripts/ci.py --quick
+python3 scripts/locked.py scripts/ci.py
+python3 scripts/locked.py scripts/ci.py --full
+python3 scripts/locked.py scripts/ci.py --task settings_unit
+python3 scripts/locked.py scripts/ci.py --task desktop_shell
+python3 scripts/locked.py scripts/ci.py --task python --shard 1/2
 ```
 
 Use `--quick` for routine local feedback. It checks changed Python files, focused
@@ -331,7 +332,9 @@ only when that broader local work is needed.
 The npm aliases are `ci:plan`, `ci:quick`, `ci` and `ci:full`. `--base` defaults to
 `origin/main`. Local planning includes committed, staged, unstaged and untracked
 paths from its merge base. Invalid references fail even with `--full`. The
-command never fetches, installs dependencies or publishes.
+planner reads local Git history without fetching refs. The launcher can
+provision Python dependencies and quick checks can install npm packages.
+Neither command publishes.
 
 JSON reports record each check, status and duration. `--timeout` limits the run;
 `--check-timeout` limits each command. Defaults are 3600 and 1800 seconds;

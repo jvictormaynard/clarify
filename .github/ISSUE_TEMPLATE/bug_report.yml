@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug. Remove API keys, transcripts, selected text, and personal paths before submitting.
+        This report is public. Use synthetic examples. [Report vulnerabilities privately](https://github.com/jvictormaynard/clarify/security/advisories/new).
   - type: checkboxes
     id: checks
     attributes:
@@ -21,8 +21,8 @@ body:
     id: version
     attributes:
       label: Clarify version
-      description: Release tag or commit hash
-      placeholder: v0.1.0 or abc1234
+      description: Give the release tag, build number or commit hash. Enter unknown if you cannot find it.
+      placeholder: v0.19.1, TestFlight build 115 or abc1234
     validations:
       required: true
   - type: dropdown
@@ -30,24 +30,27 @@ body:
     attributes:
       label: Installation method
       options:
-        - GitHub release executable
-        - Built locally with build.bat
+        - GitHub stable release
+        - Preview or release candidate
+        - App Store
+        - TestFlight
+        - Built locally
         - Run from source
         - Other
     validations:
       required: true
   - type: input
-    id: windows
+    id: platform
     attributes:
-      label: Windows version
-      placeholder: Windows 11 24H2
+      label: Operating system and device
+      placeholder: Windows 11 24H2 x64, macOS 15 on M2, or iOS 18 on iPhone 15
     validations:
       required: true
   - type: input
     id: provider
     attributes:
       label: Provider and model
-      description: Do not include the API key.
+      description: For provider issues, include the model, endpoint type, HTTP status and sanitized error. Never share keys or request bodies.
       placeholder: Groq, whisper-large-v3-turbo, official endpoint
   - type: textarea
     id: problem
@@ -70,7 +73,7 @@ body:
     id: evidence
     attributes:
       label: Sanitized logs or screenshots
-      description: Use synthetic text and redact keys, headers, private content, and personal paths.
+      description: Remove keys, headers, transcripts, selected text and personal paths. Do not attach configuration files or recordings.
   - type: textarea
     id: context
     attributes:
