@@ -213,8 +213,9 @@ class DeliveryPolicyTests(unittest.TestCase):
             impact.event_jobs(Path("."), "untrusted-event", {}, "a" * 40)
 
     def test_a_pull_request_defers_native_tasks_only_to_a_real_merge_queue(self):
-        event = {"pull_request": {"base": {"sha": "b" * 40}}}
+        event = {"pull_request": {"base": {"sha": "b" * 40}, "head": {"sha": "c" * 40}}}
         with (
+            patch.object(impact, "git", return_value="b" * 40 + " " + "c" * 40),
             patch.object(impact, "changed_paths", return_value=["requirements.txt"]),
             patch.object(impact, "git_links", return_value=False),
         ):
@@ -261,6 +262,9 @@ class DeliveryPolicyTests(unittest.TestCase):
 
     def test_pull_request_tests_the_complete_merge_against_base(self):
         event = {"pull_request": {"base": {"sha": "a" * 40}, "head": {"sha": "c" * 40}}}
+        self.enterContext(
+            patch.object(impact, "git", return_value="a" * 40 + " " + "c" * 40)
+        )
         with (
             patch.object(
                 impact, "changed_paths", return_value=["server/start.py"]
@@ -400,11 +404,32 @@ class NativeCatalogSelectionTests(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def select(self, head):
-        return impact.event_jobs(
-            self.root,
-            "pull_request",
-            {"pull_request": {"base": {"sha": self.base}}},
-            head,
+        tree = head + "^{tree}"
+        merge = self.git(
+            "commit-tree", tree, "-p", self.base, "-p", head, "-m", "merge"
+        )
+        pr = {"base": {"sha": self.base}, "head": {"sha": head}}
+        return impact.event_jobs(self.root, "pull_request", {"pull_request": pr}, merge)
+
+    def test_pr_excludes_changes_already_on_main_when_event_reports_merge_base(self):
+        (self.root / "mobile").mkdir()
+        (self.root / "mobile/app.json").write_text("{}", encoding="utf-8")
+        main = self.commit()
+        self.git("checkout", "--quiet", "--detach", self.base)
+        (self.root / "server").mkdir()
+        (self.root / "server/api.py").write_text("# change", encoding="utf-8")
+        head = self.commit()
+        self.git("checkout", "--quiet", main)
+        self.git("merge", "--quiet", head, "-m", "synthetic merge")
+        merge = self.git("rev-parse", "HEAD")
+        pr = {"base": {"sha": self.base}, "head": {"sha": head}}
+        event = {"pull_request": pr}
+        self.assertEqual(
+            impact.event_jobs(self.root, "pull_request", event, merge), {"server"}
+        )
+        pr["head"]["sha"] = main
+        self.assertEqual(
+            impact.event_jobs(self.root, "pull_request", event, merge), set(JOBS)
         )
 
     def test_worktree_alias_preserves_selection_but_linked_inputs_expand_it(self):

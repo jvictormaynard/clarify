@@ -517,9 +517,19 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evidence.emit(Path("."), env, event, self.needs, destination)
             self.needs["policy"]["result"] = "success"
-            event["pull_request"]["base"]["sha"] = "f" * 40
-            with self.assertRaises(ValueError):
+            pr = event["pull_request"]
+            with patch.object(evidence.impact, "git", return_value="d" * 40):
+                pr["base"]["sha"] = "f" * 40
+                with self.assertRaises(ValueError):
+                    evidence.emit(Path("."), env, event, self.needs, destination)
+                pr["base"]["sha"] = "d" * 40
                 evidence.emit(Path("."), env, event, self.needs, destination)
+                self.assertEqual(
+                    json.loads(destination.read_text())["pr"], self.proof["pr"]
+                )
+                pr["head"]["sha"] = self.base
+                with self.assertRaises(ValueError):
+                    evidence.emit(Path("."), env, event, self.needs, destination)
 
     def test_main_receipt_records_verified_reuse_without_inventing_native_coverage(
         self,

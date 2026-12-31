@@ -436,6 +436,24 @@ def has_merge_queue(rules):
     )
 
 
+def git(repo, *args):
+    return subprocess.check_output(
+        ["git", "-C", str(repo), *args], timeout=30, text=True
+    ).strip()
+
+
+def pull_request_base(repo, pr, parents):
+    """Use the main commit actually tested, even if GitHub reports the fork point."""
+    if len(parents) != 2 or parents[1] != pr["head"]["sha"]:
+        raise ValueError("PR checkout is not the event synthetic merge")
+    base = pr["base"]["sha"]
+    if base != parents[0] and git(repo, "merge-base", "--all", *parents).split() != [
+        base
+    ]:
+        raise ValueError("PR base matches neither the tested base nor the merge base")
+    return parents[0]
+
+
 def event_selection(repo, event_name, event, head, merge_queue=False):
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise ValueError("CI head must be a complete commit SHA")
@@ -465,11 +483,11 @@ def event_selection(repo, event_name, event, head, merge_queue=False):
     if event_name not in {"pull_request", "push"}:
         raise ValueError("Unsupported validation event")
     try:
-        base = (
-            event["before"]
-            if event_name == "push"
-            else event["pull_request"]["base"]["sha"]
-        )
+        if event_name == "push":
+            base = event["before"]
+        else:
+            parents = git(repo, "show", "-s", "--format=%P", head).split()
+            base = pull_request_base(repo, event["pull_request"], parents)
         paths = changed_paths(repo, base, head)
         if git_links(repo, (base, head), paths):
             return result(

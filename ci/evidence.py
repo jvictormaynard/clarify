@@ -16,6 +16,7 @@ import zipfile
 import zlib
 
 from ci import impact
+from ci.impact import git
 from ci.tasks import JOBS
 
 REPOSITORY = "jvictormaynard/clarify"
@@ -85,12 +86,6 @@ class GitHub:
         return self.read(
             f"https://api.github.com/repos/{REPOSITORY}/actions/artifacts/{artifact_id}/zip"
         )
-
-
-def git(repo, *args):
-    return subprocess.check_output(
-        ["git", "-C", str(repo), *args], timeout=30, text=True
-    ).strip()
 
 
 def source(repo, sha):
@@ -177,8 +172,7 @@ def emit(repo, env, event, needs, destination):
     if env["GITHUB_EVENT_NAME"] != "pull_request":
         raise ValueError("Only PR or canonical main pushes emit evidence")
     pr = event["pull_request"]
-    if checked["parents"] != [pr["base"]["sha"], pr["head"]["sha"]]:
-        raise ValueError("PR checkout is not the event synthetic merge")
+    base = impact.pull_request_base(repo, pr, checked["parents"])
     proof = {
         "schema": 1,
         "repository": env["GITHUB_REPOSITORY"],
@@ -188,7 +182,7 @@ def emit(repo, env, event, needs, destination):
         "source": checked,
         "pr": {
             "number": event["number"],
-            "base": pr["base"]["sha"],
+            "base": base,
             "head": pr["head"]["sha"],
         },
         "needs": needs,

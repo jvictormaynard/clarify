@@ -18,8 +18,11 @@ publish a desktop or mobile release. Fork PRs need no signing or provider keys.
 `ci/evidence.py` owns read-only PR evidence authentication. Successful PR
 `CI required` emits schema-1 `proof.json`, then uploads it as its last step.
 A failed emission or upload fails the aggregate. The proof records CI selection
-and results, repository, workflow, run/current attempt, PR event base/head, and
-the checked-out synthetic merge SHA, tree and ordered parents.
+and results, repository, workflow, run/current attempt, PR number, and the
+checked-out synthetic merge SHA, tree and ordered parents. The second parent
+must match the PR head. GitHub may report the first parent or the unique
+merge base as the PR base. Selection and proof both use the first parent,
+so changes already on main do not trigger unrelated jobs.
 
 Canonical main pushes can reuse only selected successful components from the
 latest canonical same-repository PR CI, which must be successful and within
