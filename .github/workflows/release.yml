@@ -346,6 +346,12 @@ jobs:
           digest="sha256:${ARTIFACT_DIGEST#sha256:}"
           echo "Candidate run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT, artifact $ARTIFACT_ID, digest $digest." >> "$GITHUB_STEP_SUMMARY"
           cat candidate/Clarify-candidate.json >> "$GITHUB_STEP_SUMMARY"
+          python - "$digest" >> "$GITHUB_STEP_SUMMARY" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          from scripts.release_candidate import print_acceptance_template
+          print_acceptance_template(Path("candidate"), sys.argv[1])
+          PYTHON
 
   publish_candidate:
     if: >-

@@ -22,8 +22,8 @@ and Authenticode channel remain staged under [Windows distribution](windows-dist
 ## Record evidence per candidate
 
 Record the candidate run/artifact identity and digest, source commit, executable
-SHA-256, installed version before upgrade, Windows build, DPI, microphone and
-processing mode. Use synthetic phrases and a disposable profile or test account.
+and ZIP hashes, installed version before upgrade, OS build, display scale,
+microphone and processing mode. Use synthetic phrases and a disposable profile or test account.
 Keep credentials, personal transcripts and recordings out of reports and captures.
 
 For each applicable scenario record **passed**, **failed** or **not run**, with
@@ -32,12 +32,27 @@ a mocked result does not replace physical acceptance. Record elapsed time from
 stop to result for live processing and cold/warm startup separately. Compare
 the same phrase, hardware, provider and model for performance investigations.
 
-Attach evidence to the candidate report defined by release automation. Keep
-its existing acceptance block/schema unchanged. CI receipts and old reports
-do not establish acceptance of a new artifact. Historical source acceptance is
-available in [PR #96](https://github.com/jvictormaynard/clarify/pull/96) and
-[PR #159](https://github.com/jvictormaynard/clarify/pull/159); those records do not
-describe current desktop or iOS availability.
+Historical source acceptance is available in [PR #96](https://github.com/jvictormaynard/clarify/pull/96)
+and [PR #159](https://github.com/jvictormaynard/clarify/pull/159). Each candidate
+needs fresh native evidence.
+
+## Required desktop checks
+
+Use the [candidate report](release-automation.md#accept-the-packaged-candidate)
+from the run summary. Test each row on Windows x64 and Apple Silicon macOS,
+including releases that change only one platform. Record observations separately
+for each platform. Keep a failed or untested candidate private.
+
+| Report key | Required observation on each platform |
+| --- | --- |
+| `install_and_launch` | On a clean profile open the packaged app, complete onboarding and open Settings. Check microphone permissions and macOS Accessibility. |
+| `upgrade` | Start at `upgrade_from` and install the candidate over the previous version using the supported distribution method. Check the displayed version after restart. |
+| `dictation_start_stop` | Start and stop dictation. Confirm one result and that recording ends. |
+| `cancel_and_restart` | Cancel during capture and start again. The cancelled recording never produces a late result. |
+| `global_shortcuts` | Trigger the configured shortcuts while another application has focus. Confirm one action per shortcut. |
+| `paste_and_focus` | Verify a single paste into the intended field. Change focus during processing and check that another app receives no unexpected paste. |
+| `failure_recovery` | Interrupt microphone access, restore it and retry. Confirm successful recording and clean shutdown. |
+| `data_migration` | Upgrade a populated disposable profile. Check history, dictionary, snippets, shortcuts and model choices after relaunch. |
 
 ## Windows product acceptance
 

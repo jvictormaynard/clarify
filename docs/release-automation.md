@@ -18,15 +18,22 @@ Preparation requires `CLARIFY_RELEASE_PREPARATION_TOKEN`, restricted to this
 repository with Contents and Pull requests write access. It must create PR events
 that start normal CI. There is no fallback to `GITHUB_TOKEN`. Keep credentials out
 of inputs, reports and artifacts. Promotion uses its scoped `GITHUB_TOKEN` to
-create immutable tags and dispatch a candidate build. Restrict release tag changes
-and deletion to the release maintainer.
+create immutable tags and dispatch a candidate build.
 
-Desktop candidate signing uses the protected `portable-updates` environment and
-its existing `CLARIFY_UPDATE_SIGNING_KEY`. Before enabling the new flow,
-protect `desktop-candidate-*` tags from unauthorized creation, updates and
-deletion. Permit these protected tags in `portable-updates` and keep any
-legacy stable tag access needed for existing candidates. Never grant branch
-access to the signing key. Keep `v*` creation restricted to the publisher.
+Before granting write access to more contributors or enabling desktop releases,
+review these controls together.
+
+1. Keep the [desktop tag ruleset](https://github.com/jvictormaynard/clarify/rules/30992362)
+   active for `v*` and `desktop-candidate-*`. It blocks updates and deletions.
+   Creation still needs a separate restriction. Verify that only authorized
+   promotion and publication identities can create the corresponding tags.
+2. Keep the signing key `CLARIFY_UPDATE_SIGNING_KEY` in the protected
+   `portable-updates` environment. Allow candidate tags there only after the
+   creation restriction is in place. Remove legacy `v*` access when no older
+   builds need it. Never grant branch access to this key.
+3. Confirm `desktop-publication` accepts only `main`. Keep publication disabled
+   until an accepted candidate is ready.
+
 The key must match the packaged Ed25519 pin. Preview builds use `desktop-preview`
 and have no update key. The build has Contents read permission, plus the existing
 OIDC/attestation permissions. It cannot create releases or tags.
@@ -169,38 +176,35 @@ contains this manifest and exactly those assets. Its immutable artifact ID and
 `sha256:<hex>` digest appear in the run summary. Provenance covers the manifest
 and every asset. Build outputs and candidate artifacts are never overwritten.
 
-Perform manual acceptance on the downloaded stable candidate after packaging.
-Verify its artifact digest and each platform checksum first. On Windows, check
-focus, hotkeys, Settings, startup, and portable updates where applicable. On an
-Apple Silicon Mac, run the downloaded app. Check first launch, microphone and
-Accessibility permissions with an isolated profile, global shortcuts, paste,
-and shutdown. Record results and limits in a fresh canonical maintainer issue
-or comment. Include exactly one fenced `clarify-candidate-acceptance` block.
+### Accept the packaged candidate
 
-```clarify-candidate-acceptance
-{
-  "schema": 2,
-  "source_sha": "<exact candidate source SHA>",
-  "candidate_digest": "sha256:<artifact SHA-256>",
-  "windows_accepted": true,
-  "macos_accepted": true,
-  "checked_at": "<UTC YYYY-MM-DDTHH:MM:SSZ>",
-  "report_url": "https://github.com/jvictormaynard/clarify/issues/123#issuecomment-456"
-}
-```
+1. Download the stable artifact from the exact run and attempt. Compare its
+   SHA-256 with the run summary. Check the Windows EXE, Windows ZIP and macOS
+   ZIP against the three hashes in the generated schema-3 checklist.
+2. Run the [eight native checks](release-readiness.md#required-desktop-checks)
+   on **both** platforms. Record observations, limitations and evidence links
+   in a maintainer issue or comment. Use a disposable profile and synthetic data.
+3. Copy the summary's JSON into exactly one fenced
+   `clarify-candidate-acceptance` block in that report. Leave all identities
+   unchanged. Record `passed`, `failed` or `not_run` for each check. Every entry
+   starts as `not_run`. Only sixteen passes allow publication.
+4. Set `checked_at` to the completion time in UTC (`YYYY-MM-DDTHH:MM:SSZ`) and
+   `report_url` to the canonical issue or comment URL. Edit the report after
+   creating it to include its URL. The check must follow artifact creation and
+   precede or coincide with the report update. Both must be within 24 hours.
+   Repeat acceptance for a replacement candidate, even at the same version.
 
-For the already built Windows-only stable candidate v0.18.0 and earlier
-Windows candidates, use schema `1` and omit `macos_accepted`.
+Legacy builds produced directly on a stable tag retain schema 2 with
+`windows_accepted` and `macos_accepted` (schema 1 for Windows-only builds through
+v0.18.0). Both retain `source_sha`, `candidate_digest`, `checked_at` and
+`report_url`. These schemas cannot authorize a new candidate tag.
 
-Both the check and the canonical report update must be within 24 hours at
-publication. Publication fetches that report, verifies its author permission and
-exact block, and rejects foreign, stale or unrelated acceptance. A link or a
-passing CI alone does not establish manual acceptance.
+### Publish the accepted files
 
 Dispatch **Desktop Release** from `main` with `action=publish-candidate`, the
 same `channel`, exact `source_sha` and `version`, and explicit `candidate_run_id`,
 `candidate_attempt`, `artifact_id`, `artifact_digest`. Stable publication also
-requires the exact acceptance JSON above. Preview does not require this stable
+requires the exact JSON from the report block without the Markdown fences. Preview does not require this stable
 acceptance and cannot acquire update metadata.
 
 Before any publication effect, the publisher authenticates the canonical
@@ -209,12 +213,12 @@ attempt, successful build/smoke/seal/provenance/upload steps and immutable artif
 identity/digest. It verifies archive paths and regular files, exact manifest
 inventory, hashes and sizes, portable ZIP contents, pinned SoX source, checksums,
 provenance source/signer and stable Ed25519 metadata against the trusted pin.
-For macOS, it also checks the ZIP checksum and required contents.
+For macOS, it also checks the ZIP checksum, required contents and packaged app version.
 It repeats producer/byte/tag/state checks after verification. Stable also repeats
 reviewed-source and exact canonical CI checks and rejects a superseded version.
 
 Publication uploads the existing bytes once into a draft. After checking
-every remote asset's state, hash and size and rechecking authorization, the
+every remote asset's state, hash and size and rechecking the maintainer report, the
 publisher creates the immutable `vX.Y.Z` tag at the candidate SHA and makes
 the release public and latest. Preview remains a prerelease and never becomes
 latest. The publisher downloads and hashes published assets. A matching,
