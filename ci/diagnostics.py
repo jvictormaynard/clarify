@@ -101,28 +101,23 @@ def timing(item, now, *, job=False):
 
 def runner_usage(jobs):
     """Sum observed execution across workers in one attempt, excluding the gate."""
-    durations = []
-    waits = []
-    unmeasured = 0
-    for job in jobs:
-        if (
-            job.get("status") != "completed"
-            or job.get("conclusion") == "skipped"
-            or job.get("name") == "CI required"
-        ):
-            continue
-        times = timing(job, None, job=True)
-        if (duration := times["execution_duration_seconds"]) is None:
-            unmeasured += 1
-        else:
-            durations.append(duration)
-        if (wait := times["queue_delay_seconds"]) is not None:
-            waits.append(wait)
+    completed = [
+        timing(job, None, job=True)
+        for job in jobs
+        if job.get("status") == "completed"
+        and job.get("conclusion") != "skipped"
+        and job.get("name") != "CI required"
+    ]
+
+    def measured(field):
+        return [row[field] for row in completed if row[field] is not None]
+
+    durations = measured("execution_duration_seconds")
     return {
         "measured_jobs": len(durations),
-        "unmeasured_jobs": unmeasured,
+        "unmeasured_jobs": len(completed) - len(durations),
         "execution_seconds": sum(durations) if durations else None,
-        "max_start_delay_seconds": max(waits, default=None),
+        "max_start_delay_seconds": max(measured("queue_delay_seconds"), default=None),
     }
 
 

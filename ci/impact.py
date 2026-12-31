@@ -9,51 +9,59 @@ import subprocess
 from ci.tasks import JOBS, QUEUE_ONLY
 from scripts.sync_locales import CATALOG_PATH, DESKTOP_KEYS_PATH, native_catalog
 
-COMPONENTS = (
-    "desktop",
-    "settings",
-    "desktop_shell",
-    "macos",
-    "package",
-    "installer",
-    "server",
-    "mobile",
-    "ios",
-    "audit",
-)
-DESKTOP_BUILD = {"desktop", "settings", "desktop_shell", "package"}
-SHARED_CONSUMERS = DESKTOP_BUILD | {"server", "mobile", "ios"}
-MACOS_BUILD = {
+DESKTOP_TESTS = {"python", "qt"}
+DESKTOP_HOST = DESKTOP_TESTS | {"desktop_shell"}
+DESKTOP_BUILD = DESKTOP_HOST | {"settings_browser", "package"}
+# Dependency manifests also select the audit in select_jobs.
+MACOS_ONLY = {
+    "requirements-macos.txt",
+    "requirements-runtime-macos.txt",
+    "requirements-lock-macos.txt",
+    "requirements-lock-runtime-macos.txt",
     "scripts/build-macos.sh",
     "scripts/build-macos-portaudio.sh",
     "scripts/macos_dependency_inventory.py",
     "scripts/package-macos-release.sh",
     ".github/actions/macos-desktop/action.yml",
 }
-MACOS_RUNTIME = {
-    "apple_clarity_provider.py",
-    "clarify/desktop/core_audio.py",
+SHARED_PACKAGING = {
+    "scripts/portable_crypto_inventory.py",
+    "scripts/qt_distribution.py",
+    "scripts/qt_sources.json",
+    "scripts/settings_inventory.py",
+}
+DESKTOP_ENTRYPOINTS = {
     "clarify/desktop/qml_app.py",
     "clarify/desktop/qml_electron.py",
     "clarify/desktop/qt_shell.py",
+}
+# These inputs also need the native Mac build.
+MACOS_SHARED = {
+    *SHARED_PACKAGING,
+    *DESKTOP_ENTRYPOINTS,
+    "apple_clarity_provider.py",
+    "clarify/desktop/core_audio.py",
     "desktop/electron/main.cjs",
     "desktop/electron/host.cjs",
     "desktop/package.json",
     "desktop/package-lock.json",
     "desktop/scripts/package-electron.mjs",
-    "scripts/portable_crypto_inventory.py",
-    "scripts/qt_distribution.py",
-    "scripts/qt_sources.json",
-    "scripts/settings_inventory.py",
     "scripts/install_bootstrap_tools.py",
-    "scripts/check_dependency_lock.py",
     "tests/unit/test_core_audio.py",
     "tests/unit/test_macos_bindings.py",
 }
 RELEASE_INTENT = ".github/release-intent.json"
 POLICY_TOOLS = {
-    "ci/tests/workflows.test.mjs",
+    ".github/workflows/release-preparation.yml",
+    ".github/workflows/release-promotion.yml",
+    ".github/workflows/cache-seed.yml",
+    ".github/workflows/cache-seed-ios.yml",
     ".github/workflows/retry-starved-ci.yml",
+    "ci/tests/workflows.test.mjs",
+    "desktop/bunfig.toml",
+    "desktop/tsconfig.unit.json",
+    "desktop/scripts/test-unit.mjs",
+    "tests/contract/test_ios_ipa.py",
     "scripts/release_delivery.py",
     "scripts/release_candidate.py",
     "scripts/release_status.py",
@@ -65,9 +73,7 @@ POLICY_TOOLS = {
     "mise.toml",
 }
 FULL_INPUTS = {
-    "ci/impact.py",
-    "ci/tasks.py",
-    "ci/cli.py",
+    "scripts/check_dependency_lock.py",
     "scripts/run_tests.py",
     "scripts/test_suites.py",
     "tests/__init__.py",
@@ -76,9 +82,7 @@ FULL_INPUTS = {
     "tests/policy/test_delivery_policy.py",
     ".github/workflows/ci.yml",
 }
-SHARED_INPUTS = {
-    "scripts/sync_locales.py",
-}
+SHARED_INPUTS = {"scripts/sync_locales.py"}
 SERVER_INPUTS = {
     "computer_relay_protocol.py",
     "computer_relay_server.py",
@@ -126,7 +130,7 @@ SETTINGS_INPUTS = {
     "tests/contract/test_settings_navigation.py",
     "tests/contract/test_pyside6_qml_settings.py",
 }
-PACKAGE_INPUTS = {
+PACKAGE_INPUTS = SHARED_PACKAGING | {
     "build.bat",
     "scripts/build.ps1",
     "scripts/build-desktop.ps1",
@@ -135,11 +139,7 @@ PACKAGE_INPUTS = {
     "scripts/deployment_profile_backup.py",
     "scripts/check_settings_payload.py",
     "scripts/desktop_payload.py",
-    "scripts/settings_inventory.py",
-    "scripts/qt_distribution.py",
     "scripts/qt_package_policy.py",
-    "scripts/qt_sources.json",
-    "scripts/portable_crypto_inventory.py",
     "scripts/sox-runtime-manifest.json",
     "tests/policy/test_settings_packaging.py",
     "tests/contract/test_settings_inventory.py",
@@ -201,34 +201,20 @@ def dependency_input(path: str) -> bool:
     )
 
 
-def path_components(path: str) -> set[str]:
+def base_jobs(path: str) -> set[str]:
+    """Select jobs before adding shared Mac and dependency checks."""
     if path in POLICY_TOOLS:
         return set()
     # Unknown names must not turn an untested change into a green CI run.
     if path in FULL_INPUTS or path == RELEASE_INTENT or path.startswith("ci/"):
-        return set(COMPONENTS)
-    if path in MACOS_BUILD:
+        return set(JOBS)
+    if path in MACOS_ONLY:
         return {"macos"}
-    if path in {
-        "requirements-macos.txt",
-        "requirements-runtime-macos.txt",
-        "requirements-lock-macos.txt",
-        "requirements-lock-runtime-macos.txt",
-    }:
-        return {"macos", "audit"}
     if path.startswith("tests/support/"):
-        return {"desktop", "settings", "desktop_shell"}
-    if path.startswith("tests/policy/"):
-        return set()
-    if path.startswith(".agents/"):
-        # Agent guidance ships in no product. The policy job always checks skills,
-        # links, scripts and the release preflight.
-        return set()
-    if path.startswith(("desktop/unit-tests/", "desktop/test-support/")) or path in {
-        "desktop/bunfig.toml",
-        "desktop/tsconfig.unit.json",
-        "desktop/scripts/test-unit.mjs",
-    }:
+        return DESKTOP_HOST | {"settings_browser"}
+    if path.startswith(
+        ("tests/policy/", ".agents/", "desktop/unit-tests/", "desktop/test-support/")
+    ):
         return set()
     if path.startswith(
         (".github/actions/ios-env/", ".github/actions/ios-fixture-toolchain/")
@@ -237,43 +223,33 @@ def path_components(path: str) -> set[str]:
     if path.startswith(".github/actions/python-env/"):
         return DESKTOP_BUILD.copy()
     if path.startswith(".github/actions/chromium/"):
-        return {"settings"}
+        return {"settings_browser"}
     if path.startswith(".github/actions/mobile-packages/"):
         return {"mobile", "ios", "audit"}
-    if path in {
-        ".github/workflows/release-preparation.yml",
-        ".github/workflows/release-promotion.yml",
-        ".github/workflows/cache-seed.yml",
-        ".github/workflows/cache-seed-ios.yml",
-    }:
-        return set()
+    # Both files ship in the package, including the Markdown notices.
     if path in {"LICENSE", "THIRD_PARTY_NOTICES.md"}:
-        return {"desktop", "package", "desktop_shell"}
+        return DESKTOP_HOST | {"package"}
     if (
         documentation(path)
         or path in REPOSITORY_INPUTS
         or path.startswith(".github/ISSUE_TEMPLATE/")
     ):
         return set()
-    if path == "tests/contract/test_ios_ipa.py":
-        # Repository checks exercise publication policy; this is not app input.
-        return set()
     if path == "workflow_provider.py":
         # Mobile checks verify the generated prompts before native code is built.
         return DESKTOP_BUILD | {"server", "mobile"}
     if path.startswith("shared/") or path in SHARED_INPUTS:
-        return SHARED_CONSUMERS.copy()
+        return DESKTOP_BUILD | {"server", "mobile", "ios"}
     if path in IOS_INPUTS:
         return {"mobile", "ios"} | ({"server"} if path in SERVER_INPUTS else set())
     if path.startswith(("server/", "connect/")):
         return {"server"}
     if path.startswith("mobile/"):
-        if dependency_input(path):
-            return {"mobile", "ios"}
-        name = PurePosixPath(path).name
+        file = PurePosixPath(path)
         if (
-            name.startswith("app.config.")
-            or name in {"app.json", "expo-module.config.json"}
+            dependency_input(path)
+            or file.name.startswith("app.config.")
+            or file.name in {"app.json", "expo-module.config.json"}
             or path.startswith(
                 (
                     "mobile/plugins/",
@@ -285,9 +261,8 @@ def path_components(path: str) -> set[str]:
             )
         ):
             return {"mobile", "ios"}
-        if PurePosixPath(path).suffix in {".ts", ".tsx", ".js", ".jsx"} or (
-            path.startswith(("mobile/src/", "mobile/tests/", "mobile/locales/"))
-            and PurePosixPath(path).suffix == ".json"
+        if file.suffix in {".ts", ".tsx", ".js", ".jsx"} or (
+            path.startswith(("mobile/src/", "mobile/tests/")) and file.suffix == ".json"
         ):
             return {"mobile"}
         return {"mobile", "ios"}
@@ -304,10 +279,10 @@ def path_components(path: str) -> set[str]:
     if dependency_input(path):
         if path == "requirements-lock-linux.txt":
             # Connect installs through this constraint file inside its image.
-            return DESKTOP_BUILD | {"audit", "server"}
+            return DESKTOP_BUILD | {"server"}
         if "/" not in path or path.startswith("desktop/"):
-            return DESKTOP_BUILD | {"audit"}
-        return set(COMPONENTS)
+            return DESKTOP_BUILD.copy()
+        return set(JOBS)
     if (
         path in PACKAGE_INPUTS
         or PurePosixPath(path).suffix == ".spec"
@@ -320,13 +295,8 @@ def path_components(path: str) -> set[str]:
         )
     ):
         return DESKTOP_BUILD.copy()
-    if path in {
-        "clarify/desktop/qml_electron.py",
-        "clarify/desktop/qml_app.py",
-        "clarify/desktop/qt_shell.py",
-        "tests/qt/test_electron_desktop.py",
-    }:
-        return {"desktop", "desktop_shell"}
+    if path in DESKTOP_ENTRYPOINTS or path == "tests/qt/test_electron_desktop.py":
+        return DESKTOP_HOST.copy()
     if path.startswith(("desktop/electron/", "desktop/electron-tests/")) or path in {
         "desktop/scripts/test-electron.mjs",
         "desktop/scripts/run-electron-smoke.mjs",
@@ -342,34 +312,32 @@ def path_components(path: str) -> set[str]:
             "desktop/src/styles/pages.css",
             "desktop/src/styles/provider-brands.css",
         }:
-            return {"settings"}
+            return {"settings_browser"}
         if path.startswith(
-            ("desktop/src/", "desktop/tests/", "desktop/public/")
+            ("desktop/src/", "desktop/tests/", "desktop/public/", "desktop/boot-tests/")
         ) or path in {
             "desktop/playwright.config.ts",
             "desktop/playwright.boot.config.ts",
         }:
-            return {"settings", "desktop_shell"}
-        if path.startswith("desktop/boot-tests/"):
-            return {"settings", "desktop_shell"}
+            return {"settings_browser", "desktop_shell"}
         return DESKTOP_BUILD.copy()
     if path.startswith("assets/sounds/"):
-        return {"desktop", "package", "desktop_shell", "mobile", "ios"}
+        return DESKTOP_HOST | {"package", "mobile", "ios"}
     if (
         path.startswith(
             ("assets/", "licenses/", "local_asr_manifests/", "distribution/", "extra/")
         )
         or path == "local_asr_manifest.json"
     ):
-        return {"desktop", "package", "desktop_shell"}
+        return DESKTOP_HOST | {"package"}
     selected = {"server"} if path in SERVER_INPUTS else set()
     if path in SETTINGS_INPUTS:
-        return selected | {"desktop", "settings", "desktop_shell"}
+        return selected | DESKTOP_HOST | {"settings_browser"}
     if path.startswith(("clarify/", "tests/")) or (
         "/" not in path and PurePosixPath(path).suffix == ".py"
     ):
-        return selected | {"desktop"}
-    return selected or set(COMPONENTS)
+        return selected | DESKTOP_TESTS
+    return selected or set(JOBS)
 
 
 def select_jobs(paths, repo=None):
@@ -391,9 +359,8 @@ def select_jobs(paths, repo=None):
             for p in (root / path, *(root / path).parents)
         ):
             return set(JOBS)
-        old = path_components(path)
-        # Native contracts extend the ordinary Windows/Linux selection.
-        if path in MACOS_RUNTIME or path.startswith(
+        selected.update(base_jobs(path))
+        if path in MACOS_SHARED or path.startswith(
             (
                 "clarify/desktop/native/",
                 "clarify/desktop/macos_",
@@ -402,27 +369,10 @@ def select_jobs(paths, repo=None):
             )
         ):
             selected.add("macos")
-        mapping = {
-            "desktop": {"python", "qt"},
-            "settings": {"settings_browser"},
-            **{
-                name: {name}
-                for name in (
-                    "desktop_shell",
-                    "macos",
-                    "package",
-                    "installer",
-                    "server",
-                    "mobile",
-                    "ios",
-                    "audit",
-                )
-            },
-        }
-        for component in old:
-            selected.update(mapping[component])
         if dependency_input(path):
             selected.add("audit")
+    if not selected.issubset(JOBS):
+        raise ValueError("Impact rule selected an undeclared CI job")
     if "installer" in selected:
         selected.add("package")
     return selected

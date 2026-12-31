@@ -21,104 +21,55 @@ class DeliveryPolicyTests(unittest.TestCase):
             "scripts/macos_dependency_inventory.py",
             "scripts/package-macos-release.sh",
         ]
-        for path in scripts:
+        native = {"python", "qt", "macos"}
+        packaging = native | {"settings_browser", "desktop_shell", "package"}
+        cases = {
+            **{path: {"macos"} for path in scripts},
+            ".github/actions/macos-desktop/action.yml": {"macos"},
+            "requirements-lock-macos.txt": {"macos", "audit"},
+            "desktop/package-lock.json": packaging | {"audit"},
+            "scripts/qt_distribution.py": packaging,
+            "scripts/settings_inventory.py": packaging,
+            "scripts/pyinstaller-hooks/hook-module.py": packaging,
+            "clarify/desktop/core_audio.py": native,
+            "clarify/desktop/native/meeting_audio.m": native,
+            "clarify/desktop/macos_future.py": native,
+        }
+        for path, jobs in cases.items():
             with self.subTest(path=path):
-                self.assertEqual(impact.select_jobs([path]), {"macos"})
-        self.assertEqual(
-            impact.select_jobs(["requirements-lock-macos.txt"]), {"macos", "audit"}
-        )
-        for path in (
+                self.assertEqual(impact.select_jobs([path]), jobs)
+        changes = [
+            *scripts,
+            "clarify/desktop/core_audio.py",
             "desktop/package-lock.json",
-            "scripts/qt_distribution.py",
-            "scripts/settings_inventory.py",
-            "scripts/pyinstaller-hooks/hook-module.py",
-        ):
-            with self.subTest(path=path):
-                jobs = impact.select_jobs([path])
-                self.assertTrue({"macos", "package"} <= jobs)
-                self.assertNotIn("ios", jobs)
-        self.assertEqual(
-            impact.select_jobs(
-                [*scripts, "clarify/desktop/core_audio.py", "desktop/package-lock.json"]
-            ),
-            {
-                "python",
-                "qt",
-                "settings_browser",
-                "desktop_shell",
-                "package",
-                "audit",
-                "macos",
-            },
-        )
-        self.assertEqual(
-            impact.select_jobs(
-                [
-                    "clarify/desktop/native/meeting_audio.m",
-                    "mobile/native/keyboard/Controller.swift",
-                ]
-            ),
-            {"python", "qt", "macos", "mobile", "ios"},
-        )
-        self.assertEqual(impact.select_jobs(["scripts/unknown.sh"]), set(JOBS))
-        self.assertIn(
-            "macos",
-            impact.event_jobs(
-                Path("."),
-                "workflow_dispatch",
-                {"inputs": {"scope": "desktop"}},
-                "a" * 40,
-            ),
-        )
+        ]
+        self.assertEqual(impact.select_jobs(changes), packaging | {"audit"})
+        mixed = [
+            "clarify/desktop/native/meeting_audio.m",
+            "mobile/native/keyboard/Controller.swift",
+        ]
+        self.assertEqual(impact.select_jobs(mixed), native | {"mobile", "ios"})
 
     def test_dependency_closure(self):
+        desktop = {"python", "qt"}
+        package = desktop | {"package"}
+        native = {"mobile", "ios"}
         cases = {
-            "requirements-lock-linux.txt": {
-                "python",
-                "qt",
-                "package",
-                "audit",
-                "server",
-            },
+            "requirements-lock-linux.txt": package | {"audit", "server"},
             "desktop/src/app.tsx": {"settings_browser"},
-            "clarify_account.py": {
-                "python",
-                "qt",
-                "settings_browser",
-                "server",
-            },
-            "shared/computer_connect.json": {
-                "python",
-                "qt",
-                "package",
-                "server",
-                "mobile",
-                "ios",
-            },
+            "clarify_account.py": desktop | {"settings_browser", "server"},
+            "shared/computer_connect.json": package | native | {"server"},
             "server/cloud/service/api.py": {"server"},
             "mobile/src/history.ts": {"mobile"},
-            "mobile/native/keyboard/Controller.swift": {"mobile", "ios"},
-            "mobile/package-lock.json": {"mobile", "ios", "audit"},
+            "mobile/native/keyboard/Controller.swift": native,
+            "mobile/package-lock.json": native | {"audit"},
             "installer/Clarify.wxs": {"package", "installer"},
-            "assets/clarify.ico": {"python", "qt", "package"},
-            "assets/sounds/dictation-start.wav": {
-                "python",
-                "qt",
-                "package",
-                "desktop_shell",
-                "mobile",
-                "ios",
-            },
-            "distribution/portable-update-policy.json": {"python", "qt", "package"},
-            "workflow_provider.py": {
-                "python",
-                "qt",
-                "settings_browser",
-                "desktop_shell",
-                "package",
-                "server",
-                "mobile",
-            },
+            "assets/clarify.ico": package,
+            "assets/sounds/dictation-start.wav": package | native | {"desktop_shell"},
+            "distribution/portable-update-policy.json": package,
+            "THIRD_PARTY_NOTICES.md": package | {"desktop_shell"},
+            "workflow_provider.py": package
+            | {"settings_browser", "desktop_shell", "server", "mobile"},
         }
         for path, expected in cases.items():
             with self.subTest(path=path):
@@ -214,6 +165,7 @@ class DeliveryPolicyTests(unittest.TestCase):
     def test_unknown_control_invalid_and_linked_inputs_select_every_job(self):
         for path in (
             "new-component/config.toml",
+            "scripts/unknown.sh",
             ".github/workflows/new.yml",
             "ci/tasks.py",
             "scripts/run_tests.py",
@@ -225,6 +177,9 @@ class DeliveryPolicyTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual(impact.select_jobs([path]), set(JOBS))
+        with patch.object(impact, "base_jobs", return_value={"unknown_job"}):
+            with self.assertRaisesRegex(ValueError, "undeclared"):
+                impact.select_jobs(["new.py"])
         with patch.object(Path, "is_symlink", return_value=True):
             self.assertEqual(
                 impact.select_jobs(["README.md"], repo=Path(".")), set(JOBS)
@@ -247,15 +202,13 @@ class DeliveryPolicyTests(unittest.TestCase):
             self.assertEqual(
                 impact.event_jobs(Path("."), name, {}, "a" * 40, True), set(JOBS)
             )
-        self.assertEqual(
-            impact.event_jobs(
-                Path("."),
-                "workflow_dispatch",
-                {"inputs": {"scope": "mobile"}},
-                "a" * 40,
-            ),
-            {"mobile", "ios", "audit"},
-        )
+        for scope in ("mobile", "desktop"):
+            event = {"inputs": {"scope": scope}}
+            jobs = impact.event_jobs(Path("."), "workflow_dispatch", event, "a" * 40)
+            if scope == "mobile":
+                self.assertEqual(jobs, {"mobile", "ios", "audit"})
+            else:
+                self.assertIn("macos", jobs)
         with self.assertRaises(ValueError):
             impact.event_jobs(Path("."), "untrusted-event", {}, "a" * 40)
 
