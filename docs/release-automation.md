@@ -7,6 +7,11 @@ by a separate action.
 TestFlight is the production-identity iOS candidate. App Store work reuses its
 exact Apple build ID through a verified manual handoff.
 
+Use the section for the current task. Start with [development](#desktop-development)
+for local tests, [version planning](#choose-a-desktop-version) for a release
+decision or [status](#reference-and-local-checks) for an existing candidate.
+Desktop commands run from the root. On Windows substitute `py -3` for `python3`.
+
 ## Activation
 
 Set `CLARIFY_DESKTOP_RELEASE_PROMOTION_ENABLED=true` or
@@ -58,7 +63,7 @@ old branch workflows can still have their old upload trigger.
 
 ## Desktop development
 
-Run `python scripts/release_delivery.py desktop-dev` locally. Keep the report
+Run `python3 scripts/locked.py scripts/release_delivery.py desktop-dev` locally. Keep the report
 with the test result. It identifies the commit, observation time, packaged
 version and whether the checkout is dirty. Commit changes to reproduce them
 exactly. Test as often as needed without bumping versions or creating tags.
@@ -90,7 +95,7 @@ Before preparing a stable desktop release, run the read-only command below
 with a GitHub token in `GH_TOKEN` that can read contents, pull requests and Actions.
 
 ```sh
-python scripts/release_delivery.py desktop-plan
+python3 scripts/locked.py scripts/release_delivery.py desktop-plan
 ```
 
 The report pins the current `main` SHA and distinguishes three values.
@@ -153,9 +158,11 @@ native checks or publication. It runs on demand without scheduling CI.
    Optionally include `public_version` to pin the observed baseline. Preparation
    checks GitHub again and records it in the intent.
 3. Review the draft `release-preparation/vX.Y.Z-<12-character-base-sha>` PR.
-   Only `.github/release-intent.json` can change. A maintainer can review and
-   merge their own PR. The merge requires canonical CI and full desktop
-   coverage before promotion. Later unrelated merges cannot change this source.
+   Only `.github/release-intent.json` can change. Review the public notes,
+   scope and notices. Run the [local preflight](#reference-and-local-checks)
+   on the prepared source. A maintainer can review and merge their own PR.
+   Promotion requires canonical CI and full desktop coverage on the merge.
+   Later unrelated merges cannot change this source.
 4. Enabled promotion creates the immutable annotated
    `desktop-candidate-<full-merge-sha>` tag and dispatches **Desktop Release**
    on it with `action=build-candidate`, `channel=stable` and exact `source_sha`.
@@ -176,10 +183,14 @@ source keeps the original changelog. To render notes from a local stable tag,
 run the following command.
 
 ```sh
-python scripts/release_delivery.py notes --tag vX.Y.Z --output release-notes.md
+python3 scripts/locked.py scripts/release_delivery.py notes --tag vX.Y.Z --output release-notes.md
 ```
 
 ## Build, accept and publish a desktop candidate
+
+[Desktop Release](../.github/workflows/release.yml) defaults to
+`action=build-candidate` and `channel=preview`. Select stable explicitly.
+A tag push alone cannot publish a release.
 
 Windows and macOS package in parallel with the final channel and version.
 A separate job verifies and seals their outputs from the same run and attempt.
@@ -203,6 +214,14 @@ asset's SHA-256 and size. One artifact named `desktop-candidate-<run>-<attempt>`
 contains this manifest and exactly those assets. Its immutable artifact ID and
 `sha256:<hex>` digest appear in the run summary. Provenance covers the manifest
 and every asset. Build outputs and candidate artifacts are never overwritten.
+
+Use `desktop_assets` in [release_delivery.py](../scripts/release_delivery.py)
+for the exact inventory by channel and version. The
+[publisher](../scripts/release_candidate.py) checks archive contents and
+pinned source digests. The Windows EXE embeds the Electron shell and its
+licenses. Keep personal profiles, local configuration, keys and audio out
+of all packages. The [Windows distribution guide](windows-distribution.md)
+covers the unsigned EXE and the separate update signature.
 
 ### Accept the packaged candidate
 
@@ -232,8 +251,8 @@ v0.18.0). Both retain `source_sha`, `candidate_digest`, `checked_at` and
 Dispatch **Desktop Release** from `main` with `action=publish-candidate`, the
 same `channel`, exact `source_sha` and `version`, and explicit `candidate_run_id`,
 `candidate_attempt`, `artifact_id`, `artifact_digest`. Stable publication also
-requires the exact JSON from the report block without the Markdown fences. Preview does not require this stable
-acceptance and cannot acquire update metadata.
+requires `acceptance` with the exact report JSON without Markdown fences.
+Preview omits this field and cannot acquire update metadata.
 
 Before any publication effect, the publisher authenticates the canonical
 completed successful producer, workflow path/name, source ref/SHA, current run
@@ -253,6 +272,9 @@ latest. The publisher downloads and hashes published assets. A matching,
 complete release is verified and left in place. If publication stops between
 tag creation and publication or leaves a partial draft, inspect that state.
 Never move the tag, overwrite assets, retry uncertain uploads or re-sign.
+Verify the published tag and source, downloaded hashes, provenance and latest
+status before finalizing. Use temporary storage. Replacing an installed app
+requires separate authorization.
 
 ### Record a published desktop release
 
@@ -440,11 +462,12 @@ proof that a submission or public release has occurred.
 
 ## Reference and local checks
 
-Inspect a fixed source without preparing, building or publishing it:
+Inspect a fixed source without preparing, building or publishing it.
+Replace `SOURCE_SHA` with its full 40-character commit ID.
 
 ```sh
-python scripts/release_delivery.py status --component desktop --source-sha <40-character-SHA>
-python scripts/release_delivery.py status --component mobile --source-sha <40-character-SHA> --json
+python3 scripts/locked.py scripts/release_delivery.py status --component desktop --source-sha SOURCE_SHA
+python3 scripts/locked.py scripts/release_delivery.py status --component mobile --source-sha SOURCE_SHA --json
 ```
 
 Use local `GH_TOKEN` and the candidate's exact source. This GET-only report
@@ -460,13 +483,19 @@ The architecture uses T3 Code's pinned
 Clarify keeps reviewed preparation, exact canonical CI, native acceptance,
 portable update signatures and its direct Xcode signing contracts.
 
-Run release policy checks through `python scripts/run_tests.py --suite policy`.
-During focused work, use targeted discovery under `tests/policy`. The Python
-suite interface permits repeated `--suite` flags for `unit`, `contract`,
-`integration`, `qt` and `windows`. Do not use the retired
-`--ci-product-tests` route. Local fake-API tests and static checks do not prove
-Windows packaging, GitHub environments/attestations, Apple signing or availability.
+For a stable preparation, use a clean checkout of the draft PR with the
+previous public tag available locally. Substitute the proposed version for
+`X.Y.Z`. The preflight checks the intent against the packaged version and
+renders the proposed changelog in memory. It never updates either file.
 
+```sh
+python3 scripts/locked.py scripts/run_tests.py --suite policy
+python3 scripts/locked.py .agents/skills/clarify-release/scripts/release_preflight.py --repo . --version X.Y.Z --channel stable --require-clean
+git diff --check origin/main...HEAD
+```
+
+[CI delivery](ci-delivery.md) defines the remaining checks. Local tests cannot
+prove native acceptance, GitHub attestations or Apple availability.
 
 Existing schema-1 intents remain historical release data. They do not authorize
 this publisher. After CI changes are merged, use a new metadata-only preparation

@@ -1,17 +1,17 @@
 # Release readiness and contributor map
 
 Source changes, automated tests, a packaged candidate and a published download
-are separate states. The version in `version.py` can be newer than the
-[latest Windows release](https://github.com/jvictormaynard/clarify/releases/latest).
-This guide defines acceptance work; it does not declare a candidate accepted.
+are separate states. Use the [desktop plan](release-automation.md#choose-a-desktop-version)
+to compare the packaged version with the latest public release. The source
+version can lag until finalization. Historical builds can also be ahead.
 
 ## Use the existing release owners
 
 Use [CI delivery](ci-delivery.md) for automated checks and
 [release automation](release-automation.md) for preparation, immutable candidate
-creation, acceptance and publication. Test the exact packaged executable;
-source tests alone do not establish Windows acceptance. Preview candidates do
-not affect the stable updater. Stable publication is a separate action.
+creation, acceptance and publication. Test the exact packaged files on both
+Windows and macOS. Preview candidates do not affect the stable updater.
+Stable publication is a separate action.
 
 Electron owns desktop presentation. Qt owns the engine, native input, file-import
 panel and minimal interface-failure dialog. Renderer recovery uses bounded

@@ -11,10 +11,10 @@
     "LICENSE": "4ac4810254ab36d45419141aeb8e69bf50652cfafe5b2dab947d06d44e5cbf96"
   },
   "adaptations": [
-    "Use a single-line description for project metadata validation and mandatory prose routing.",
+    "Use a single-line description for project metadata validation and project prose editing.",
     "Add Clarify workflow, language, embedded-output, and localization constraints.",
     "Enable implicit invocation explicitly in agents/openai.yaml.",
     "Install only the skill entrypoint, invocation metadata, and MIT notice; omit upstream repository tooling and agent guides.",
-    "Condense the mandatory editing rules; link optional examples at the pinned upstream commit instead of maintaining a local catalog. Original source hashes and license remain unchanged."
+    "Condense the editing rules; link optional examples at the pinned upstream commit instead of maintaining a local catalog. Original source hashes and license remain unchanged."
   ]
 }
