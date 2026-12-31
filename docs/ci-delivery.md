@@ -2,8 +2,9 @@
 
 `CI` is the validation entry point. Pull requests and pushes to `main` run affected
 tasks and their consumers. Exact merged PR evidence can satisfy selected components
-under the rules below. Daily runs at 03:17 UTC and default manual runs validate
-every component, including the disposable installer lifecycle. Manual `scope`
+under the rules below. Sunday runs at 03:17 UTC and default manual runs validate
+every component, including the disposable installer lifecycle. On other days
+only the dependency audit runs on that schedule. Manual `scope`
 can select complete `desktop` or `mobile` validation without publishing.
 A merge queue run also validates every component. When `main` has a merge queue
 rule, a pull request leaves the native desktop, package, installer and iOS tasks
@@ -17,8 +18,11 @@ publish a desktop or mobile release. Fork PRs need no signing or provider keys.
 `ci/evidence.py` owns read-only PR evidence authentication. Successful PR
 `CI required` emits schema-1 `proof.json`, then uploads it as its last step.
 A failed emission or upload fails the aggregate. The proof records CI selection
-and results, repository, workflow, run/current attempt, PR event base/head, and
-the checked-out synthetic merge SHA, tree and ordered parents.
+and results, repository, workflow, run/current attempt, PR number, and the
+checked-out synthetic merge SHA, tree and ordered parents. The second parent
+must match the PR head. GitHub may report the first parent or the unique
+merge base as the PR base. Selection and proof both use the first parent,
+so changes already on main do not trigger unrelated jobs.
 
 Canonical main pushes can reuse only selected successful components from the
 latest canonical same-repository PR CI, which must be successful and within
@@ -73,8 +77,7 @@ architectures there.
 
 The unsigned build and the containing-app tests keep Xcode's compilation cache
 between runs. Only `main` and manual runs write this cache. Pull requests read it.
-The daily run does not read it: it compiles everything again, then writes a new
-copy. A build that passes only because of the cache fails there.
+The weekly run compiles from scratch and writes a new cache. A build that passes only because of the cache fails there.
 
 The Bitrise pool uses Xcode 26.6 at
 `/Applications/Xcode-26.6.0.app/Contents/Developer`; GitHub uses
@@ -105,6 +108,7 @@ Component runners own collection and assertions.
 | `qt` | Qt/QML and DPI on both platforms, plus Windows contracts on Windows |
 | `settings_browser` | Production build and boot, browser behavior, isolated Python bridge; three shards |
 | `desktop_shell` | Windows Electron host tests, actual package build and native smoke with isolated Python fixture |
+| `macos` | Apple Silicon bindings, synthetic audio, native package, signature, architecture and isolated launch after extraction |
 | `package` | Electron shell, inventory, Windows EXE, embedded payload, startup, update recovery |
 | `installer` | Disposable Windows install, upgrade, repair, rollback and removal |
 | `server` | PostgreSQL behavior, migrations, container startup and database health |
@@ -120,13 +124,23 @@ The full standard set includes every task except `installer`. An affected
 installer change requires that task on its PR. Required native Windows and iOS
 coverage stays in CI when its contract is affected, in full validation, and in
 the corresponding release scope.
-Containing-app UI validation runs regular and compact iPhone profiles in separate
-required matrix jobs with distinct evidence artifacts. Each has a 60-minute
-budget on Bitrise and a 90-minute budget on GitHub-hosted macOS, where a cold
-Release build must leave time for the UI flow. Both run native text-input
-regressions; the iOS aggregate requires both
-profiles, keyboard/library tests and the unsigned app build. Full local app
-validation and default signed publication retain the two-profile run on one test build.
+
+Mac build scripts and the desktop setup action select the Mac job. Native
+input, audio, host and shared packaging changes keep their existing Windows
+and Linux checks. When both Mac and audit are selected, the Mac job also
+audits its own Python lock. A manual desktop run includes the Mac job.
+For a version-only PR,
+the candidate workflow already builds and checks the final Mac ZIP. CI
+does not upload another copy or count a PR smoke test as release acceptance.
+A sealed main receipt from the preceding workflow can still be read when its
+source matches the pinned workflow digest. It cannot supply a Mac job result.
+
+The iPhone UI job builds once and runs native text-input tests and both
+regular and compact profiles on separate simulators. One artifact holds
+the summary and individual results. A failed scenario stops the job and
+blocks the aggregate. Keyboard, library and unsigned build checks still run
+independently. The job timeout is 60 minutes on Bitrise or 90 minutes on
+GitHub-hosted macOS. The aggregate also enforces the execution budget.
 
 The explicit installed-keyboard fixture uses `xcodeproj` 1.27.0 and retains its
 receipts, captures and logs. Ordinary required CI runs this same fixture after
@@ -158,7 +172,7 @@ own signing or Apple evidence. Passing one layer does not clear another layer's
 failure. An uncertain upload requires Apple reconciliation before another upload.
 
 A job that gets no hosted runner ends after about 15 minutes with no steps.
-`retry-starved-ci.yml` runs such jobs again once, on pull requests and the daily run.
+`retry-starved-ci.yml` runs such jobs again once, on pull requests and the weekly run.
 It does nothing if any job failed on a runner, and it does not retry a push to `main`.
 
 For a recurring failure, record its first failed step, evidence, owner and next
@@ -169,8 +183,17 @@ changing a timeout; preserve behavioral assertions.
 Use `python scripts/ci.py --inspect-run RUN_ID` with local `GH_TOKEN` to read one
 canonical CI attempt, including fork PR sources. It reports matrix rows, waiting
 and execution times, and first failed steps without fetching logs or running checks.
-Null means unavailable. Waiting includes dependencies/approvals; step labels do
-not establish cause. Exit zero means inspection succeeded, not that CI passed.
+For a cancellation with no assigned runner and zero steps,
+`cancelled_without_runner_seconds` records the wait and execution time is
+unknown. Waiting can include dependencies and approvals. Exit zero means
+inspection succeeded, not that CI passed.
+
+`runner_usage` sums measured execution for completed jobs in this attempt.
+It excludes skipped jobs and the running `CI required` gate. The gate writes
+the same metrics to its job summary when it checks budgets, using the existing
+jobs response. Compare the number of unmeasured jobs and the longest delay
+before starting alongside the total. Parallel workers count separately.
+These times cannot determine billing or the elapsed time of the whole PR.
 
 Python test modules have explicit suite ownership under `tests/`. Shared fakes
 belong in `tests/support/`. Tests must not import another test-case module as a
@@ -337,9 +360,12 @@ Record each test failure that you fix in the [test failure log](test-failures.md
 Caches hold packages and tools: `.deb` files, Chromium, CocoaPods and the
 installed `mobile/node_modules`. Each key is the exact lock and runner version, so
 a changed lock installs again. Passing tests are not cached. A pull request can
-read the caches of `main`, but not those of another pull request. The
-`Seed CI caches` workflow fills them from `main` when a lock changes, and daily.
-Python packages have no cache, because `uv` downloads them as fast as a cache does.
+read the caches of `main`, but not those of another pull request. Desktop and
+iOS cache workflows run on relevant dependency or setup changes on `main`,
+or on manual dispatch. The daily dependency audit fills the Linux mobile
+cache. App version changes alone do not start a dedicated cache workflow.
+The iOS setup can restore earlier CocoaPods downloads and always runs
+`pod install`. The Mac desktop build caches pip, npm and pinned Qt downloads.
 
 Compare queue, setup, build, test and publication times separately, including
 failed/canceled attempts. Track delivery intervals, repeated checks and escaped

@@ -50,6 +50,38 @@ def api(jobs, after=None):
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_usage_counts_parallel_workers_without_queue_or_skipped_jobs(self):
+        jobs = [
+            job(),
+            job(2, conclusion="failure"),
+            job(3, conclusion="skipped"),
+            job(4, conclusion="cancelled", runner_id=0),
+            job(5, name="CI required"),
+            job(6, status="queued", conclusion=None),
+        ]
+        report = diagnostics.inspect_run(88, api(jobs), NOW)
+        self.assertEqual(
+            report["runner_usage"],
+            {
+                "measured_jobs": 2,
+                "unmeasured_jobs": 1,
+                "execution_seconds": 240,
+                "max_start_delay_seconds": 180,
+            },
+        )
+        self.assertIsNone(diagnostics.runner_usage([])["execution_seconds"])
+
+    def test_cancelled_without_runner_does_not_count_as_execution(self):
+        queued = job(conclusion="cancelled", runner_id=0)
+        started = job(2, conclusion="cancelled", runner_id=5)
+        missing, active = diagnostics.inspect_run(88, api([queued, started]), NOW)[
+            "jobs"
+        ]
+        self.assertIsNone(missing["execution_duration_seconds"])
+        self.assertEqual(missing["cancelled_without_runner_seconds"], 300)
+        self.assertEqual(active["execution_duration_seconds"], 120)
+        self.assertIsNone(active["cancelled_without_runner_seconds"])
+
     def test_queue_is_not_execution_and_matrix_rows_are_not_aggregated(self):
         source = api([job(), job(2, conclusion="failure")])
         report = diagnostics.inspect_run(88, source, NOW)

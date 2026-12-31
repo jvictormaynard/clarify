@@ -13,10 +13,13 @@ NATIVE_TESTS = {
     "Test the containing app on an isolated simulator service",
     "Smoke-test packaged QML entrypoint",
     "Smoke-test release Electron package",
+    "Check native bindings and audio capture with synthetic input",
+    "Verify the extracted app and launch with an isolated profile",
 }
 BUILDS = {
     "Compile app and extensions without signing or upload",
     "Build portable executable",
+    "Build Apple Silicon app",
     "Build baseline and current installers",
     "Build installer baseline only when required",
     "Type-check and build frontend",
@@ -58,10 +61,19 @@ def seconds(start, end):
 
 def timing(item, now, *, job=False):
     status, conclusion = item.get("status"), item.get("conclusion")
-    # Skipped jobs can contain placeholder timestamps. They did not execute.
+    # GitHub can report a start timestamp even when no machine ran a step.
+    unassigned = (
+        job
+        and status == "completed"
+        and conclusion == "cancelled"
+        and item.get("runner_id") == 0
+        and item.get("steps") == []
+    )
     started = (
         timestamp(item.get("started_at"))
-        if status in {"in_progress", "completed"} and conclusion != "skipped"
+        if status in {"in_progress", "completed"}
+        and conclusion != "skipped"
+        and not unassigned
         else None
     )
     completed = timestamp(item.get("completed_at"))
@@ -75,6 +87,9 @@ def timing(item, now, *, job=False):
     if job:
         created = timestamp(item.get("created_at"))
         result.update(
+            cancelled_without_runner_seconds=seconds(created, completed)
+            if unassigned
+            else None,
             queue_delay_seconds=seconds(created, started),
             queue_elapsed_seconds=seconds(created, now)
             if status in {"queued", "waiting", "pending", "requested"}
@@ -82,6 +97,28 @@ def timing(item, now, *, job=False):
             else None,
         )
     return result
+
+
+def runner_usage(jobs):
+    """Sum observed execution across workers in one attempt, excluding the gate."""
+    completed = [
+        timing(job, None, job=True)
+        for job in jobs
+        if job.get("status") == "completed"
+        and job.get("conclusion") != "skipped"
+        and job.get("name") != "CI required"
+    ]
+
+    def measured(field):
+        return [row[field] for row in completed if row[field] is not None]
+
+    durations = measured("execution_duration_seconds")
+    return {
+        "measured_jobs": len(durations),
+        "unmeasured_jobs": len(completed) - len(durations),
+        "execution_seconds": sum(durations) if durations else None,
+        "max_start_delay_seconds": max(measured("queue_delay_seconds"), default=None),
+    }
 
 
 def describe_job(job, now):
@@ -179,6 +216,7 @@ def inspect_run(run_id, api=None, now=None):
             "observed_at": now.isoformat(),
             "status": current["status"],
             "conclusion": current.get("conclusion"),
+            "runner_usage": runner_usage(jobs),
             "timing_note": "Null means unavailable. Job times are not summed wall time. "
             "Queue delay measures job creation to start and can include dependency "
             "or approval waits; it does not isolate runner capacity. "

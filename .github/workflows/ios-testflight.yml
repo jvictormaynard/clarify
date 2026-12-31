@@ -106,7 +106,8 @@ jobs:
       (inputs.mode == 'validate' ||
        (inputs.mode == 'testflight' && needs.release_gate.outputs.result == 'publish'))
     runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && github.event_name == 'workflow_dispatch' && 'bitrise-runner-clarify-ios-validation' || 'macos-26' }}
-    timeout-minutes: 120
+    # Full delivery runs both simulator profiles before archiving and waiting for Apple.
+    timeout-minutes: ${{ inputs.mode == 'testflight' && !inputs.internal_testing && 210 || 120 }}
     environment: ${{ inputs.mode == 'testflight' && 'ios-testflight' || 'ios-validation' }}
     defaults:
       run:

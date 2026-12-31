@@ -18,6 +18,7 @@ JOBS = (
     "qt",
     "settings_browser",
     "desktop_shell",
+    "macos",
     "package",
     "installer",
     "server",
@@ -28,13 +29,15 @@ JOBS = (
 STANDARD = set(JOBS) - {"installer"}
 # A merge queue runs every task before a change reaches main. Only then can a pull
 # request leave these slow native tasks to the queue.
-QUEUE_ONLY = {"desktop_shell", "package", "installer", "ios"}
+QUEUE_ONLY = {"desktop_shell", "macos", "package", "installer", "ios"}
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def release_jobs(component: str) -> set[str]:
     """Return full release coverage; the small checks are a separate mandatory gate."""
     if component == "desktop":
+        # The candidate workflow builds and verifies the Mac ZIP itself.
+        # Do not repeat that build for a version-only preparation PR.
         return {
             "python",
             "qt",
@@ -179,6 +182,11 @@ def commands(task, repo=ROOT, shard=None):
         gate(
             "ios-native",
             "Run ios-validation.yml on macOS with Xcode and the required simulator.",
+        )
+    elif task == "macos":
+        gate(
+            "macos-package",
+            "Run native tests and verify the extracted app on an Apple Silicon Mac.",
         )
     elif task == "package":
         gate(

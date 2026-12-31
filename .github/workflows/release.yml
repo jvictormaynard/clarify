@@ -84,26 +84,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: '3.12'
-          architecture: arm64
-          cache: pip
-          cache-dependency-path: |
-            requirements-lock-macos.txt
-            requirements-lock-runtime-macos.txt
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 22.21.1
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      - name: Install and check locked macOS dependencies
-        run: |
-          python -m venv .venv
-          .venv/bin/python scripts/install_bootstrap_tools.py --lock-file requirements-lock-macos.txt
-          .venv/bin/python -m pip install --disable-pip-version-check -r requirements-lock-macos.txt
-          .venv/bin/python scripts/check_dependency_lock.py --lock-file requirements-lock-macos.txt --requirements-file requirements-macos.txt --allow-unsafe
-          .venv/bin/python scripts/check_dependency_lock.py --lock-file requirements-lock-runtime-macos.txt --requirements-file requirements-runtime-macos.txt
+      - uses: ./.github/actions/macos-desktop
       - name: Audit macOS dependencies
         run: .venv/bin/python scripts/dependency_audit.py --lock-file requirements-lock-macos.txt
       - name: Prepare macOS preview inputs

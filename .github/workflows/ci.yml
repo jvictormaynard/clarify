@@ -13,7 +13,7 @@ on:
         options: [full, desktop, mobile]
         default: full
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * 0"
 permissions:
   contents: read
 concurrency:
@@ -34,6 +34,7 @@ jobs:
       qt: ${{ steps.plan.outputs.qt }}
       settings_browser: ${{ steps.plan.outputs.settings_browser }}
       desktop_shell: ${{ steps.plan.outputs.desktop_shell }}
+      macos: ${{ steps.plan.outputs.macos }}
       package: ${{ steps.plan.outputs.package }}
       installer: ${{ steps.plan.outputs.installer }}
       server: ${{ steps.plan.outputs.server }}
@@ -237,6 +238,30 @@ jobs:
           path: ${{ runner.temp }}/clarify-electron-evidence/
           if-no-files-found: warn
           retention-days: 7
+  macos:
+    name: Apple Silicon package and startup
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/macos-desktop
+      - name: Audit macOS dependencies
+        if: needs.plan.outputs.audit == 'true'
+        run: .venv/bin/python scripts/dependency_audit.py --lock-file requirements-lock-macos.txt
+      - name: Check native bindings and audio capture with synthetic input
+        run: .venv/bin/python scripts/run_tests.py tests.unit.test_macos_bindings tests.unit.test_core_audio -v
+      - name: Build Apple Silicon app
+        run: |
+          test "$(uname -m)" = arm64
+          ./scripts/build-macos.sh
+      - name: Verify the extracted app and launch with an isolated profile
+        run: |
+          .venv/bin/python scripts/qt_distribution.py --output-dir "$RUNNER_TEMP/macos-qt"
+          ./scripts/package-macos-release.sh "$RUNNER_TEMP/macos-assets" "$RUNNER_TEMP/macos-qt/Clarify-qt-NOTICES.txt"
   server:
     name: server validation
     needs: plan
@@ -437,7 +462,7 @@ jobs:
       actions: read
       pull-requests: read
     if: always()
-    needs: [plan, policy, python, qt, settings_browser, desktop_shell, package, installer, server, mobile, ios, audit]
+    needs: [plan, policy, python, qt, settings_browser, desktop_shell, macos, package, installer, server, mobile, ios, audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
