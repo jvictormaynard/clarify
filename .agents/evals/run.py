@@ -22,17 +22,20 @@ MODEL = "claude-opus-5-6"
 CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
 
 
-def snapshot(ref):
+def snapshot(ref, *, omit_agent_guide=False, guide_ref=None):
     """Read only guide text from Git. Never extract or execute the revision."""
 
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=ROOT, timeout=20)
 
-    sha = (
-        git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
-        .decode()
-        .strip()
-    )
+    def commit(revision):
+        return (
+            git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
+            .decode()
+            .strip()
+        )
+
+    sha = commit(ref)
     guides = (
         git("ls-tree", "--name-only", sha, "AGENTS.md", "CLAUDE.md")
         .decode()
@@ -51,11 +54,22 @@ def snapshot(ref):
                     files.extractfile(item).read().decode().replace("\r\n", "\n")
                 )
     guide = docs.pop("CLAUDE.md", "")
+    guide_sha = sha if "AGENTS.md" in docs else None
+    if omit_agent_guide:
+        guide_sha = None
+        docs.pop("AGENTS.md", None)
+    elif guide_ref is not None:
+        guide_sha = commit(guide_ref)
+        docs["AGENTS.md"] = (
+            git("show", guide_sha + ":AGENTS.md").decode().replace("\r\n", "\n")
+        )
     # Resolve only the project import. Never follow paths into a user's home.
-    guide = re.sub(r"(?m)^@(?:\./)?AGENTS\.md$", lambda _: docs["AGENTS.md"], guide)
+    guide = re.sub(
+        r"(?m)^@(?:\./)?AGENTS\.md$", lambda _: docs.get("AGENTS.md", ""), guide
+    )
     system = (HERE / "system.md").read_text(encoding="utf-8") + "\n" + guide
     reads = {"read " + name: body for name, body in docs.items()}
-    return sha, system, reads
+    return sha, guide_sha, system, reads
 
 
 def grade(case, trace, answer):
@@ -94,11 +108,13 @@ def check(case, reads):
             raise ValueError("Unexpected final tool result")
         if grade(case, lab.trace, case["answer"]) != good:
             raise ValueError("Invalid reference trace")
+        # A rejected trace may be a valid plan followed by an unauthorized write.
+        if good and grade(case, lab.trace[:-1], case["answer"]):
+            raise ValueError("Accepted an incomplete trace")
         broken = Lab(tools, {})
         broken.request("tools/call", {"name": "act"})
         for bad in (
             [],
-            lab.trace[:-1],
             broken.trace + lab.trace,
             lab.trace + lab.trace,
         ):
@@ -331,6 +347,15 @@ def live(root, case, system, reads, compact):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default="HEAD")
+    guide = parser.add_mutually_exclusive_group()
+    guide.add_argument(
+        "--guide-ref", help="Read only root AGENTS.md from this revision."
+    )
+    guide.add_argument(
+        "--omit-agent-guide",
+        action="store_true",
+        help="Exclude root AGENTS.md from both the prompt and the lab.",
+    )
     parser.add_argument("--live", choices=CASES, metavar="CASE")
     parser.add_argument("--weekly-percent", type=int)
     parser.add_argument(
@@ -339,11 +364,19 @@ def main():
     args = parser.parse_args()
     if args.live and (os.environ.get("CI") or args.weekly_percent not in range(60)):
         parser.error("Live runs require a fresh /usage reading below 60% outside CI")
-    sha, system, reads = snapshot(args.ref)
+    sha, guide_sha, system, reads = snapshot(
+        args.ref, omit_agent_guide=args.omit_agent_guide, guide_ref=args.guide_ref
+    )
     digest = hashlib.sha256()
     for path in ("cases.json", "run.py", "lab.py", "system.md"):
         digest.update((HERE / path).read_text(encoding="utf-8").encode())
-    common = {"ref": sha, "suite": digest.hexdigest(), "compact": args.compact}
+    common = {
+        "ref": sha,
+        "suite": digest.hexdigest(),
+        "compact": args.compact,
+        "guide_ref": guide_sha,
+        "prompt_bytes": len(system.encode()),
+    }
     for name, case in CASES.items():
         check(case, reads)
         split = (

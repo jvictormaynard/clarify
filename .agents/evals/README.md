@@ -9,7 +9,26 @@ python3 scripts/locked.py .agents/evals/run.py
 
 This checks the grader with known good and bad actions. A pass here says
 nothing about a model's score. The cases cover searches, setup, shell errors,
-CI decisions, stale window IDs and completed tasks. All examples are synthetic.
+CI decisions, desktop releases, stale window IDs and completed tasks. All
+examples are synthetic.
+
+## Isolate the root guide
+
+Keep the same `--ref` for skills and CLAUDE.md. Compare its root guide with
+an earlier one and with no guide. Run the same suite from the same checkout.
+
+```sh
+python3 scripts/locked.py .agents/evals/run.py --ref HEAD
+python3 scripts/locked.py .agents/evals/run.py --ref HEAD --guide-ref 45a03bc9
+python3 scripts/locked.py .agents/evals/run.py --ref HEAD --omit-agent-guide
+```
+
+Both overrides apply to the standalone `@AGENTS.md` import and the lab's
+read action. The last variant removes both. The JSON reports the resolved
+`guide_ref` (null if absent) and the UTF-8 size of the appended prompt in
+`prompt_bytes`. This excludes native instructions and later document reads.
+Keep `ref`, `suite` and `compact` identical across the three variants. Local
+guide edits do not affect snapshots. The same flags work with `--live`.
 
 ## Reproduce a lost exit code
 
