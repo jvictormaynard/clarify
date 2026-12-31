@@ -87,7 +87,7 @@ latest release. Preview/native testing does not accept a different stable build.
 ## Choose a desktop version
 
 Before preparing a stable desktop release, run the read-only command below
-with a GitHub read token in `GH_TOKEN`.
+with a GitHub token in `GH_TOKEN` that can read contents, pull requests and Actions.
 
 ```sh
 python scripts/release_delivery.py desktop-plan
@@ -113,6 +113,34 @@ For example, after public 1.4.0 with 1.4.1 reserved, the first free patch is
 exceed the packaged one. Finalize any newer public release first. A blocked patch is a reason to inspect pending work,
 not a reason to select a larger release. The command creates no branches,
 tags, candidates or releases.
+
+### Decide whether to ship
+
+Review `changes.compare_url`, `desktop_paths` and `desktop_notes` together.
+The comparison covers the last public tag through the pinned main commit.
+Platforms are estimates. Shared paths can affect both Windows and macOS.
+For a comparison with 300 or more files the command needs both commits in
+the local clone. Missing history requires review.
+
+Use bullets under these headings in `## [Unreleased]` for desktop changes.
+Group iPhone notes separately under `### iPhone`.
+
+| Heading | Recommendation |
+| --- | --- |
+| `### Fixed` or `### Security` | Consider a patch during the weekly review. |
+| `### Added` | Consider a minor release, including any compatible fixes. |
+| `### Hotfix` | Validate an urgent patch immediately. Separate any new features first. |
+| `### Breaking` | Review a major release and agree on a migration plan. |
+
+A weekly review can end without a release. Expect `wait` for changes confined
+to docs, tests, CI or mobile. A shared lockfile without desktop notes calls
+for `review`. Check actual user impact before adding notes or preparing a build.
+Resolve ambiguous notes, reserved versions and earlier preparations first.
+
+`recommendation` is advisory. For `finalize`, record the published version.
+For `inspect_candidate`, use `status` on the preparation SHA. Check `ci` and
+`publication_blockers` separately. The report cannot approve artifact bytes,
+native checks or publication. It runs on demand without scheduling CI.
 
 ## Prepare a desktop release
 

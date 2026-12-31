@@ -1533,6 +1533,14 @@ class ReleaseDeliveryTests(unittest.TestCase):
             {"name": name}
             for name in ("v1.2.4", "v1.2.3", "v1.2.2", "v1.2.10", "preview/1")
         ]
+        self.tag = BASE
+        self.routes[f"/compare/{BASE}...{SOURCE}"].update(
+            merge_base_commit={"sha": BASE},
+            files=[{"filename": "windows_clipboard.py"}],
+        )
+        self.files["CHANGELOG.md", SOURCE] = ReleaseNotesTests.CHANGELOG.replace(
+            "### Added", "### Fixed", 1
+        )
         api = report_status.ReadOnlyGitHub("fake", self.api.base.split("/repos/")[0])
         with (
             patch("sys.argv", ["release_delivery.py", "desktop-plan"]),
@@ -1551,7 +1559,93 @@ class ReleaseDeliveryTests(unittest.TestCase):
         )
         self.assertEqual(plan["choices"]["minor"]["first_free"], "1.3.0")
         self.assertEqual(plan["choices"]["major"]["first_free"], "2.0.0")
+        self.assertEqual(plan["changes"]["platforms"], ["Windows"])
+        self.assertEqual(plan["recommendation"]["version"], "1.2.5")
+        self.assertEqual(plan["recommendation"]["action"], "weekly")
+        self.assertEqual(plan["ci"]["coverage"], "verified")
+        self.assertTrue(plan["publication_blockers"])
         self.assertEqual(self.mutations(), [])
+
+    def test_desktop_review_uses_only_unreleased_desktop_bullets(self):
+        self.routes["/tags"] = []
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.3", "published_at": "2026-10-01"}
+        ]
+        plan = delivery.desktop_version_plan(self.api, "1.2.3")
+        for heading, action, version in (
+            ("Added", "weekly", "1.3.0"),
+            ("Fixed", "weekly", "1.2.4"),
+            ("Security", "weekly", "1.2.4"),
+            ("Hotfix", "hotfix", "1.2.4"),
+            ("Breaking", "review", "2.0.0"),
+            ("Changed", "review", None),
+            ("iPhone", "review", None),
+            ("Desktop", "review", None),
+        ):
+            with self.subTest(heading=heading):
+                notes = report_status.desktop_notes(
+                    ReleaseNotesTests.CHANGELOG.replace(
+                        "### Added", "### " + heading, 1
+                    )
+                )
+                advice = report_status.recommendation(plan, notes, ["macOS"])
+                self.assertEqual(
+                    (advice["action"], advice["version"]), (action, version)
+                )
+
+        def advise(headings, platforms=("Windows",)):
+            return report_status.recommendation(plan, headings, platforms)
+
+        self.assertEqual(advise({"Hotfix", "Added"})["action"], "review")
+        self.assertEqual(advise({"Fixed"}, [])["action"], "wait")
+        plan["choices"]["patch"]["can_prepare"] = False
+        self.assertIsNone(advise({"Fixed"})["version"])
+        plan["packaged_version"] = "1.2.2"
+        self.assertEqual(advise({"Fixed"})["action"], "finalize")
+
+    def test_desktop_plan_does_not_infer_a_release_from_ci_or_incomplete_paths(self):
+        self.routes["/tags"] = []
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        self.tag = BASE
+        comparison = self.routes[f"/compare/{BASE}...{SOURCE}"]
+        files = [
+            {"filename": name}
+            for name in (
+                "mobile/app.json",
+                "ci/impact.py",
+                "docs/guide.md",
+                "tests/unit/test_meetings.py",
+                ".github/workflows/release.yml",
+            )
+        ]
+        comparison.update(merge_base_commit={"sha": BASE}, files=files)
+        self.files["CHANGELOG.md", SOURCE] = ReleaseNotesTests.CHANGELOG
+        self.assertEqual(
+            report_status.desktop_plan(self.api)["recommendation"]["action"], "wait"
+        )
+        files.append(
+            {
+                "filename": "docs/moved.md",
+                "previous_filename": "clarify/desktop/macos_clipboard.py",
+            }
+        )
+        self.assertEqual(
+            report_status.desktop_plan(self.api)["changes"]["platforms"], ["macOS"]
+        )
+        comparison["files"] = files * 50
+        with patch.object(report_status.impact, "changed_paths", side_effect=OSError):
+            result = report_status.desktop_plan(self.api)
+            self.assertIsNone(result["recommendation"]["version"])
+            self.assertEqual(result["recommendation"]["action"], "review")
+        with patch.object(
+            report_status.impact, "changed_paths", return_value=["shared/strings.json"]
+        ) as diff:
+            result = report_status.desktop_plan(self.api)
+            self.assertEqual(result["changes"]["platforms"], ["Windows", "macOS"])
+            diff.assert_called_once_with(".", BASE, SOURCE)
+        self.assertFalse(self.mutations())
 
     def test_desktop_preparation_rejects_unexplained_gaps_before_writing(self):
         self.routes["/tags"] = [{"name": "v1.2.4"}]
@@ -1630,6 +1724,20 @@ class ReleaseDeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(delivery.ReleaseError, "only its release metadata"):
             self.promote()
         self.changes[:] = self.changes[:1]
+        self.tag = BASE
+        self.routes[f"/compare/{BASE}...{SOURCE}"]["merge_base_commit"] = {"sha": BASE}
+        report = report_status.desktop_plan(self.api)
+        self.assertEqual(report["recommendation"]["action"], "inspect_candidate")
+        with patch.dict(self.pr["head"], ref="feature/ordinary"):
+            stale = report_status.desktop_plan(self.api)
+            self.assertEqual(stale["recommendation"]["action"], "review")
+            self.assertIn("earlier 1.2.4", stale["recommendation"]["reason"])
+        self.assertIn(
+            "No verified candidate producer and artifact.",
+            report["publication_blockers"],
+        )
+        self.assertFalse(self.mutations())
+        self.tag = None
         self.assertEqual(self.promote(), "dispatched")
         candidate = "desktop-candidate-" + SOURCE
         self.assertEqual(self.mutations()[0][1]["tag"], candidate)
