@@ -816,13 +816,18 @@ def require_desktop_target(plan, target):
     )
 
 
-def require_new_desktop_release(api, intent):
+def require_new_desktop_release(api, intent, *, draft_id=None):
     if intent["component"] != "desktop":
         return
     target = version(intent["version"])
     releases = api.pages("/releases")
     for release in releases:
         tag = release.get("tag_name", "")
+        if tag == release_tag(intent) and release.get("draft"):
+            require(
+                draft_id is not None and release.get("id") == draft_id,
+                "Inspect the existing release draft before continuing",
+            )
         if release.get("draft") or release.get("prerelease"):
             continue
         if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):

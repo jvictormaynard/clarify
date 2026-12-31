@@ -1599,6 +1599,17 @@ class ReleaseDeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(delivery.ReleaseError, "changed after preparation"):
             delivery.require_new_desktop_release(self.api, intent)
 
+    def test_publisher_can_finish_only_its_own_draft(self):
+        self.routes["/releases"] = [{"tag_name": "v1.2.4", "draft": True, "id": 789}]
+        for other in (None, 8):
+            with self.assertRaisesRegex(
+                delivery.ReleaseError, "existing release draft"
+            ):
+                delivery.require_new_desktop_release(
+                    self.api, self.intent, draft_id=other
+                )
+        delivery.require_new_desktop_release(self.api, self.intent, draft_id=789)
+
     def test_corrected_candidate_can_use_same_version_without_reserving_stable_tag(
         self,
     ):

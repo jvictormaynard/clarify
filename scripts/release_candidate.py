@@ -722,7 +722,9 @@ def deferred(expected):
     )
 
 
-def verify_source(api, expected, *, building=False, allow_published=False):
+def verify_source(
+    api, expected, *, building=False, allow_published=False, draft_id=None
+):
     if expected["channel"] == "stable":
         intent = release.verify_source(
             api, "desktop", expected["source_sha"], expected["tag"]
@@ -742,7 +744,7 @@ def verify_source(api, expected, *, building=False, allow_published=False):
                 not release.deferred_desktop(intent), "Use the reviewed candidate tag"
             )
         if not allow_published:
-            release.require_new_desktop_release(api, intent)
+            release.require_new_desktop_release(api, intent, draft_id=draft_id)
     else:
         # The producer run authenticates the exact historical branch SHA. A
         # subsequent branch push cannot change this candidate's source identity.
@@ -904,7 +906,7 @@ def publish(
             "Draft asset differs; inspect without replacing assets",
         )
     authenticate(api, expected, artifact_id, artifact_digest)
-    verify_source(api, expected)
+    verify_source(api, expected, draft_id=positive(draft["id"]))
     if expected["channel"] == "stable":
         verify_acceptance_report(api, expected, artifact_digest, evidence)
     if deferred(expected):

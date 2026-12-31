@@ -448,6 +448,50 @@ class NativeCatalogSelectionTests(unittest.TestCase):
                 impact.select_jobs(["server/api.py"], repo=alias), set(JOBS)
             )
 
+    def test_finalization_skips_builds_only_for_exact_version_edits(self):
+        from ci.tasks import release_jobs
+
+        self.intent_path.write_text(
+            json.dumps(
+                {
+                    "schema": 2,
+                    "component": "desktop",
+                    "version": "1.2.4",
+                    "notes": "Fix startup.",
+                    "base_sha": self.base,
+                    "evidence": {
+                        "public_version": "1.2.3",
+                        "report_url": "https://github.com/jvictormaynard/clarify/issues/123",
+                    },
+                }
+            )
+        )
+        module, package = self.root / "version.py", self.root / "package.json"
+
+        def write_version(v):
+            module.write_text(f'__version__ = "{v}"\n')
+            package.write_text(
+                json.dumps({"version": v, "scripts": {}}, indent=2) + "\n", newline="\n"
+            )
+
+        write_version("1.2.3")
+        self.base = self.commit()
+        write_version("1.2.4")
+        (self.root / "CHANGELOG.md").write_text("## [1.2.4] - 2026-10-31")
+        head = self.commit()
+        self.assertEqual(self.select(head), set())
+        self.assertEqual(
+            impact.event_jobs(self.root, "push", {"before": self.base}, head), set()
+        )
+        for path, edit in (
+            (module, 'print("extra")'),
+            (package, '{"version":"1.2.4","scripts":{"test":"changed"}}'),
+            (module, '__version__ = "1.2.5"'),
+        ):
+            write_version("1.2.4")
+            path.write_text(edit)
+            self.assertTrue(release_jobs("desktop") <= self.select(self.commit()))
+
     def test_release_scope_uses_tested_intent_and_keeps_other_changed_consumers(self):
         from ci.tasks import release_jobs
 
