@@ -15,14 +15,14 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: What user problem would this solve?
+      description: Which platforms are affected? Describe the problem and your current workaround.
     validations:
       required: true
   - type: textarea
     id: solution
     attributes:
       label: Proposed solution
-      description: Describe the smallest useful behavior, not only an implementation.
+      description: Describe the smallest useful change and how you would verify it.
     validations:
       required: true
   - type: textarea
@@ -37,8 +37,9 @@ body:
         - label: This may add a runtime dependency or background process.
         - label: This changes global shortcuts, focus, clipboard, or audio behavior.
         - label: This sends new data to a provider or service.
-        - label: This requires a visual or DPI validation pass on Windows.
+        - label: This affects layout, display scaling or accessibility.
   - type: textarea
     id: context
     attributes:
       label: Additional context or mockups
+      description: Use synthetic examples and remove private information.

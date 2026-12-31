@@ -1,194 +1,112 @@
 # Contributing to Clarify
 
-Thank you for helping improve Clarify. Contributions are welcome from
-first-time and experienced open-source contributors.
-
-## Good first contributions
-
-- Reproduce and document a bug
-- Improve installation or troubleshooting instructions
-- Add or refine an interface translation
-- Add tests around provider routing or workflow safety
-- Improve accessibility, keyboard behavior, or DPI handling
-- Support another compatible transcription or refinement provider
-
-Large UI rewrites, new resident services, or broad dependency changes should be
-discussed in an issue first. Clarify is intentionally lightweight and
-focus-safe.
+A reproducible bug, a clearer setup instruction or a small regression test
+makes a good first contribution. Discuss broad UI rewrites, new background
+services and large dependency changes in an issue before implementing them.
 
 ## Before opening an issue
 
-1. Search existing issues.
-2. Confirm the problem on the newest release or current default branch.
-3. Remove API keys, selected text, transcripts, personal paths, and provider
-   request bodies from screenshots and logs.
-4. For provider failures, include the provider, model ID, endpoint type
-   (official or custom), HTTP status, and sanitized error message.
+[Search existing issues](https://github.com/jvictormaynard/clarify/issues)
+and check whether the problem still occurs on the latest release or main
+when possible. Use the [bug report](https://github.com/jvictormaynard/clarify/issues/new?template=bug_report.yml)
+or [feature request](https://github.com/jvictormaynard/clarify/issues/new?template=feature_request.yml).
+Use synthetic examples. See [support](SUPPORT.md) for troubleshooting and
+[security](SECURITY.md) for private vulnerability reports.
 
-Use the bug or feature template so maintainers receive enough context to act.
-For usage questions, follow [SUPPORT.md](SUPPORT.md). Report vulnerabilities
-privately as described in [SECURITY.md](SECURITY.md).
+## Where to start
 
-## Development setup
+| Change | Entry points | Focused contribution |
+| --- | --- | --- |
+| Settings and pill | `desktop/src/`, `desktop/tests/` | Reproduce a keyboard or layout issue with a browser test. |
+| Desktop integration | `desktop/electron/`, `clarify/desktop/` | Check shortcuts, paste and focus on the affected OS. |
+| Dictation and vocabulary | `provider_adapters.py`, `local_asr.py`, `dictionary_snippets.py` | Cover a routing or substitution case with synthetic input. |
+| Translations | [Shared UI strings](docs/development.md#interface-localization) | Check placeholders and label widths at normal and scaled DPI. |
+| iOS | [Mobile development](mobile/README.md#development) | Distinguish JS behavior from native keyboard or device behavior. |
+| Accounts and sync | [Server setup](server/README.md#run-and-verify) | Reproduce a sync issue in an isolated test database. |
+| Packaging | `scripts/`, `distribution/`, `.github/workflows/` | Check artifact contents without changing trust policy. |
 
-Choose the setup for your change. Settings design and documentation
-contributions do not need a native Windows build or an Apple account.
-
-### Settings design or web behavior
-
-Use Python 3.12 and Node.js 22. The default Electron shell does not need Rust
-or a separate web runtime. On Windows, prepare the locked Python environment:
-
-```powershell
-.\scripts\setup.ps1 -Dev
-cd desktop
-npm ci
-npx --no-install playwright install chromium
-cd ..
-```
-
-For focused local checks and affected CI tasks, use
-[local validation](docs/ci-delivery.md#local-validation). The browser test wrapper
-selects a free local port for each run. Set `CLARIFY_TEST_PORT`
-to use an explicit port; the server fails if that port is occupied. Each worktree
-keeps its own dependencies and build outputs.
-
-The browser tests use a temporary Python controller with fake providers. They
-need no user profile, account, provider key, microphone or native executable.
-Linux contributors can use the same checks with the Linux lock and interpreter;
-see the `settings_browser` job in [CI](.github/workflows/ci.yml) for runtime packages and
-`playwright install --with-deps chromium`. Record screenshots for visual changes.
-
-### Python, QML or native Windows behavior
-
-On Windows:
-
-```powershell
-git clone https://github.com/jvictormaynard/clarify.git
-cd clarify
-.\scripts\setup.ps1 -Dev
-.\scripts\build-desktop.ps1
-$env:CLARIFY_DESKTOP_EXECUTABLE = (Resolve-Path '.\dist\desktop-shell\Clarify Desktop.exe').Path
-.\.venv\Scripts\python.exe clarify\desktop\qml_app.py
-```
-
-Read [docs/development.md](docs/development.md) for builds, platform notes, and
-the full Windows acceptance checklist. Read
-[docs/architecture.md](docs/architecture.md) before moving responsibilities
-between modules.
-
-Use `desktop/src/` for Settings and the pill, `desktop/electron/` for the window
-host, `clarify/desktop/qml/` for native file import, and the
-root provider modules for ASR and text processing. `clarify/desktop/` contains
-the production Qt adapters.
-
-For a small first contribution, see the [contributor map and acceptance
-criteria](docs/release-readiness.md).
+See the [architecture](docs/architecture.md) before moving responsibilities
+between modules. Use [Windows setup](docs/development.md#windows-setup) or
+[macOS setup](docs/development.md#macos-setup) for a native desktop build.
+Documentation and browser-only changes need neither a native build nor
+signing credentials.
 
 ## Making a change
 
-Agents follow the repository's `AGENTS.md` when present. Independent writers
-use separate worktrees from freshly fetched `origin/main`.
+Fork and clone the repository. In a fresh clone of your fork, add the
+canonical repository once and start a focused branch from its latest main.
 
-1. Fork the repository and create a focused branch from the default branch.
-2. Keep unrelated refactors out of the same pull request.
-3. Check the changed behavior. Retain only necessary regression coverage and
-   extend existing cases first. A new test must fail before the fix.
-4. Update user docs when how to use the product changes. Put durable facts in
-   the existing owner; a cosmetic edit or implementation detail does not need a
-   new test or document.
-5. Use focused quick local checks and inspect the full affected validation plan.
-   Run complete affected validation in remote CI; do not duplicate that full
-   selection locally before pushing. See the validation policy below.
-6. For native integration changes, build and test the Windows executable when
-   your environment supports it. Report unavailable platform checks in the PR.
-   Maintainers complete native acceptance before publication.
+```sh
+git remote add upstream https://github.com/jvictormaynard/clarify.git
+git fetch upstream main
+git switch --no-track -c my-change upstream/main
+```
 
-Use clear commit messages. Conventional prefixes such as `fix:`, `feat:`,
-`docs:`, `test:`, and `chore:` are encouraged but not required.
+If you cloned Clarify directly, skip the remote setup and substitute
+`origin/main` for `upstream/main` and `git fetch origin main` for the fetch. Use separate worktrees for concurrent changes. Agents
+should read the repository's `AGENTS.md` when present.
+
+- Reproduce the problem first. For a regression, extend an existing case
+  where possible and show that the test fails before the fix.
+- Use temporary profiles, fake providers and synthetic audio. Keep logs,
+  personal data, build products and scratch files out of the diff.
+- For user-visible changes, update the relevant guide and add a short note
+  under `## [Unreleased]` in [the changelog](CHANGELOG.md). Follow the
+  [desktop headings](docs/release-automation.md#decide-whether-to-ship)
+  and keep iPhone notes separate. Internal changes need no release note.
+- Leave release versions, tags and release intent to the
+  [maintainer workflow](docs/release-automation.md). Local testing does
+  not consume a version.
 
 ## Checks for your change
 
-Use [local validation](docs/ci-delivery.md#local-validation) for setup, commands,
-quick local feedback, and the full affected plan. That document owns the command
-matrix and quick-mode limits. The normal plan and command keep all affected CI
-obligations and report unexecuted gates explicitly.
+From the repository root, use Git, Python 3 and uv. If uv is missing, install
+[mise](https://mise.jdx.dev/getting-started.html) and run `mise install`.
+The launcher selects Python 3.12 and the platform lock. On Windows, substitute
+`py -3` for `python3`. Use Node 22.21.1 for JavaScript tasks.
 
-Use focused checks while editing and remote CI for complete affected validation.
-Keep targeted reproductions and direct rendered proof for UI changes. Report
-unavailable gates as unexecuted.
+```sh
+git fetch upstream main
+python3 scripts/locked.py scripts/ci.py --quick --base upstream/main
+python3 scripts/locked.py scripts/ci.py --plan --base upstream/main
+```
 
-PR CI selects checks from the complete diff. Main pushes select affected tasks
-and consumers, with authenticated exact-source PR evidence reuse where supported.
-Scheduled and default manual runs validate all components. No special branch prefix, label,
-paid service or secret is required. Pushes to a branch with an open PR run one
-PR workflow. Maintainers may need to approve a first-time fork's workflow run.
+The first command refreshes the comparison branch. The quick check runs a
+small set of checks. The plan includes committed and uncommitted changes.
+`ci_status=unverified` is expected after a quick pass. Remote CI completes
+validation. See [local checks and exit codes](docs/ci-delivery.md#local-validation).
 
-For documentation-only changes, validate references and agent guidance where
-affected, then check the diff for whitespace errors. No product build is needed.
-Use the configured interpreter and locked dependencies for behavior checks.
-The Python runner creates a temporary process profile before test discovery, removes
-inherited provider credentials and sets `CLARIFY_SKIP_DOTENV=1`. It accepts the
-same arguments as `unittest`; no arguments run full discovery. See the
-[focused example](docs/development.md#checks) for a single test file.
-
-The [CI policy](docs/ci-delivery.md) defines the checks and branch-protection
-migration. Unknown inputs select full validation. Manual CI runs remain available
-for a complete diagnostic. Native builds use public tools on GitHub-hosted
-runners; fork PRs receive no publication credentials.
-
-Dependency intent is kept in the `requirements*.txt` files; the generated
-`requirements-lock-*.txt` files are the shared inputs for setup, CI, packaging,
-and releases. If intent changes, regenerate each affected lock on its matching
-platform with the command recorded in its header. CI rejects a lock that does
-not match its intent. Do not add an audit exception without a reviewed rationale
-in `dependency-audit.json`.
-
-Commit `desktop/package-lock.json` when changing desktop dependencies.
-Dependabot covers the npm dependencies. Browser tests
-do not prove native Windows focus, hotkeys, tray behavior or Electron integration.
-
-For native Windows behavior and release acceptance, check the built executable,
-including affected focus, shortcuts, tray, transparency and DPI behavior. A
-frontend-only PR can use browser evidence; list any native checks left for the
-maintainer. CI never publishes a client simply because a contribution passes.
+- **For docs**, run `python3 scripts/locked.py scripts/check_agent_skills.py`
+  for Markdown links, anchors and agent instructions.
+- **For Python**, run a focused module, for example
+  `python3 scripts/locked.py scripts/run_tests.py tests.policy.test_repository -v`.
+  The [test runner](docs/development.md#checks) isolates user data.
+- **For Settings**, run `npm ci` in `desktop/`. For browser checks on Windows
+  or Linux, install Chromium there with `npx --no-install playwright install chromium`
+  (add `--with-deps` before `chromium` for Linux system dependencies).
+  From the root use `python3 scripts/locked.py scripts/ci.py --task settings_browser`.
+  Use `--task desktop_shell` on Windows for native Electron smoke tests.
+- **For dependencies**, update the matching npm lockfile or regenerate each
+  affected Python lock on its platform using its header command. Audit
+  exceptions require a reviewed rationale in `dependency-audit.json`.
 
 ## Pull requests
 
-A useful pull request:
+Push the branch to your fork with `git push -u origin my-change`.
+Open a focused PR against `jvictormaynard/clarify` on `main`. Link the issue
+if one exists. Explain the observed behavior, what changed and how to verify
+it. List checks actually run and any affected platform still untested. A
+browser result cannot verify native focus, shortcuts or tray behavior.
 
-- explains the user-visible problem and solution;
-- links the related issue when one exists;
-- lists the exact validation performed;
-- links uploaded before/after screenshots for visual changes, with a recording
-  when motion or timing matters;
-- calls out platform-specific limitations;
-- contains no secrets or personal user data;
-- keeps generated executables, `.env`, and local config files out of Git;
-- keeps PR-only evidence, diagnostic scripts, runtime state, and planning drafts
-  outside the committed change.
+Attach sanitized before and after captures for visual changes, or a recording
+for motion. If upload is unavailable, state that in the PR and keep the
+evidence locally. Commit only assets used by the product or maintained docs.
 
-Upload visual evidence as PR attachments. If upload is unavailable, retain the
-local captures and state that limit. Do not commit them as a fallback. Shipped
-assets and images used by maintained documentation can still belong in Git.
-
-Maintainers may ask for a smaller scope when a change mixes unrelated concerns.
-Review is collaborative, and specific technical disagreement is welcome when it
-stays respectful and evidence-based.
-
-`main` requires a pull request, resolved review conversations, and passing checks
-against the current base. Keep `CI required` as the aggregate. Verify live
-[protection settings](docs/ci-delivery.md#branch-protection-migration) before a
-merge or an authorized settings change. Force pushes and branch deletion are disabled,
-including for administrators. A second person's approval is not required for
-this single-maintainer repository; this does not replace the release gates.
-
-## Translations
-
-Follow [localization](docs/development.md#interface-localization). Translations live in
-`shared/ui_strings.json`; `python scripts/sync_locales.py --check` and the
-localization contract tests check completeness and placeholders. Check controls
-at normal and scaled DPI because translated labels vary in length.
+A first-time fork may need workflow approval. Fork checks require no
+publication credentials. Resolve review threads and check `CI required` on
+the current revision. Maintainers handle [branch protection](docs/ci-delivery.md#branch-protection-migration)
+and [native release acceptance](docs/release-readiness.md#required-desktop-checks).
+Passing CI does not publish a release.
 
 ## Licensing
 
