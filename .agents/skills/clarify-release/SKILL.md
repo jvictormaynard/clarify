@@ -35,8 +35,8 @@ future rollout gates in `docs/windows-distribution.md`.
 2. For local tests, run `python scripts/release_delivery.py desktop-dev`.
    Leave versions and tags alone. Use preview only for optional sharing.
 3. Run `python scripts/release_delivery.py desktop-plan` with read access.
-   Choose the eligible patch, minor or major from the last public release.
-   Check reservations and review Unreleased notes. Use **Release Preparation**
+   Review `changes`, `recommendation`, reservations and `publication_blockers`.
+   Confirm user impact and authorization before using **Release Preparation**
    on main with the canonical report URL and optional pinned public version.
 4. Review the draft preparation PR. Only `.github/release-intent.json` may
    change. Check scope, public baseline, notes, notices and documentation.

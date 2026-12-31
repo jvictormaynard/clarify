@@ -1360,10 +1360,7 @@ def main():
             )
             api = release_status.ReadOnlyGitHub(os.environ.get("GH_TOKEN", ""))
             if args.command == "desktop-plan":
-                source = sha(api.request("GET", "/git/ref/heads/main")["object"]["sha"])
-                _, match, _ = desktop_metadata(api, source)
-                plan = desktop_version_plan(api, match[1])
-                print(json.dumps({"source_sha": source, **plan}, indent=2))
+                print(json.dumps(release_status.desktop_plan(api), indent=2))
                 return 0
             result = release_status.report(
                 api,
