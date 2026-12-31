@@ -83,13 +83,12 @@ Do not repackage, re-sign or mutate that candidate after acceptance.
 
 ## Accept and publish the existing bytes
 
-Perform manual acceptance on each platform in the actual stable artifact after
-packaging. Verify the artifact digest and platform checksums first. Cover the affected
-native contracts. Record results and limits in a fresh canonical maintainer
-report with the exact `clarify-candidate-acceptance` block from the automation
-guide. Both source SHA and candidate digest must match. CI, compilation and a
-preview of different bytes do not establish acceptance. No second unrelated
-pre-build manual acceptance is required.
+Use the generated checklist in the candidate run summary. Verify the archive,
+EXE and both ZIP hashes before testing. Record the [required native checks](../../../docs/release-readiness.md#required-desktop-checks)
+for Windows and macOS in a fresh maintainer report using the exact
+`clarify-candidate-acceptance` block. Never infer a pass from CI, a preview
+or authorization to publish. A missing, failed or untested scenario blocks
+promotion. Repeat acceptance after any candidate replacement.
 
 When publication is authorized, dispatch **Desktop Release** from main with
 `action=publish-candidate`, channel/version/source, explicit completed candidate

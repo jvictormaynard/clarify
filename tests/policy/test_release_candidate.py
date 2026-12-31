@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import plistlib
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -52,7 +53,12 @@ class CandidateTests(unittest.TestCase):
                 "Clarify-crypto-NOTICES.txt",
             ):
                 if name != omit:
-                    archive.writestr(name, "fixture")
+                    data = (
+                        plistlib.dumps({"CFBundleShortVersionString": "1.2.3"})
+                        if name.endswith("/Info.plist")
+                        else b"fixture"
+                    )
+                    archive.writestr(name, data)
         return self.write_macos_checksum()
 
     def write_macos_checksum(self):
@@ -280,7 +286,9 @@ class CandidateTests(unittest.TestCase):
     def test_macos_zip_requires_checksum_bundle_and_notices_without_extraction(self):
         line = self.write_macos_zip()
         with patch.object(zipfile.ZipFile, "extractall", side_effect=AssertionError):
-            candidate.verify_macos_payload(self.files)
+            candidate.verify_macos_payload(self.files, "1.2.3")
+            with self.assertRaisesRegex(ReleaseError, "macOS app version"):
+                candidate.verify_macos_payload(self.files, "1.2.4")
         for text in (
             line.replace("  ", " "),
             line.replace(MACOS_ZIP, "other.zip"),
@@ -395,6 +403,7 @@ class CandidateTests(unittest.TestCase):
         artifact = {
             "id": 456,
             "name": "desktop-candidate-123-1",
+            "created_at": "2020-01-01T00:00:00Z",
             "digest": "sha256:" + "d" * 64,
             "expired": False,
             "workflow_run": {"id": 123, "head_sha": SOURCE},
@@ -431,12 +440,12 @@ class CandidateTests(unittest.TestCase):
             }
 
         channel, version = self.identity["channel"], self.identity["version"]
-        job = successful_job(
-            candidate.BUILD_JOB,
-            candidate.producer_steps(
-                channel, version, separate_windows=separate_windows
-            ),
+        steps = candidate.producer_steps(
+            channel, version, separate_windows=separate_windows
         )
+        if not separate_windows:
+            steps = candidate.windows_producer_steps(channel) + steps
+        job = successful_job(candidate.BUILD_JOB, steps)
         jobs = [job]
         stage = [candidate.STAGE_VERSION] if candidate.deferred(self.identity) else []
         if separate_windows:
@@ -489,6 +498,28 @@ class CandidateTests(unittest.TestCase):
                 return self.request("GET", path)
 
         return API(), routes, run, job, artifact
+
+    def test_legacy_windows_signing_can_follow_mac_staging_but_must_precede_seal(self):
+        self.identity = candidate.identity(
+            SOURCE, "refs/tags/v0.19.1", 123, 1, "stable", "0.19.1"
+        )
+        api, _, _, job, artifact = self.producer()
+        steps = {step["name"]: step for step in job["steps"]}
+
+        def verify():
+            candidate.authenticate(api, self.identity, 456, artifact["digest"])
+
+        verify()
+        sign = steps["Sign portable update metadata"]
+        for name in (candidate.MACOS_DOWNLOAD_STEP, candidate.MACOS_STAGE_STEP):
+            sign["number"], steps[name]["number"] = (
+                steps[name]["number"],
+                sign["number"],
+            )
+        verify()
+        sign["number"] = steps[candidate.SEAL_STEP]["number"] + 1
+        with self.assertRaisesRegex(ReleaseError, "order"):
+            verify()
 
     def test_parallel_producer_requires_windows_inputs_from_same_attempt(self):
         api, routes, _, seal_job, artifact = self.producer(separate_windows=True)
@@ -608,6 +639,10 @@ class CandidateTests(unittest.TestCase):
 
             def request(self, method, path, body=None, **kwargs):
                 if method == "GET":
+                    if path == "/issues/123":
+                        return self.report
+                    if path == "/collaborators/maintainer/permission":
+                        return {"permission": "write"}
                     if path == "/releases/latest":
                         return self.published
                     if path.startswith("/git/ref/tags/"):
@@ -837,14 +872,14 @@ class CandidateTests(unittest.TestCase):
             json.loads(package.read_text()), {"version": "1.2.3", "name": "clarify"}
         )
 
-    def test_stable_tag_is_claimed_only_after_verified_uploads(self):
+    def stable_publication(self):
         ref = "refs/tags/" + candidate.release.candidate_tag(SOURCE)
         self.identity = candidate.identity(SOURCE, ref, 123, 1, "stable", "1.2.3")
         (self.files / "Clarify-preview.json").unlink()
         for name in candidate.allowed_assets("stable", "1.2.3"):
             (self.files / name).write_bytes(name.encode())
         bundle = self.root / "stable"
-        candidate.seal(self.files, bundle, self.identity)
+        manifest = candidate.seal(self.files, bundle, self.identity)
         api, uploader, downloader = self.publication_api("stable")
         intent = {
             "component": "desktop",
@@ -855,27 +890,150 @@ class CandidateTests(unittest.TestCase):
             "## [Unreleased]\n\n- Fix startup.\n\n[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v1.2.2...HEAD\n"
         )
 
+        evidence = candidate.acceptance_template(
+            manifest, "sha256:" + "d" * 64, "1.2.2"
+        )
+        self.assertEqual(evidence["schema"], 3)
+        for platform in ("windows", "macos"):
+            self.assertEqual(set(evidence[platform].values()), {"not_run"})
+            self.assertEqual(len(evidence[platform]), 8)
+            evidence[platform] = dict.fromkeys(evidence[platform], "passed")
+        evidence["checked_at"] = datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        evidence["report_url"] = "https://github.com/jvictormaynard/clarify/issues/123"
+        api.report = {
+            "html_url": evidence["report_url"],
+            "updated_at": evidence["checked_at"],
+            "user": {"login": "maintainer"},
+            "body": "```clarify-candidate-acceptance\n"
+            + json.dumps(evidence)
+            + "\n```",
+        }
+
         def upload(*args):
             self.assertIsNone(api.tag)
             return uploader(*args)
 
-        with (
-            patch.object(candidate, "verify_acceptance_report"),
-            patch.object(candidate.release, "verify_source", return_value=intent),
-            patch.object(candidate.release, "intent_at", return_value=intent),
-            patch.object(candidate, "download", side_effect=downloader),
-        ):
-            result = candidate.publish(
+        self.enterContext(
+            patch.object(candidate.release, "verify_source", return_value=intent)
+        )
+        self.enterContext(patch.object(candidate, "download", side_effect=downloader))
+
+        def publish(uploader=upload):
+            return candidate.publish(
                 api,
                 bundle,
                 self.identity,
                 456,
                 "sha256:" + "d" * 64,
-                {},
-                uploader=upload,
+                evidence,
+                uploader=uploader,
                 payload=lambda *_: None,
                 provenance=lambda *_: None,
             )
+
+        return api, evidence, publish, upload
+
+    def test_run_summary_starts_unapproved_and_checks_cannot_predate_upload(self):
+        api, evidence, _, _ = self.stable_publication()
+        intent = {
+            "schema": 2,
+            "component": "desktop",
+            "base_sha": "b" * 40,
+            "version": "1.2.3",
+            "notes": "Fix startup.",
+            "evidence": {
+                "report_url": evidence["report_url"],
+                "public_version": "1.2.2",
+            },
+        }
+        with chdir(self.root), patch("sys.stdout", new_callable=io.StringIO) as summary:
+            candidate.print_acceptance_template(
+                self.root / "bundle", evidence["candidate_digest"]
+            )
+            self.assertEqual(summary.getvalue(), "")
+            path = Path(candidate.release.INTENT)
+            path.parent.mkdir()
+            path.write_text(json.dumps(intent))
+            candidate.print_acceptance_template(
+                self.root / "stable", evidence["candidate_digest"]
+            )
+        block = (
+            summary.getvalue()
+            .split("```clarify-candidate-acceptance\n")[1]
+            .split("```")[0]
+        )
+        self.assertEqual(
+            json.loads(block),
+            dict(
+                evidence,
+                checked_at="",
+                report_url="",
+                windows=dict.fromkeys(evidence["windows"], "not_run"),
+                macos=dict.fromkeys(evidence["macos"], "not_run"),
+            ),
+        )
+        with self.assertRaisesRegex(ReleaseError, "predates"):
+            candidate.verify_acceptance_report(
+                api,
+                candidate.verify_directory(self.root / "stable", self.identity),
+                evidence["candidate_digest"],
+                evidence,
+                public_version="1.2.2",
+                created_at="2099-01-01T00:00:00Z",
+            )
+
+    def test_required_native_results_and_files_cannot_be_substituted(self):
+        api, evidence, publish, _ = self.stable_publication()
+        for platform in ("windows", "macos"):
+            for name in evidence[platform]:
+                for outcome in ("not_run", "failed", True):
+                    with (
+                        self.subTest(platform=platform, scenario=name, outcome=outcome),
+                        patch.dict(evidence[platform], {name: outcome}),
+                        self.assertRaisesRegex(ReleaseError, platform),
+                    ):
+                        publish()
+        for name in evidence["sha256"]:
+            with (
+                patch.dict(evidence["sha256"], {name: "a" * 64}),
+                self.assertRaisesRegex(ReleaseError, "sha256"),
+            ):
+                publish()
+        for key, value in (
+            ("schema", 2),
+            ("upgrade_from", "1.2.1"),
+            ("version", "1.2.4"),
+            ("candidate_digest", "sha256:" + "e" * 64),
+            ("macos", {}),
+        ):
+            with (
+                self.subTest(key=key),
+                patch.dict(evidence, {key: value}),
+                self.assertRaises(ReleaseError),
+            ):
+                publish()
+        self.assertEqual(api.writes, [])
+
+    def test_acceptance_retracted_during_upload_leaves_a_draft_without_a_tag(self):
+        api, _, publish, upload = self.stable_publication()
+
+        def retract(*args):
+            api.report["body"] = api.report["body"].replace("passed", "failed")
+            return upload(*args)
+
+        with self.assertRaisesRegex(ReleaseError, "exact candidate"):
+            publish(uploader=retract)
+        self.assertTrue(api.published["draft"])
+        self.assertIsNone(api.tag)
+
+    def test_stable_tag_is_claimed_only_after_verified_uploads(self):
+        api, evidence, publish, _ = self.stable_publication()
+        result = publish()
+        uploaded = {row["name"]: row["digest"] for row in api.assets}
+        for name, checksum in evidence["sha256"].items():
+            self.assertEqual(uploaded[name], "sha256:" + checksum)
         self.assertEqual(result, "published")
         self.assertEqual(
             api.writes[-2],

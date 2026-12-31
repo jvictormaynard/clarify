@@ -271,7 +271,7 @@ def report(api, component, source, *, tag=None, previous_tag=None):
     elif any(run["conclusion"] != "success" for run in result["candidates"]):
         action = "Inspect the failed candidate workflow before any retry or publication"
     elif component == "desktop":
-        action = "Authenticate candidate bytes, Windows acceptance and publication through the existing candidate verifier"
+        action = "Verify the candidate files, native acceptance on each included platform and publication state"
     else:
         action = "Reconcile TestFlight candidate and Apple availability through the existing App Store handoff"
     result["next_action"] = action
