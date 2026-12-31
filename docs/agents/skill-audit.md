@@ -31,3 +31,16 @@ set's `code-review` step caused unrequested scope in all three runs of one
 task. The process skills and the engineering workflow were removed as a result.
 UI, release, mobile and Swift skills were not exercised and remain. Test a new
 guidance file against the same kind of baseline before you add it.
+
+## Release and CI controls
+
+At `9c1c4deb`, the [offline checks](../../.agents/evals/README.md#isolate-the-root-guide)
+accepted the expected operations and rejected the counterexamples in all
+17 cases with each guide. The appended prompt used 2,449 bytes with the
+current guide, 1,976 with the guide from `45a03bc9` and 323 without one.
+These are fixture checks. They do not rank model behavior or measure tokens.
+
+The historical guide predates the locked Python launcher. In local Bash and
+zsh probes, piping a failed check into `tail` returned 0 for exit 23. Both
+`pipefail` and the launcher's `--tail` preserved 23. Keep the launcher easy to
+find and compare live outcomes before removing the root guide.
