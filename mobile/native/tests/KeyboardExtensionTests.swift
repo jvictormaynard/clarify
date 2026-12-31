@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class KeyboardExtensionTests: XCTestCase {
@@ -80,6 +81,38 @@ final class KeyboardExtensionTests: XCTestCase {
       app.textFields["composer"].value as? String == text
     }, evaluatedWith: nil)
     wait(for: [inserted], timeout: 3)
+  }
+  // iOS 27 can detach the entire remote accessibility subtree while leaving
+  // the keyboard on screen. Only a pixel-identical, responsive keyboard can
+  // prove that opening. Never tap Start using a remembered coordinate.
+  private func verifyDetachedKeyboard(in app: XCUIApplication, previous: XCUIScreenshot,
+                                      current: XCUIScreenshot, q: CGRect, text: String) throws {
+    let input = app.otherElements["inputView"].firstMatch
+    guard !app.keys.firstMatch.exists, !app.buttons["clarify.keyboard.start"].exists,
+          app.staticTexts["input-language"].value as? String == "pt-BR", input.exists else {
+      XCTFail("The keyboard controls are missing or incomplete")
+      return
+    }
+    let bounds = app.frame, region = input.frame
+    guard !q.isEmpty, region.contains(q), bounds.contains(region), region.width == bounds.width else {
+      XCTFail("Cannot locate the previous keyboard in the current input view")
+      return
+    }
+    func pixels(_ shot: XCUIScreenshot) throws -> Data {
+      let image = shot.image
+      let rect = region.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+        .applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+      let crop = try XCTUnwrap(image.cgImage?.cropping(to: rect))
+      return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+    }
+    guard try pixels(previous) == pixels(current) else {
+      XCTFail("The detached keyboard differs from the last accessible opening")
+      return
+    }
+    expectText(text, in: app)
+    app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: q.midX - bounds.minX, dy: q.midY - bounds.minY)).tap()
+    expectText(text + "q", in: app)
   }
   private func captureKeyboardReference(_ name: String, uppercase: Bool, in app: XCUIApplication) throws {
     let expected = uppercase ? "Q" : "q"
@@ -617,22 +650,32 @@ final class KeyboardExtensionTests: XCTestCase {
       sentence += "A"
       expectText(sentence, in: app)
     }
+    var previous: (screen: XCUIScreenshot, q: CGRect)?
     for index in 0..<4 {
       app.buttons["Dismiss"].tap()
       XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "The previous keyboard must close before a new trace")
       app.buttons["Reset trace"].tap()
       app.textFields["composer"].tap()
-      // On iOS 27 the keyboard can be visible before the system exposes its
-      // controls to XCTest. Keep the same opening and its entire frame history.
-      guard keyboard.waitForExistence(timeout: 15) else {
-        captureKeyboardAppearance("extension-opening-\(index)-missing-controls", in: app)
+      let accessible = keyboard.waitForExistence(timeout: 15)
+      // Retain every measured opening, including a detached accessibility tree.
+      try checkTrace(in: app, opening: "Opening \(index)", strict: strictHeight, monotonic: true)
+      let screen = app.screenshot()
+      let capture = XCTAttachment(screenshot: screen); capture.name = "extension-opening-\(index)"
+      capture.lifetime = .keepAlways; add(capture)
+      if accessible {
+        previous = (screen, app.keys["q"].frame)
+        continue
+      }
+      captureKeyboardAppearance("extension-opening-\(index)-missing-controls", in: app)
+      guard index == 3, let previous else {
         XCTFail("Opening \(index) did not expose the Clarify keyboard controls")
         return
       }
-      // Querying after presentation keeps every earlier WillChangeFrame notification.
-      try checkTrace(in: app, opening: "Opening \(index)", strict: strictHeight, monotonic: true)
-      let capture = XCTAttachment(screenshot: app.screenshot()); capture.name = "extension-opening-\(index)"
-      capture.lifetime = .keepAlways; add(capture)
+      try verifyDetachedKeyboard(in: app, previous: previous.screen, current: screen, q: previous.q, text: sentence)
+      // Reconnect XCTest only after proving the fourth opening itself. Both
+      // activation handoffs must still use live controls and fresh receipts.
+      app.terminate(); app.launch(); app.textFields["composer"].tap()
+      XCTAssertTrue(keyboard.waitForExistence(timeout: 15), "Clarify controls did not reconnect")
     }
     let start = app.buttons["clarify.keyboard.start"]
     // The helper consumes the actual keyboard nonce and calls the production
