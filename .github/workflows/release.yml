@@ -16,7 +16,7 @@ on:
         default: preview
         required: true
       source_sha:
-        description: Exact source SHA (stable builds dispatch the reviewed vX.Y.Z tag)
+        description: Exact source SHA (stable builds use desktop-candidate-<sha>)
         type: string
         required: true
 
@@ -92,6 +92,12 @@ jobs:
         env:
           RELEASE_SOURCE: ${{ inputs.source_sha }}
         run: .venv/bin/python scripts/release_delivery.py preview-build --source-sha "$RELEASE_SOURCE"
+      - name: Stage reviewed desktop version in this checkout
+        if: inputs.channel == 'stable'
+        env:
+          RELEASE_SOURCE: ${{ inputs.source_sha }}
+        run: .venv/bin/python scripts/release_candidate.py stage-version --channel stable --source-sha "$RELEASE_SOURCE"
+
       - name: Build Apple Silicon app
         run: |
           test "$(uname -m)" = arm64
@@ -174,6 +180,12 @@ jobs:
       - name: Compile release scripts
         run: python -m compileall -q scripts
 
+      - name: Stage reviewed desktop version in this checkout
+        if: inputs.channel == 'stable'
+        env:
+          RELEASE_SOURCE: ${{ inputs.source_sha }}
+        run: python scripts/release_candidate.py stage-version --channel stable --source-sha "$env:RELEASE_SOURCE"
+
       - name: Validate and build Settings
         uses: ./.github/actions/settings-build
         with:
@@ -207,16 +219,6 @@ jobs:
       - name: Include Settings in the release SBOM
         run: python scripts/settings_inventory.py --merge-bom dist/Clarify.sbom.json --settings-bom dist/Clarify-settings.sbom.json
 
-      - name: Resolve and validate release version
-        id: release
-        shell: pwsh
-        run: |
-          $version = python -c "from version import __version__; print(__version__)"
-          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$version") {
-            throw "Tag ${{ github.ref_name }} does not match packaged version v$version."
-          }
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
       - name: Create unsigned community assets
         shell: pwsh
         run: |
@@ -246,7 +248,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SOURCE: ${{ inputs.source_sha }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
-        run: python scripts/release_candidate.py build-gate --channel "$env:RELEASE_CHANNEL" --source-sha "$env:RELEASE_SOURCE"
+        run: python scripts/release_candidate.py build-gate --check-staged --channel "$env:RELEASE_CHANNEL" --source-sha "$env:RELEASE_SOURCE"
 
       - name: Sign portable update metadata
         if: inputs.channel == 'stable'

@@ -165,6 +165,19 @@ def write_release_notes(tag, output):
         ).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise ReleaseError("Cannot read CHANGELOG.md from the release tag") from error
+    if f"## [{tag[1:]}]" not in changelog:
+        intent = validate_intent(
+            decode(
+                subprocess.check_output(
+                    ["git", "show", f"refs/tags/{tag}:{INTENT}"], encoding="utf-8"
+                )
+            )
+        )
+        require(
+            deferred_desktop(intent) and release_tag(intent) == tag,
+            "Unexpected release intent",
+        )
+        changelog = release_changelog(changelog, intent)
     Path(output).write_text(
         community_release_notes(changelog, tag), encoding="utf-8", newline="\n"
     )
@@ -328,8 +341,22 @@ def release_tag(intent):
     return "ios/v" + intent["version"] + "-build" + intent["evidence"]["build"]
 
 
+def deferred_desktop(intent):
+    # Older, already sealed desktop releases were prepared on their stable tag.
+    return intent["component"] == "desktop" and "public_version" in intent["evidence"]
+
+
+def candidate_tag(source):
+    return "desktop-candidate-" + sha(source)
+
+
+def build_tag(intent, source):
+    return candidate_tag(source) if deferred_desktop(intent) else release_tag(intent)
+
+
 def preparation_branch(intent):
-    return "release-preparation/" + release_tag(intent)
+    suffix = "-" + intent["base_sha"][:12] if deferred_desktop(intent) else ""
+    return "release-preparation/" + release_tag(intent) + suffix
 
 
 def preparation_title(intent):
@@ -535,6 +562,15 @@ def check_metadata(api, intent, source):
         base_module, before, base_package = desktop_metadata(api, base)
         current_module, after, current_package = desktop_metadata(api, source)
         previous, current = before[1], after[1]
+        if deferred_desktop(intent):
+            require(
+                current_module == base_module
+                and current_package == base_package
+                and version(target) > version(previous),
+                "Desktop preparation must keep the packaged version unchanged",
+            )
+            release_changelog(api.file("CHANGELOG.md", source), intent)
+            return
         require(current == target, "Desktop intent and packaged version differ")
         expected_module = re.sub(
             r'(?m)^__version__ = "[0-9.]+"$',
@@ -547,12 +583,6 @@ def check_metadata(api, intent, source):
             "Only desktop version values can change in release metadata",
         )
         changelog = api.file("CHANGELOG.md", source)
-        if public := intent["evidence"].get("public_version"):
-            comparison = f"[{target}]: https://github.com/{REPOSITORY}/compare/v{public}...v{target}"
-            require(
-                comparison in changelog.splitlines(),
-                "Desktop comparison must start at the reviewed public version",
-            )
         require(
             re.search(
                 r"^## \[" + re.escape(target) + r"\] - \d{4}-\d{2}-\d{2}$",
@@ -632,6 +662,8 @@ def dedicated_plan(api, source, intent):
         if intent["component"] == "desktop"
         else {INTENT, "mobile/app.json"}
     )
+    if deferred_desktop(intent):
+        allowed = {INTENT}
     paths = {item["filename"] for item in files}
     require(
         INTENT in paths
@@ -673,6 +705,22 @@ def check_jobs(api, run, component):
     require(
         release_jobs(component) <= coverage,
         "Authenticated CI coverage is incomplete for " + component,
+    )
+
+
+def create_tag(api, tag, source):
+    obj = api.request(
+        "POST",
+        "/git/tags",
+        {
+            "tag": tag,
+            "message": "Clarify " + tag,
+            "object": source,
+            "type": "commit",
+        },
+    )
+    api.request(
+        "POST", "/git/refs", {"ref": "refs/tags/" + tag, "sha": sha(obj["sha"])}
     )
 
 
@@ -747,7 +795,8 @@ def desktop_version_plan(api, packaged):
         choices[kind] = {
             "target": target,
             "first_free": free,
-            "can_prepare": free is not None and version(free) > packaged_parts,
+            "can_prepare": free is not None
+            and version(free) > packaged_parts >= public_parts,
         }
     return {
         "public_version": public,
@@ -755,6 +804,16 @@ def desktop_version_plan(api, packaged):
         "reserved_versions": sorted(reserved, key=version),
         "choices": choices,
     }
+
+
+def require_desktop_target(plan, target):
+    require(
+        any(
+            option["can_prepare"] and target == option["first_free"]
+            for option in plan["choices"].values()
+        ),
+        "Desktop target unavailable. Run desktop-plan and review public and reserved versions.",
+    )
 
 
 def require_new_desktop_release(api, intent):
@@ -821,7 +880,7 @@ def publication_runs(api, intent, source):
         if (
             run.get("event") not in {"push", "workflow_dispatch"}
             or run.get("head_sha") != source
-            or run.get("head_branch") != release_tag(intent)
+            or run.get("head_branch") != build_tag(intent, source)
         ):
             continue
         if intent["component"] == "mobile":
@@ -882,35 +941,32 @@ def promote(api, event, *, components=WORKFLOWS):
     )
     if internal_testing:
         internal_ci_proof(api, run, source)
-    tag = release_tag(intent)
+    tag = build_tag(intent, source)
     existing = tag_source(api, tag)
     require(
         existing is None or existing == source,
         "Existing tag points to another source; never move it",
     )
     if existing_publication(api, intent):
-        require(existing == source, "Published release has no matching source tag")
+        require(
+            existing == source and tag_source(api, release_tag(intent)) == source,
+            "Published release has no matching source tag",
+        )
         return "already-published"
     require_new_desktop_release(api, intent)
+    if deferred_desktop(intent):
+        require(
+            tag_source(api, release_tag(intent)) is None, "Stable tag already reserved"
+        )
+        _, match, _ = desktop_metadata(api, source)
+        require_desktop_target(desktop_version_plan(api, match[1]), intent["version"])
     if publication_runs(api, intent, source):
         require(existing == source, "Publication run has no matching source tag")
         return "already-dispatched"
     # Recheck immediately before mutation. A later main push cannot move this tag.
     require_main_source(api, source)
     if existing is None:
-        obj = api.request(
-            "POST",
-            "/git/tags",
-            {
-                "tag": tag,
-                "message": "Clarify " + tag,
-                "object": source,
-                "type": "commit",
-            },
-        )
-        api.request(
-            "POST", "/git/refs", {"ref": "refs/tags/" + tag, "sha": sha(obj["sha"])}
-        )
+        create_tag(api, tag, source)
     # GITHUB_TOKEN-created tag pushes do not start workflows. Dispatch explicitly.
     api.request(
         "POST",
@@ -944,7 +1000,7 @@ def verify_source(api, component, source, tag, *, reuse_proof=None):
         "Publication requires the reviewed release intent and exact tag",
     )
     require(
-        tag_source(api, tag) == source,
+        tag_source(api, build_tag(intent, source)) == source,
         "Immutable tag does not match publication source",
     )
     require(
@@ -1036,6 +1092,85 @@ def desktop_metadata(api, source):
     return module, match, package
 
 
+def release_changelog(changelog, intent, date=None):
+    date = date or datetime.now(timezone.utc).date()
+    target = intent["version"]
+    public = intent["evidence"]["public_version"]
+    require(
+        f"## [{target}]" not in changelog and changelog.count("## [Unreleased]") == 1,
+        "Changelog release boundary is invalid",
+    )
+    comparison = re.search(
+        r"^\[Unreleased\]: (https://github.com/jvictormaynard/clarify/compare/)v[0-9.]+\.\.\.HEAD$",
+        changelog,
+        re.MULTILINE,
+    )
+    require(comparison is not None, "Changelog comparison link is missing")
+    result = changelog.replace(
+        "## [Unreleased]", f"## [Unreleased]\n\n## [{target}] - {date}", 1
+    ).replace(
+        comparison[0],
+        f"[Unreleased]: {comparison[1]}v{target}...HEAD\n[{target}]: {comparison[1]}v{public}...v{target}",
+    )
+    changelog_section(result, target)
+    return result
+
+
+def version_files(module, package, target):
+    version(target)
+    match = re.search(r'(?m)^__version__ = "([0-9.]+)"$', module)
+    require(match and package["version"] == match[1], "Desktop versions differ")
+    return {
+        "version.py": module[: match.start(1)] + target + module[match.end(1) :],
+        "package.json": json.dumps({**package, "version": target}, indent=2) + "\n",
+    }
+
+
+def finalize_desktop(api, target):
+    """Propose metadata only after the stable release and its assets are visible."""
+    version(target)
+    tag = "v" + target
+    source = tag_source(api, tag)
+    require(source, "No published desktop tag")
+    intent = intent_at(api, source)
+    require(
+        intent
+        and deferred_desktop(intent)
+        and release_tag(intent) == tag
+        and tag_source(api, candidate_tag(source)) == source,
+        "Release has no matching desktop candidate",
+    )
+    require(existing_publication(api, intent), "Desktop release is not published")
+    latest = api.request("GET", "/releases/latest")
+    require(
+        latest["tag_name"] == tag and latest.get("published_at"),
+        "Expected the latest public release",
+    )
+    require_main_source(api, source)
+    main = sha(api.request("GET", "/git/ref/heads/main")["object"]["sha"])
+    module, match, package = desktop_metadata(api, main)
+    if match[1] == target:
+        return "already-finalized"
+    require(version(match[1]) < version(target), "Never downgrade desktop metadata")
+    changelog = api.file("CHANGELOG.md", source)
+    require(
+        changelog == api.file("CHANGELOG.md", main),
+        "Changelog advanced; reconcile newer notes before finalizing",
+    )
+    changes = version_files(module, package, target)
+    changes["CHANGELOG.md"] = release_changelog(
+        changelog, intent, latest["published_at"][:10]
+    )
+    return metadata_pr(
+        api,
+        main,
+        "release-preparation/finalize-" + tag,
+        "release: record desktop " + tag,
+        changes,
+        "Record the published desktop version and changelog. This PR does not build a candidate.",
+    )
+
+
 def prepare(api, component, target, evidence, notes, now=None):
     require(component in WORKFLOWS, "Unknown release component")
     now = now or datetime.now(timezone.utc)
@@ -1051,20 +1186,14 @@ def prepare(api, component, target, evidence, notes, now=None):
         }
     )
     if component == "desktop":
-        module, match, package = desktop_metadata(api, source)
+        _, match, _ = desktop_metadata(api, source)
         plan = desktop_version_plan(api, match[1])
         require(
             evidence.get("public_version", plan["public_version"])
             == plan["public_version"],
             "Desktop public version changed. Review desktop-plan before preparation.",
         )
-        require(
-            any(
-                option["can_prepare"] and target == option["first_free"]
-                for option in plan["choices"].values()
-            ),
-            "Desktop target unavailable. Run desktop-plan and review public and reserved versions.",
-        )
+        require_desktop_target(plan, target)
         intent["evidence"] = {**evidence, "public_version": plan["public_version"]}
     else:
         require(
@@ -1081,37 +1210,9 @@ def prepare(api, component, target, evidence, notes, now=None):
     require(
         tag_source(api, release_tag(intent)) is None, "This release tag already exists"
     )
-    branch = preparation_branch(intent)
-    require(
-        api.request("GET", "/git/ref/heads/" + branch, missing=True) is None,
-        "Preparation branch exists; review that PR",
-    )
     changes = {}
     if component == "desktop":
-        package["version"] = target
-        changes["package.json"] = json.dumps(package, indent=2) + "\n"
-        changes["version.py"] = (
-            module[: match.start(1)] + target + module[match.end(1) :]
-        )
-        changelog = api.file("CHANGELOG.md", source)
-        require(
-            f"## [{target}]" not in changelog
-            and changelog.count("## [Unreleased]") == 1,
-            "Changelog release boundary is invalid",
-        )
-        changes["CHANGELOG.md"] = changelog.replace(
-            "## [Unreleased]", f"## [Unreleased]\n\n## [{target}] - {now:%Y-%m-%d}", 1
-        )
-        comparison = re.search(
-            r"^\[Unreleased\]: (https://github.com/jvictormaynard/clarify/compare/)(v[0-9.]+)\.\.\.HEAD$",
-            changelog,
-            re.MULTILINE,
-        )
-        require(comparison is not None, "Changelog comparison link is missing")
-        changes["CHANGELOG.md"] = changes["CHANGELOG.md"].replace(
-            comparison[0],
-            f"[Unreleased]: {comparison[1]}v{target}...HEAD\n[{target}]: {comparison[1]}v{plan['public_version']}...v{target}",
-        )
+        release_changelog(api.file("CHANGELOG.md", source), intent, now.date())
     else:
         app = decode(api.file("mobile/app.json", source))
         require(
@@ -1125,6 +1226,29 @@ def prepare(api, component, target, evidence, notes, now=None):
             json.dumps(app, indent=2, ensure_ascii=False) + "\n"
         )
     changes[INTENT] = json.dumps(intent, indent=2, ensure_ascii=False) + "\n"
+    body = (
+        "Review the release notes, evidence and exact source before merging. "
+        "Maintainer merge authorizes candidate creation after green main CI. "
+        "Desktop publication requires acceptance of the packaged candidate.\n\n"
+        + notes
+        + "\n\nEvidence: "
+        + evidence["report_url"]
+    )
+    return metadata_pr(
+        api,
+        source,
+        preparation_branch(intent),
+        preparation_title(intent),
+        changes,
+        body,
+    )
+
+
+def metadata_pr(api, source, branch, title, changes, body):
+    require(
+        api.request("GET", "/git/ref/heads/" + branch, missing=True) is None,
+        "Preparation branch exists; review that PR",
+    )
     require(
         api.request("GET", "/git/ref/heads/main")["object"]["sha"] == source,
         "Main advanced; prepare again",
@@ -1145,7 +1269,7 @@ def prepare(api, component, target, evidence, notes, now=None):
         "POST",
         "/git/commits",
         {
-            "message": preparation_title(intent),
+            "message": title,
             "tree": tree["sha"],
             "parents": [source],
         },
@@ -1159,11 +1283,8 @@ def prepare(api, component, target, evidence, notes, now=None):
         {
             "head": branch,
             "base": "main",
-            "title": preparation_title(intent),
-            "body": "Review the release notes, evidence and exact source before merging. Maintainer merge authorizes candidate creation after green main CI. Desktop publication requires acceptance of the packaged candidate.\n\n"
-            + notes
-            + "\n\nEvidence: "
-            + evidence["report_url"],
+            "title": title,
+            "body": body,
             "draft": True,
         },
     )
@@ -1177,6 +1298,8 @@ def main():
         choices=[
             "status",
             "desktop-plan",
+            "desktop-dev",
+            "finalize-desktop",
             "prepare",
             "promote",
             "verify",
@@ -1197,6 +1320,32 @@ def main():
     args = parser.parse_args()
     reuse_proof = {} if args.reuse_internal_ci else None
     try:
+        if args.command == "desktop-dev":
+            package = decode(Path("package.json").read_text(encoding="utf-8"))
+            version_files(
+                Path("version.py").read_text(encoding="utf-8"),
+                package,
+                package["version"],
+            )
+            print(
+                json.dumps(
+                    {
+                        "channel": "development",
+                        "version": package["version"],
+                        "observed_at": datetime.now(timezone.utc).isoformat(),
+                        "source_sha": sha(
+                            subprocess.check_output(
+                                ["git", "rev-parse", "HEAD"], text=True
+                            ).strip()
+                        ),
+                        "dirty": bool(
+                            subprocess.check_output(["git", "status", "--porcelain"])
+                        ),
+                    },
+                    indent=2,
+                )
+            )
+            return 0
         if args.command in {"status", "desktop-plan"}:
             from scripts import release_status
 
@@ -1248,7 +1397,13 @@ def main():
             "Use the canonical repository",
         )
         api = GitHub(os.environ.get("GH_TOKEN", ""))
-        if args.command == "prepare":
+        if args.command == "finalize-desktop":
+            require(
+                os.environ.get("GITHUB_REF") == "refs/heads/main",
+                "Run finalization from main",
+            )
+            result = finalize_desktop(api, args.version)
+        elif args.command == "prepare":
             require(
                 os.environ.get("GITHUB_REF") == "refs/heads/main",
                 "Run preparation from main",
@@ -1322,7 +1477,14 @@ def main():
                 output.write("result=" + result + "\n")
                 if reuse_proof:
                     output.write("reuse_ci=true\n")
-    except (ReleaseError, KeyError, TypeError, ValueError, OSError) as error:
+    except (
+        ReleaseError,
+        KeyError,
+        TypeError,
+        ValueError,
+        OSError,
+        subprocess.CalledProcessError,
+    ) as error:
         # Source documents and HTTP bodies may contain credentials. Do not echo them.
         print(
             "Release gate failed. Check source, intent, CI, token permissions and evidence.",

@@ -56,7 +56,7 @@ the bytes of a selected candidate.
 
 Desktop Release is manual-only. `action=build-candidate` and `channel=preview`
 are the defaults. Build never publishes. No push or schedule triggers publication.
-Stable dispatch requires its reviewed immutable tag and exact source SHA.
+Stable builds require the reviewed `desktop-candidate-<sha>` tag and exact source SHA.
 Preview dispatch requires an exact branch SHA and uses
 `preview/<run-id>-<attempt>-<short-sha>` outside the stable namespace.
 
@@ -141,7 +141,7 @@ source checksum, provenance source/signer and stable metadata signature/pin.
 Recheck producer, bytes, source/CI, immutable tag and release state before effects.
 
 Upload the verified bytes once into a draft. Verify exact remote uploaded states,
-hashes and sizes before making public. Stable explicitly becomes latest. Preview
+hashes and sizes before creating the stable tag and making the release public. Stable explicitly becomes latest. Preview
 explicitly sets prerelease and nonlatest. Download and hash published assets.
 A complete matching release is verified without another upload. A partial,
 uncertain, replaced or draft release stops for operator inspection. Never

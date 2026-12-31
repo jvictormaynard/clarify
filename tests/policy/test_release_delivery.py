@@ -1572,31 +1572,84 @@ class ReleaseDeliveryTests(unittest.TestCase):
                 )
         self.assertEqual(self.mutations(), [])
 
+    def unreleased(self):
+        return self.files["CHANGELOG.md", SOURCE].replace(
+            "## [Unreleased]", "## [Unreleased]\n\n- Fix microphone startup."
+        )
+
     def test_desktop_comparison_spans_unpublished_versions(self):
         self.routes["/releases"] = [
             {"tag_name": "v1.1.9", "published_at": "2026-10-01"}
         ]
         self.routes["/tags"] = [{"name": f"v1.2.{i}"} for i in range(5)]
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
         delivery.prepare(self.api, "desktop", "1.2.5", self.intent["evidence"], "Fix.")
         files = {
             item["path"]: item["content"] for item in self.mutations()[0][1]["tree"]
         }
         intent = delivery.validate_intent(json.loads(files[delivery.INTENT]))
         self.assertEqual(intent["evidence"]["public_version"], "1.1.9")
-        self.assertIn("/compare/v1.1.9...v1.2.5", files["CHANGELOG.md"])
-        for path, content in files.items():
-            self.files[path, TAG_OBJECT] = content
-        delivery.check_metadata(self.api, intent, TAG_OBJECT)
-        self.files["CHANGELOG.md", TAG_OBJECT] = files["CHANGELOG.md"].replace(
-            "v1.1.9...", "v1.2.4..."
+        changelog = delivery.release_changelog(
+            self.files["CHANGELOG.md", SOURCE], intent
         )
-        with self.assertRaisesRegex(delivery.ReleaseError, "reviewed public version"):
-            delivery.check_metadata(self.api, intent, TAG_OBJECT)
+        self.assertIn("/compare/v1.1.9...v1.2.5", changelog)
         self.routes["/releases"].append(
             {"tag_name": "v1.2.4", "published_at": "2026-10-02"}
         )
         with self.assertRaisesRegex(delivery.ReleaseError, "changed after preparation"):
             delivery.require_new_desktop_release(self.api, intent)
+
+    def test_corrected_candidate_can_use_same_version_without_reserving_stable_tag(
+        self,
+    ):
+        self.intent["evidence"]["public_version"] = "1.2.3"
+        self.routes["/tags"] = []
+        self.save_intent()
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.3", "published_at": "2026-10-01"}
+        ]
+        for name in ("package.json", "version.py"):
+            self.files[name, SOURCE] = self.files[name, BASE]
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased().replace("1.2.4", "1.2.3")
+        self.pr["head"]["ref"] = delivery.preparation_branch(self.intent)
+        self.assertNotEqual(
+            self.pr["head"]["ref"],
+            delivery.preparation_branch({**self.intent, "base_sha": SOURCE}),
+        )
+        with self.assertRaisesRegex(delivery.ReleaseError, "only its release metadata"):
+            self.promote()
+        self.changes[:] = self.changes[:1]
+        self.assertEqual(self.promote(), "dispatched")
+        candidate = "desktop-candidate-" + SOURCE
+        self.assertEqual(self.mutations()[0][1]["tag"], candidate)
+        self.assertEqual(self.mutations()[-1][1]["ref"], candidate)
+        self.assertNotIn("refs/tags/v1.2.4", str(self.mutations()))
+
+    def test_only_complete_published_release_can_finalize_version_and_notes(self):
+        self.intent["version"] = "1.2.5"
+        self.intent["evidence"]["public_version"] = "1.2.4"
+        self.save_intent()
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
+        self.tag = SOURCE
+        with self.assertRaisesRegex(delivery.ReleaseError, "not published"):
+            delivery.finalize_desktop(self.api, "1.2.5")
+        self.assertEqual(self.mutations(), [])
+        self.release = {
+            "tag_name": "v1.2.5",
+            "published_at": "2026-10-31T14:00:00Z",
+            "draft": False,
+            "prerelease": False,
+            "assets": [{"name": n} for n in delivery.desktop_assets("stable", "1.2.5")],
+        }
+        self.routes["/releases/latest"] = self.release
+        delivery.finalize_desktop(self.api, "1.2.5")
+        files = {row["path"]: row["content"] for row in self.mutations()[0][1]["tree"]}
+        self.assertEqual(set(files), {"package.json", "version.py", "CHANGELOG.md"})
+        self.assertIn('__version__ = "1.2.5"', files["version.py"])
+        self.assertEqual(json.loads(files["package.json"])["version"], "1.2.5")
+        self.assertIn("## [1.2.5] - 2026-10-31", files["CHANGELOG.md"])
+        self.assertIn("/compare/v1.2.4...v1.2.5", files["CHANGELOG.md"])
+        self.assertTrue(self.mutations()[-1][1]["draft"])
 
     def test_preparation_does_not_replace_a_reviewed_stale_baseline(self):
         self.routes["/releases"] = [
@@ -1614,27 +1667,18 @@ class ReleaseDeliveryTests(unittest.TestCase):
         ]
         self.routes["/tags"] = [{"name": "v1.2.4"}]
         evidence = dict(self.intent["evidence"])
+        with self.assertRaisesRegex(delivery.ReleaseError, "describe changes"):
+            delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Fix.")
+        self.assertFalse(self.mutations())
+        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
         result = delivery.prepare(
             self.api, "desktop", "1.2.5", evidence, "Fix clipboard restoration."
         )
         self.assertEqual(result, "https://github.com/jvictormaynard/clarify/pull/200")
         tree = self.mutations()[0][1]["tree"]
         files = {item["path"]: item["content"] for item in tree}
-        self.assertEqual(
-            set(files),
-            {
-                "version.py",
-                "package.json",
-                "CHANGELOG.md",
-                ".github/release-intent.json",
-            },
-        )
-        self.assertIn('__version__ = "1.2.5"', files["version.py"])
-        self.assertEqual(json.loads(files["package.json"])["version"], "1.2.5")
-        self.assertIn(
-            "[1.2.5]: https://github.com/jvictormaynard/clarify/compare/v1.2.4...v1.2.5",
-            files["CHANGELOG.md"],
-        )
+        self.assertEqual(set(files), {delivery.INTENT})
+        self.assertEqual(json.loads(files[delivery.INTENT])["version"], "1.2.5")
         self.assertTrue(self.mutations()[-1][1]["draft"])
         self.assertFalse(
             any(

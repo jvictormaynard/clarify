@@ -40,6 +40,7 @@ BUILD_JOB = "Build desktop candidate"
 WINDOWS_BUILD_JOB = "Build Windows candidate inputs"
 WINDOWS_DOWNLOAD_STEP = "Download Windows candidate inputs"
 MACOS_BUILD_JOB = "Build macOS candidate inputs"
+STAGE_VERSION = "Stage reviewed desktop version in this checkout"
 MACOS_BUILD_STEPS = (
     "Build Apple Silicon app",
     "Package and verify macOS candidate inputs",
@@ -76,8 +77,9 @@ def identity(source, source_ref, run_id, attempt, channel, version):
     if channel == "stable":
         tag = "v" + version
         require(
-            source_ref == "refs/tags/" + tag,
-            "Stable candidate requires its final immutable tag",
+            source_ref
+            in {"refs/tags/" + tag, "refs/tags/" + release.candidate_tag(source)},
+            "Stable candidate requires its immutable source tag",
         )
     else:
         require(
@@ -289,13 +291,28 @@ def authenticate(api, expected, artifact_id, artifact_digest):
     jobs = api.pages(f"/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
     channel, version = expected["channel"], expected["version"]
     separate_windows = any(job.get("name") == WINDOWS_BUILD_JOB for job in jobs)
+    stage = [STAGE_VERSION] if deferred(expected) else []
+    require(
+        not stage or separate_windows,
+        "Candidate version requires separate platform builds",
+    )
     if separate_windows:
-        verify_producer_job(
+        windows = verify_producer_job(
             jobs,
             WINDOWS_BUILD_JOB,
             attempt,
-            [*windows_producer_steps(channel), "Upload Windows candidate inputs"],
+            [
+                *stage,
+                *windows_producer_steps(channel),
+                "Upload Windows candidate inputs",
+            ],
         )
+        if stage:
+            require(
+                positive(windows[STAGE_VERSION]["number"])
+                < positive(windows["Build portable executable"]["number"]),
+                "Stage Windows version before packaging",
+            )
     seal_steps = verify_producer_job(
         jobs,
         BUILD_JOB,
@@ -315,7 +332,15 @@ def authenticate(api, expected, artifact_id, artifact_digest):
             < positive(seal_steps[SEAL_STEP].get("number")),
             "Stage verified macOS candidate inputs before sealing the candidate",
         )
-        verify_producer_job(jobs, MACOS_BUILD_JOB, attempt, MACOS_BUILD_STEPS)
+        mac = verify_producer_job(
+            jobs, MACOS_BUILD_JOB, attempt, [*stage, *MACOS_BUILD_STEPS]
+        )
+        if stage:
+            require(
+                positive(mac[STAGE_VERSION]["number"])
+                < positive(mac["Build Apple Silicon app"]["number"]),
+                "Stage macOS version before packaging",
+            )
     artifact = api.request("GET", f"/actions/artifacts/{artifact_id}")
     listed = api.pages(f"/actions/runs/{run_id}/artifacts", "artifacts")
     name = f"desktop-candidate-{run_id}-{attempt}"
@@ -691,12 +716,31 @@ def verify_payload(directory, expected, *, building=False):
         verify_macos_payload(directory)
 
 
+def deferred(expected):
+    return expected["source_ref"] == "refs/tags/" + release.candidate_tag(
+        expected["source_sha"]
+    )
+
+
 def verify_source(api, expected, *, building=False, allow_published=False):
     if expected["channel"] == "stable":
         intent = release.verify_source(
             api, "desktop", expected["source_sha"], expected["tag"]
         )
         require(intent["version"] == expected["version"], "Reviewed version differs")
+        if deferred(expected):
+            require(
+                release.deferred_desktop(intent), "Missing reviewed desktop baseline"
+            )
+            if building:
+                require(
+                    release.tag_source(api, expected["tag"]) is None,
+                    "Stable tag already reserved",
+                )
+        else:
+            require(
+                not release.deferred_desktop(intent), "Use the reviewed candidate tag"
+            )
         if not allow_published:
             release.require_new_desktop_release(api, intent)
     else:
@@ -708,13 +752,17 @@ def verify_source(api, expected, *, building=False, allow_published=False):
 def release_state(api, expected, manifest, artifact_digest, *, downloaded=False):
     current = release.tag_source(api, expected["tag"])
     require(current in {None, expected["source_sha"]}, "Existing immutable tag differs")
-    if expected["channel"] == "stable":
+    if expected["channel"] == "stable" and not deferred(expected):
         require(current == expected["source_sha"], "Stable tag is missing")
     existing = api.request(
         "GET", "/releases/tags/" + quote(expected["tag"], safe=""), missing=True
     )
     if existing is None:
         require(not downloaded, "Published release disappeared")
+        require(
+            not deferred(expected) or current is None,
+            "Stable tag already reserved; inspect the interrupted publication",
+        )
         return None
     require(
         current == expected["source_sha"]
@@ -804,17 +852,20 @@ def publish(
             "/git/refs",
             {"ref": "refs/tags/" + expected["tag"], "sha": expected["source_sha"]},
         )
-    require(
-        release.tag_source(api, expected["tag"]) == expected["source_sha"],
-        "Tag changed before publication",
-    )
-    notes = (
-        release.community_release_notes(
-            api.file("CHANGELOG.md", expected["source_sha"]), expected["tag"]
+    if not deferred(expected):
+        require(
+            release.tag_source(api, expected["tag"]) == expected["source_sha"],
+            "Tag changed before publication",
         )
-        if expected["channel"] == "stable"
-        else "Manual preview. Packaged updates are disabled.\n"
-    )
+    if expected["channel"] == "stable":
+        changelog = api.file("CHANGELOG.md", expected["source_sha"])
+        if deferred(expected):
+            changelog = release.release_changelog(
+                changelog, release.intent_at(api, expected["source_sha"])
+            )
+        notes = release.community_release_notes(changelog, expected["tag"])
+    else:
+        notes = "Manual preview. Packaged updates are disabled.\n"
     draft = api.request(
         "POST",
         "/releases",
@@ -856,6 +907,9 @@ def publish(
     verify_source(api, expected)
     if expected["channel"] == "stable":
         verify_acceptance_report(api, expected, artifact_digest, evidence)
+    if deferred(expected):
+        # Only the publisher can claim the stable tag, after verifying all uploads.
+        release.create_tag(api, expected["tag"], expected["source_sha"])
     require(
         release.tag_source(api, expected["tag"]) == expected["source_sha"],
         "Tag changed during upload",
@@ -877,12 +931,40 @@ def publish(
     return "published"
 
 
+def build_version(root, channel, source, ref, *, stage=False, check_staged=False):
+    module = (root / "version.py").read_text(encoding="utf-8")
+    package = release.decode((root / "package.json").read_text(encoding="utf-8"))
+    target = package["version"]
+    if channel == "stable" and ref == "refs/tags/" + release.candidate_tag(source):
+        intent = release.validate_intent(
+            release.decode((root / release.INTENT).read_text(encoding="utf-8"))
+        )
+        require(release.deferred_desktop(intent), "Missing desktop candidate intent")
+        target = intent["version"]
+        if check_staged:
+            require(
+                package["version"] == target, "Staged version differs from candidate"
+            )
+    files = release.version_files(module, package, target)
+    if stage:
+        require(
+            channel == "stable" and ref == "refs/tags/" + release.candidate_tag(source),
+            "Only a candidate checkout can stage a version",
+        )
+        for name, content in files.items():
+            (root / name).write_text(content, encoding="utf-8")
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["build-gate", "seal", "publish"])
+    parser.add_argument(
+        "command", choices=["build-gate", "stage-version", "seal", "publish"]
+    )
     parser.add_argument("--channel", choices=["preview", "stable"], required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--version")
+    parser.add_argument("--check-staged", action="store_true")
     parser.add_argument("--run-id")
     parser.add_argument("--attempt", type=int)
     parser.add_argument("--artifact-id")
@@ -895,8 +977,8 @@ def main():
         and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
         "Use a canonical manual release action",
     )
-    api = release.GitHub(os.environ.get("GH_TOKEN", ""))
     if args.command == "publish":
+        api = release.GitHub(os.environ.get("GH_TOKEN", ""))
         require(
             os.environ.get("CLARIFY_RELEASE_PUBLICATION_ENABLED") == "true",
             "Candidate publication is disabled",
@@ -940,25 +1022,26 @@ def main():
             os.environ.get("GITHUB_SHA") == args.source_sha,
             "Build source must match the exact dispatched SHA",
         )
-        text = Path("version.py").read_text(encoding="utf-8")
-        match = re.search(r'^__version__ = "([0-9.]+)"$', text, re.MULTILINE)
-        require(match is not None, "Cannot read candidate version")
-        require(
-            release.decode(Path("package.json").read_text(encoding="utf-8")).get(
-                "version"
-            )
-            == match[1],
-            "Candidate package and executable versions differ",
+        target = build_version(
+            Path.cwd(),
+            args.channel,
+            args.source_sha,
+            os.environ["GITHUB_REF"],
+            stage=args.command == "stage-version",
+            check_staged=args.check_staged,
         )
+        if args.command == "stage-version":
+            return
         expected = identity(
             args.source_sha,
             os.environ["GITHUB_REF"],
             os.environ["GITHUB_RUN_ID"],
             os.environ["GITHUB_RUN_ATTEMPT"],
             args.channel,
-            match[1],
+            target,
         )
         if args.command == "build-gate":
+            api = release.GitHub(os.environ.get("GH_TOKEN", ""))
             verify_source(api, expected, building=True)
             require(
                 api.request(

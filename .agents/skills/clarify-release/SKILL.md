@@ -32,16 +32,15 @@ future rollout gates in `docs/windows-distribution.md`.
 1. Inspect current main, tags, release state and intended source changes. Use
    native Git for authorized branch, commit, tag and push operations. Never
    force-move a tag or change a sibling checkout.
-2. Choose SemVer according to the actual changes. Keep `version.py`, root
-   `package.json`, the dated changelog section and comparison links aligned.
-3. Use **Release Preparation** on main, or equivalent authorized local
-   preparation. Schema 2 contains `component`, `version`, `base_sha`, `notes`
-   and `evidence`, in addition to `schema`. Desktop evidence contains only a
-   canonical `report_url`. Do not restore pre-build Windows acceptance fields.
-4. Review the metadata-only `release-preparation/vX.Y.Z` PR. Only intent,
-   changelog and desktop version values can differ from the prepared source.
-   Review scope, notes, notices and relevant documentation. Update only documents
-   whose owned behavior changed. Never include secrets, local config or audio.
+2. For local tests, run `python scripts/release_delivery.py desktop-dev`.
+   Leave versions and tags alone. Use preview only for optional sharing.
+3. Run `python scripts/release_delivery.py desktop-plan` with read access.
+   Choose the eligible patch, minor or major from the last public release.
+   Check reservations and review Unreleased notes. Use **Release Preparation**
+   on main with the canonical report URL and optional pinned public version.
+4. Review the draft preparation PR. Only `.github/release-intent.json` may
+   change. Check scope, public baseline, notes, notices and documentation.
+   Never include secrets, local config or audio.
 5. Complete applicable checks under `docs/ci-delivery.md`. Run the policy tests
    and the read-only preflight with the locked environment. On Windows, use
    `py -3` in place of `python3` if needed.
@@ -61,13 +60,12 @@ future rollout gates in `docs/windows-distribution.md`.
 ## Build a candidate
 
 The reviewed source must remain reachable in canonical main. Later unrelated
-merges do not invalidate that fixed candidate. Create an
-immutable annotated stable tag on that source only when authorized. With
-desktop promotion enabled, GitHub Actions creates the tag and dispatches the
-stable candidate build after CI passes. Check the promotion result before
-considering manual dispatch. Desktop publication uses its own control.
+merges do not invalidate that fixed candidate. Enabled promotion creates the
+protected `desktop-candidate-<full-merge-sha>` tag after CI passes. Check the
+promotion result before manual dispatch. For corrections, prepare the same
+eligible target from a new source. Never reserve a stable tag during testing.
 
-Dispatch **Desktop Release** on the reviewed stable tag with
+Dispatch **Desktop Release** on the candidate tag with
 `action=build-candidate`, `channel=stable` and exact `source_sha`. Preview uses
 an exact branch dispatch with `channel=preview`. A tag push alone publishes
 nothing. Inspect existing runs before dispatch; preserve partial/uncertain state.
@@ -116,6 +114,9 @@ provenance for every asset. Check the macOS ZIP and checksum when included. Stab
 must remain a prerelease without updater metadata or a stable-feed change.
 Download into a temporary directory; replacing a user's installed app requires
 its own authorization.
+
+After publication, run **Release Preparation** with `finalize-desktop`
+and review the version and changelog PR. Preserve newer Unreleased notes.
 
 Report source/base/HEAD, version/tag, candidate run/attempt/artifact ID/digest,
 manual report, publication action/result, exact asset verification and open gates.

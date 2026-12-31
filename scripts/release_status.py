@@ -157,16 +157,12 @@ def candidates(api, component, source, tag, target_version):
 def report(api, component, source, *, tag=None, previous_tag=None):
     release.require(component in release.WORKFLOWS, "Select desktop or mobile")
     source = release.sha(source)
+    intent = release.intent_at(api, source)
     if component == "desktop":
-        module = api.file("version.py", source)
-        match = re.search(r'^__version__ = "([0-9.]+)"$', module, re.MULTILINE)
-        release.require(match is not None, "Cannot read desktop version")
+        _, match, _ = release.desktop_metadata(api, source)
         target_version = match[1]
-        release.require(
-            release.decode(api.file("package.json", source))["version"]
-            == target_version,
-            "Desktop versions differ",
-        )
+        if intent and release.deferred_desktop(intent):
+            target_version = intent["version"]
         expected_tag = "v" + target_version
         build = None
     else:
@@ -196,7 +192,6 @@ def report(api, component, source, *, tag=None, previous_tag=None):
         "main_source": verified(lambda: release.require_main_source(api, source)),
         "preparation": {"state": "missing"},
     }
-    intent = release.intent_at(api, source)
     if intent is not None:
         if intent["component"] == component and release.release_tag(intent) == tag:
             result["preparation"] = verified(
@@ -232,7 +227,16 @@ def report(api, component, source, *, tag=None, previous_tag=None):
     result["included_changes"] = included_changes(
         api, component, source, tag, previous_tag
     )
-    result["candidates"] = candidates(api, component, source, tag, target_version)
+    producer_tag = (
+        release.build_tag(intent, source)
+        if intent and intent["component"] == component
+        else tag
+    )
+    if producer_tag != tag:
+        result["candidate_tag"] = producer_tag
+    result["candidates"] = candidates(
+        api, component, source, producer_tag, target_version
+    )
     result["acceptance"] = {
         "state": "unknown",
         "reason": "Candidate acceptance was not authenticated by this report",
