@@ -1,5 +1,5 @@
-name: Pinned installed-keyboard fixture toolchain
-description: Install and verify the Ruby generator used by native keyboard acceptance.
+name: Pinned keyboard fixture toolchain
+description: Install and verify the Ruby generator for the UIKit test host and the installed keyboard.
 runs:
   using: composite
   steps:

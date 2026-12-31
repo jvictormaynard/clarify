@@ -54,12 +54,14 @@ jobs:
             mobile/modules/clarify-core/.build
             ${{ runner.temp }}/ClarifyKeyboardUI
             ${{ runner.temp }}/ClarifyKeyboardUIFixture
-          key: ios-tests-v2-${{ env.DEVELOPER_DIR == '/Applications/Xcode-27.2.0.app/Contents/Developer' && 'bitrise' || 'github' }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-ios-27.2-${{ hashFiles('mobile/modules/clarify-core/Package.swift', 'mobile/modules/clarify-core/Package.resolved', 'mobile/modules/clarify-core/ios/**/*.swift', 'mobile/modules/clarify-core/tests/**/*.swift', 'mobile/native/keyboard/**', 'mobile/native/tests/**', 'mobile/scripts/test-keyboard-ui.cjs') }}
+          key: ios-tests-v2-${{ env.DEVELOPER_DIR == '/Applications/Xcode-27.2.0.app/Contents/Developer' && 'bitrise' || 'github' }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-ios-27.2-${{ hashFiles('mobile/modules/clarify-core/Package.swift', 'mobile/modules/clarify-core/Package.resolved', 'mobile/modules/clarify-core/ios/**/*.swift', 'mobile/modules/clarify-core/tests/**/*.swift', 'mobile/native/keyboard/**', 'mobile/native/tests/**', 'mobile/scripts/test-keyboard-ui.cjs', 'mobile/scripts/keyboard-ui-project.rb', 'mobile/scripts/simulator-runtime.cjs') }}
           restore-keys: |
             ios-tests-v2-${{ env.DEVELOPER_DIR == '/Applications/Xcode-27.2.0.app/Contents/Developer' && 'bitrise' || 'github' }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-ios-27.2-
       - name: Test Swift contracts
         if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
         run: swift test --package-path modules/clarify-core
+      - name: Verify the keyboard fixture toolchain
+        uses: ./.github/actions/ios-fixture-toolchain
       - name: Test native keyboard and library integration
         if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
         env:
@@ -67,8 +69,6 @@ jobs:
           CLARIFY_IOS_UI_DERIVED_DATA: ${{ runner.temp }}/ClarifyKeyboardUI
           CLARIFY_IOS_UI_FIXTURE_ROOT: ${{ runner.temp }}/ClarifyKeyboardUIFixture
         run: node scripts/test-keyboard-ui.cjs
-      - name: Verify the installed-keyboard fixture toolchain
-        uses: ./.github/actions/ios-fixture-toolchain
       - name: Test installed keyboard typing and activation
         env:
           CLARIFY_INTERNAL_MANUAL_RETURN: ${{ (github.event_name != 'workflow_dispatch' || inputs.manual_return) && '1' || '0' }}

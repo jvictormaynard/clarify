@@ -67,6 +67,7 @@ function run(root: string, options: Options = {}) {
   };
   try {
     vm.runInNewContext(fs.readFileSync(script, 'utf8'), {
+      __dirname: path.dirname(script),
       require: (name: string) => name === 'node:child_process' ? { spawnSync }
         : name === './simulator-lock.cjs' ? { lockSimulator: () => {} }
         : name === 'node:os' ? { tmpdir: () => path.dirname(root) } : require(name),
@@ -98,8 +99,14 @@ test('UIKit CLI uses explicit cache paths and requests the full suite and build 
     .filter(name => ['boot', 'build-for-testing', 'bootstatus', 'test-without-building'].includes(name)),
   ['boot', 'build-for-testing', 'bootstatus', 'test-without-building']);
   const [build, tests] = result.calls.filter(call => call.command === 'xcodebuild');
+  const project = result.calls.find(call => call.command === 'ruby');
+  assert.ok(project);
+  assert.equal(project.args[0], path.join(path.dirname(script), 'keyboard-ui-project.rb'));
+  assert.equal(project.cwd, w.fixture);
+  assert.ok(result.calls.indexOf(project) < result.calls.indexOf(build));
   for (const call of [build, tests]) {
     assert.equal(call.cwd, w.fixture);
+    assert.equal(call.args[call.args.indexOf('-project') + 1], 'Host/KeyboardUI.xcodeproj');
     assert.equal(call.args[call.args.indexOf('-derivedDataPath') + 1], w.derived);
     assert.equal(call.args[call.args.indexOf('-scheme') + 1], 'KeyboardUI');
     assert.ok(!call.args.some(argument => /only-testing|skip-testing/.test(argument)));
@@ -151,7 +158,7 @@ test('a reused fixture removes stale build inputs, refreshes changes and preserv
 });
 
 test('UIKit setup failures retain the command exit code and do not start tests', (t) => {
-  for (const [failure, status] of [['defaults', 9], ['list', 10], ['bootstatus', 11], ['build-for-testing', 12]] as const) {
+  for (const [failure, status] of [['ruby', 8], ['defaults', 9], ['list', 10], ['bootstatus', 11], ['build-for-testing', 12]] as const) {
     const w = workspace(t);
     const result = run(w.root, { failure, status });
     assert.equal(result.exitCode, status, failure);

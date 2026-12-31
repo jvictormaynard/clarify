@@ -181,14 +181,14 @@ jobs:
         env:
           CLARIFY_SNIPPETS_ACCEPTANCE: ${{ secrets.CLARIFY_SNIPPETS_ACCEPTANCE }}
         run: node scripts/test-snippets-acceptance.cjs
+      - name: Verify the keyboard fixture toolchain
+        if: ${{ steps.resume.outputs.reuse_ci != 'true' }}
+        uses: ./.github/actions/ios-fixture-toolchain
       - name: Test keyboard on iPhone simulator
         if: ${{ steps.resume.outputs.reuse_ci != 'true' && (inputs.mode == 'testflight' || !inputs.extension_diagnostic) }}
         env:
           CLARIFY_NATIVE_TESTS: '1'
         run: node scripts/test-keyboard-ui.cjs
-      - name: Verify the installed-keyboard fixture toolchain
-        if: ${{ steps.resume.outputs.reuse_ci != 'true' }}
-        uses: ./.github/actions/ios-fixture-toolchain
       - name: Test installed keyboard typing and activation
         if: ${{ steps.resume.outputs.reuse_ci != 'true' }}
         env:

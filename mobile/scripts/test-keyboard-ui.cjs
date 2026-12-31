@@ -35,6 +35,7 @@ function fixtureFiles(root, testRoot = root) {
   for (const name of ['KeyboardState.swift', 'SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'LocalLibrary.swift', 'Snippets.swift', 'MicrophoneFailure.swift', 'AudioClipWriter.swift', 'Localization.swift', 'KeyboardOpeningDiagnostic.swift']) {
     copy(`modules/clarify-core/ios/${name}`, `Sources/KeyboardUI/${name}`);
   }
+  copy('native/tests/KeyboardTestHost.swift', 'Host/KeyboardTestHost.swift', testRoot);
   for (const name of ['KeyboardUITests.swift', 'MicrophoneFailureTests.swift', 'KeyboardOpeningDiagnosticTests.swift']) {
     copy(`native/tests/${name}`, `Tests/KeyboardUITests/${name}`, testRoot);
   }
@@ -50,7 +51,7 @@ function fixtureFiles(root, testRoot = root) {
 import PackageDescription
 let package = Package(name: "KeyboardUI", platforms: [.iOS(.v16)],
   products: [.library(name: "KeyboardUI", targets: ["KeyboardUI"])],
-  targets: [.target(name: "KeyboardHostSupport"), .target(name: "KeyboardUI", dependencies: ["KeyboardHostSupport"], linkerSettings: [.linkedLibrary("sqlite3")]), .testTarget(name: "KeyboardUITests", dependencies: ["KeyboardUI", "KeyboardHostSupport"])])
+  targets: [.target(name: "KeyboardHostSupport"), .target(name: "KeyboardUI", dependencies: ["KeyboardHostSupport"], linkerSettings: [.linkedLibrary("sqlite3")])])
 `));
   return files;
 }
@@ -163,6 +164,7 @@ function main() {
       evidence.derivedDataPath = derived ?? null;
       if (sourceRoot) { evidence.sourceRoot = sourceRoot; evidence.testRoot = testRoot; }
       synchronizeFixture(directory, fixtureFiles(sourceRoot ?? root, testRoot ?? root));
+      command('ruby', [path.join(__dirname, 'keyboard-ui-project.rb')], { cwd: directory });
       return directory;
     });
     measure('simulator-lock', () => lockSimulator());
@@ -181,7 +183,7 @@ function main() {
     // This command fails if the simulator is already on; bootstatus is the real check.
     spawnSync('xcrun', ['simctl', 'boot', device.udid], { stdio: 'ignore' });
     const derivedArgs = evidence.derivedDataPath ? ['-derivedDataPath', evidence.derivedDataPath] : [];
-    const xcode = (action, args) => command('xcodebuild', [action, '-scheme', 'KeyboardUI',
+    const xcode = (action, args) => command('xcodebuild', [action, '-project', 'Host/KeyboardUI.xcodeproj', '-scheme', 'KeyboardUI',
       '-destination', `platform=iOS Simulator,id=${device.udid}`, ...derivedArgs, ...args, 'CODE_SIGNING_ALLOWED=NO'], { cwd: fixture });
     measure('xcodebuild-build', () => xcode('build-for-testing', ['-showBuildTimingSummary']));
     measure('simulator-boot', () => command('xcrun', ['simctl', 'bootstatus', device.udid, '-b']));

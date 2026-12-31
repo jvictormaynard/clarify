@@ -73,6 +73,11 @@ GitHub runs iOS jobs on `xcode-27` with Xcode 27.2 at
 use the general `iOS-27-2` simulator runtime. The iPhone Duo runtime shares its
 version prefix but cannot run the regular and compact iPhone profiles.
 
+The keyboard tests use `xcodeproj` 1.27.0 to generate a temporary host app.
+On iOS 27, a Swift package test process has no connected window scene, so
+the system keyboard cannot open. The host gives the tests a foreground
+scene. It is separate from the app sent to TestFlight.
+
 Set repository variable `CLARIFY_IOS_RUNNER=bitrise` to use the existing
 `bitrise-runner-clarify-ios-validation` pool for canonical main pushes, same-repo
 PRs and manual iOS runs. Fork PRs and unrecognized events use GitHub-hosted

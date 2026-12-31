@@ -227,6 +227,11 @@ test('native iOS validation includes app, keyboard, library and unsigned compila
   const fixtureSetup = './.github/actions/ios-fixture-toolchain';
   assert.ok(ios.jobs.native.steps.some(step => step.uses === fixtureSetup));
   const signed = workflows.get('ios-testflight.yml').jobs.publish.steps;
+  for (const steps of [ios.jobs.native.steps, signed]) {
+    const setup = steps.findIndex(step => step.uses === fixtureSetup);
+    assert.ok(setup >= 0 && setup < steps.findIndex(step => step.run === 'node scripts/test-keyboard-ui.cjs'),
+      'the UIKit tests need xcodeproj to generate a scene-based test host');
+  }
   const setupIndex = signed.findIndex(step => step.uses === fixtureSetup);
   const fixtureIndex = signed.findIndex(step => step.name === 'Test installed keyboard typing and activation');
   assert.ok(setupIndex >= 0 && setupIndex < fixtureIndex);

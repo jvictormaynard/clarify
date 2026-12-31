@@ -2,6 +2,13 @@ import XCTest
 import UIKit
 @testable import KeyboardUI
 
+@MainActor
+func makeKeyboardInputWindow() throws -> UIWindow {
+  let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    .first { $0.activationState == .foregroundActive }, "System input tests need the foreground test host")
+  return UIWindow(windowScene: scene)
+}
+
 final class KeyboardOpeningDiagnosticTests: XCTestCase {
   private func report() -> KeyboardOpeningReport {
     KeyboardOpeningReport(ios: "26.6.2", appVersion: "test", appBuild: "0",
@@ -50,7 +57,7 @@ final class KeyboardOpeningDiagnosticTests: XCTestCase {
       NSLog("KEYBOARD_DIAGNOSTIC_STAGE %@ %.3f", name, ProcessInfo.processInfo.systemUptime)
     }
     stage("window-start")
-    let window = UIWindow(frame: UIScreen.main.bounds)
+    let window = try makeKeyboardInputWindow()
     let screen = KeyboardOpeningDiagnostic()
     window.rootViewController = screen; window.makeKeyAndVisible()
     stage("window-visible")
