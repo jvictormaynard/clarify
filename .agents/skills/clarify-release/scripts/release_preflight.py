@@ -124,6 +124,19 @@ def version_tags(repo: Path) -> list[tuple[tuple[int, int, int], str]]:
     return sorted(parsed)
 
 
+def comparison_base(repo: Path, version: str, tags) -> str | None:
+    """Prefer the reviewed public baseline over an unpublished candidate tag."""
+    intent_path = repo / ".github/release-intent.json"
+    if intent_path.is_file():
+        intent = json.loads(intent_path.read_text(encoding="utf-8"))
+        if intent.get("component") == "desktop" and intent.get("version") == version:
+            public = intent["evidence"].get("public_version")
+            if public is not None:
+                tag = "v" + public
+                return tag if tag in tags else None
+    return tags[-1] if tags else None
+
+
 def workflow_failures(workflow: str) -> list[str]:
     """Check the one portable publisher. This is not native/package acceptance."""
     failures = []
@@ -211,18 +224,43 @@ def main() -> int:
             print(f"FAIL: {failure}")
         return 1
 
-    failures.extend(version_consistency_failures(repo, version))
+    packaged = version
+    changelog = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+    intent_path = repo / ".github/release-intent.json"
+    if args.channel == "stable" and intent_path.is_file():
+        sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+        from scripts import release_delivery as release
+
+        try:
+            intent = release.validate_intent(
+                release.decode(intent_path.read_text(encoding="utf-8"))
+            )
+            if release.deferred_desktop(intent) and intent["version"] == version:
+                packaged = release.decode(
+                    (repo / "package.json").read_text(encoding="utf-8")
+                )["version"]
+                if release.version(packaged) >= version_parts:
+                    failures.append("candidate must advance the packaged version")
+                changelog = release.release_changelog(changelog, intent)
+        except (ValueError, KeyError, TypeError) as error:
+            failures.append(f"invalid candidate metadata: {error}")
+    failures.extend(version_consistency_failures(repo, packaged))
 
     tags = version_tags(repo)
     previous = [item for item in tags if item[0] < version_parts]
     previous_tag = previous[-1][1] if previous else None
     owner_url = "https://github.com/jvictormaynard/clarify"
     if args.channel == "stable":
+        try:
+            previous_tag = comparison_base(repo, version, [tag for _, tag in previous])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            failures.append("invalid release intent for the public version")
         if tag in {existing_tag for _, existing_tag in tags}:
             failures.append(f"tag already exists: {tag}")
         if previous_tag is None:
-            failures.append("no previous SemVer tag found")
-        changelog = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+            failures.append(
+                "missing previous public tag or no previous SemVer tag found"
+            )
         heading_pattern = rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$"
         if not re.search(heading_pattern, changelog, re.MULTILINE):
             failures.append(f"CHANGELOG.md has no dated [{version}] section")

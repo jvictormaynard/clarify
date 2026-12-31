@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import base64
+from contextlib import chdir
 from datetime import datetime, timezone
 import hashlib
 import io
@@ -437,11 +438,13 @@ class CandidateTests(unittest.TestCase):
             ),
         )
         jobs = [job]
+        stage = [candidate.STAGE_VERSION] if candidate.deferred(self.identity) else []
         if separate_windows:
             jobs.append(
                 successful_job(
                     candidate.WINDOWS_BUILD_JOB,
                     [
+                        *stage,
                         *candidate.windows_producer_steps(channel),
                         "Upload Windows candidate inputs",
                     ],
@@ -452,6 +455,7 @@ class CandidateTests(unittest.TestCase):
                 successful_job(
                     "Build macOS candidate inputs",
                     (
+                        *stage,
                         "Build Apple Silicon app",
                         "Package and verify macOS candidate inputs",
                         "Upload macOS candidate inputs",
@@ -477,7 +481,11 @@ class CandidateTests(unittest.TestCase):
 
             def pages(self, path, key=None):
                 if path == "/releases":
-                    return []
+                    return (
+                        [{"tag_name": "v1.2.2", "published_at": "2026-10-12"}]
+                        if stage
+                        else []
+                    )
                 return self.request("GET", path)
 
         return API(), routes, run, job, artifact
@@ -577,8 +585,10 @@ class CandidateTests(unittest.TestCase):
                     stable, "sha256:" + "d" * 64, dict(evidence, **{key: value}), now
                 )
 
-    def publication_api(self):
-        producer_api, routes, run, job, artifact = self.producer()
+    def publication_api(self, directory="bundle"):
+        producer_api, routes, run, job, artifact = self.producer(
+            separate_windows=candidate.deferred(self.identity)
+        )
         outer = self
 
         class API:
@@ -610,8 +620,15 @@ class CandidateTests(unittest.TestCase):
                         return self.published
                     return producer_api.request(method, path)
                 self.writes.append((method, path, deepcopy(body)))
+                if path == "/git/tags":
+                    self.annotated = body
+                    return {"sha": "c" * 40}
                 if path == "/git/refs":
-                    self.tag = body["sha"]
+                    self.tag = (
+                        self.annotated["object"]
+                        if body["sha"] == "c" * 40
+                        else body["sha"]
+                    )
                 elif method == "POST" and path == "/releases":
                     self.published = dict(body, id=789)
                     return self.published
@@ -641,7 +658,7 @@ class CandidateTests(unittest.TestCase):
                 for item in api.assets
                 if path == "/releases/assets/" + str(item["id"])
             )
-            return (outer.root / "bundle" / asset["name"]).read_bytes()
+            return (outer.root / directory / asset["name"]).read_bytes()
 
         return api, uploader, downloader
 
@@ -732,7 +749,11 @@ class CandidateTests(unittest.TestCase):
             patch.object(
                 candidate.release,
                 "verify_source",
-                return_value={"component": "desktop", "version": "0.18.0"},
+                return_value={
+                    "component": "desktop",
+                    "version": "0.18.0",
+                    "evidence": {},
+                },
             ) as source,
             patch.object(candidate, "download", side_effect=downloader),
         ):
@@ -756,6 +777,112 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(len(api.assets), 8)
         self.assertFalse(any(path == "/git/refs" for _, path, _ in api.writes))
 
+    def test_candidate_tag_is_bound_to_commit_and_version_is_staged_only_for_builds(
+        self,
+    ):
+        ref = "refs/tags/" + candidate.release.candidate_tag(SOURCE)
+        intent = {
+            "component": "desktop",
+            "schema": 2,
+            "version": "1.2.3",
+            "base_sha": "b" * 40,
+            "notes": "Fix startup.",
+            "evidence": {
+                "public_version": "1.2.2",
+                "report_url": "https://github.com/jvictormaynard/clarify/issues/123",
+            },
+        }
+        with self.assertRaises(ReleaseError):
+            candidate.identity("b" * 40, ref, 123, 1, "stable", "1.2.3")
+        module = self.root / "version.py"
+        module.write_text('__version__ = "1.2.2"\n')
+        package = self.root / "package.json"
+        package.write_text('{"version":"1.2.2","name":"clarify"}')
+        plan = self.root / candidate.release.INTENT
+        plan.parent.mkdir()
+        plan.write_text(json.dumps(intent))
+        args = (self.root, "stable", SOURCE, ref)
+        self.assertEqual(candidate.build_version(*args), "1.2.3")
+        self.assertIn("1.2.2", module.read_text())
+        with self.assertRaisesRegex(ReleaseError, "Staged version"):
+            candidate.build_version(*args, check_staged=True)
+        with (
+            chdir(self.root),
+            patch.dict(
+                os.environ,
+                {
+                    "GITHUB_REPOSITORY": candidate.release.REPOSITORY,
+                    "GITHUB_EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": ref,
+                    "GITHUB_SHA": SOURCE,
+                },
+                clear=True,
+            ),
+            patch(
+                "sys.argv",
+                [
+                    "release_candidate.py",
+                    "stage-version",
+                    "--channel",
+                    "stable",
+                    "--source-sha",
+                    SOURCE,
+                ],
+            ),
+        ):
+            candidate.main()
+        self.assertEqual(candidate.build_version(*args, check_staged=True), "1.2.3")
+        self.assertIn("1.2.3", module.read_text())
+        self.assertEqual(
+            json.loads(package.read_text()), {"version": "1.2.3", "name": "clarify"}
+        )
+
+    def test_stable_tag_is_claimed_only_after_verified_uploads(self):
+        ref = "refs/tags/" + candidate.release.candidate_tag(SOURCE)
+        self.identity = candidate.identity(SOURCE, ref, 123, 1, "stable", "1.2.3")
+        (self.files / "Clarify-preview.json").unlink()
+        for name in candidate.allowed_assets("stable", "1.2.3"):
+            (self.files / name).write_bytes(name.encode())
+        bundle = self.root / "stable"
+        candidate.seal(self.files, bundle, self.identity)
+        api, uploader, downloader = self.publication_api("stable")
+        intent = {
+            "component": "desktop",
+            "version": "1.2.3",
+            "evidence": {"public_version": "1.2.2"},
+        }
+        api.file = lambda *_: (
+            "## [Unreleased]\n\n- Fix startup.\n\n[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v1.2.2...HEAD\n"
+        )
+
+        def upload(*args):
+            self.assertIsNone(api.tag)
+            return uploader(*args)
+
+        with (
+            patch.object(candidate, "verify_acceptance_report"),
+            patch.object(candidate.release, "verify_source", return_value=intent),
+            patch.object(candidate.release, "intent_at", return_value=intent),
+            patch.object(candidate, "download", side_effect=downloader),
+        ):
+            result = candidate.publish(
+                api,
+                bundle,
+                self.identity,
+                456,
+                "sha256:" + "d" * 64,
+                {},
+                uploader=upload,
+                payload=lambda *_: None,
+                provenance=lambda *_: None,
+            )
+        self.assertEqual(result, "published")
+        self.assertEqual(
+            api.writes[-2],
+            ("POST", "/git/refs", {"ref": "refs/tags/v1.2.3", "sha": "c" * 40}),
+        )
+        self.assertIn("Fix startup.", api.published["body"])
+
     def test_stable_build_uses_reviewed_source_after_main_advances(self):
         expected = candidate.identity(
             SOURCE, "refs/tags/v1.2.3", 123, 1, "stable", "1.2.3"
@@ -763,7 +890,13 @@ class CandidateTests(unittest.TestCase):
         api = object()
         with (
             patch.object(
-                candidate.release, "verify_source", return_value={"version": "1.2.3"}
+                candidate.release,
+                "verify_source",
+                return_value={
+                    "component": "desktop",
+                    "evidence": {},
+                    "version": "1.2.3",
+                },
             ) as source,
             patch.object(candidate.release, "require_new_desktop_release") as newer,
         ):

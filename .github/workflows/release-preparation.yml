@@ -6,10 +6,10 @@ on:
       component:
         description: Client to prepare (no publication occurs in this workflow)
         type: choice
-        options: [desktop, mobile]
+        options: [desktop, mobile, finalize-desktop]
         required: true
       version:
-        description: Future stable X.Y.Z version
+        description: Target X.Y.Z or published X.Y.Z to finalize
         type: string
         required: true
       build:
@@ -19,11 +19,11 @@ on:
       evidence:
         description: Source review or Apple reservation JSON (see docs/release-automation.md)
         type: string
-        required: true
+        required: false
       notes:
         description: Release scope and validation limits for maintainer review
         type: string
-        required: true
+        required: false
 
 permissions:
   contents: read
@@ -54,6 +54,9 @@ jobs:
           RELEASE_BUILD: ${{ inputs.build }}
           RELEASE_EVIDENCE: ${{ inputs.evidence }}
           RELEASE_NOTES: ${{ inputs.notes }}
-        run: >-
-          python scripts/release_delivery.py prepare
-          --component "$RELEASE_COMPONENT" --version "$RELEASE_VERSION" --build "$RELEASE_BUILD"
+        run: |
+          if [ "$RELEASE_COMPONENT" = finalize-desktop ]; then
+            python scripts/release_delivery.py finalize-desktop --version "$RELEASE_VERSION"
+          else
+            python scripts/release_delivery.py prepare --component "$RELEASE_COMPONENT" --version "$RELEASE_VERSION" --build "$RELEASE_BUILD"
+          fi
