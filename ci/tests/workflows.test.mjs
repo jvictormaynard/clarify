@@ -227,6 +227,11 @@ test('native iOS validation includes app, keyboard, library and unsigned compila
   const fixtureSetup = './.github/actions/ios-fixture-toolchain';
   assert.ok(ios.jobs.native.steps.some(step => step.uses === fixtureSetup));
   const signed = workflows.get('ios-testflight.yml').jobs.publish.steps;
+  for (const steps of [ios.jobs.native.steps, signed]) {
+    const setup = steps.findIndex(step => step.uses === fixtureSetup);
+    assert.ok(setup >= 0 && setup < steps.findIndex(step => step.run === 'node scripts/test-keyboard-ui.cjs'),
+      'the UIKit tests need xcodeproj to generate a scene-based test host');
+  }
   const setupIndex = signed.findIndex(step => step.uses === fixtureSetup);
   const fixtureIndex = signed.findIndex(step => step.name === 'Test installed keyboard typing and activation');
   assert.ok(setupIndex >= 0 && setupIndex < fixtureIndex);
@@ -422,8 +427,14 @@ test('optional Bitrise iOS routing isolates forks and selects the matching Xcode
   const context = (event, repository = canonical, head = canonical, ref = 'refs/heads/main') => ({
     repository, event_name: event, ref, event: { pull_request: { head: { repo: { full_name: head } } } },
   });
+  const githubXcode = '/Applications/Xcode_27.2.app/Contents/Developer';
+  const bitriseXcode = '/Applications/Xcode-27.2.0.app/Contents/Developer';
+  const seed = workflows.get('cache-seed-ios.yml').jobs.macos;
+  assert.equal(seed['runs-on'], 'xcode-27');
+  assert.equal(seed.env.DEVELOPER_DIR, githubXcode);
   const validation = workflows.get('ios-validation.yml');
   for (const job of [validation.jobs.native, validation.jobs.build, validation.jobs.app]) {
+    assert.equal(job.env.CLARIFY_IOS_RUNTIME, 'iOS-27-2');
     for (const [github, setting, bitrise] of [
       [context('push'), 'bitrise', true],
       [context('pull_request'), 'bitrise', true],
@@ -435,21 +446,21 @@ test('optional Bitrise iOS routing isolates forks and selects the matching Xcode
       [context('push'), '', false],
       [context('push'), 'unknown', false],
     ]) {
-      const githubRunner = 'macos-26';
-      assert.equal(value(job['runs-on'], github, setting), bitrise ? 'bitrise-runner-clarify-ios-validation' : githubRunner);
-      assert.equal(value(job.env.DEVELOPER_DIR, github, setting), bitrise ? '/Applications/Xcode-26.6.0.app/Contents/Developer' : '/Applications/Xcode_26.6.app/Contents/Developer');
+      assert.equal(value(job['runs-on'], github, setting), bitrise ? 'bitrise-runner-clarify-ios-validation' : 'xcode-27');
+      assert.equal(value(job.env.DEVELOPER_DIR, github, setting), bitrise ? bitriseXcode : githubXcode);
       if (job === validation.jobs.app) assert.equal(value(job['timeout-minutes'], github, setting), bitrise ? 60 : 90);
     }
   }
   const publish = workflows.get('ios-testflight.yml').jobs.publish;
+  assert.equal(publish.env.CLARIFY_IOS_RUNTIME, 'iOS-27-2');
   for (const [github, setting, bitrise] of [
     [context('workflow_dispatch'), 'bitrise', true],
     [context('workflow_dispatch', 'external/fork'), 'bitrise', false],
     [context('pull_request'), 'bitrise', false],
     [context('workflow_dispatch'), '', false],
   ]) {
-    assert.equal(value(publish['runs-on'], github, setting), bitrise ? 'bitrise-runner-clarify-ios-validation' : 'macos-26');
-    assert.equal(value(publish.env.DEVELOPER_DIR, github, setting), bitrise ? '/Applications/Xcode-26.6.0.app/Contents/Developer' : '/Applications/Xcode_26.6.app/Contents/Developer');
+    assert.equal(value(publish['runs-on'], github, setting), bitrise ? 'bitrise-runner-clarify-ios-validation' : 'xcode-27');
+    assert.equal(value(publish.env.DEVELOPER_DIR, github, setting), bitrise ? bitriseXcode : githubXcode);
   }
   const cache = validation.jobs.native.steps.find(step => step.id === 'native-cache');
   assert.match(cache.with.key, /ios-tests-v2-/);

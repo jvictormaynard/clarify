@@ -20,7 +20,7 @@ permissions:
 jobs:
   native:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.activation_only == true && 'Focused installed keyboard typing and activation' || 'Native keyboard and library tests' }}
-    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'macos-26' }}
+    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'xcode-27' }}
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.activation_only == true && 20 || 60 }}
     defaults:
       run:
@@ -28,8 +28,8 @@ jobs:
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
-      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && '/Applications/Xcode-26.6.0.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
-      CLARIFY_IOS_RUNTIME: iOS-26-5
+      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && '/Applications/Xcode-27.2.0.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
+      CLARIFY_IOS_RUNTIME: iOS-27-2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -54,12 +54,14 @@ jobs:
             mobile/modules/clarify-core/.build
             ${{ runner.temp }}/ClarifyKeyboardUI
             ${{ runner.temp }}/ClarifyKeyboardUIFixture
-          key: ios-tests-v2-${{ env.DEVELOPER_DIR == '/Applications/Xcode-26.6.0.app/Contents/Developer' && 'bitrise' || 'github' }}-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-ios-26.5-${{ hashFiles('mobile/modules/clarify-core/Package.swift', 'mobile/modules/clarify-core/Package.resolved', 'mobile/modules/clarify-core/ios/**/*.swift', 'mobile/modules/clarify-core/tests/**/*.swift', 'mobile/native/keyboard/**', 'mobile/native/tests/**', 'mobile/scripts/test-keyboard-ui.cjs') }}
+          key: ios-tests-v2-${{ env.DEVELOPER_DIR == '/Applications/Xcode-27.2.0.app/Contents/Developer' && 'bitrise' || 'github' }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-ios-27.2-${{ hashFiles('mobile/modules/clarify-core/Package.swift', 'mobile/modules/clarify-core/Package.resolved', 'mobile/modules/clarify-core/ios/**/*.swift', 'mobile/modules/clarify-core/tests/**/*.swift', 'mobile/native/keyboard/**', 'mobile/native/tests/**', 'mobile/scripts/test-keyboard-ui.cjs', 'mobile/scripts/keyboard-ui-project.rb', 'mobile/scripts/simulator-runtime.cjs') }}
           restore-keys: |
-            ios-tests-v2-${{ env.DEVELOPER_DIR == '/Applications/Xcode-26.6.0.app/Contents/Developer' && 'bitrise' || 'github' }}-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-ios-26.5-
+            ios-tests-v2-${{ env.DEVELOPER_DIR == '/Applications/Xcode-27.2.0.app/Contents/Developer' && 'bitrise' || 'github' }}-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-ios-27.2-
       - name: Test Swift contracts
         if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
         run: swift test --package-path modules/clarify-core
+      - name: Verify the keyboard fixture toolchain
+        uses: ./.github/actions/ios-fixture-toolchain
       - name: Test native keyboard and library integration
         if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
         env:
@@ -67,8 +69,6 @@ jobs:
           CLARIFY_IOS_UI_DERIVED_DATA: ${{ runner.temp }}/ClarifyKeyboardUI
           CLARIFY_IOS_UI_FIXTURE_ROOT: ${{ runner.temp }}/ClarifyKeyboardUIFixture
         run: node scripts/test-keyboard-ui.cjs
-      - name: Verify the installed-keyboard fixture toolchain
-        uses: ./.github/actions/ios-fixture-toolchain
       - name: Test installed keyboard typing and activation
         env:
           CLARIFY_INTERNAL_MANUAL_RETURN: ${{ (github.event_name != 'workflow_dispatch' || inputs.manual_return) && '1' || '0' }}
@@ -84,9 +84,7 @@ jobs:
   build:
     name: Unsigned app and extensions build
     if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
-    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'macos-26' }}
-    # A cold build compiles both simulator architectures. The Intel host lost its
-    # connection in 5 of 72 runs, so the Apple silicon host now does this work.
+    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'xcode-27' }}
     timeout-minutes: 120
     defaults:
       run:
@@ -94,8 +92,8 @@ jobs:
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
-      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && '/Applications/Xcode-26.6.0.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
-      CLARIFY_IOS_RUNTIME: iOS-26-5
+      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && '/Applications/Xcode-27.2.0.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
+      CLARIFY_IOS_RUNTIME: iOS-27-2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -107,9 +105,9 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/ClarifyCompilationCache
-          key: ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
+          key: ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-${{ github.run_id }}
           restore-keys: |
-            ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-
+            ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-
       - name: Compile app and extensions without signing or upload
         shell: bash
         run: |
@@ -126,7 +124,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/ClarifyCompilationCache
-          key: ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
+          key: ios-objects-v1-debug-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-${{ github.run_id }}
       - name: Retain native build timing
         if: ${{ (always()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -138,7 +136,7 @@ jobs:
   app:
     name: Containing app UI tests
     if: github.event_name != 'workflow_dispatch' || inputs.activation_only != true
-    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'macos-26' }}
+    runs-on: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 'bitrise-runner-clarify-ios-validation' || 'xcode-27' }}
     timeout-minutes: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && 60 || 90 }}
     defaults:
       run:
@@ -146,8 +144,8 @@ jobs:
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
-      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && '/Applications/Xcode-26.6.0.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
-      CLARIFY_IOS_RUNTIME: iOS-26-5
+      DEVELOPER_DIR: ${{ vars.CLARIFY_IOS_RUNNER == 'bitrise' && github.repository == 'jvictormaynard/clarify' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'workflow_dispatch') && '/Applications/Xcode-27.2.0.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
+      CLARIFY_IOS_RUNTIME: iOS-27-2
       CLARIFY_APP_UI_PROFILE: all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -160,9 +158,9 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/ClarifyCompilationCache
-          key: ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
+          key: ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-${{ github.run_id }}
           restore-keys: |
-            ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-
+            ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-
       - name: Test the containing app on an isolated simulator service
         env:
           CLARIFY_IOS_COMPILATION_CACHE: ${{ runner.temp }}/ClarifyCompilationCache
@@ -173,7 +171,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/ClarifyCompilationCache
-          key: ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ github.run_id }}
+          key: ios-objects-v1-release-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-${{ github.run_id }}
       - name: Retain containing-app test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

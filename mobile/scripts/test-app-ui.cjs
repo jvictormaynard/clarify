@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const readline = require('node:readline');
 const { lockSimulator } = require('./simulator-lock.cjs');
+const { matchesIOSRuntime } = require('./simulator-runtime.cjs');
 
 function appUIProfiles(env = process.env) {
   const compactOnly = env.CLARIFY_APP_UI_COMPACT_ONLY === 'true';
@@ -126,7 +127,7 @@ async function main() {
     const testSource = path.join(fixture, 'ClarifyAppFlowTests.swift');
     fs.writeFileSync(testSource, fs.readFileSync(testSource, 'utf8').replaceAll('__CLARIFY_APP_UI_ENDPOINT__', endpoint));
     const runtimes = JSON.parse(run('xcrun', ['simctl', 'list', 'runtimes', '--json'], { encoding: 'utf8', stdio: 'pipe' })).runtimes;
-    const runtime = runtimes.find(item => item.isAvailable && item.identifier.startsWith(`com.apple.CoreSimulator.SimRuntime.${process.env.CLARIFY_IOS_RUNTIME || 'iOS-'}`));
+    const runtime = runtimes.find(item => item.isAvailable && matchesIOSRuntime(item.identifier, process.env.CLARIFY_IOS_RUNTIME));
     const types = JSON.parse(run('xcrun', ['simctl', 'list', 'devicetypes', '--json'], { encoding: 'utf8', stdio: 'pipe' })).devicetypes;
     const regular = types.find(item => item.name === 'iPhone 17 Pro') || types.find(item => item.name.startsWith('iPhone'));
     const compact = types.find(item => item.name === 'iPhone 13 mini') || types.find(item => item.name === 'iPhone SE (3rd generation)');

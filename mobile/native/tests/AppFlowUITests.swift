@@ -24,31 +24,71 @@ final class AppFlowUITests: XCTestCase {
     capture(name)
     print("APP_UI_DIAGNOSTIC \(name)\n\(app.debugDescription)")
   }
+  private struct Layout {
+    let bounds: CGRect
+    let target: CGRect
+    let page: CGRect?
+    let tabBar: CGRect?
+    let keyboard: CGRect?
+  }
+  // Read the geometry for one scroll decision together. A live query for
+  // each frame can take seconds and mix positions from different layouts.
+  private func snapshotLayout(for identifier: String) -> Layout? {
+    guard !identifier.isEmpty, let root = try? app.snapshot() else { return nil }
+    var pending: [(any XCUIElementSnapshot, CGRect?)] = [(root, nil)]
+    var target, page, tabBar, keyboard: CGRect?
+    while let (item, parent) = pending.popLast() {
+      if item.elementType == .keyboard {
+        keyboard = keyboard ?? item.frame
+        continue
+      }
+      if item.elementType == .tabBar { tabBar = tabBar ?? item.frame }
+      if item.identifier == identifier {
+        guard target == nil else { return nil }
+        target = item.frame
+        page = parent
+      }
+      let scroll = parent ?? (item.elementType == .scrollView ? item.frame : nil)
+      for child in item.children.reversed() { pending.append((child, scroll)) }
+    }
+    guard let target else { return nil }
+    return Layout(bounds: root.frame, target: target, page: page, tabBar: tabBar, keyboard: keyboard)
+  }
+  // Keep XCTest's matching rules for labels, ambiguous identifiers and
+  // elements that only appear in the accessibility tree after scrolling.
+  private func liveLayout(for element: XCUIElement, identifier: String) -> Layout {
+    let bounds = app.frame
+    let target = element.exists ? element.frame : nil
+    let containingPage = app.scrollViews.containing(.any, identifier: identifier).firstMatch
+    var page = containingPage.exists ? containingPage.frame : nil
+    if page == nil && target == nil {
+      let fallback = app.scrollViews.allElementsBoundByIndex.reversed().first {
+        $0.exists && $0.isHittable && $0.frame.intersects(bounds)
+      } ?? app.scrollViews.firstMatch
+      if fallback.exists { page = fallback.frame }
+    }
+    let tabBar = app.tabBars.firstMatch, keyboard = app.keyboards.firstMatch
+    return Layout(bounds: bounds, target: target ?? .null, page: page,
+                  tabBar: tabBar.exists ? tabBar.frame : nil, keyboard: keyboard.exists ? keyboard.frame : nil)
+  }
   @discardableResult func reveal(_ element: XCUIElement, identifier: String) -> Bool {
     for attempt in 0...12 {
-      let containingPage = app.scrollViews.containing(.any, identifier: identifier).firstMatch
-      // Only absent AX targets need a fallback scroll search. Fixed sheet
-      // headers are visible outside the scroll view and use window bounds.
-      let page = containingPage.exists || element.exists ? containingPage : app.scrollViews.allElementsBoundByIndex.reversed().first {
-        $0.exists && $0.isHittable && $0.frame.intersects(app.frame)
-      } ?? app.scrollViews.firstMatch
-      var viewport = page.exists ? page.frame.intersection(app.frame) : app.frame
-      let tabBar = app.tabBars.firstMatch
-      if tabBar.exists && tabBar.isHittable && viewport.intersects(tabBar.frame) {
-        viewport.size.height = max(0, tabBar.frame.minY - viewport.minY)
+      let layout = snapshotLayout(for: identifier) ?? liveLayout(for: element, identifier: identifier)
+      var viewport = layout.page?.intersection(layout.bounds) ?? layout.bounds
+      if let bar = layout.tabBar, viewport.intersects(bar), app.tabBars.firstMatch.isHittable {
+        viewport.size.height = max(0, bar.minY - viewport.minY)
       }
-      let keyboard = app.keyboards.firstMatch
-      if keyboard.exists && viewport.intersects(keyboard.frame) {
-        viewport.size.height = max(0, keyboard.frame.minY - viewport.minY)
+      if let keyboard = layout.keyboard, viewport.intersects(keyboard) {
+        viewport.size.height = max(0, keyboard.minY - viewport.minY)
       }
-      let frame = element.exists ? element.frame : CGRect.null
+      let frame = layout.target
       let located = !frame.isNull && !frame.isInfinite && frame.width > 0 && frame.height > 0
       let center = CGPoint(x: frame.midX, y: frame.midY)
       let fits = frame.width <= viewport.width && frame.height <= viewport.height
       let visible = fits ? viewport.contains(frame) : viewport.contains(center)
-      if located && element.isHittable && visible { return true }
+      if located && visible && element.isHittable { return true }
       if attempt == 12 { break }
-      if page.exists && page.frame.height > 0 && !viewport.isEmpty {
+      if let page = layout.page, page.height > 0 && !viewport.isEmpty {
         // Clipped React Native elements can have an infinite AX frame. Search
         // toward the top first, then the bottom until a usable frame appears.
         let down = located ? frame.midY < viewport.midY : attempt < 6
@@ -61,7 +101,7 @@ final class AppFlowUITests: XCTestCase {
         let start = origin.withOffset(CGVector(dx: viewport.minX + viewport.width * 0.02, dy: startY))
         let finish = start.withOffset(CGVector(dx: 0, dy: down ? distance : -distance))
         start.press(forDuration: 0.1, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.2)
-      } else if (located ? frame.midY < app.frame.midY : attempt < 6) { app.swipeDown() } else { app.swipeUp() }
+      } else if (located ? frame.midY < layout.bounds.midY : attempt < 6) { app.swipeDown() } else { app.swipeUp() }
     }
     diagnose("unreachable-\(identifier)"); XCTFail("Cannot reveal element: \(identifier)"); return false
   }

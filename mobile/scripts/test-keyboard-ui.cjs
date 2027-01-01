@@ -4,6 +4,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
 const { lockSimulator } = require('./simulator-lock.cjs');
+const { matchesIOSRuntime } = require('./simulator-runtime.cjs');
 
 if (process.platform !== 'darwin' || !(process.env.CLARIFY_NATIVE_TESTS === '1' || ['simulator', 'production'].includes(process.env.EAS_BUILD_PROFILE))) {
   console.log('UIKit simulator tests require macOS and CLARIFY_NATIVE_TESTS=1 or an EAS iOS build profile.');
@@ -34,6 +35,7 @@ function fixtureFiles(root, testRoot = root) {
   for (const name of ['KeyboardState.swift', 'SharedState.swift', 'ClarifyError.swift', 'KeyboardVocabulary.swift', 'TypingCorrection.swift', 'LexiconRanker.swift', 'HapticFeedback.swift', 'ClarifyMark.swift', 'ActivationRequest.swift', 'LocalLibrary.swift', 'Snippets.swift', 'MicrophoneFailure.swift', 'AudioClipWriter.swift', 'Localization.swift', 'KeyboardOpeningDiagnostic.swift']) {
     copy(`modules/clarify-core/ios/${name}`, `Sources/KeyboardUI/${name}`);
   }
+  copy('native/tests/KeyboardTestHost.swift', 'Host/KeyboardTestHost.swift', testRoot);
   for (const name of ['KeyboardUITests.swift', 'MicrophoneFailureTests.swift', 'KeyboardOpeningDiagnosticTests.swift']) {
     copy(`native/tests/${name}`, `Tests/KeyboardUITests/${name}`, testRoot);
   }
@@ -49,7 +51,7 @@ function fixtureFiles(root, testRoot = root) {
 import PackageDescription
 let package = Package(name: "KeyboardUI", platforms: [.iOS(.v16)],
   products: [.library(name: "KeyboardUI", targets: ["KeyboardUI"])],
-  targets: [.target(name: "KeyboardHostSupport"), .target(name: "KeyboardUI", dependencies: ["KeyboardHostSupport"], linkerSettings: [.linkedLibrary("sqlite3")]), .testTarget(name: "KeyboardUITests", dependencies: ["KeyboardUI", "KeyboardHostSupport"])])
+  targets: [.target(name: "KeyboardHostSupport"), .target(name: "KeyboardUI", dependencies: ["KeyboardHostSupport"], linkerSettings: [.linkedLibrary("sqlite3")])])
 `));
   return files;
 }
@@ -162,13 +164,14 @@ function main() {
       evidence.derivedDataPath = derived ?? null;
       if (sourceRoot) { evidence.sourceRoot = sourceRoot; evidence.testRoot = testRoot; }
       synchronizeFixture(directory, fixtureFiles(sourceRoot ?? root, testRoot ?? root));
+      command('ruby', [path.join(__dirname, 'keyboard-ui-project.rb')], { cwd: directory });
       return directory;
     });
     measure('simulator-lock', () => lockSimulator());
     const device = measure('simulator-selection', () => {
       command('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'NO']);
       const devices = command('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { encoding: 'utf8', stdio: 'pipe' });
-      const runtimes = Object.entries(JSON.parse(devices.stdout).devices).filter(([runtime]) => !process.env.CLARIFY_IOS_RUNTIME || runtime.startsWith(`com.apple.CoreSimulator.SimRuntime.${process.env.CLARIFY_IOS_RUNTIME}`));
+      const runtimes = Object.entries(JSON.parse(devices.stdout).devices).filter(([runtime]) => matchesIOSRuntime(runtime, process.env.CLARIFY_IOS_RUNTIME));
       const selected = runtimes.flatMap(([, items]) => items).find(item => item.name.startsWith('iPhone'));
       if (!selected) throw new Error('No matching iPhone simulator is available.');
       evidence.simulator = { runtime: runtimes.find(([, items]) => items.some(item => item.udid === selected.udid))[0], device: selected.name, udid: selected.udid };
@@ -180,7 +183,7 @@ function main() {
     // This command fails if the simulator is already on; bootstatus is the real check.
     spawnSync('xcrun', ['simctl', 'boot', device.udid], { stdio: 'ignore' });
     const derivedArgs = evidence.derivedDataPath ? ['-derivedDataPath', evidence.derivedDataPath] : [];
-    const xcode = (action, args) => command('xcodebuild', [action, '-scheme', 'KeyboardUI',
+    const xcode = (action, args) => command('xcodebuild', [action, '-project', 'Host/KeyboardUI.xcodeproj', '-scheme', 'KeyboardUI',
       '-destination', `platform=iOS Simulator,id=${device.udid}`, ...derivedArgs, ...args, 'CODE_SIGNING_ALLOWED=NO'], { cwd: fixture });
     measure('xcodebuild-build', () => xcode('build-for-testing', ['-showBuildTimingSummary']));
     measure('simulator-boot', () => command('xcrun', ['simctl', 'bootstatus', device.udid, '-b']));

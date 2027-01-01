@@ -15,9 +15,9 @@ runs:
         path: |
           ~/Library/Caches/CocoaPods
           ~/.cocoapods/repos
-        key: ios-pods-v2-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json', 'mobile/plugins/**') }}
+        key: ios-pods-v2-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json', 'mobile/plugins/**') }}
         restore-keys: |
-          ios-pods-v2-${{ runner.os }}-${{ runner.arch }}-xcode-26.6-
+          ios-pods-v2-${{ runner.os }}-${{ runner.arch }}-xcode-27.2-
     - name: Install native dependencies
       shell: bash
       working-directory: mobile

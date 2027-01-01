@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import plistlib
+import re
 import stat
 import subprocess
 import sys
@@ -100,6 +101,13 @@ def verify_ipa(ipa_value=None):
             info = plistlib.loads((path / "Info.plist").read_bytes())
             identifier = info["CFBundleIdentifier"]
             require(identifier in expected, "Unexpected bundle identifier")
+            sdk = re.fullmatch(
+                r"iphoneos([0-9]+)(?:\.[0-9]+)+", info.get("DTSDKName", "")
+            )
+            require(
+                sdk and int(sdk[1]) >= 27,
+                f"{identifier} must be built with the iOS 27 SDK or later",
+            )
             if identifier == BUNDLE:
                 endpoint = config["ios"]["infoPlist"]["ClarifyCloudURL"]
                 require(

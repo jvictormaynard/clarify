@@ -1557,7 +1557,7 @@ final class KeyboardUITests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let window = UIWindow(frame: UIScreen.main.bounds)
+    let window = try makeKeyboardInputWindow()
     let host = UIViewController(); window.rootViewController = host
     let field = InputField(frame: CGRect(x: 20, y: 100, width: 250, height: 44))
     field.keyboard.store = SharedState(root: root)

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class KeyboardExtensionTests: XCTestCase {
@@ -81,17 +82,69 @@ final class KeyboardExtensionTests: XCTestCase {
     }, evaluatedWith: nil)
     wait(for: [inserted], timeout: 3)
   }
+  // iOS 27 can detach the entire remote accessibility subtree while leaving
+  // the keyboard on screen. Only a pixel-identical, responsive keyboard can
+  // prove that opening. Never tap Start using a remembered coordinate.
+  private func verifyDetachedKeyboard(in app: XCUIApplication, previous: XCUIScreenshot,
+                                      current: XCUIScreenshot, q: CGRect, text: String) throws {
+    let input = app.otherElements["inputView"].firstMatch
+    guard !app.keys.firstMatch.exists, !app.buttons["clarify.keyboard.start"].exists,
+          app.staticTexts["input-language"].value as? String == "pt-BR", input.exists else {
+      XCTFail("The keyboard controls are missing or incomplete")
+      return
+    }
+    let bounds = app.frame, region = input.frame
+    guard !q.isEmpty, region.contains(q), bounds.contains(region), region.width == bounds.width else {
+      XCTFail("Cannot locate the previous keyboard in the current input view")
+      return
+    }
+    func pixels(_ shot: XCUIScreenshot) throws -> Data {
+      let image = shot.image
+      let rect = region.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+        .applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+      let crop = try XCTUnwrap(image.cgImage?.cropping(to: rect))
+      return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+    }
+    guard try pixels(previous) == pixels(current) else {
+      XCTFail("The detached keyboard differs from the last accessible opening")
+      return
+    }
+    expectText(text, in: app)
+    app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: q.midX - bounds.minX, dy: q.midY - bounds.minY)).tap()
+    expectText(text + "q", in: app)
+  }
   private func captureKeyboardReference(_ name: String, uppercase: Bool, in app: XCUIApplication) throws {
     let expected = uppercase ? "Q" : "q"
-    let firstLetter = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", expected)).firstMatch
+    let firstLetter = app.keys[expected]
     XCTAssertTrue(firstLetter.waitForExistence(timeout: 5), "Reference case did not settle: \(name)")
     captureKeyboardAppearance(name, in: app)
+    // Measure one layout. Querying the live hierarchy for every attribute
+    // took minutes on CI and could match a suggestion with the same label.
+    var pending = [try app.snapshot()]
+    var letters: [String: any XCUIElementSnapshot] = [:]
+    while let element = pending.popLast() {
+      if element.elementType == .key {
+        letters[element.label] = element
+      }
+      pending.append(contentsOf: element.children)
+    }
+    // A remote extension reports local frames in a snapshot. Anchor the
+    // layout to the live Q key and verify the opposite corner in screen points.
+    let anchor = try XCTUnwrap(letters[expected], "Missing anchor: \(name)").frame
+    let screen = firstLetter.frame
+    XCTAssertFalse(screen.isEmpty || anchor.isEmpty, "Invalid reference anchor: \(name)")
+    let dx = screen.minX - anchor.minX, dy = screen.minY - anchor.minY
     var keys: [[String: Any]] = []
     for letter in "qwertyuiopasdfghjklzxcvbnm" {
       let lower = String(letter), upper = lower.uppercased()
-      let key = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label == %@", lower, upper)).firstMatch
-      XCTAssertTrue(key.exists, "Missing reference letter \(lower): \(name)")
-      let frame = key.frame
+      let key = try XCTUnwrap(letters[lower] ?? letters[upper], "Missing reference letter \(lower): \(name)")
+      let frame = key.frame.offsetBy(dx: dx, dy: dy)
+      if lower == "m" {
+        let last = app.keys[key.label].frame
+        XCTAssertEqual(frame.midX, last.midX, accuracy: 0.5, "Reference X mismatch: \(name)")
+        XCTAssertEqual(frame.midY, last.midY, accuracy: 0.5, "Reference Y mismatch: \(name)")
+      }
       keys.append(["letter": lower, "label": key.label, "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height])
     }
     let data = try JSONSerialization.data(withJSONObject: ["name": name, "uppercase": uppercase, "keys": keys,
@@ -185,7 +238,7 @@ final class KeyboardExtensionTests: XCTestCase {
     XCTAssertTrue(app.keys["q"].waitForExistence(timeout: 5),
                   "Temporary Shift must insert a capital and return to lowercase")
   }
-  private func checkCapsLock(_ name: String, in app: XCUIApplication) throws {
+  private func checkCapsLock(_ name: String, in app: XCUIApplication, appleLanguage: String? = nil) throws {
     expectText("1QQ", in: app)
     XCTAssertTrue(app.keys["q"].waitForExistence(timeout: 5), "Caps Lock must start from lowercase")
     let shift = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label IN %@", "shift",
@@ -212,7 +265,17 @@ final class KeyboardExtensionTests: XCTestCase {
     // Keep both Shift taps anchored to the host window while its key changes.
     try perform("enabled", source: frame) { coordinate.doubleTap() }
     let upper = app.keys["Q"]
-    XCTAssertTrue(upper.waitForExistence(timeout: 5), "Double-tap Shift must enable capitals")
+    var enabled = upper.waitForExistence(timeout: 5)
+    // On a busy simulator Apple's keyboard can receive two separate Shift taps.
+    // Keep both traces and retry only the Apple control in its original state.
+    if !enabled, let appleLanguage,
+       app.staticTexts["input-language"].value as? String == appleLanguage,
+       app.textFields["composer"].value as? String == "1QQ",
+       !app.buttons["clarify.keyboard.record"].exists, app.keys["q"].exists, shift.isHittable {
+      try perform("enabled-retry", source: shift.frame) { shift.doubleTap() }
+      enabled = upper.waitForExistence(timeout: 5)
+    }
+    XCTAssertTrue(enabled, "Double-tap Shift must enable capitals")
     try perform("first", source: upper.frame) { upper.tap() }
     expectText("1QQQ", in: app)
     XCTAssertTrue(upper.waitForExistence(timeout: 5), "Caps Lock must survive the first letter")
@@ -406,7 +469,7 @@ final class KeyboardExtensionTests: XCTestCase {
     wait(for: [sameLanguage], timeout: 10)
     try checkNumberSlide("apple-\(language)-number-slide", in: app)
     try checkTemporaryShiftSlide("apple-\(language)-shift-slide", in: app)
-    try checkCapsLock("apple-\(language)-caps-lock", in: app)
+    try checkCapsLock("apple-\(language)-caps-lock", in: app, appleLanguage: language)
     try checkAccentHold("apple-\(language)-accent-hold", accentColumn: language == "en-US" ? "w" : "r", in: app)
     app.terminate()
   }
@@ -587,14 +650,32 @@ final class KeyboardExtensionTests: XCTestCase {
       sentence += "A"
       expectText(sentence, in: app)
     }
+    var previous: (screen: XCUIScreenshot, q: CGRect)?
     for index in 0..<4 {
-      app.buttons["Dismiss"].tap(); app.buttons["Reset trace"].tap()
+      app.buttons["Dismiss"].tap()
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "The previous keyboard must close before a new trace")
+      app.buttons["Reset trace"].tap()
       app.textFields["composer"].tap()
-      XCTAssertTrue(keyboard.waitForExistence(timeout: 5), app.debugDescription)
-      // Querying after presentation keeps every earlier WillChangeFrame notification.
+      let accessible = keyboard.waitForExistence(timeout: 15)
+      // Retain every measured opening, including a detached accessibility tree.
       try checkTrace(in: app, opening: "Opening \(index)", strict: strictHeight, monotonic: true)
-      let capture = XCTAttachment(screenshot: app.screenshot()); capture.name = "extension-opening-\(index)"
+      let screen = app.screenshot()
+      let capture = XCTAttachment(screenshot: screen); capture.name = "extension-opening-\(index)"
       capture.lifetime = .keepAlways; add(capture)
+      if accessible {
+        previous = (screen, app.keys["q"].frame)
+        continue
+      }
+      captureKeyboardAppearance("extension-opening-\(index)-missing-controls", in: app)
+      guard index == 3, let previous else {
+        XCTFail("Opening \(index) did not expose the Clarify keyboard controls")
+        return
+      }
+      try verifyDetachedKeyboard(in: app, previous: previous.screen, current: screen, q: previous.q, text: sentence)
+      // Reconnect XCTest only after proving the fourth opening itself. Both
+      // activation handoffs must still use live controls and fresh receipts.
+      app.terminate(); app.launch(); app.textFields["composer"].tap()
+      XCTAssertTrue(keyboard.waitForExistence(timeout: 15), "Clarify controls did not reconnect")
     }
     let start = app.buttons["clarify.keyboard.start"]
     // The helper consumes the actual keyboard nonce and calls the production

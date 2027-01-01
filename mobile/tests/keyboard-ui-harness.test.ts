@@ -8,9 +8,9 @@ import vm from 'node:vm';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
-const require = createRequire(import.meta.url);
 const mobile = fileURLToPath(new URL('../', import.meta.url));
 const script = path.join(mobile, 'scripts/test-keyboard-ui.cjs');
+const require = createRequire(script);
 
 function workspace(t: TestContext) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'clarify-ui-harness-test-'));
@@ -58,19 +58,21 @@ function run(root: string, options: Options = {}) {
       fs.writeFileSync(path.join(captures, 'capture.txt'), 'partial attachment evidence');
     }
     if (command === 'zip' && status === 0) fs.writeFileSync(args[1], 'archive evidence');
-    const stdout = JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
-      { name: 'iPhone Test', udid: 'isolated-simulator' },
-    ] } });
+    const stdout = JSON.stringify({ devices: {
+      'com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4': [{ name: 'iPhone Duo', udid: 'duo' }],
+      'com.apple.CoreSimulator.SimRuntime.iOS-27-2': [{ name: 'iPhone Test', udid: 'isolated-simulator' }],
+    } });
     return { status, stdout, stderr: status === 0 ? '' : 'synthetic command failure',
       ...(status === null ? { signal: 'SIGTERM' } : {}) };
   };
   try {
     vm.runInNewContext(fs.readFileSync(script, 'utf8'), {
+      __dirname: path.dirname(script),
       require: (name: string) => name === 'node:child_process' ? { spawnSync }
         : name === './simulator-lock.cjs' ? { lockSimulator: () => {} }
         : name === 'node:os' ? { tmpdir: () => path.dirname(root) } : require(name),
       process: { platform: options.platform ?? 'darwin',
-        env: { CLARIFY_NATIVE_TESTS: '1', CLARIFY_IOS_RUNTIME: 'iOS-26-5', ...options.env },
+        env: { CLARIFY_NATIVE_TESTS: '1', CLARIFY_IOS_RUNTIME: 'iOS-27-2', ...options.env },
         cwd: () => root, exit: (code: number) => { exitCode = code; throw new Exit(); } },
       console: { log: (...items: unknown[]) => logs.push(items.join(' ')),
         error: (...items: unknown[]) => errors.push(items.join(' ')) },
@@ -97,8 +99,14 @@ test('UIKit CLI uses explicit cache paths and requests the full suite and build 
     .filter(name => ['boot', 'build-for-testing', 'bootstatus', 'test-without-building'].includes(name)),
   ['boot', 'build-for-testing', 'bootstatus', 'test-without-building']);
   const [build, tests] = result.calls.filter(call => call.command === 'xcodebuild');
+  const project = result.calls.find(call => call.command === 'ruby');
+  assert.ok(project);
+  assert.equal(project.args[0], path.join(path.dirname(script), 'keyboard-ui-project.rb'));
+  assert.equal(project.cwd, w.fixture);
+  assert.ok(result.calls.indexOf(project) < result.calls.indexOf(build));
   for (const call of [build, tests]) {
     assert.equal(call.cwd, w.fixture);
+    assert.equal(call.args[call.args.indexOf('-project') + 1], 'Host/KeyboardUI.xcodeproj');
     assert.equal(call.args[call.args.indexOf('-derivedDataPath') + 1], w.derived);
     assert.equal(call.args[call.args.indexOf('-scheme') + 1], 'KeyboardUI');
     assert.ok(!call.args.some(argument => /only-testing|skip-testing/.test(argument)));
@@ -106,6 +114,7 @@ test('UIKit CLI uses explicit cache paths and requests the full suite and build 
   assert.ok(build.args.includes('-showBuildTimingSummary'));
   assert.equal(tests.args[tests.args.indexOf('-parallel-testing-enabled') + 1], 'NO');
   const evidence = timings(w.root);
+  assert.equal(evidence.simulator.udid, 'isolated-simulator', 'the Duo-only runtime shares the iOS 27.2 prefix');
   assert.equal(evidence.schema, 1);
   assert.equal(evidence.exitCode, 0);
   assert.equal(evidence.fixtureRoot, w.fixture);
@@ -149,7 +158,7 @@ test('a reused fixture removes stale build inputs, refreshes changes and preserv
 });
 
 test('UIKit setup failures retain the command exit code and do not start tests', (t) => {
-  for (const [failure, status] of [['defaults', 9], ['list', 10], ['bootstatus', 11], ['build-for-testing', 12]] as const) {
+  for (const [failure, status] of [['ruby', 8], ['defaults', 9], ['list', 10], ['bootstatus', 11], ['build-for-testing', 12]] as const) {
     const w = workspace(t);
     const result = run(w.root, { failure, status });
     assert.equal(result.exitCode, status, failure);

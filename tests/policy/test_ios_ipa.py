@@ -87,7 +87,7 @@ class IPAHelperTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((ROOT / "mobile" / source).read_bytes())
 
-    def write_ipa(self, *, extra=None, bundle_build="8", cloud=CLOUD):
+    def write_ipa(self, *, extra=None, bundle_build="8", cloud=CLOUD, sdks=None):
         with zipfile.ZipFile(self.ipa, "w") as archive:
             for name, suffix in [
                 ("Payload/Clarify.app", ""),
@@ -98,6 +98,7 @@ class IPAHelperTests(unittest.TestCase):
                     CFBundleIdentifier=BUNDLE + suffix,
                     CFBundleShortVersionString="1.2.3",
                     CFBundleVersion=bundle_build,
+                    DTSDKName=(sdks or {}).get(suffix, "iphoneos27.2"),
                 )
                 executable = {
                     "": "Clarify",
@@ -190,6 +191,18 @@ class IPAHelperTests(unittest.TestCase):
                 self.assertEqual(self.calls, [])
                 self.assertEqual(self.last_stdout, "")
                 self.assertEqual(self.last_stderr, "")
+
+    def test_rejects_an_old_or_non_device_sdk_before_upload(self):
+        for suffix, sdk in [
+            ("", "iphoneos26.5"),
+            (".keyboard", "iphoneos26.5"),
+            (".activity", "iphonesimulator27.2"),
+        ]:
+            with self.subTest(suffix=suffix, sdk=sdk):
+                self.write_ipa(sdks={suffix: sdk})
+                with self.assertRaisesRegex(ValueError, "iOS 27 SDK"):
+                    self.execute()
+                self.assertFalse(self.ipa.with_name("verification.json").exists())
 
     def test_cli_version_mismatch_does_not_read_build_number(self):
         config = json.loads((self.cwd / "app.json").read_text())
