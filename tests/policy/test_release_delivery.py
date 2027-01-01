@@ -133,6 +133,8 @@ class FakeGitHub(BaseHTTPRequestHandler):
                 status = 404
         elif method == "GET" and path == "/git/ref/heads/main":
             value = {"object": {"sha": state.main}}
+        elif method == "GET" and path in state.routes:
+            value = state.routes[path]
         elif method == "GET" and path.startswith("/git/ref/tags/"):
             value = (
                 None
@@ -155,8 +157,6 @@ class FakeGitHub(BaseHTTPRequestHandler):
                 if path == "/actions/workflows/ci.yml/runs"
                 else state.publication_runs
             }
-        elif method == "GET" and path in state.routes:
-            value = state.routes[path]
         elif method == "POST" and path == "/git/tags":
             value = {"sha": TAG_OBJECT}
         elif method == "POST" and path == "/git/refs":
@@ -288,6 +288,10 @@ class ReleaseDeliveryTests(unittest.TestCase):
             "/compare/" + BASE + "..." + SOURCE: {
                 "status": "ahead",
                 "total_commits": 2,
+                "commits": [
+                    self.commit(SOURCE, BASE, TAG_OBJECT),
+                    self.commit(TAG_OBJECT, BASE),
+                ],
                 "files": self.changes,
             },
             "/git/commits/" + SOURCE: {"tree": {"sha": "e" * 40}},
@@ -1520,6 +1524,35 @@ class ReleaseDeliveryTests(unittest.TestCase):
             )
         self.assertEqual(self.mutations(), [])
 
+    @staticmethod
+    def commit(key, *parents):
+        return {
+            "sha": key,
+            "parents": [{"sha": parent} for parent in parents],
+            "commit": {"message": "Test change"},
+        }
+
+    def review(self, public="1.2.4", base=BASE, source=SOURCE, kind="Fixed"):
+        self.routes["/git/ref/tags/v" + public] = {
+            "object": {"type": "commit", "sha": base}
+        }
+        self.routes[f"/compare/{base}...{source}"] = {
+            "status": "ahead",
+            "merge_base_commit": {"sha": base},
+            "total_commits": 1,
+            "commits": [self.commit(source, base)],
+            "files": [{"filename": "windows_clipboard.py"}],
+        }
+        return {
+            **self.intent["evidence"],
+            "public_version": public,
+            "review": {
+                "public_sha": base,
+                "source_sha": source,
+                "changes": {source: {"kind": kind, "text": "Restore the clipboard."}},
+            },
+        }
+
     def test_desktop_plan_separates_public_reserved_and_packaged_versions(self):
         self.routes["/releases"] = [
             {"tag_name": "v1.2.2", "published_at": "2026-10-01"},
@@ -1560,13 +1593,23 @@ class ReleaseDeliveryTests(unittest.TestCase):
         self.assertEqual(plan["choices"]["minor"]["first_free"], "1.3.0")
         self.assertEqual(plan["choices"]["major"]["first_free"], "2.0.0")
         self.assertEqual(plan["changes"]["platforms"], ["Windows"])
+        self.assertEqual(plan["recommendation"]["action"], "review")
+        self.assertEqual(plan["changes"]["desktop_notes"], {})
+        self.assertEqual(set(plan["review"]["changes"]), {SOURCE})
+        self.assertEqual(plan["review_counts"], {"Unclassified": 1})
+        self.assertEqual(len(plan["changes"]["integrations"][0]["commits"]), 2)
+        plan["review"]["changes"][SOURCE] = {
+            "kind": "Fixed",
+            "text": "Repair clipboard.",
+        }
+        plan = report_status.desktop_plan(api, plan["review"])
         self.assertEqual(plan["recommendation"]["version"], "1.2.5")
         self.assertEqual(plan["recommendation"]["action"], "weekly")
         self.assertEqual(plan["ci"]["coverage"], "verified")
         self.assertTrue(plan["publication_blockers"])
         self.assertEqual(self.mutations(), [])
 
-    def test_desktop_review_uses_only_unreleased_desktop_bullets(self):
+    def test_desktop_advice_uses_reviewed_changes(self):
         self.routes["/tags"] = []
         self.routes["/releases"] = [
             {"tag_name": "v1.2.3", "published_at": "2026-10-01"}
@@ -1578,16 +1621,9 @@ class ReleaseDeliveryTests(unittest.TestCase):
             ("Security", "weekly", "1.2.4"),
             ("Hotfix", "hotfix", "1.2.4"),
             ("Breaking", "review", "2.0.0"),
-            ("Changed", "review", None),
-            ("iPhone", "review", None),
-            ("Desktop", "review", None),
         ):
             with self.subTest(heading=heading):
-                notes = report_status.desktop_notes(
-                    ReleaseNotesTests.CHANGELOG.replace(
-                        "### Added", "### " + heading, 1
-                    )
-                )
+                notes = {heading: ["Reviewed note."]}
                 advice = report_status.recommendation(plan, notes, ["macOS"])
                 self.assertEqual(
                     (advice["action"], advice["version"]), (action, version)
@@ -1597,7 +1633,8 @@ class ReleaseDeliveryTests(unittest.TestCase):
             return report_status.recommendation(plan, headings, platforms)
 
         self.assertEqual(advise({"Hotfix", "Added"})["action"], "review")
-        self.assertEqual(advise({"Fixed"}, [])["action"], "wait")
+        self.assertEqual(advise(None, [])["action"], "wait")
+        self.assertEqual(advise({})["action"], "wait")
         plan["choices"]["patch"]["can_prepare"] = False
         self.assertIsNone(advise({"Fixed"})["version"])
         plan["packaged_version"] = "1.2.2"
@@ -1647,6 +1684,84 @@ class ReleaseDeliveryTests(unittest.TestCase):
             diff.assert_called_once_with(".", BASE, SOURCE)
         self.assertFalse(self.mutations())
 
+    def test_review_groups_merged_branches_and_direct_commits_exactly_once(self):
+        self.routes["/tags"] = []
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        evidence = self.review()
+        direct, branch = "d" * 40, "e" * 40
+        comparison = self.routes[f"/compare/{BASE}...{SOURCE}"]
+        comparison.update(
+            total_commits=3,
+            commits=[
+                self.commit(SOURCE, direct, branch),
+                self.commit(branch, direct),
+                self.commit(direct, BASE),
+            ],
+        )
+        self.routes[f"/commits/{direct}/pulls"] = []
+        self.routes[f"/commits/{SOURCE}/pulls"] = [
+            {**self.pr, "merged_at": "2026-10-02"}
+        ]
+        plan = report_status.desktop_plan(self.api)
+        groups = plan["changes"]["integrations"]
+        self.assertEqual([g["sha"] for g in groups], [direct, SOURCE])
+        self.assertEqual(groups[0]["pull_requests"], [])
+        self.assertEqual(groups[1]["pull_requests"][0]["number"], 200)
+        self.assertEqual([c["sha"] for c in groups[1]["commits"]], [SOURCE, branch])
+        with self.assertRaisesRegex(delivery.ReleaseError, "cover exactly"):
+            delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Review")
+        evidence["review"]["changes"][direct] = {"kind": "Internal", "text": "Only CI"}
+        self.assertEqual(
+            report_status.desktop_plan(self.api, evidence["review"])["recommendation"][
+                "version"
+            ],
+            "1.2.5",
+        )
+        complete = comparison["commits"].copy()
+        comparison["commits"].pop()
+        with patch.object(self.api, "pages", return_value=complete) as pages:
+            self.assertEqual(
+                delivery.desktop_history(self.api, "1.2.4", SOURCE)[2].keys(),
+                {direct, SOURCE},
+            )
+            pages.assert_called_once_with(f"/compare/{BASE}...{SOURCE}", "commits")
+        with self.assertRaisesRegex(delivery.ReleaseError, "Incomplete"):
+            delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Review")
+        self.assertFalse(self.mutations())
+
+    def test_desktop_review_rejects_missing_stale_and_nonpublic_decisions_before_writes(
+        self,
+    ):
+        self.routes["/tags"] = []
+        self.routes["/releases"] = [
+            {"tag_name": "v1.2.4", "published_at": "2026-10-01"}
+        ]
+        for override in (
+            {"source_sha": BASE},
+            {"public_sha": SOURCE},
+            {"changes": {}},
+            {"changes": {SOURCE: {"kind": "Fixed", "text": " "}}},
+            {"changes": {SOURCE: {"kind": "Fixed", "text": "Ok\n### iPhone"}}},
+            {"changes": {SOURCE: {"kind": "iPhone", "text": "Keyboard."}}},
+            {
+                "changes": {
+                    SOURCE: {"kind": "Added", "text": "New feature needs minor."}
+                }
+            },
+            {"changes": {SOURCE: {"kind": "Internal", "text": "Only CI."}}},
+            {"changes": {SOURCE: {"kind": "OtherPlatform", "text": "Mobile."}}},
+        ):
+            with (
+                self.subTest(override=override),
+                self.assertRaises(delivery.ReleaseError),
+            ):
+                evidence = self.review()
+                evidence["review"].update(override)
+                delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Review")
+        self.assertFalse(self.mutations())
+
     def test_desktop_preparation_rejects_unexplained_gaps_before_writing(self):
         self.routes["/tags"] = [{"name": "v1.2.4"}]
         with self.assertRaisesRegex(delivery.ReleaseError, "No published desktop"):
@@ -1677,7 +1792,9 @@ class ReleaseDeliveryTests(unittest.TestCase):
         ]
         self.routes["/tags"] = [{"name": f"v1.2.{i}"} for i in range(5)]
         self.files["CHANGELOG.md", SOURCE] = self.unreleased()
-        delivery.prepare(self.api, "desktop", "1.2.5", self.intent["evidence"], "Fix.")
+        delivery.prepare(
+            self.api, "desktop", "1.2.5", self.review("1.1.9", kind="Added"), "Fix."
+        )
         files = {
             item["path"]: item["content"] for item in self.mutations()[0][1]["tree"]
         }
@@ -1707,7 +1824,7 @@ class ReleaseDeliveryTests(unittest.TestCase):
     def test_corrected_candidate_can_use_same_version_without_reserving_stable_tag(
         self,
     ):
-        self.intent["evidence"]["public_version"] = "1.2.3"
+        self.intent["evidence"] = self.review("1.2.3", base=TAG_OBJECT, source=BASE)
         self.routes["/tags"] = []
         self.save_intent()
         self.routes["/releases"] = [
@@ -1725,7 +1842,14 @@ class ReleaseDeliveryTests(unittest.TestCase):
             self.promote()
         self.changes[:] = self.changes[:1]
         self.tag = BASE
-        self.routes[f"/compare/{BASE}...{SOURCE}"]["merge_base_commit"] = {"sha": BASE}
+        self.routes[f"/compare/{TAG_OBJECT}...{SOURCE}"] = {
+            "merge_base_commit": {"sha": TAG_OBJECT},
+            "status": "ahead",
+            "total_commits": 2,
+            "commits": [self.commit(SOURCE, BASE), self.commit(BASE, TAG_OBJECT)],
+            "files": self.changes,
+        }
+        self.routes[f"/commits/{BASE}/pulls"] = []
         report = report_status.desktop_plan(self.api)
         self.assertEqual(report["recommendation"]["action"], "inspect_candidate")
         with patch.dict(self.pr["head"], ref="feature/ordinary"):
@@ -1744,12 +1868,52 @@ class ReleaseDeliveryTests(unittest.TestCase):
         self.assertEqual(self.mutations()[-1][1]["ref"], candidate)
         self.assertNotIn("refs/tags/v1.2.4", str(self.mutations()))
 
+    def test_reviewed_changelog_preserves_pending_notes_and_does_not_require_unreleased(
+        self,
+    ):
+        intent = {
+            **self.intent,
+            "base_sha": SOURCE,
+            "version": "1.2.5",
+            "evidence": self.review(),
+        }
+        initial = self.files["CHANGELOG.md", SOURCE]
+        for changelog in (
+            initial.replace(
+                "## [Unreleased]", "## [Unreleased]\n\n### iPhone\n\n- Mobile only."
+            ),
+            initial[initial.index("## [1.2.4]") : initial.index("[Unreleased]:")],
+        ):
+            updated = delivery.release_changelog(changelog, intent, "2026-10-31")
+            self.assertIn("## [1.2.5] - 2026-10-31", updated)
+            self.assertEqual(
+                delivery.changelog_section(updated, "1.2.5"),
+                "### Fixed\n\n- Restore the clipboard.",
+            )
+            self.assertEqual("Mobile only." in updated, "Mobile only." in changelog)
+            self.assertIn("compare/v1.2.4...v1.2.5", updated)
+            self.assertEqual(
+                delivery.changelog_section(updated, "1.2.4"),
+                "### Fixed\n\n- Fix clipboard restoration.",
+            )
+
     def test_only_complete_published_release_can_finalize_version_and_notes(self):
         self.intent["version"] = "1.2.5"
-        self.intent["evidence"]["public_version"] = "1.2.4"
+        self.intent["evidence"] = self.review(base=TAG_OBJECT, source=BASE)
         self.save_intent()
-        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
         self.tag = SOURCE
+        self.main = "d" * 40
+        self.routes["/git/commits/" + self.main] = {"tree": {"sha": "e" * 40}}
+        self.routes[f"/compare/{SOURCE}...{self.main}"] = {
+            "status": "ahead",
+            "merge_base_commit": {"sha": SOURCE},
+        }
+        for name in ("package.json", "version.py"):
+            self.files[name, self.main] = self.files[name, SOURCE]
+        self.files["CHANGELOG.md", self.main] = self.unreleased().replace(
+            "## [Unreleased]",
+            "## [Unreleased]\n\n### iPhone\n\n- Added after the candidate.",
+        )
         with self.assertRaisesRegex(delivery.ReleaseError, "not published"):
             delivery.finalize_desktop(self.api, "1.2.5")
         self.assertEqual(self.mutations(), [])
@@ -1767,6 +1931,11 @@ class ReleaseDeliveryTests(unittest.TestCase):
         self.assertIn('__version__ = "1.2.5"', files["version.py"])
         self.assertEqual(json.loads(files["package.json"])["version"], "1.2.5")
         self.assertIn("## [1.2.5] - 2026-10-31", files["CHANGELOG.md"])
+        self.assertIn("Added after the candidate.", files["CHANGELOG.md"])
+        self.assertEqual(
+            delivery.changelog_section(files["CHANGELOG.md"], "1.2.5"),
+            "### Fixed\n\n- Restore the clipboard.",
+        )
         self.assertIn("/compare/v1.2.4...v1.2.5", files["CHANGELOG.md"])
         self.assertTrue(self.mutations()[-1][1]["draft"])
 
@@ -1786,10 +1955,10 @@ class ReleaseDeliveryTests(unittest.TestCase):
         ]
         self.routes["/tags"] = [{"name": "v1.2.4"}]
         evidence = dict(self.intent["evidence"])
-        with self.assertRaisesRegex(delivery.ReleaseError, "describe changes"):
+        with self.assertRaisesRegex(delivery.ReleaseError, "review every change"):
             delivery.prepare(self.api, "desktop", "1.2.5", evidence, "Fix.")
         self.assertFalse(self.mutations())
-        self.files["CHANGELOG.md", SOURCE] = self.unreleased()
+        evidence = self.review()
         result = delivery.prepare(
             self.api, "desktop", "1.2.5", evidence, "Fix clipboard restoration."
         )
@@ -1798,6 +1967,10 @@ class ReleaseDeliveryTests(unittest.TestCase):
         files = {item["path"]: item["content"] for item in tree}
         self.assertEqual(set(files), {delivery.INTENT})
         self.assertEqual(json.loads(files[delivery.INTENT])["version"], "1.2.5")
+        self.assertEqual(json.loads(files[delivery.INTENT])["evidence"], evidence)
+        self.assertIn(
+            "### Fixed\n\n- Restore the clipboard.", self.mutations()[-1][1]["body"]
+        )
         self.assertTrue(self.mutations()[-1][1]["draft"])
         self.assertFalse(
             any(

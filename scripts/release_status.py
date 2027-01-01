@@ -1,5 +1,6 @@
 """Read-only release observations. This report does not authorize publication."""
 
+from collections import Counter
 from datetime import datetime, timezone
 from urllib.parse import quote
 import re
@@ -50,19 +51,6 @@ def run_record(run):
         "status": run.get("status", "unknown"),
         "conclusion": run.get("conclusion"),
     }
-
-
-def compare(api, previous_tag, source):
-    base = release.tag_source(api, previous_tag)
-    release.require(base is not None, "Previous published tag has no source")
-    path = f"/compare/{base}...{source}"
-    comparison = api.request("GET", path)
-    release.require(
-        comparison.get("status") in {"ahead", "identical"}
-        and comparison.get("merge_base_commit", {}).get("sha") == base,
-        "Previous published source is not an ancestor of the selected source",
-    )
-    return base, path, comparison
 
 
 def source_ci(api, source, component):
@@ -124,25 +112,17 @@ def desktop_platforms(path):
     )
 
 
-def desktop_notes(changelog):
-    """Classify reviewed Unreleased bullets without guessing from commit subjects."""
-    text = re.sub(r"<!--.*?-->", "", changelog, flags=re.DOTALL)
-    parts = re.split(r"^## \[Unreleased\]\s*$", text, flags=re.MULTILINE)
-    release.require(len(parts) == 2, "Expected one Unreleased section")
-    notes = {}
-    heading = "Unclassified"
-    for line in parts[1].splitlines():
-        if line.startswith(("## ", "[Unreleased]:")):
-            break
-        if line.startswith("### "):
-            heading = line[4:].strip()
-        elif (
-            line.startswith(("- ", "* "))
-            and line[2:].strip()
-            and heading not in {"iPhone", "iOS", "Mobile", "Server"}
-        ):
-            notes.setdefault(heading, []).append(line[2:].strip())
-    return notes
+def integrations(api, groups):
+    for commit, commits in groups.items():
+        pulls = [
+            {"number": row["number"], "title": row["title"]}
+            for row in api.pages(f"/commits/{commit}/pulls")
+            if row.get("merged_at")
+            and row["merge_commit_sha"] == commit
+            and row["base"]["ref"] == "main"
+            and row["base"]["repo"]["full_name"] == release.REPOSITORY
+        ]
+        yield {"sha": commit, "pull_requests": pulls, "commits": commits}
 
 
 def recommendation(plan, notes, platforms):
@@ -173,39 +153,37 @@ def recommendation(plan, notes, platforms):
         )
     if platforms is None:
         return decision("review", "The complete change range could not be verified.")
-    if not platforms:
-        return decision("wait", "No desktop product files changed.")
-    if not notes:
+    if notes is None:
+        if not platforms:
+            return decision("wait", "No desktop product files changed.")
         return decision(
-            "review",
-            "Check the affected files for user impact. No desktop change is documented.",
+            "review", "Classify each integration and check the final desktop diff."
         )
-    kinds = set(notes)
-    if "Breaking" in kinds:
+    if not notes:
+        return decision("wait", "No public desktop changes after review.")
+    bump = release.desktop_bump(notes)
+    if not bump:
+        return decision("review", "Separate the urgent fix from new features.")
+    if bump == "major":
         return decision(
             "review", "Review compatibility and approve a migration plan.", "major"
         )
-    if kinds - {"Hotfix", "Fixed", "Security", "Added"}:
-        return decision(
-            "review", "Classify the desktop changes before choosing a version."
-        )
-    if "Hotfix" in kinds:
-        if "Added" in kinds:
-            return decision("review", "Separate the urgent fix from new features.")
+    if "Hotfix" in notes:
         return decision(
             "hotfix", "Validate the urgent fix before an out-of-cycle release.", "patch"
         )
-    if "Added" in kinds:
+    if bump == "minor":
         return decision("weekly", "New compatible desktop functionality.", "minor")
     return decision("weekly", "Compatible desktop fixes.", "patch")
 
 
-def desktop_plan(api):
+def desktop_plan(api, review=None):
     source = release.sha(api.request("GET", "/git/ref/heads/main")["object"]["sha"])
     _, match, _ = release.desktop_metadata(api, source)
     plan = release.desktop_version_plan(api, match[1])
-    tag = "v" + plan["public_version"]
-    base, _, comparison = compare(api, tag, source)
+    base, comparison, groups = release.desktop_history(
+        api, plan["public_version"], source
+    )
     files = comparison["files"]
     paths = {f["filename"] for f in files} | {
         f["previous_filename"] for f in files if "previous_filename" in f
@@ -219,7 +197,16 @@ def desktop_plan(api):
             paths = None
     affected = {path: desktop_platforms(path) for path in sorted(paths or ())}
     platforms = sorted(set().union(*affected.values())) if paths is not None else None
-    notes = desktop_notes(api.file("CHANGELOG.md", source))
+    notes = None
+    if review is None:
+        review = {
+            "public_sha": base,
+            "source_sha": source,
+            "changes": {key: {"kind": "", "text": ""} for key in groups},
+        }
+    else:
+        notes = release.reviewed_notes(review, source)
+        release.require_review_range(review, base, groups)
     advice = recommendation(plan, notes, platforms)
     ci = source_ci(api, source, "desktop")
     intent = release.intent_at(api, source)
@@ -271,15 +258,17 @@ def desktop_plan(api):
             "compare_url": f"https://github.com/{release.REPOSITORY}/compare/{base}...{source}",
             "commits": comparison["total_commits"],
             "changed_paths": len(paths) if paths is not None else None,
-            "recent_subjects": [
-                row["commit"]["message"].partition("\n")[0]
-                for row in comparison.get("commits", [])
-                if len(row["parents"]) == 1
-            ][-10:],
+            "integrations": list(integrations(api, groups)),
             "desktop_paths": [path for path, targets in affected.items() if targets],
             "platforms": platforms,
-            "desktop_notes": notes,
+            "desktop_notes": notes or {},
         },
+        "review_counts": dict(
+            Counter(
+                item["kind"] or "Unclassified" for item in review["changes"].values()
+            )
+        ),
+        "review": review,
         "recommendation": advice,
         "ci": ci,
         "publication_blockers": blockers,
@@ -315,7 +304,7 @@ def included_changes(api, component, source, target_tag, previous_tag):
             "state": "unknown",
             "reason": "No previous published component tag is observable on GitHub",
         }
-    base, path, comparison = compare(api, previous_tag, source)
+    base, path, comparison = release.compare(api, previous_tag, source)
     commits = api.pages(path, "commits")
     release.require(
         len(commits) == comparison.get("total_commits"),

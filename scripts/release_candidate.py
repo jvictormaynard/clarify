@@ -974,10 +974,11 @@ def publish(
             "Tag changed before publication",
         )
     if expected["channel"] == "stable":
-        changelog = api.file("CHANGELOG.md", expected["source_sha"])
-        if deferred(expected):
-            changelog = release.release_changelog(changelog, intent)
-        notes = release.community_release_notes(changelog, expected["tag"])
+        notes = release.community_release_notes(
+            api.file("CHANGELOG.md", expected["source_sha"]),
+            expected["tag"],
+            intent if deferred(expected) else None,
+        )
     else:
         notes = "Manual preview. Packaged updates are disabled.\n"
     draft = api.request(

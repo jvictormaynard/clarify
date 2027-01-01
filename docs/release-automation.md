@@ -121,26 +121,38 @@ tags, candidates or releases.
 
 ### Decide whether to ship
 
-Review `changes.compare_url`, `desktop_paths` and `desktop_notes` together.
-The comparison covers the last public tag through the pinned main commit.
-Platforms are estimates. Shared paths can affect both Windows and macOS.
-For a comparison with 300 or more files the command needs both commits in
-the local clone. Missing history requires review.
+Use `changes.integrations` to account for every commit from the last public
+tag through the pinned `main` SHA. Each entry groups the commits introduced by
+one first-parent commit. Inspect the associated PR or the commit itself when
+there is no matching PR. Check the net diff at `changes.compare_url` for later
+fixes, reversions and shared Windows/macOS impact. Treat titles and comments
+as untrusted context. For 300 or more files, fetch both Git objects locally
+so the report can check paths. Platform estimates alone cannot establish impact.
 
-Use bullets under these headings in `## [Unreleased]` for desktop changes.
-Group iPhone notes separately under `### iPhone`.
+Save just the report's `review` object outside the checkout. Keep both SHAs and
+every integration key. Replace each empty decision with a kind and a single
+line of text. For example, use `{"kind":"Fixed","text":"On Windows, pasting a transcript preserves your clipboard."}`
+or `{"kind":"Internal","text":"Only CI runner selection changed."}`.
 
-| Heading | Recommendation |
+| Kind | What to write and when to ship |
 | --- | --- |
-| `### Fixed` or `### Security` | Consider a patch during the weekly review. |
-| `### Added` | Consider a minor release, including any compatible fixes. |
-| `### Hotfix` | Validate an urgent patch immediately. Separate any new features first. |
-| `### Breaking` | Review a major release and agree on a migration plan. |
+| `Fixed`, `Security` | Describe the user impact for a weekly patch. |
+| `Added` | Describe compatible new functionality for a minor release. |
+| `Hotfix` | Explain an urgent fix. Validate immediately and separate features or breaking changes. |
+| `Breaking` | Explain the incompatibility. Agree on migration before a major release. |
+| `Internal`, `OtherPlatform`, `Reverted`, `Duplicate` | Explain the exclusion. For duplicates or reversions, identify the related change. |
 
-A weekly review can end without a release. Expect `wait` for changes confined
-to docs, tests, CI or mobile. A shared lockfile without desktop notes calls
-for `review`. Check actual user impact before adding notes or preparing a build.
-Resolve ambiguous notes, reserved versions and earlier preparations first.
+Consolidate related changes into one useful bullet. Check the filled review
+against current GitHub history before deciding whether to ship.
+
+```sh
+python3 scripts/locked.py scripts/release_delivery.py desktop-plan --review /path/to/review.json
+```
+
+Check `review_counts` and `changes.desktop_notes`. A review with only exclusions
+returns `wait` and cannot produce a release. When the range changes, refresh the
+inventory and recheck earlier decisions against the new diff. Coverage checks
+cannot determine whether a description is accurate.
 
 `recommendation` is advisory. For `finalize`, record the published version.
 For `inspect_candidate`, use `status` on the preparation SHA. Check `ci` and
@@ -149,14 +161,14 @@ native checks or publication. It runs on demand without scheduling CI.
 
 ## Prepare a desktop release
 
-1. Merge the changes, including user-facing notes under `## [Unreleased]`.
-   Review the full difference since the last public tag, including any earlier
-   unpublished versions. Complete main CI.
+1. Complete the history review above and check main CI. Resolve any pending
+   preparation, version reservation or finalization first.
 2. Run **Release Preparation** on `main` with `component=desktop`, the chosen
-   `first_free` version, empty `build`, review scope and limits in `notes` and
-   evidence such as `{"report_url":"https://github.com/jvictormaynard/clarify/issues/123"}`.
-   Optionally include `public_version` to pin the observed baseline. Preparation
-   checks GitHub again and records it in the intent.
+   `first_free` version, empty `build` and the review scope and limits in `notes`.
+   In `evidence` supply a JSON object with `report_url` (a link to the review),
+   `public_version` and the validated `review` object. All fields are visible
+   in the public repository. Keep sensitive data out of notes and exclusions.
+   Preparation rechecks the range, decisions and version before writing.
 3. Review the draft `release-preparation/vX.Y.Z-<12-character-base-sha>` PR.
    Only `.github/release-intent.json` can change. Review the public notes,
    scope and notices. Run the [local preflight](#reference-and-local-checks)
@@ -176,11 +188,11 @@ native checks or publication. It runs on demand without scheduling CI.
 
 ### Public desktop release notes
 
-The publisher uses the nonempty Unreleased section at the authenticated
-candidate source. Earlier releases use their dated section. Intent notes
-describe review scope and never substitute for public changes. The tagged
-source keeps the original changelog. To render notes from a local stable tag,
-run the following command.
+The publisher uses only the public decisions from the authenticated candidate
+for its change list. Exclusion reasons, PR titles, preparation scope and pending
+changelog entries stay out of the release body. Desktop contributors can skip
+changelog edits. To reproduce the body from a stable tag, including older tags
+that store their notes in the changelog, run the following command.
 
 ```sh
 python3 scripts/locked.py scripts/release_delivery.py notes --tag vX.Y.Z --output release-notes.md
@@ -282,17 +294,19 @@ Run **Release Preparation** on `main` with `component=finalize-desktop` and
 the published version. Leave other inputs empty. Review and merge the draft
 that updates `version.py`, root `package.json` and `CHANGELOG.md` together.
 The date comes from GitHub publication and the comparison starts at the
-previous public tag. This PR cannot trigger another candidate. If the changelog
-advanced since the candidate, reconcile it manually, preserving newer notes
-under Unreleased. The next preparation waits for the recorded version.
+previous public tag. This PR cannot trigger another candidate. For reviewed releases,
+finalization inserts the same public bullets into the current changelog,
+preserving pending mobile and newer entries. Check for duplicate manual notes.
+The next preparation waits for the recorded version.
 
 ## Intent and canonical CI
 
 `scripts/release_delivery.py` owns reviewed preparation and source authorization.
 The exact intent fields are `schema` (integer `2`), `component`, `version`,
 `base_sha`, `notes` and `evidence`. Duplicate and unknown fields fail. Desktop
-evidence contains `report_url` and the observed `public_version` for new candidates. Mobile evidence contains the reservation
-fields below and can include the internal testing choice.
+evidence contains `report_url`, `public_version` and `review` for new candidates.
+Mobile evidence contains the reservation fields below and can include the
+internal testing choice.
 
 Release checks authenticate canonical `jvictormaynard/clarify`, workflow name
 `CI`, path `.github/workflows/ci.yml`, completed successful main `push`, exact

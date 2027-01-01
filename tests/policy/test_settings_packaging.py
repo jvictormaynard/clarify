@@ -202,9 +202,9 @@ class SettingsPackagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "no Settings"):
                     verify_payload(Path("unused.exe"), settings)
 
-    def test_changelog_has_one_unreleased_section(self):
+    def test_changelog_has_at_most_one_unreleased_section(self):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertEqual(changelog.count("## [Unreleased]"), 1)
+        self.assertLessEqual(changelog.count("## [Unreleased]"), 1)
 
 
 if __name__ == "__main__":
