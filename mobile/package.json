@@ -22,7 +22,7 @@
     "@expo/mcp-tunnel": "0.3.1",
     "@types/node": "^22.20.5",
     "@types/react": "~19.2.2",
-    "bun": "1.4.5-canary.20261214.1",
+    "bun": "1.5.0",
     "eslint-config-expo": "~57.0.2",
     "patch-package": "8.0.1",
     "zod": "4.6.7"
