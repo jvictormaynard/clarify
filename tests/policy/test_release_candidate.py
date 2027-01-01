@@ -884,10 +884,21 @@ class CandidateTests(unittest.TestCase):
         intent = {
             "component": "desktop",
             "version": "1.2.3",
-            "evidence": {"public_version": "1.2.2"},
+            "base_sha": "b" * 40,
+            "evidence": {
+                "public_version": "1.2.2",
+                "review": {
+                    "public_sha": "e" * 40,
+                    "source_sha": "b" * 40,
+                    "changes": {
+                        "b" * 40: {"kind": "Fixed", "text": "Fix startup."},
+                        "a" * 40: {"kind": "OtherPlatform", "text": "New keyboard."},
+                    },
+                },
+            },
         }
         api.file = lambda *_: (
-            "## [Unreleased]\n\n- Fix startup.\n\n[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v1.2.2...HEAD\n"
+            "## [Unreleased]\n\n### iPhone\n\n- New keyboard.\n\n[Unreleased]: https://github.com/jvictormaynard/clarify/compare/v1.2.2...HEAD\n"
         )
 
         evidence = candidate.acceptance_template(
@@ -1040,6 +1051,9 @@ class CandidateTests(unittest.TestCase):
             ("POST", "/git/refs", {"ref": "refs/tags/v1.2.3", "sha": "c" * 40}),
         )
         self.assertIn("Fix startup.", api.published["body"])
+        self.assertIn("compare/v1.2.2...v1.2.3", api.published["body"])
+        self.assertNotIn("New keyboard", api.published["body"])
+        self.assertNotIn("iPhone", api.published["body"])
 
     def test_stable_build_uses_reviewed_source_after_main_advances(self):
         expected = candidate.identity(

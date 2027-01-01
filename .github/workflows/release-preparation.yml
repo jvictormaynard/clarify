@@ -17,7 +17,7 @@ on:
         type: string
         default: ''
       evidence:
-        description: Source review or Apple reservation JSON (see docs/release-automation.md)
+        description: Desktop history review or Apple reservation JSON (see docs/release-automation.md)
         type: string
         required: false
       notes:

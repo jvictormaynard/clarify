@@ -50,10 +50,9 @@ should read the repository's `AGENTS.md` when present.
   where possible and show that the test fails before the fix.
 - Use temporary profiles, fake providers and synthetic audio. Keep logs,
   personal data, build products and scratch files out of the diff.
-- For user-visible changes, update the relevant guide and add a short note
-  under `## [Unreleased]` in [the changelog](CHANGELOG.md). Follow the
-  [desktop headings](docs/release-automation.md#decide-whether-to-ship)
-  and keep iPhone notes separate. Internal changes need no release note.
+- Describe what changes for users and which platforms it affects in the PR.
+  Update the relevant guide. Desktop [release notes](docs/release-automation.md#decide-whether-to-ship)
+  are prepared from merged changes. No changelog edit is required.
 - Leave release versions, tags and release intent to the
   [maintainer workflow](docs/release-automation.md). Local testing does
   not consume a version.

@@ -1,6 +1,6 @@
 ## Change
 
-<!-- What problem does this solve? Link the issue if there is one. -->
+<!-- What problem does this solve? What changes for users, if anything? Link the issue if there is one. -->
 
 ## How to verify
 
@@ -17,7 +17,6 @@
 
 - [ ] The diff excludes secrets, personal data, local config and test artifacts.
 - [ ] I identified any new third-party materials and their licenses.
-- [ ] I documented user-visible changes under Unreleased when applicable.
 
 <!-- Leave versions and release intent to the release workflow.
      See CONTRIBUTING.md for focused checks and fork setup. -->

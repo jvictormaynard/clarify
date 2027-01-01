@@ -131,8 +131,17 @@ def changelog_section(changelog, target):
     return section
 
 
-def community_release_notes(changelog, tag):
+def community_release_notes(changelog, tag, intent=None):
     require(isinstance(tag, str) and tag.startswith("v"), "Use a stable vX.Y.Z tag")
+    link = f"blob/{tag}/CHANGELOG.md"
+    if intent:
+        require(
+            deferred_desktop(intent) and release_tag(intent) == tag,
+            "Unexpected release intent",
+        )
+        changelog = release_changelog(changelog, intent)
+        # A deferred tag predates the dated entry. Link the actual public range.
+        link = f"compare/v{intent['evidence']['public_version']}...{tag}"
     section = changelog_section(changelog, tag[1:])
     distribution = "The downloads on this page are for Windows.\n\n"
     if desktop_requires_macos("stable", tag[1:]):
@@ -144,7 +153,7 @@ def community_release_notes(changelog, tag):
         )
     return (
         section
-        + f"\n\n[Full changelog](https://github.com/{REPOSITORY}/blob/{tag}/CHANGELOG.md)"
+        + f"\n\n[Full changelog](https://github.com/{REPOSITORY}/{link})"
         + "\n\n### Distribution\n\n"
         + distribution
         + COMMUNITY_NOTICE
@@ -165,6 +174,7 @@ def write_release_notes(tag, output):
         ).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise ReleaseError("Cannot read CHANGELOG.md from the release tag") from error
+    intent = None
     if f"## [{tag[1:]}]" not in changelog:
         intent = validate_intent(
             decode(
@@ -173,13 +183,8 @@ def write_release_notes(tag, output):
                 )
             )
         )
-        require(
-            deferred_desktop(intent) and release_tag(intent) == tag,
-            "Unexpected release intent",
-        )
-        changelog = release_changelog(changelog, intent)
     Path(output).write_text(
-        community_release_notes(changelog, tag), encoding="utf-8", newline="\n"
+        community_release_notes(changelog, tag, intent), encoding="utf-8", newline="\n"
     )
 
 
@@ -280,6 +285,13 @@ def validate_intent(intent):
                 version(evidence["public_version"]) < version(intent["version"]),
                 "Desktop target must follow its public version",
             )
+        if isinstance(evidence, dict) and "review" in evidence:
+            require(
+                "public_version" in fields,
+                "Pin the public desktop version with the review",
+            )
+            fields.add("review")
+            reviewed_notes(evidence["review"], intent["base_sha"])
         exact_keys(evidence, fields)
     else:
         mobile_fields = {
@@ -569,6 +581,7 @@ def check_metadata(api, intent, source):
                 and version(target) > version(previous),
                 "Desktop preparation must keep the packaged version unchanged",
             )
+            require_history_review(api, intent)
             release_changelog(api.file("CHANGELOG.md", source), intent)
             return
         require(current == target, "Desktop intent and packaged version differ")
@@ -766,6 +779,139 @@ def published_desktop_version(releases):
     ]
     require(published, "No published desktop version found")
     return max(published, key=version)
+
+
+def compare(api, previous_tag, source):
+    base = tag_source(api, previous_tag)
+    require(base is not None, "Previous published tag has no source")
+    path = f"/compare/{base}...{source}"
+    comparison = api.request("GET", path)
+    require(
+        comparison.get("status") in {"ahead", "identical"}
+        and comparison.get("merge_base_commit", {}).get("sha") == base,
+        "Previous published source is not an ancestor of the selected source",
+    )
+    return base, path, comparison
+
+
+def desktop_history(api, public, source):
+    """Partition the exact comparison into first-parent integrations, oldest first."""
+    base, path, comparison = compare(api, "v" + public, source)
+    rows = comparison["commits"]
+    count = comparison["total_commits"]
+    if len(rows) < count:
+        rows = api.pages(path, "commits")
+    commits = {sha(row["sha"]): row for row in rows}
+    require(
+        len(commits) == len(rows) == count and base not in commits,
+        "Incomplete or duplicate desktop history",
+    )
+    chain = []
+    cursor = source
+    while cursor != base:
+        require(
+            cursor in commits and commits[cursor]["parents"] and len(chain) < count,
+            "Public release is not on the first-parent history of main",
+        )
+        chain.append(cursor)
+        cursor = sha(commits[cursor]["parents"][0]["sha"])
+    # Assign shared ancestors once, to the earliest change that brought them in.
+    groups = {}
+    for key in reversed(chain):
+        group = groups[key] = []
+        pending = [key]
+        while pending:
+            commit = pending.pop()
+            if commit not in commits:
+                continue
+            row = commits.pop(commit)
+            group.append(
+                {"sha": commit, "subject": row["commit"]["message"].partition("\n")[0]}
+            )
+            pending.extend(sha(parent["sha"]) for parent in row["parents"])
+    require(not commits, "Unaccounted commits in desktop history")
+    return base, comparison, groups
+
+
+PUBLIC_KINDS = ("Breaking", "Added", "Fixed", "Security", "Hotfix")
+EXCLUSIONS = {"Internal", "OtherPlatform", "Reverted", "Duplicate"}
+
+
+def reviewed_notes(review, source):
+    """Each integration has one release bullet or a documented exclusion."""
+    exact_keys(review, {"public_sha", "source_sha", "changes"})
+    sha(review["public_sha"])
+    require(
+        review["source_sha"] == source, "Main changed. Review the new desktop range."
+    )
+    changes = review["changes"]
+    require(isinstance(changes, dict), "Expected desktop decisions keyed by SHA")
+    notes = {}
+    for commit, decision in changes.items():
+        sha(commit)
+        exact_keys(decision, {"kind", "text"})
+        kind, text = decision["kind"], decision["text"]
+        require(
+            isinstance(kind, str) and (kind in PUBLIC_KINDS or kind in EXCLUSIONS),
+            f"Unclassified desktop change {commit}",
+        )
+        require(
+            isinstance(text, str)
+            and text.strip()
+            and text.isprintable()
+            and "<!--" not in text,
+            "Each change needs one visible note or exclusion reason",
+        )
+        if kind in PUBLIC_KINDS:
+            notes.setdefault(kind, []).append(text.strip())
+    return notes
+
+
+def desktop_bump(notes):
+    if "Hotfix" in notes and ("Added" in notes or "Breaking" in notes):
+        return None
+    if "Breaking" in notes:
+        return "major"
+    if "Added" in notes:
+        return "minor"
+    return "patch" if notes else None
+
+
+def require_history_review(api, intent):
+    evidence = intent["evidence"]
+    review = evidence.get("review")
+    require(review, "Run desktop-plan and review every change before preparation")
+    source = intent["base_sha"]
+    base, _, groups = desktop_history(api, evidence["public_version"], source)
+    require_review_range(review, base, groups)
+    notes = reviewed_notes(review, source)
+    bump = desktop_bump(notes)
+    require(bump, "No public desktop changes or mixed hotfix and features")
+    before = version(evidence["public_version"])
+    after = version(intent["version"])
+    actual = next(
+        kind
+        for kind, old, new in zip(("major", "minor", "patch"), before, after)
+        if new != old
+    )
+    require(bump == actual, "Version does not match the reviewed desktop changes")
+
+
+def require_review_range(review, base, groups):
+    require(
+        review["public_sha"] == base and review["changes"].keys() == groups.keys(),
+        "Desktop review must cover exactly the current public-to-main range",
+    )
+
+
+def render_desktop_notes(intent):
+    notes = reviewed_notes(intent["evidence"]["review"], intent["base_sha"])
+    require(desktop_bump(notes), "No publishable desktop notes")
+    return "\n\n".join(
+        "### " + kind + "\n\n" + "\n".join("- " + text for text in notes[kind])
+        for kind in PUBLIC_KINDS
+        if kind in notes
+    )
 
 
 def desktop_version_plan(api, packaged):
@@ -1101,23 +1247,46 @@ def release_changelog(changelog, intent, date=None):
     date = date or datetime.now(timezone.utc).date()
     target = intent["version"]
     public = intent["evidence"]["public_version"]
-    require(
-        f"## [{target}]" not in changelog and changelog.count("## [Unreleased]") == 1,
-        "Changelog release boundary is invalid",
-    )
-    comparison = re.search(
-        r"^\[Unreleased\]: (https://github.com/jvictormaynard/clarify/compare/)v[0-9.]+\.\.\.HEAD$",
-        changelog,
-        re.MULTILINE,
-    )
-    require(comparison is not None, "Changelog comparison link is missing")
-    result = changelog.replace(
-        "## [Unreleased]", f"## [Unreleased]\n\n## [{target}] - {date}", 1
-    ).replace(
-        comparison[0],
-        f"[Unreleased]: {comparison[1]}v{target}...HEAD\n[{target}]: {comparison[1]}v{public}...v{target}",
-    )
-    changelog_section(result, target)
+    if "review" in intent["evidence"]:
+        notes = render_desktop_notes(intent)
+        boundary = re.search(
+            r"^## \[\d+\.\d+\.\d+\]|^\[Unreleased\]:", changelog, re.MULTILINE
+        )
+        require(
+            boundary and f"## [{target}]" not in changelog,
+            "Invalid desktop release history",
+        )
+        position = boundary.start()
+        changelog = (
+            changelog[:position]
+            + f"## [{target}] - {date}\n\n{notes}\n\n"
+            + changelog[position:]
+        )
+    else:
+        # Reconstruct a historical tag prepared before review-backed notes.
+        require(
+            f"## [{target}]" not in changelog
+            and changelog.count("## [Unreleased]") == 1,
+            "Changelog release boundary is invalid",
+        )
+        changelog = changelog.replace(
+            "## [Unreleased]", f"## [Unreleased]\n\n## [{target}] - {date}", 1
+        )
+    prefix = f"https://github.com/{REPOSITORY}/compare/"
+    links = f"[Unreleased]: {prefix}v{target}...HEAD\n[{target}]: {prefix}v{public}...v{target}"
+    if "review" in intent["evidence"] and "[Unreleased]:" not in changelog:
+        result = changelog.rstrip() + "\n\n" + links + "\n"
+    else:
+        result, count = re.subn(
+            rf"^\[Unreleased\]: {re.escape(prefix)}v[0-9.]+\.\.\.HEAD$",
+            links,
+            changelog,
+            flags=re.MULTILINE,
+        )
+        require(count == 1, "Expected one changelog comparison link")
+    section = changelog_section(result, target)
+    if "review" in intent["evidence"]:
+        require(section == notes, "Changelog does not match the reviewed desktop notes")
     return result
 
 
@@ -1157,9 +1326,9 @@ def finalize_desktop(api, target):
     if match[1] == target:
         return "already-finalized"
     require(version(match[1]) < version(target), "Never downgrade desktop metadata")
-    changelog = api.file("CHANGELOG.md", source)
+    changelog = api.file("CHANGELOG.md", main)
     require(
-        changelog == api.file("CHANGELOG.md", main),
+        "review" in intent["evidence"] or changelog == api.file("CHANGELOG.md", source),
         "Changelog advanced; reconcile newer notes before finalizing",
     )
     changes = version_files(module, package, target)
@@ -1200,6 +1369,7 @@ def prepare(api, component, target, evidence, notes, now=None):
         )
         require_desktop_target(plan, target)
         intent["evidence"] = {**evidence, "public_version": plan["public_version"]}
+        require_history_review(api, intent)
     else:
         require(
             "public_version" in evidence,
@@ -1239,6 +1409,8 @@ def prepare(api, component, target, evidence, notes, now=None):
         + "\n\nEvidence: "
         + evidence["report_url"]
     )
+    if component == "desktop":
+        body += "\n\n## Public desktop notes\n\n" + render_desktop_notes(intent)
     return metadata_pr(
         api,
         source,
@@ -1319,6 +1491,9 @@ def main():
     parser.add_argument("--tag")
     parser.add_argument("--output")
     parser.add_argument("--previous-tag")
+    parser.add_argument(
+        "--review", type=Path, help="Validate a desktop-plan review JSON file"
+    )
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--availability-only", action="store_true")
     parser.add_argument("--reuse-internal-ci", action="store_true")
@@ -1360,7 +1535,20 @@ def main():
             )
             api = release_status.ReadOnlyGitHub(os.environ.get("GH_TOKEN", ""))
             if args.command == "desktop-plan":
-                print(json.dumps(release_status.desktop_plan(api), indent=2))
+                review = (
+                    decode(args.review.read_text(encoding="utf-8"))
+                    if args.review
+                    else None
+                )
+                require(
+                    not args.review or isinstance(review, dict),
+                    "Expected a review object",
+                )
+                try:
+                    plan = release_status.desktop_plan(api, review)
+                except release_status.release.ReleaseError as error:
+                    raise ReleaseError(str(error)) from error
+                print(json.dumps(plan, indent=2))
                 return 0
             result = release_status.report(
                 api,
